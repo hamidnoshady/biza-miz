@@ -212,9 +212,16 @@ jobs:
         with:
           context: .
           push: true
+          # Unlike `gate-build`, this build has no `.next/cache` to restore, so
+          # it is a cold Next compile and needs more heap than the gates. At the
+          # workflow-wide 4096 MB cap it aborted at ~3.45 GB of heap on
+          # 2026-11-29 (exit 134, "Ineffective mark-compacts near heap
+          # limit"); `verify-shippables.yml` already builds this same image at
+          # 8192 MB. The hosted runner has ~15.6 GiB, so this stays one of
+          # several processes, not an overcommit.
           build-args: |
             GIT_SHA=${{ steps.sha.outputs.short }}
-            NODE_OPTIONS=${{ env.NODE_OPTIONS }}
+            NODE_OPTIONS=--max-old-space-size=8192
           # #1107's rule: a push publishes only immutable per-commit tags
           # (`sha-<short>`, plus the release name for a v* tag) — `latest` is
           # written only by the `promote` job on dispatch. The tag list is

@@ -223,10 +223,14 @@ Three details are load-bearing:
   those by the promotion dispatch.** A `v*` ref additionally publishes its release tag.
   `GIT_SHA` is passed as a build arg because the `Dockerfile` bakes it into
   `APP_IMAGE_SHA` — how a running container knows which build it is.
-- **The 4 GB Node heap limit is workflow-wide and passed into the Docker build.** Keep
-  `NODE_OPTIONS=--max-old-space-size=4096` (publish.yml and verify-shippables.yml) so both the
-  runner jobs and the Dockerfile's Next.js build share one ceiling. It was 3072 until the
-  Next build reached ~2.6 GB resident and the image build OOMed on a pull request.
+- **The gates keep a 4 GB Node heap ceiling; the image build gets 8 GB.** Keep
+  `NODE_OPTIONS=--max-old-space-size=4096` as `publish.yml`'s workflow-wide default — it is the
+  gate ceiling, raised from 3072 when the Next build reached ~2.6 GB resident. The image build
+  is different: it is a cold compile (no `.next/cache` for `gate-build` to restore), and on
+  2026-11-29 it aborted at ~3.45 GB of heap under the 4096 cap (exit 134, "Ineffective
+  mark-compacts near heap limit"). `publish.yml`'s build step and `verify-shippables.yml`'s
+  container job therefore pass `--max-old-space-size=8192` to the `Dockerfile`; the hosted
+  runner has ~15.6 GiB, and both jobs build the same image successfully at that size.
 - **GHCR is the production registry.** `docker-compose.local.yml` pulls
   `ghcr.io/hamidnoshady/biza-miz` — the name the workflow derives from
   `${{ github.repository }}`, so a repository rename changes it. Hosts that cannot reach
