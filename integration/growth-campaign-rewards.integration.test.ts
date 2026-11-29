@@ -180,13 +180,32 @@ async function customer(name = "مشتری"): Promise<string> {
   return rows[0].id;
 }
 
-async function settledOrder(customerId: string, amountRial: number, closedAt = new Date()): Promise<string> {
+/**
+ * The database's clock — the one that stamped the campaign's `activated_at`.
+ * A sale earns only inside the window that instant opens, and the window is
+ * compared against this process's `now`. A fixture that timed one side by each
+ * clock made a sale milliseconds after activation depend on how far the two had
+ * drifted apart, so both sides are read from the same clock here.
+ */
+async function databaseNow(): Promise<Date> {
+  const { rows } = await db.query<{ now: Date }>("SELECT now() AS now");
+  return rows[0].now;
+}
+
+/** A sweep a second after the sale, on the database's clock (see `databaseNow`). */
+async function sweep(campaignId: string, now?: Date) {
+  const at = now ?? new Date((await databaseNow()).getTime() + 1_000);
+  return rewards.sweepCampaignRewards(biz.id, campaignId, { now: at });
+}
+
+async function settledOrder(customerId: string, amountRial: number, closedAt?: Date): Promise<string> {
+  const at = closedAt ?? (await databaseNow());
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO orders (location_id, order_number, status, customer_id, subtotal, tax, total, closed_at, opened_at)
      VALUES ($1, (SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders WHERE location_id = $1),
              'completed', $2, $3, 0, $3, $4, $4)
      RETURNING id`,
-    [biz.locationId, customerId, amountRial, closedAt.toISOString()],
+    [biz.locationId, customerId, amountRial, at.toISOString()],
   );
   await db.query(
     "INSERT INTO payments (location_id, order_id, method, amount) VALUES ($1, $2, 'cash', $3)",
@@ -285,11 +304,11 @@ describe("granting a reward", () => {
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
 
-    const first = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const first = await sweep(campaign.id);
     expect(first.granted).toBe(1);
     expect(first.grantedRial).toBe(100_000);
 
-    const second = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const second = await sweep(campaign.id);
     expect(second.granted).toBe(0);
 
     const { rows } = await db.query<{ n: string }>(
@@ -311,8 +330,8 @@ describe("granting a reward", () => {
     await settledOrder(customerId, 1_000_000);
 
     const results = await Promise.all([
-      rewards.sweepCampaignRewards(biz.id, campaign.id),
-      rewards.sweepCampaignRewards(biz.id, campaign.id),
+      sweep(campaign.id),
+      sweep(campaign.id),
     ]);
     expect(results.reduce((total, result) => total + result.granted, 0)).toBe(1);
 
@@ -328,7 +347,7 @@ describe("granting a reward", () => {
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
 
-    const result = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const result = await sweep(campaign.id);
     expect(result.granted).toBe(0);
     expect(result.skipped.budget_exhausted).toBe(1);
 
@@ -341,7 +360,7 @@ describe("granting a reward", () => {
     await settledOrder(customerId, 1_000_000, new Date(Date.now() - 3 * 86_400_000));
     const campaign = await activeCampaign();
 
-    const result = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const result = await sweep(campaign.id);
     expect(result.granted).toBe(0);
   });
 });
@@ -351,7 +370,7 @@ describe("hold, redemption and replay", () => {
     const campaign = await activeCampaign({ holdDays: 7 });
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     await expect(
       rewards.redeemCampaignReward(biz.id, {
@@ -367,7 +386,7 @@ describe("hold, redemption and replay", () => {
 
     // Eight days later the return hold has ended.
     const later = new Date(Date.now() + 8 * 86_400_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id, { now: later });
+    await sweep(campaign.id, later);
 
     const requestKey = randomUUID();
     const paid = await rewards.redeemCampaignReward(biz.id, {
@@ -409,7 +428,7 @@ describe("refund and expiry", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     const orderId = await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     // Spend 40 000 of the 100 000 first.
     await rewards.redeemCampaignReward(biz.id, {
@@ -427,7 +446,7 @@ describe("refund and expiry", () => {
       "INSERT INTO payments (location_id, order_id, method, amount) VALUES ($1, $2, 'cash', -20000)",
       [biz.locationId, orderId],
     );
-    const result = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const result = await sweep(campaign.id);
     expect(result.reversedRial).toBe(2_000);
 
     const { rows } = await db.query<{ earned: string; redeemed: string; reversed: string; status: string }>(
@@ -446,11 +465,9 @@ describe("refund and expiry", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
-    await rewards.sweepCampaignRewards(biz.id, campaign.id, {
-      now: new Date(Date.now() + 400 * 86_400_000),
-    });
+    await sweep(campaign.id, new Date(Date.now() + 400 * 86_400_000));
 
     const { rows } = await db.query<{ expired: string }>(
       "SELECT expired_rial::text AS expired FROM growth_reward_entitlements WHERE campaign_id = $1",
@@ -468,7 +485,7 @@ describe("paying a bill with the reward", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     // A 400 000 bill: 100 000 of the earned reward, 300 000 in cash.
     const { orderId } = await payBillWithReward(customerId, 400_000, 100_000);
@@ -516,7 +533,7 @@ describe("paying a bill with the reward", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     const orderId = await openOrder(customerId, 400_000);
     const first = await dbLib.withTenantTransaction(biz.id, (client) =>
@@ -556,7 +573,7 @@ describe("paying a bill with the reward", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     const orderId = await openOrder(customerId, 400_000);
     await expect(
@@ -578,12 +595,12 @@ describe("paying a bill with the reward", () => {
     const campaign = await activeCampaign();
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
 
     // 400 000 bill paid 100 000 reward + 300 000 cash. Only the money is a sale
     // the campaign pays on, or spending a reward would mint another one.
     await payBillWithReward(customerId, 400_000, 100_000);
-    const result = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const result = await sweep(campaign.id);
     expect(result.grantedRial).toBe(30_000);
   });
 });
@@ -598,7 +615,7 @@ describe("refunding a bill paid with the reward", () => {
   async function rewardPaidBill(customerId: string) {
     const campaign = await activeCampaign();
     await settledOrder(customerId, 1_000_000);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
     // A 400 000 bill, 100 000 of it paid from the reward: the same path the
     // checkout takes, including the sale entry that debits 2445.
     const { orderId } = await payBillWithReward(customerId, 400_000, 100_000);
@@ -641,7 +658,7 @@ describe("refunding a bill paid with the reward", () => {
 
     // A replayed return, or the sweep running again, restores nothing more.
     expect((await restore(orderId)).restoredRial).toBe(0);
-    await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    await sweep(campaign.id);
     expect(await postedLines("growth_cashback_tender")).toHaveLength(2);
   });
 
@@ -741,7 +758,7 @@ describe("campaign lifecycle", () => {
     await settledOrder(customerId, 1_000_000);
     await builder.transitionCampaign(biz.id, null, campaign.id, "pause");
 
-    const result = await rewards.sweepCampaignRewards(biz.id, campaign.id);
+    const result = await sweep(campaign.id);
     expect(result.granted).toBe(0);
   });
 });
