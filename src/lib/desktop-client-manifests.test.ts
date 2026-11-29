@@ -90,6 +90,31 @@ describe("desktop client-reference manifest compaction", () => {
     expect(repeated.bytesAfter).toBe(after);
   });
 
+  it("shares repeated chunk paths while preserving independent mappings and escaped names", async () => {
+    const filename = path.join(app, "route_client-reference-manifest.js");
+    const route = "/api/connector/route";
+    const chunk = "static/chunks/" + String.raw`app_(app)\\layout-\"quoted\"-پروژه` + "-abc0123456789.js";
+    const repeated = {
+      ...manifest,
+      clientModules: Object.fromEntries(Array.from({ length: 20 }, (_, id) => [
+        "entry-" + id,
+        { id, chunks: ["88", chunk], name: "*", async: false },
+      ])),
+    };
+    const original = "globalThis.__RSC_MANIFEST=" + JSON.stringify({ [route]: repeated });
+    await writeFile(filename, original);
+    await compactNextClientManifests(runtime);
+
+    const compacted = await readFile(filename, "utf8");
+    expect(Buffer.byteLength(compacted)).toBeLessThan(Buffer.byteLength(original) - 500);
+    expect(data(filename)).toEqual({ [route]: repeated });
+    const loaded = evalManifest(filename, false).__RSC_MANIFEST as Record<string, typeof repeated>;
+    const mappings = Object.values(loaded[route].clientModules);
+    expect(mappings[0].chunks).not.toBe(mappings[1].chunks);
+    await compactNextClientManifests(runtime);
+    expect(await readFile(filename, "utf8")).toBe(compacted);
+  });
+
   it("does not touch route code, other manifests, dependencies, or client assets", async () => {
     const files = [
       ".next/server/app/api/example/route.js",
@@ -142,8 +167,10 @@ describe("desktop client-reference manifest compaction", () => {
     // issue #1567 comment 7216762779 — no further increases).
     expect(workflow).toContain("if ($unpacked -gt 732MB)");
     // The installer baseline moved 175 -> 176 MiB on owner instruction (2026-11-25,
-    // PR #1563) for the first measured crossing of the release baseline — see the
-    // budget comment in the workflow.
-    expect(workflow).toContain("if ($exe.Length -gt 176MB)");
+    // PR #1563) for the first measured crossing of the release baseline, then
+    // 176 -> 177 MiB on owner instruction (2026-11-29, PR #1612) when the reward-ledger
+    // surface pushed the packaged installer just over the line — see the budget comment
+    // in the workflow for both measurements.
+    expect(workflow).toContain("if ($exe.Length -gt 177MB)");
   });
 });

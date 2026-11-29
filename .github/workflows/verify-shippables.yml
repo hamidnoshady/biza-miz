@@ -512,7 +512,20 @@ jobs:
           # exception (issue #1567, comment 7216762779) — no further increases.
           # After merging main (35 commits) the branch measured 337,261,876 B =
           # 321.638 MiB at f3f40084a; 6.3 therefore adds no route or page.
-          if ($bytes -gt 322MB) { throw "Staged runtime $mib MiB exceeds 322 MiB budget" }
+          # 2026-11-29 — #901's cashback reward engine added five tenant API
+          # routes (campaign lifecycle/run, campaign-rewards, its wallet and
+          # redeem), two migrations and the Growth reward panel. main e3f42f235
+          # already measured 322 MiB against this 322 MiB line (run 46235471925)
+          # — the ceiling, zero headroom — and the merged #901 head measured
+          # 322.9 MiB (run 46238231105), i.e. +0.9 MiB, all of it the new
+          # surface: node_modules stays byte-identical at 50.56 MiB and the
+          # largest staged files are unchanged packages, so no leak, cache or
+          # source-map is hiding in the delta. Budget moves 322 -> 324 MiB
+          # (~1.1 MiB headroom over the measured branch). APPROVED by the owner
+          # 2026-11-29 in this PR's session; it is not an exception to the
+          # reviewed reason above but the same one — real API surface, not a
+          # relaxed gate — and a leak still shows up as tens of MiB.
+          if ($bytes -gt 324MB) { throw "Staged runtime $mib MiB exceeds 324 MiB budget" }
 
       # Runs after the budget step even when it fails: the notices and the
       # manifest are the numbers a failed budget otherwise never shows.
