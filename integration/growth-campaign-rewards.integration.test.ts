@@ -17,6 +17,8 @@
  *    nothing is paid out twice;
  *  - spending a reward at the till neither earns more reward nor can be
  *    replayed into a second spend;
+ *  - a bill paid partly with the cashback tender is read the same way by the
+ *    dry run and by the sweep — same net paid, same availability instant;
  *  - a return gives the reward back to the wallet (Dr 4400 / Cr 2445) instead
  *    of refunding it as cash, and restores it only once;
  *  - the liability summary counts a restore, and agrees with the wallet and
@@ -228,13 +230,13 @@ async function postedLines(sourceType: string) {
 }
 
 /** An open bill at the till, ready to be settled. */
-async function openOrder(customerId: string, amountRial: number): Promise<string> {
+async function openOrder(customerId: string, amountRial: number, openedAt: Date = new Date()): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO orders (location_id, order_number, status, customer_id, subtotal, tax, total, opened_at)
      VALUES ($1, (SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders WHERE location_id = $1),
-             'open', $2, $3, 0, $3, now())
+             'open', $2, $3, 0, $3, $4)
      RETURNING id`,
-    [biz.locationId, customerId, amountRial],
+    [biz.locationId, customerId, amountRial, openedAt.toISOString()],
   );
   return rows[0].id;
 }
@@ -242,13 +244,16 @@ async function openOrder(customerId: string, amountRial: number): Promise<string
 /**
  * Settles a bill the way checkout does: the reward slice first, then the sale's
  * own payment entry for the whole total. `rewardRial` of it is the tender.
+ * `closedAt` is the sale's own instant, so a test can place the bill on a
+ * particular business day; the till always takes the default.
  */
 async function payBillWithReward(
   customerId: string,
   billRial: number,
   rewardRial: number,
+  closedAt: Date = new Date(),
 ): Promise<{ orderId: string; entryId: string | null }> {
-  const orderId = await openOrder(customerId, billRial);
+  const orderId = await openOrder(customerId, billRial, closedAt);
   return dbLib.withTenantTransaction(biz.id, async (client) => {
     await rewards.applyCampaignRewardTender(client, {
       businessId: biz.id,
@@ -256,6 +261,7 @@ async function payBillWithReward(
       orderId,
       customerId,
       amountRial: rewardRial,
+      now: closedAt,
     });
     // Exactly what the route writes: one `payments` row per slice, each with
     // its own settlement sequence (0092's unique index is per order+seq).
@@ -291,8 +297,8 @@ async function payBillWithReward(
       orderChannel: "dine_in",
     });
     await client.query(
-      `UPDATE orders SET status = 'completed', closed_at = now() WHERE id = $1`,
-      [orderId],
+      `UPDATE orders SET status = 'completed', closed_at = $2 WHERE id = $1`,
+      [orderId, closedAt.toISOString()],
     );
     return { orderId, entryId };
   });
@@ -643,6 +649,79 @@ describe("paying a bill with the reward", () => {
     await payBillWithReward(customerId, 400_000, 100_000);
     const result = await sweep(campaign.id);
     expect(result.grantedRial).toBe(30_000);
+  });
+});
+
+describe("campaign dry run against the ledger", () => {
+  /**
+   * The preview and the sweep decide the same two facts about a sale: what money
+   * it actually took, and when its reward becomes spendable. They read it in
+   * different places — `loadSimulationSales` builds the sale in TypeScript, the
+   * sweep's candidate query in SQL — so this pins one bill, paid partly with the
+   * campaign's own cashback tender, through both and requires that they agree.
+   */
+  it("reads the sale the sweep reads — same net paid, same availability instant", async () => {
+    await db.query(
+      "UPDATE locations SET timezone = 'Asia/Tehran', business_day_start_minutes = 0 WHERE id = $1",
+      [biz.locationId],
+    );
+    const campaign = await activeCampaign({ holdDays: 3 });
+    const customerId = await customer();
+    const settledAt = await databaseNow();
+
+    // 1 000 000 of money earns 100 000, held for three business days.
+    const firstOrderId = await settledOrder(customerId, 1_000_000, settledAt);
+    await sweep(campaign.id, new Date(settledAt.getTime() + 1_000));
+    const { rows: first } = await db.query<{ available_at: Date }>(
+      "SELECT available_at FROM growth_reward_entitlements WHERE campaign_id = $1 AND order_id = $2",
+      [campaign.id, firstOrderId],
+    );
+
+    // The hold ends, so the reward is spendable and the till can put it on a bill.
+    const releasedAt = new Date(first[0].available_at.getTime() + 1_000);
+    expect((await sweep(campaign.id, releasedAt)).released).toBe(1);
+
+    // A 400 000 bill: 100 000 of it paid with the campaign's cashback tender,
+    // 300 000 in cash — settled a minute into the business day the hold ended on.
+    const billAt = new Date(releasedAt.getTime() + 60_000);
+    const { orderId: billOrderId } = await payBillWithReward(customerId, 400_000, 100_000, billAt);
+
+    const billSweep = await sweep(campaign.id, new Date(billAt.getTime() + 1_000));
+    expect(billSweep).toMatchObject({ granted: 1, grantedRial: 30_000 });
+
+    const { rows: positions } = await db.query<{ order_id: string; earned: string; available_at: Date; status: string }>(
+      `SELECT order_id, earned_rial::text AS earned, available_at, status
+         FROM growth_reward_entitlements WHERE campaign_id = $1`,
+      [campaign.id],
+    );
+    const bill = positions.find((row) => row.order_id === billOrderId)!;
+    // 400 000 passed over the counter, but only 300 000 of it was money: the
+    // 100 000 of reward spent on the bill is not, so the sweep paid 30 000.
+    // Counting the tender would have promised 40 000.
+    expect(bill).toMatchObject({ earned: "30000", status: "pending" });
+
+    const previewAt = (asOf: Date) => builder.simulateSavedCampaign(biz.id, campaign.id, { asOf });
+
+    // One millisecond before the instant the sweep wrote, the preview still
+    // holds the bill's reward back…
+    const before = await previewAt(new Date(bill.available_at.getTime() - 1));
+    expect(before.result).toMatchObject({ exposureRial: 130_000, availableRial: 100_000, pendingRial: 30_000 });
+    expect(before.result.outcomes.find((row) => row.orderId === billOrderId)).toMatchObject({
+      rewardRial: 30_000,
+      reason: null,
+    });
+
+    // …and at that exact instant the preview releases it, as the sweep does.
+    const at = await previewAt(bill.available_at);
+    expect(at.result).toMatchObject({ exposureRial: 130_000, availableRial: 130_000, pendingRial: 0 });
+    expect(at.result.outcomes.find((row) => row.orderId === billOrderId)).toMatchObject({ rewardRial: 30_000 });
+    expect((await sweep(campaign.id, bill.available_at)).released).toBe(1);
+
+    const { rows: released } = await db.query<{ status: string }>(
+      "SELECT status FROM growth_reward_entitlements WHERE campaign_id = $1 AND order_id = $2",
+      [campaign.id, billOrderId],
+    );
+    expect(released[0].status).toBe("available");
   });
 });
 
