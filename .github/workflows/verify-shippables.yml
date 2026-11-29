@@ -512,6 +512,13 @@ jobs:
           # exception (issue #1567, comment 7216762779) — no further increases.
           # After merging main (35 commits) the branch measured 337,261,876 B =
           # 321.638 MiB at f3f40084a; 6.3 therefore adds no route or page.
+          # 2026-11-29 - GH #1590 / ESH-233 also lands here: its eight
+          # playbook API routes were consolidated into ONE command endpoint
+          # (`/api/playbooks`, `op` dispatch), removing ~0.9 MiB of
+          # per-route client-reference manifests/bundles before the galleries
+          # were added; the featured home sections are held back pending a
+          # valid baseline recording. Same reviewed reason, same 324 MiB line.
+
           # 2026-11-29 — #901's cashback reward engine added five tenant API
           # routes (campaign lifecycle/run, campaign-rewards, its wallet and
           # redeem), two migrations and the Growth reward panel. main e3f42f235
@@ -525,6 +532,7 @@ jobs:
           # 2026-11-29 in this PR's session; it is not an exception to the
           # reviewed reason above but the same one — real API surface, not a
           # relaxed gate — and a leak still shows up as tens of MiB.
+
           if ($bytes -gt 324MB) { throw "Staged runtime $mib MiB exceeds 324 MiB budget" }
 
       # Runs after the budget step even when it fails: the notices and the

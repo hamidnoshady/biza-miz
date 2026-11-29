@@ -667,6 +667,10 @@ jobs:
           # page surface; installer 175.2 vs 174.5 MiB, still under the unchanged 176 MiB release
           # baseline). APPROVED by the owner 2026-11-27 as a one-time exception (issue #1567,
           # comment 7216762779); installer baseline stays 176 MiB; no further increases.
+          # 2026-11-29 — GH #1590 / ESH-233: the staged gate is already at main's
+          # 324 MiB line for #901, and this branch's measured surface fits it; the
+          # payload gate therefore stays at main's 732 MB. The 176 MiB installer
+          # baseline is unchanged.
           if ($unpacked -gt 732MB) { throw "Installed payload $installedMiB MiB exceeds 732 MiB budget" }
 
       # Runs after the budgets even when they fail. The packaged payload and the

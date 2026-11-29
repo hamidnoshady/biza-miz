@@ -557,6 +557,18 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     test: "integration/crm.integration.test.ts",
   },
   {
+    // Issue #1590 / ESH-233 ready-to-run playbooks. Not a second automation
+    // engine: CRM playbooks create canonical CRM tasks/queues/saved views;
+    // Growth playbooks reuse canonical Growth services. No MCP verbs; every
+    // launch re-checks member permission + consent + preflight + idempotency.
+    id: "crm.playbooks",
+    module: "CRM",
+    entity: "Adaptive ready-to-run playbooks (discovery, preflight, launch, instances, preferences)",
+    routes: ["playbooks"],
+    ops: {},
+    note: "no MCP verb: playbook discovery/launch is a human, permission-checked, idempotent flow; canonical executor effects are separate already-classified CRM/Growth writes. No new engine, no money, no consent bypass.",
+  },
+  {
     id: "crm.cases-activities",
     module: "CRM",
     entity: "Cases & activities",
