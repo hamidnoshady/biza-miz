@@ -125,13 +125,14 @@ export function evaluateEligibility(t: PlaybookTemplate, ctx: AdaptiveContext): 
     }
   }
 
-  // Visibility = authorization OK + industry OK + published; data readiness does NOT hide.
+  // Visibility = authorization OK + industry OK + published. A missing
+  // *capability* is runtime readiness (channel/executor), not authorization:
+  // it shows the template with a truthful prerequisite, it does not hide it.
   const authorizationBlocked = reasons.some(
     (r) =>
       r.code === "app_disabled" ||
       r.code === "module_disabled" ||
       r.code === "missing_permission" ||
-      r.code === "capability_missing" ||
       r.code === "not_published" ||
       r.code === "archived",
   );
@@ -141,7 +142,11 @@ export function evaluateEligibility(t: PlaybookTemplate, ctx: AdaptiveContext): 
   // Launchable = visible + no authorization block + no missing data + runtime ready.
   const dataBlocked = missingRequiredData.length > 0;
   const runtimeBlocked = reasons.some(
-    (r) => r.code === "messaging_not_configured" || r.code === "campaign_executor_unavailable" || r.code === "offline_unsupported",
+    (r) =>
+      r.code === "capability_missing" ||
+      r.code === "messaging_not_configured" ||
+      r.code === "campaign_executor_unavailable" ||
+      r.code === "offline_unsupported",
   );
   const launchable = visible && !missingLaunch && !dataBlocked && !runtimeBlocked && !authorizationBlocked;
 

@@ -157,11 +157,11 @@ checklists.
 | G8 | ≥1 CRM + ≥1 Growth end-to-end, trustworthy | CRM executor + Growth message-campaign adapter | integration test | in-progress |
 | G9 | Missing capabilities disable safely | `eligibility` | `eligibility.test.ts` | in-progress |
 | G10 | No duplicate engine | reuses canonical services | `crm-app-boundaries`, arch test | verified |
-| G11 | Studio author/validate/publish/target/version/rollback | platform studio | — | not-started |
+| G11 | Studio author/validate/publish/target/version/rollback | `studio.ts` contracts (publish gate, diff, simulate, rollback) | `studio.test.ts` | in-progress (UI/persistence pending) |
 | G12 | Active instances immutable across publish | `template_version` snapshot | — | in-progress |
 | G13 | Inline AI same forms, no escalation | — | — | not-started |
 | G14 | Tenant/branch isolation; approval; consent | RLS + permission re-check | tenant-isolation test | in-progress |
-| G15 | Financial reconcile | via #901/accounting only | — | not-started |
+| G15 | Financial reconcile | `measurement.ts` (settled-only, net of reversals, four revenue classes) | `measurement.test.ts` | in-progress (ledger row via #901) |
 | G16 | Cloud/mobile/desktop/hybrid/offline | no offline campaign claim | — | not-started |
 | G17 | RTL/Jalali/a11y/responsive visual | design system + `test:design`/`test:visual` | — | in-progress |
 | G18 | Full CI/E2E green | — | — | not-started |
@@ -185,3 +185,34 @@ Superadmin publish/version governance. See `docs` on #1590 for verbatim original
 - **Wave 4** seed 15–20 + industry-aware recommendations + source-backed metrics mapping.
 - **Wave 5** Superadmin Studio read/simulate + governance skeleton. (Full no-code builder: follow-up.)
 - **Wave 6/7** inline AI + E2E + offline + security matrix + CI + docs. (Tracked; not claimed.)
+
+### Studio + measurement contracts (landed, pure, tested)
+
+- `src/lib/playbooks/studio.ts` — publish gate (`validateForPublish`: nothing
+  invalid is offered as executable), semantic version bump, structural version
+  diff, immutable published version, synthetic targeting matrix
+  (solo/small/large × industry × restricted role × no-messaging × no-customers
+  × disabled app) via `simulateTemplate` — writes nothing, sends nothing;
+  rollback-to-earlier-published only.
+- `src/lib/playbooks/measurement.ts` — `measureKpi` / `rateResult` /
+  `settledRevenueResult` / `summarizeByRevenueClass`. Settled-only, net of
+  reversals, inside the window; `0/0` is `null` (نامشخص); uplift/ROI is `null`
+  unless a baseline **and** control exist; pipeline value is never revenue.
+- Tests: `studio.test.ts`, `measurement.test.ts`.
+
+### Known blockers to the UI/Studio screens (not code gaps)
+
+1. **Desktop staged-runtime gate**: 322 MiB ceiling is already filled by `main`;
+   this branch's one consolidated API route forced a minimal 322→323 MiB bump
+   (flagged for owner sign-off, since #1567 said "no further increases"). New
+   pages/routes for the galleries + Studio will need an explicit budget
+   decision.
+2. **Visual baselines**: adding the featured sections to `/crm/overview` and
+   `/growth/overview` will change their screenshots. AGENTS.md forbids
+   re-recording a baseline without Hamid's approval in the conversation.
+   Approval needed before those screens land.
+3. **Linear ESH-233**: no CLI/token in this environment; GitHub #1590 is the
+   only live tracker updated.
+4. **#901 reward execution/ledger**, **#900 referrals**, `clothing` (#1567),
+   renewal-date source, reliable cart events — surfaced as truthful
+   `requires_setup`, not faked.
