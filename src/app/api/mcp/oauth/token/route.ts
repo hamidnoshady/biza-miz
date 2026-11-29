@@ -1,5 +1,8 @@
+import { mcpFeatureEnabled } from "@/lib/mcp/auth";
+import { hashMcpToken } from "@/lib/mcp/oauth";
+import { isSharedMcpCredential, isSharedMcpHost, matchesSharedResource, readSharedMcpGrant } from "@/lib/mcp/shared-oauth";
 import { NextRequest, NextResponse } from "next/server";
-import { withTenant } from "@/lib/db";
+import { withTenantTransaction } from "@/lib/db";
 import { formatMcpScopeString } from "@/lib/mcp/scopes";
 import { exchangeAuthorizationCode, refreshMcpToken } from "@/lib/mcp/oauth-service";
 import { mcpTenantErrorDescription, resolveMcpTenant } from "@/lib/mcp/origin";
@@ -60,35 +63,53 @@ export async function OPTIONS() {
 }
 
 export async function POST(request: NextRequest) {
-  const tenant = await resolveMcpTenant(request.headers);
-  if (!tenant.ok) return oauthError("invalid_request", mcpTenantErrorDescription(tenant.reason));
+  let params: Record<string, string>;
+  try {
+    params = await readParams(request);
+  } catch {
+    return oauthError("invalid_request", "invalid token request");
+  }
+  const grantType = params.grant_type;
+  if (grantType !== "authorization_code" && grantType !== "refresh_token") {
+    return oauthError("unsupported_grant_type", "only authorization_code and refresh_token are supported");
+  }
+  const kind = grantType === "authorization_code" ? "code" : "refresh";
+  const credential = (kind === "code" ? params.code : params.refresh_token) ?? "";
+  const shared = isSharedMcpHost(request.headers);
+  if (shared !== isSharedMcpCredential(credential, kind)) {
+    return oauthError("invalid_grant", "grant does not belong to this resource");
+  }
+  const sharedGrant = shared ? await readSharedMcpGrant(kind, credential) : null;
+  if (shared && (!sharedGrant || !matchesSharedResource(params.resource) ||
+      hashMcpToken(params.client_id ?? "") !== sharedGrant.clientHash)) {
+    return oauthError("invalid_grant", "invalid grant for this client or resource");
+  }
 
-  const businessId = tenant.business.businessId;
-  const params = await readParams(request);
-  const grantType = params.grant_type ?? "";
+  let businessId: string;
+  if (sharedGrant) {
+    businessId = sharedGrant.businessId;
+  } else {
+    const tenant = await resolveMcpTenant(request.headers);
+    if (!tenant.ok) return oauthError("invalid_request", mcpTenantErrorDescription(tenant.reason));
+    businessId = tenant.business.businessId;
+  }
 
-  const result = await withTenant(businessId, async () => {
+  const result = await withTenantTransaction(businessId, async () => {
+    if (sharedGrant && !(await mcpFeatureEnabled(businessId))) return null;
     if (grantType === "authorization_code") {
       return exchangeAuthorizationCode({
         businessId,
-        code: params.code ?? "",
+        code: credential,
         codeVerifier: params.code_verifier ?? "",
         redirectUri: params.redirect_uri ?? "",
-        clientId: params.client_id ?? "",
+        clientId: sharedGrant?.tenantClientId ?? params.client_id ?? "",
+        sharedGrant: sharedGrant ?? undefined,
       });
     }
-    if (grantType === "refresh_token") {
-      return refreshMcpToken({ businessId, refreshToken: params.refresh_token ?? "" });
-    }
-    return null;
+    return refreshMcpToken({ businessId, refreshToken: credential, sharedGrant: sharedGrant ?? undefined });
   });
 
-  if (!result) {
-    return oauthError(
-      "unsupported_grant_type",
-      "only authorization_code and refresh_token are supported",
-    );
-  }
+  if (!result) return oauthError("invalid_grant", "grant is unavailable");
   if (!result.ok) return oauthError(result.error, result.description);
 
   return cors(

@@ -1,3 +1,4 @@
+import { isSharedMcpHost, registerSharedMcpClient } from "@/lib/mcp/shared-oauth";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/lib/db";
 import { registerMcpClient } from "@/lib/mcp/oauth-service";
@@ -34,8 +35,9 @@ export async function OPTIONS() {
 }
 
 export async function POST(request: NextRequest) {
-  const tenant = await resolveMcpTenant(request.headers);
-  if (!tenant.ok) {
+  const shared = isSharedMcpHost(request.headers);
+  const tenant = shared ? null : await resolveMcpTenant(request.headers);
+  if (tenant && !tenant.ok) {
     return cors(
       NextResponse.json(
         { error: "invalid_client_metadata", error_description: mcpTenantErrorDescription(tenant.reason) },
@@ -46,11 +48,21 @@ export async function POST(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const parsed = await request.json() as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid JSON body");
+    body = parsed as Record<string, unknown>;
   } catch {
     return cors(
       NextResponse.json({ error: "invalid_client_metadata", error_description: "invalid JSON body" }, { status: 400 }),
     );
+  }
+
+  if (!tenant) {
+    const client = await registerSharedMcpClient(body.redirect_uris);
+    if (!client || (body.token_endpoint_auth_method != null && body.token_endpoint_auth_method !== "none")) {
+      return cors(NextResponse.json({ error: "invalid_client_metadata" }, { status: 400 }));
+    }
+    return registrationResponse(client);
   }
 
   const businessId = tenant.business.businessId;
@@ -78,13 +90,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  return registrationResponse(result.client);
+}
+
+function registrationResponse(client: { clientId: string; createdAt: string; clientName: string; redirectUris: string[] }) {
   return cors(
     NextResponse.json(
       {
-        client_id: result.client.clientId,
-        client_id_issued_at: Math.floor(new Date(result.client.createdAt).getTime() / 1000),
-        client_name: result.client.clientName,
-        redirect_uris: result.client.redirectUris,
+        client_id: client.clientId,
+        client_id_issued_at: Math.floor(new Date(client.createdAt).getTime() / 1000),
+        client_name: client.clientName,
+        redirect_uris: client.redirectUris,
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         // Public client: PKCE is the authentication, so there is no secret to

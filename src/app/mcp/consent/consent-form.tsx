@@ -66,6 +66,10 @@ export function ConsentForm(props: {
   codeChallenge: string;
   state: string | null;
   requestedScopes: string[];
+  sharedTicket?: string;
+  businessName?: string;
+  sharedBusinessId?: string;
+  switchAccountHref?: string;
 }) {
   const [info, setInfo] = useState<ConsentInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,6 +85,7 @@ export function ConsentForm(props: {
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ client_id: props.clientId });
+    if (props.sharedTicket) params.set("shared", props.sharedTicket);
     if (props.requestedScopes.length > 0) params.set("scope", props.requestedScopes.join(" "));
     const { ok, data } = await api<ConsentInfo & { error?: string }>(
       `/api/connections/mcp/consent?${params.toString()}`,
@@ -101,7 +106,7 @@ export function ConsentForm(props: {
       );
     }
     setLoading(false);
-  }, [props.clientId, props.requestedScopes]);
+  }, [props.clientId, props.requestedScopes, props.sharedTicket]);
 
   useEffect(() => {
     if (props.isOwner && props.featureEnabled && props.clientId) void load();
@@ -133,6 +138,8 @@ export function ConsentForm(props: {
         method: "POST",
         body: JSON.stringify({
           clientId: props.clientId,
+          shared: props.sharedTicket,
+          sharedBusinessId: props.sharedBusinessId,
           redirectUri: props.redirectUri,
           codeChallenge: props.codeChallenge,
           state: props.state,
@@ -154,6 +161,7 @@ export function ConsentForm(props: {
       invalid_grants: "مجوزهای انتخاب‌شده معتبر نیست — دسترسی خواندن یا حداقل یک شعبه را روشن کنید.",
       invalid_client: "این درخواست معتبر نیست.",
       invalid_request: "این درخواست معتبر نیست.",
+      wrong_business: "کسب‌وکار فعال تغییر کرده است. اتصال را دوباره شروع کنید.",
       no_location: "شعبه‌ای ثبت نشده است.",
       feature_disabled: "این امکان برای کسب‌وکار شما فعال نیست.",
     };
@@ -164,6 +172,9 @@ export function ConsentForm(props: {
     return (
       <ConsentShell title="اتصال برنامهٔ هوش مصنوعی">
         <ErrorBox>فقط مالک کسب‌وکار می‌تواند به یک برنامهٔ بیرونی اجازهٔ دسترسی بدهد. با حساب مالک وارد شوید و دوباره تلاش کنید.</ErrorBox>
+        {props.switchAccountHref && (
+          <a className="mt-2 inline-block text-sm underline" href={props.switchAccountHref}>ورود با حساب مالک</a>
+        )}
       </ConsentShell>
     );
   }
@@ -229,6 +240,13 @@ export function ConsentForm(props: {
         دسترسی به داده‌های این کسب‌وکار را دارد. انتخاب کنید چه چیزی به آن بدهید؛ جزئیات را می‌توانید
         که اواخر کافی است یک کلیک بیشتر بازتر کنید.
       </p>
+
+      {props.businessName && (
+        <p className="mt-3 text-sm text-muted-foreground">کسب‌وکار انتخاب‌شده: {props.businessName}</p>
+      )}
+      {props.switchAccountHref && (
+        <a className="mt-2 inline-block text-sm underline" href={props.switchAccountHref}>انتخاب حساب یا کسب‌وکار دیگر</a>
+      )}
 
       {draft ? (
         <div className="mt-5 rounded-xl border border-border/80 p-3">
