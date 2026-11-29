@@ -512,20 +512,27 @@ jobs:
           # exception (issue #1567, comment 7216762779) — no further increases.
           # After merging main (35 commits) the branch measured 337,261,876 B =
           # 321.638 MiB at f3f40084a; 6.3 therefore adds no route or page.
-          # 2026-11-29 — GH #1590 / ESH-233 (adaptive CRM/Growth playbooks).
-          # The branch first shipped eight API route files and measured 323.2
-          # MiB in CI; consolidating them into ONE command endpoint
-          # (`/api/playbooks`, `op` dispatch) removed ~0.9 MiB of per-route
-          # client-reference manifests and bundles (staged 322.4 MiB), and the
-          # next slice adds the two real gallery pages (clients for the same
-          # library): locally measured 323.4 MiB with the home sections also
-          # mounted; the featured home sections are currently held back for a
-          # CI-equivalent baseline recording, so this is an upper bound. The
-          # Studio page is platform-realm and excluded from the desktop
-          # runtime. Gate moves 322 -> 324 MiB on owner approval
-          # (Hamid, 2026-11-29, "do remaining" — approve a measured bump) with
-          # ~0.6 MiB of headroom: real pages/surface, not a leak — a cache,
-          # source maps or node_modules still trips it by tens of MiB.
+          # 2026-11-29 - GH #1590 / ESH-233 also lands here: its eight
+          # playbook API routes were consolidated into ONE command endpoint
+          # (`/api/playbooks`, `op` dispatch), removing ~0.9 MiB of
+          # per-route client-reference manifests/bundles before the galleries
+          # were added; the featured home sections are held back pending a
+          # valid baseline recording. Same reviewed reason, same 324 MiB line.
+
+          # 2026-11-29 — #901's cashback reward engine added five tenant API
+          # routes (campaign lifecycle/run, campaign-rewards, its wallet and
+          # redeem), two migrations and the Growth reward panel. main e3f42f235
+          # already measured 322 MiB against this 322 MiB line (run 46235471925)
+          # — the ceiling, zero headroom — and the merged #901 head measured
+          # 322.9 MiB (run 46238231105), i.e. +0.9 MiB, all of it the new
+          # surface: node_modules stays byte-identical at 50.56 MiB and the
+          # largest staged files are unchanged packages, so no leak, cache or
+          # source-map is hiding in the delta. Budget moves 322 -> 324 MiB
+          # (~1.1 MiB headroom over the measured branch). APPROVED by the owner
+          # 2026-11-29 in this PR's session; it is not an exception to the
+          # reviewed reason above but the same one — real API surface, not a
+          # relaxed gate — and a leak still shows up as tens of MiB.
+
           if ($bytes -gt 324MB) { throw "Staged runtime $mib MiB exceeds 324 MiB budget" }
 
       # Runs after the budget step even when it fails: the notices and the

@@ -739,6 +739,10 @@ const SETTLEMENT_DEBIT_CODES: Record<string, string | undefined> = {
   // and the checkout writes the `cheques` row that says which cheque it is.
   cheque: WELL_KNOWN_CODES.chequesOnHand,
   snappfood: WELL_KNOWN_CODES.platformReceivable,
+  // A campaign cashback reward spent at the till (issue #901): the customer
+  // pays part of the bill with value the business already owes them, so the
+  // debit is the reward liability — never cash, and never store credit (2410).
+  cashback: WELL_KNOWN_CODES.cashbackPayable,
 };
 
 /**
@@ -911,6 +915,10 @@ export async function postExactOrderPaymentEntry(
   // shouldn't have every ordinary, tip-free sale start failing.
   if (tip > 0n) codes.push(WELL_KNOWN_CODES.tipsPayable);
   if (tenders.some((tender) => tender.settlement === "snappfood")) codes.push(WELL_KNOWN_CODES.platformReceivable);
+  // Only resolved when a till slice is paid with a campaign reward — an
+  // ordinary sale never asks for the 2445 liability, so a business that has
+  // customised its chart without it keeps settling cash and card sales.
+  if (tenders.some((tender) => tender.settlement === "cashback")) codes.push(WELL_KNOWN_CODES.cashbackPayable);
   if (commission > 0n) codes.push(WELL_KNOWN_CODES.platformCommissionExpense);
   // Only resolved when a settle-with-difference checkout actually created a
   // customer credit — the ordinary, exact sale never asks for the account.

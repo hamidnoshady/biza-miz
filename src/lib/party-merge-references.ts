@@ -417,6 +417,29 @@ export const PARTY_REFERENCES: readonly PartyReference[] = [
     preview: true,
     previewLabel: "تراکنش امتیاز",
   },
+  // Issue #901's cashback reward ledger: the campaign reward a customer can
+  // spend at the till and the payouts already made against it. Both belong to
+  // the person exactly like the loyalty ledger above.
+  {
+    table: "growth_reward_entitlements",
+    column: "customer_id",
+    scope: "business",
+    disposition: "move",
+    reason:
+      "The campaign reward is the customer's own money at the till. Split across two records it is spendable twice and reportable as neither.",
+    preview: true,
+    previewLabel: "پاداش کمپین",
+  },
+  {
+    table: "growth_reward_redemptions",
+    column: "customer_id",
+    scope: "business",
+    disposition: "move",
+    reason:
+      "A payout records money the customer took out of that reward balance; it must follow them, or their wallet history ends at the merge.",
+    preview: true,
+    previewLabel: "پرداخت پاداش",
+  },
   {
     table: "message_recipients",
     column: "customer_id",

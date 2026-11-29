@@ -119,6 +119,10 @@ const SOURCE_SCAN_ALLOWLIST: ReadonlyMap<string, string> = new Map([
     "src/lib/playbooks/catalog.ts",
     "per-template industry targeting subsets; validated against INDUSTRIES in playbooks/catalog.test.ts",
   ],
+  [
+    "src/lib/playbooks/studio.ts",
+    "synthetic Studio simulation scenarios name industries to exercise the targeting matrix; validated against INDUSTRIES at runtime",
+  ],
 ]);
 
 /**
