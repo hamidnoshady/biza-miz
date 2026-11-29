@@ -508,7 +508,10 @@ interface SaleRow extends Record<string, unknown> {
  * them. Website-imported orders are left out (the supported trigger is a POS
  * sale). **Net paid** is what was actually received: every payment row (a refund
  * is a negative one) except the on-account («نسیه») tender, which is a promise
- * to pay and not money. Read-only.
+ * to pay and not money, and the campaign's own cashback tender, which is reward
+ * value being spent rather than money arriving. That is the sweep's filter, so
+ * the dry run cannot promise a reward on a slice the ledger refuses to count.
+ * Read-only.
  */
 export async function loadSimulationSales(
   businessId: string,
@@ -520,7 +523,7 @@ export async function loadSimulationSales(
             COALESCE(o.closed_at, o.opened_at) AS at,
             app_business_day_start(COALESCE(o.closed_at, o.opened_at), l.timezone, l.business_day_start_minutes)::text AS business_day_start,
             o.total::text AS total, o.tax::text AS tax,
-            COALESCE(SUM(p.amount) FILTER (WHERE p.method <> 'credit'), 0)::text AS net_paid
+            COALESCE(SUM(p.amount) FILTER (WHERE p.method NOT IN ('credit', 'cashback')), 0)::text AS net_paid
        FROM orders o
        JOIN locations l ON l.id = o.location_id
        LEFT JOIN payments p ON p.order_id = o.id
