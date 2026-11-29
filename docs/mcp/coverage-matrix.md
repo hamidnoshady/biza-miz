@@ -11,11 +11,11 @@
 > API exposes has an MCP path; **partial** means some do; **MCP gap** means
 > none do; **backend gap** means neither side supports it.
 
-Route files scanned: **1327**. Rows: tenant **123**, platform **26**.
+Route files scanned: **1334**. Rows: tenant **124**, platform **26**.
 
 ## Summary of remaining gaps
 
-### Tenant (18)
+### Tenant (19)
 - **accounting.recurring-vouchers** (Accounting · Recurring journal voucher templates) — MCP gap
 - **accounting.currencies** (Accounting · Currencies and exchange rates) — MCP gap
 - **accounting.multicurrency** (Accounting · Multi-currency entries, settlements and revaluations) — MCP gap
@@ -25,6 +25,7 @@ Route files scanned: **1327**. Rows: tenant **123**, platform **26**.
 - **accounting.tax_invoices** (Accounting · Taxpayer invoices (سامانه مودیان)) — MCP gap
 - **automotive.vehicles** (Automotive · Vehicles, leads, reservations and transfers) — MCP gap
 - **accounting.ar** (Accounting · Receivables (receipts, aging, customers)) — partial
+- **crm.playbooks** (CRM · Adaptive ready-to-run playbooks (discovery, preflight, launch, instances, preferences)) — MCP gap
 - **crm.client_briefs** (CRM · Client briefs (record what the client asked for, send it, record their confirmation)) — MCP gap
 - **crm.client_proposals** (CRM · Proposals and quotes (price a brief, send the offer, record the client's decision)) — MCP gap
 - **crm.client_campaigns** (CRM · Client campaigns (the window, the channels, the media spend and the figures that came back)) — MCP gap
@@ -44,7 +45,7 @@ Route files scanned: **1327**. Rows: tenant **123**, platform **26**.
 
 Full CRUD + lifecycle verbs where the domain supports them. The permission column is read from the route files themselves.
 
-Counts — covered: 62 · partial: 3 · MCP gap: 15 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 28
+Counts — covered: 62 · partial: 3 · MCP gap: 16 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 28
 
 | module | entity | list/search/detail | create | update | delete/lifecycle | bulk/import/export | permission | approval | MCP tool | test | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -96,6 +97,7 @@ Counts — covered: 62 · partial: 3 · MCP gap: 15 · backend gap: 0 · n/a (in
 | Inventory | stock/* routes<br>_legacy alias of the inventory/* surface_ | (route only) | (route only) | — | (route only) | — | inventory.adjust, inventory.view, media.manage, media.view, purchases.manage | — | — | — | duplicate surface |
 | CRM | Customers (profile, notes, tags, relationships, organisation structure, merge, duplicates, consent)<br>_The organisation structure has no MCP verb, and unlike the deliberately excluded acts elsewhere in this map that is a real gap rather than a decision: an assistant asked «which brands does this group have?» or «has anybody priced مهر کیمیا yet?» can currently only answer from the flat relationship list, which does not distinguish a brand from a contact. A read verb over the resolved tree would be safe — it exposes nothing `/relationships` does not already return. What must never become a verb is a *write*: re-parenting a client rewrites an identity graph, and the two rules that keep it honest (a cycle is reported rather than resolved, and the newest of two claimed parents wins while the superseded claim is surfaced) are the kind of judgement §F reserves for a human at the screen_ | find_customers, get_at_risk_customers, get_customer_profile, get_customer_timeline, list_crm_activities, list_customer_notes | crm.customer.note, customer.note.add, party.customer.create, party.supplier.create | crm.customer.tag, crm.note.pin | crm.note.delete | — | crm.consent_manage, crm.manage, crm.merge, crm.view, ledger.view, parties.manage, parties.view | connection mode | find_customers, get_at_risk_customers, get_customer_profile, get_customer_timeline, list_crm_activities, list_customer_notes, crm.customer.note, customer.note.add, party.customer.create, party.supplier.create, crm.customer.tag, crm.note.pin, crm.note.delete | integration/parties.integration.test.ts | covered |
 | CRM | Deals & leads (handoff, convert)<br>_the services are upserts (optional id), matching the routes' create-vs-update split; convert is transactional and duplicate-guarded, exactly the screen button_ | list_crm_deals, list_crm_leads | crm.deal.save, crm.lead.save | crm.deal.move_stage | crm.deal.delete | — | crm.manage, crm.view | connection mode; step-up (always approve) | list_crm_deals, list_crm_leads, crm.deal.save, crm.lead.save, crm.deal.move_stage, crm.deal.delete | integration/crm.integration.test.ts | covered |
+| CRM | Adaptive ready-to-run playbooks (discovery, preflight, launch, instances, preferences)<br>_no MCP verb: playbook discovery/launch is a human, permission-checked, idempotent flow; canonical executor effects are separate already-classified CRM/Growth writes. No new engine, no money, no consent bypass._ | (route only) | (route only) | (route only) | (route only) | — | campaigns.manage, crm.manage, crm.view, growth.view, parties.manage | — | — | — | MCP gap |
 | CRM | Cases & activities<br>_writes gate on partiesManage like their routes (the CRM screens share the parties lane); setCaseStatus drives the SLA clock identical to the screen button_ | list_crm_activities, list_crm_cases | crm.activity.create, crm.case.save | crm.activity.update, crm.case.set_status | crm.case.delete | — | crm.delete, parties.manage, parties.view | connection mode; step-up (always approve) | list_crm_activities, list_crm_cases, crm.activity.create, crm.case.save, crm.activity.update, crm.case.set_status, crm.case.delete | integration/crm.integration.test.ts | covered |
 | CRM | Pipelines & stages<br>_stage set edits (savePipelineStages) stay route-only: structural rework belongs to the settings screen, not a chat turn_ | list_crm_pipelines | crm.pipeline.create | crm.pipeline.update | — | — | crm.configure | connection mode | list_crm_pipelines, crm.pipeline.create, crm.pipeline.update | integration/crm.integration.test.ts | covered |
 | CRM | Client briefs (record what the client asked for, send it, record their confirmation)<br>_issue #1128 §A: the requirement as the client stated it, written before anybody prices or builds it. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion — and one of them has to stay a gap. `confirm` records the *client's* decision with a name attached, so a verb that could confirm would let an assistant attest that a human at the client agreed to something, which is the one act §F's rule that an assistant drafts and a human approves exists to prevent; the same applies to `supersede`, which retires a confirmed brief. Drafting and reading a brief are different in kind and are what a future tool should expose, subject to three things it must keep: a confirmed brief is frozen (a proposal priced it and a project may be delivering against it, so a correction is a new brief that supersedes it, not an edit), an approver has to be a contact of *that brief's own client* or the write is refused — which is §A's stakeholder rule stated as a constraint rather than a convention — and nothing here prices or posts anything, because budgetRial is what the client says they intend to spend and never a receivable_ | (route only) | (route only) | (route only) | (route only) | — | crm.delete, crm.manage, crm.view | — | — | integration/agency-client-briefs.integration.test.ts | MCP gap |
