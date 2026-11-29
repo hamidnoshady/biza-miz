@@ -1,7 +1,8 @@
+import { createSharedMcpConsent, isSharedMcpHost, matchesSharedResource, readSharedMcpClient } from "@/lib/mcp/shared-oauth";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/lib/db";
 import { buildRedirect } from "@/lib/mcp/oauth";
-import { validateAuthorizationRequest } from "@/lib/mcp/oauth-service";
+import { validateAuthorizationRequest, validateMcpClientAuthorization } from "@/lib/mcp/oauth-service";
 import { mcpTenantErrorDescription, resolveMcpTenant } from "@/lib/mcp/origin";
 
 /**
@@ -22,17 +23,12 @@ import { mcpTenantErrorDescription, resolveMcpTenant } from "@/lib/mcp/origin";
  * bounce a victim wherever they liked.
  */
 export async function GET(request: NextRequest) {
-  const tenant = await resolveMcpTenant(request.headers);
-  if (!tenant.ok) {
-    return NextResponse.json(
-      { error: "invalid_request", error_description: mcpTenantErrorDescription(tenant.reason) },
-      { status: 400 },
-    );
-  }
-
-  const businessId = tenant.business.businessId;
   const params = request.nextUrl.searchParams;
-  const result = await withTenant(businessId, () => validateAuthorizationRequest(businessId, params));
+  const shared = isSharedMcpHost(request.headers);
+  const result = shared
+    ? validateMcpClientAuthorization(await readSharedMcpClient(params.get("client_id") ?? ""), params)
+    : await validateTenantAuthorization(request);
+  if (result instanceof NextResponse) return result;
 
   if (!result.ok && result.kind === "display") {
     // Deliberately not a redirect: an unregistered client or an unregistered
@@ -51,6 +47,21 @@ export async function GET(request: NextRequest) {
         state: result.state,
       }),
     );
+  }
+
+  if (shared) {
+    if (!matchesSharedResource(params.get("resource")) || (result.request.state?.length ?? 0) > 512) {
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+    const ticket = await createSharedMcpConsent(result.request);
+    return new NextResponse(null, {
+      status: 307,
+      headers: {
+        location: `/mcp/consent?shared=${ticket}`,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
   }
 
   // Carried through the URL rather than stashed server-side: the consent POST
@@ -82,4 +93,16 @@ export async function GET(request: NextRequest) {
     status: 307,
     headers: { location: `/mcp/consent?${params_out.toString()}` },
   });
+}
+
+async function validateTenantAuthorization(request: NextRequest) {
+  const tenant = await resolveMcpTenant(request.headers);
+  if (!tenant.ok) {
+    return NextResponse.json(
+      { error: "invalid_request", error_description: mcpTenantErrorDescription(tenant.reason) },
+      { status: 400 },
+    );
+  }
+  const businessId = tenant.business.businessId;
+  return withTenant(businessId, () => validateAuthorizationRequest(businessId, request.nextUrl.searchParams));
 }

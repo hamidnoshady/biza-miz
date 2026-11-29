@@ -1,0 +1,41 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bizamiz-tenant",
+  "version": "1.1.0",
+  "description": "Manage a connected Bizamiz business with guided tenant workflows for Website, WooCommerce, Accounting, CRM, Growth, POS, inventory and Workspace.",
+  "author": {
+    "name": "Bizamiz"
+  },
+  "keywords": [
+    "bizamiz",
+    "accounting",
+    "crm",
+    "woocommerce",
+    "website"
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/bizamiz-start/SKILL.md",
+      "interface": {
+        "displayName": "Bizamiz",
+        "shortDescription": "Manage your Bizamiz business",
+        "longDescription": "Connect your Bizamiz business to review sales, inventory, accounting, CRM and marketing, manage Website content and diagnose WooCommerce sync. Available actions depend on your tenant’s apps, role, MCP grants, and approvals.",
+        "developerName": "Bizamiz",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "خلاصه فروش امروز را برای کسب‌وکار متصل نشان بده.",
+          "صف همگام‌سازی ووکامرس را بررسی کن.",
+          "پیش‌نویس تغییرات محصول وب‌سایت را آماده کن."
+        ],
+        "logo": "./assets/bizamiz.svg",
+        "composerIcon": "./assets/bizamiz.svg",
+        "logoDark": "./assets/bizamiz-dark.svg",
+        "composerIconDark": "./assets/bizamiz-dark.svg"
+      }
+    }
+  }
+}

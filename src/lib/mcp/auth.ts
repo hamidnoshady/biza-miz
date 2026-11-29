@@ -1,3 +1,4 @@
+import { isSharedMcpCredential, isSharedMcpHost, readSharedMcpGrant } from "./shared-oauth";
 /**
  * Phase 34 — bearer authentication for the MCP endpoint.
  *
@@ -127,9 +128,12 @@ export async function authenticateMcp(
 
     const hash = hashMcpToken(token);
     const isOauth = token.startsWith(MCP_ACCESS_TOKEN_PREFIX);
+    const shared = isSharedMcpCredential(token, "access");
+    if (shared !== isSharedMcpHost(request.headers)) return null;
 
-    const { rows } = await withoutTenantScope("mcp-token-auth", () =>
-      isOauth
+    const sharedGrant = shared ? await readSharedMcpGrant("access", token) : null;
+    if (shared && !sharedGrant) return null;
+    const lookup = () => isOauth
         ? query<ConnectionRow>(
             `SELECT c.id, c.name, c.business_id, c.location_id, c.scopes, c.write_mode, c.grants, c.authorized_by
                FROM mcp_oauth_tokens t
@@ -159,15 +163,23 @@ export async function authenticateMcp(
                 AND c.status = 'active'
                 AND (c.expires_at IS NULL OR c.expires_at > now())`,
             [hash],
-          ),
-    );
+          );
+    const { rows } = sharedGrant
+      ? await runInTenantScope(businessScope(sharedGrant.businessId), lookup)
+      : await withoutTenantScope("mcp-token-auth", lookup);
 
     const row = rows[0];
     if (!row) return null;
 
     // Host binding runs before any state change: a token replayed onto another
     // business's host must not even refresh `last_used_at` there.
-    if (!(await mcpHostBindingOk(request.headers, row.business_id))) return null;
+    // The shared audience uses only consent-minted credentials. Its tenant
+    // comes from the credential hash lookup, never from a tool argument.
+    if (sharedGrant) {
+      if (row.business_id !== sharedGrant.businessId) return null;
+    } else if (!(await mcpHostBindingOk(request.headers, row.business_id))) {
+      return null;
+    }
 
     const authority = row.authorized_by
       ? await runInTenantScope(businessScope(row.business_id, row.location_id), () =>

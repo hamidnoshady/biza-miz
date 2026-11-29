@@ -1,3 +1,4 @@
+import { createSharedMcpGrant, type SharedMcpGrant } from "./shared-oauth";
 /**
  * The stateful half of the OAuth 2.1 authorization server: client registration,
  * authorization codes, and tokens.
@@ -183,6 +184,30 @@ export async function registerMcpClient(
   };
 }
 
+/** Called in the consent transaction, after the owner approves the shared request. */
+export async function resolveSharedTenantMcpClient(
+  businessId: string,
+  clientHash: string,
+  redirectUri: string,
+): Promise<RegisteredClient | null> {
+  const softwareId = `chatgpt-shared:${clientHash}`;
+  await query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`mcp-shared-client:${businessId}`]);
+  const { rows } = await query<{ id: string }>(
+    `SELECT id FROM mcp_oauth_clients
+      WHERE business_id = $1 AND software_id = $2
+        AND redirect_uris = ARRAY[$3]::text[]
+      ORDER BY created_at DESC LIMIT 1`,
+    [businessId, softwareId, redirectUri],
+  );
+  if (rows[0]) return getMcpClient(businessId, rows[0].id);
+  const registered = await registerMcpClient(businessId, {
+    clientName: "ChatGPT",
+    redirectUris: [redirectUri],
+    softwareId,
+  });
+  return registered.ok ? registered.client : null;
+}
+
 export async function getMcpClient(
   businessId: string,
   clientId: string,
@@ -247,10 +272,15 @@ export async function validateAuthorizationRequest(
   params: URLSearchParams,
 ): Promise<ValidateAuthorizationResult> {
   const clientId = params.get("client_id") ?? "";
+  return validateMcpClientAuthorization(clientId ? await getMcpClient(businessId, clientId) : null, params);
+}
+
+export function validateMcpClientAuthorization(
+  client: RegisteredClient | null,
+  params: URLSearchParams,
+): ValidateAuthorizationResult {
   const requestedRedirectUri = params.get("redirect_uri") ?? "";
   const state = params.get("state");
-
-  const client = clientId ? await getMcpClient(businessId, clientId) : null;
   if (!client) {
     return {
       ok: false,
@@ -356,6 +386,7 @@ export async function issueAuthorizationCode(input: {
    * business before accepting.
    */
   grants?: unknown;
+  sharedClientHash?: string;
 }): Promise<IssueCodeResult> {
   const client = await getMcpClient(input.businessId, input.clientId);
   if (!client) return { ok: false, error: "invalid_client" };
@@ -381,7 +412,14 @@ export async function issueAuthorizationCode(input: {
   }
 
   const name = input.connectionName.trim().slice(0, 120) || client.clientName;
-  const code = createMcpAuthorizationCode();
+  const nonce = createMcpAuthorizationCode();
+  const code = input.sharedClientHash
+    ? await createSharedMcpGrant("code", {
+        businessId: input.businessId,
+        tenantClientId: client.clientId,
+        clientHash: input.sharedClientHash,
+      }, nonce)
+    : nonce;
   await query(
     `INSERT INTO mcp_oauth_codes
        (business_id, client_id, code_hash, code_challenge, redirect_uri, scopes, write_mode,
@@ -428,9 +466,16 @@ async function issueTokenSet(input: {
   businessId: string;
   connectionId: string;
   scopes: McpScope[];
+  sharedGrant?: SharedMcpGrant;
 }): Promise<McpTokenSet> {
-  const accessToken = createMcpAccessToken();
-  const refreshToken = createMcpRefreshToken();
+  const accessSecret = createMcpAccessToken();
+  const refreshSecret = createMcpRefreshToken();
+  const accessToken = input.sharedGrant
+    ? await createSharedMcpGrant("access", input.sharedGrant, accessSecret)
+    : accessSecret;
+  const refreshToken = input.sharedGrant
+    ? await createSharedMcpGrant("refresh", input.sharedGrant, refreshSecret)
+    : refreshSecret;
   await query(
     `INSERT INTO mcp_oauth_tokens (business_id, connection_id, kind, token_hash, expires_at)
      VALUES ($1, $2, 'access', $3, now() + ($5 || ' hours')::interval),
@@ -469,6 +514,7 @@ export async function exchangeAuthorizationCode(input: {
   codeVerifier: string;
   redirectUri: string;
   clientId: string;
+  sharedGrant?: SharedMcpGrant;
 }): Promise<TokenExchangeResult> {
   const { rows } = await query<{
     id: string;
@@ -549,6 +595,7 @@ export async function exchangeAuthorizationCode(input: {
     businessId: input.businessId,
     connectionId: created[0].id,
     scopes,
+    sharedGrant: input.sharedGrant,
   });
   return { ok: true, tokens };
 }
@@ -568,6 +615,7 @@ export async function exchangeAuthorizationCode(input: {
 export async function refreshMcpToken(input: {
   businessId: string;
   refreshToken: string;
+  sharedGrant?: SharedMcpGrant;
 }): Promise<TokenExchangeResult> {
   const { rows } = await query<{ connection_id: string; scopes: unknown }>(
     `UPDATE mcp_oauth_tokens t
@@ -594,6 +642,7 @@ export async function refreshMcpToken(input: {
     businessId: input.businessId,
     connectionId: row.connection_id,
     scopes: parseMcpScopes(row.scopes),
+    sharedGrant: input.sharedGrant,
   });
   return { ok: true, tokens };
 }

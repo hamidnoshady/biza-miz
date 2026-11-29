@@ -1,3 +1,4 @@
+import { isSharedMcpCredential, isSharedMcpHost, readSharedMcpGrant } from "@/lib/mcp/shared-oauth";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/lib/db";
 import { revokeMcpOauthToken } from "@/lib/mcp/oauth-service";
@@ -28,12 +29,9 @@ export async function OPTIONS() {
 }
 
 export async function POST(request: NextRequest) {
-  const tenant = await resolveMcpTenant(request.headers);
   const ok = new NextResponse(null, { status: 200 });
   ok.headers.set("Access-Control-Allow-Origin", "*");
   ok.headers.set("Cache-Control", "no-store");
-  if (!tenant.ok) return ok;
-
   let token = "";
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
@@ -44,14 +42,27 @@ export async function POST(request: NextRequest) {
       token = "";
     }
   } else {
-    const form = await request.formData();
-    const value = form.get("token");
-    token = typeof value === "string" ? value : "";
+    try {
+      const form = await request.formData();
+      const value = form.get("token");
+      token = typeof value === "string" ? value : "";
+    } catch {
+      return ok;
+    }
   }
 
-  if (token) {
-    const businessId = tenant.business.businessId;
-    await withTenant(businessId, () => revokeMcpOauthToken(businessId, token));
+  if (!token) return ok;
+  const shared = isSharedMcpHost(request.headers);
+  if (shared !== (isSharedMcpCredential(token, "access") || isSharedMcpCredential(token, "refresh"))) return ok;
+
+  let businessId: string | null;
+  if (shared) {
+    const kind = isSharedMcpCredential(token, "access") ? "access" : "refresh";
+    businessId = (await readSharedMcpGrant(kind, token))?.businessId ?? null;
+  } else {
+    const tenant = await resolveMcpTenant(request.headers);
+    businessId = tenant.ok ? tenant.business.businessId : null;
   }
+  if (businessId) await withTenant(businessId, () => revokeMcpOauthToken(businessId, token));
   return ok;
 }

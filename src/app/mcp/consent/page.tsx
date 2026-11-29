@@ -1,4 +1,6 @@
-import { redirect } from "next/navigation";
+import { query } from "@/lib/db";
+import { readSharedMcpConsent, SHARED_MCP_ISSUER } from "@/lib/mcp/shared-oauth";
+import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isFeatureEnabled } from "@/lib/features";
 import { ConsentForm } from "./consent-form";
@@ -25,18 +27,26 @@ export default async function McpConsentPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login");
-
   const params = await searchParams;
+  const sharedTicket = typeof params.shared === "string" ? params.shared : "";
+  const shared = sharedTicket ? await readSharedMcpConsent(sharedTicket) : null;
+  if (params.shared !== undefined && !shared) notFound();
+  const session = await getSession();
+  const sharedNext = `/mcp/consent?shared=${encodeURIComponent(sharedTicket)}`;
+  if (!session) redirect(shared ? `/login?next=${encodeURIComponent(sharedNext)}` : "/login");
+
   const first = (key: string): string =>
     typeof params[key] === "string" ? (params[key] as string) : "";
 
-  const clientId = first("client_id");
-  const redirectUri = first("redirect_uri");
-  const codeChallenge = first("code_challenge");
-  const state = typeof params.state === "string" ? params.state : null;
-  const requestedScopes = first("scope").split(/\s+/).filter(Boolean);
+  const clientId = shared ? shared.clientHash : first("client_id");
+  const redirectUri = shared ? shared.redirectUri : first("redirect_uri");
+  const codeChallenge = shared ? shared.codeChallenge : first("code_challenge");
+  const state = shared ? shared.state : typeof params.state === "string" ? params.state : null;
+  const requestedScopes = shared ? shared.scopes : first("scope").split(/\s+/).filter(Boolean);
+  const business = shared ? (await query<{ name: string }>(
+    "SELECT name FROM businesses WHERE id = $1",
+    [session.businessId],
+  )).rows[0] : null;
 
   const enabled = await isFeatureEnabled(session.businessId, "api_platform");
 
@@ -44,7 +54,11 @@ export default async function McpConsentPage({
     <main className="flex min-h-screen items-center justify-center bg-muted p-4">
       <div className="w-full max-w-lg rounded-2xl border border-border/80 bg-white dark:bg-card p-6 shadow-[0_1px_2px_rgb(41_37_36/0.035)] sm:p-8">
         <ConsentForm
-          isOwner={session.role === "owner"}
+          isOwner={session.role === "owner" && (!shared || (!!session.platformUserId && !session.imp))}
+          sharedTicket={shared ? sharedTicket : undefined}
+          businessName={business?.name}
+          sharedBusinessId={shared ? session.businessId : undefined}
+          switchAccountHref={shared ? `${SHARED_MCP_ISSUER}/login?changeAccount=1&next=${encodeURIComponent(sharedNext)}` : undefined}
           featureEnabled={enabled}
           clientId={clientId}
           redirectUri={redirectUri}

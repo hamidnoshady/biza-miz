@@ -1279,3 +1279,82 @@ describe("P1/P2/P5: module filtering, cursor pagination, and single-token rotati
     expect(await mcpAuth.authenticateMcp(bearer(tokenB))).not.toBeNull();
   });
 });
+
+describe("shared tenant MCP OAuth", () => {
+  it("binds codes and tokens to the consenting business and shared resource", async () => {
+    const { NextRequest } = await import("next/server");
+    const { registerSharedMcpClient, SHARED_MCP_RESOURCE } = await import("../src/lib/mcp/shared-oauth");
+    const { hashMcpToken } = await import("../src/lib/mcp/oauth");
+    const { POST: tokenPost } = await import("../src/app/api/mcp/oauth/token/route");
+    const { POST: revokePost } = await import("../src/app/api/mcp/oauth/revoke/route");
+    const other = await seedCafe("OtherSharedTenant");
+    const redirect = "https://chatgpt.com/connector/oauth/test_callback";
+    const client = (await registerSharedMcpClient([redirect]))!;
+    const clientHash = hashMcpToken(client.clientId);
+
+    const consent = async (tenant: typeof shop) => dbLib.withTenantTransaction(tenant.businessId, async () => {
+      const localClient = (await oauthService.resolveSharedTenantMcpClient(tenant.businessId, clientHash, redirect))!;
+      return oauthService.issueAuthorizationCode({
+        businessId: tenant.businessId,
+        clientId: localClient.clientId,
+        redirectUri: redirect,
+        codeChallenge: CHALLENGE,
+        state: "oauth-state",
+        requestedScopes: ["pos.read", "pos.write"],
+        approvedScopes: ["pos.read"],
+        writeMode: "approve",
+        locationId: tenant.locationId,
+        userId: tenant.userId,
+        connectionName: "ChatGPT",
+        grants: { apps: { website: { read: true, write: false } }, branches: [tenant.locationId] },
+        sharedClientHash: clientHash,
+      });
+    });
+    const results = await Promise.all([consent(shop), consent(other)]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    const [first, second] = results;
+    if (!first.ok || !second.ok) throw new Error("shared OAuth consent failed");
+
+    const request = (path: string, values: Record<string, string>, host = "app.bizamiz.ir") =>
+      new NextRequest(`https://${host}${path}`, {
+        method: "POST",
+        headers: { host, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(values),
+      });
+    const exchange = (code: string, values: Record<string, string> = {}, host?: string) =>
+      tokenPost(request("/api/mcp/oauth/token", {
+        grant_type: "authorization_code", client_id: client.clientId, redirect_uri: redirect,
+        code, resource: SHARED_MCP_RESOURCE, code_verifier: VERIFIER, ...values,
+      }, host));
+
+    expect((await exchange(first.code, { client_id: "other-client" })).status).toBe(400);
+    expect((await exchange(first.code, {}, "tenant.app.eshobe.com")).status).toBe(400);
+    const exchanges = await Promise.all([exchange(first.code), exchange(first.code)]);
+    expect(exchanges.map((response) => response.status).sort()).toEqual([200, 400]);
+    const tokens = await exchanges.find((response) => response.ok)!.json();
+    const secondResponse = await exchange(second.code);
+    expect(secondResponse.status).toBe(200);
+    const otherTokens = await secondResponse.json();
+    expect(tokens.scope).toBe("pos.read");
+
+    const authenticated = (token: string, host = "app.bizamiz.ir") => mcpAuth.authenticateMcp({
+      headers: new Headers({ host, authorization: `Bearer ${token}` }),
+    });
+    expect(await authenticated(tokens.access_token)).toMatchObject({
+      businessId: shop.businessId, locationId: shop.locationId, authorizedByUserId: shop.userId,
+    });
+    expect(await authenticated(otherTokens.access_token)).toMatchObject({ businessId: other.businessId });
+    expect(await authenticated(tokens.access_token, "tenant.app.eshobe.com")).toBeNull();
+
+    const refresh = () => tokenPost(request("/api/mcp/oauth/token", {
+      grant_type: "refresh_token", client_id: client.clientId, refresh_token: tokens.refresh_token,
+    }));
+    const rotated = await refresh();
+    expect(rotated.status).toBe(200);
+    expect((await refresh()).status).toBe(400);
+    const rotatedTokens = await rotated.json();
+    expect((await revokePost(request("/api/mcp/oauth/revoke", { token: rotatedTokens.access_token }))).status).toBe(200);
+    expect(await authenticated(rotatedTokens.access_token)).toBeNull();
+    expect(await authenticated(otherTokens.access_token)).not.toBeNull();
+  });
+});
