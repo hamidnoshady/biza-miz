@@ -497,6 +497,7 @@ interface SaleRow extends Record<string, unknown> {
   customer_id: string | null;
   status: "completed" | "voided";
   at: string;
+  business_day_start: string;
   total: string;
   tax: string;
   net_paid: string;
@@ -517,6 +518,7 @@ export async function loadSimulationSales(
   const { rows } = await query<SaleRow>(
     `SELECT o.id, o.location_id, o.customer_id, o.status::text AS status,
             COALESCE(o.closed_at, o.opened_at) AS at,
+            app_business_day_start(COALESCE(o.closed_at, o.opened_at), l.timezone, l.business_day_start_minutes)::text AS business_day_start,
             o.total::text AS total, o.tax::text AS tax,
             COALESCE(SUM(p.amount) FILTER (WHERE p.method <> 'credit'), 0)::text AS net_paid
        FROM orders o
@@ -531,7 +533,7 @@ export async function loadSimulationSales(
         AND COALESCE(o.closed_at, o.opened_at) >= $2
         AND COALESCE(o.closed_at, o.opened_at) < $3
         AND ($4::uuid[] IS NULL OR o.location_id = ANY($4::uuid[]))
-      GROUP BY o.id
+      GROUP BY o.id, l.id
       ORDER BY COALESCE(o.closed_at, o.opened_at), o.id
       LIMIT $5`,
     [businessId, window.from.toISOString(), window.to.toISOString(), locationIds ? [...locationIds] : null, SIMULATION_SALE_LIMIT + 1],
@@ -544,6 +546,7 @@ export async function loadSimulationSales(
       customerId: row.customer_id,
       status: row.status,
       closedAt: new Date(row.at).toISOString(),
+      businessDayStart: new Date(row.business_day_start).toISOString(),
       totalRial: Number(row.total),
       taxRial: Number(row.tax),
       netPaidRial: Number(row.net_paid),
