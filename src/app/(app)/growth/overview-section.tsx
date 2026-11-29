@@ -64,6 +64,7 @@ import {
 import { supportingTextClass } from "@/app/dashboard/typography";
 import { api } from "@/app/dashboard/ui";
 import type { GrowthSectionKey } from "./growth-routes";
+import { PlaybookFeaturedSection } from "../playbooks/playbook-library";
 
 const ACTIVITY_KIND_LABELS: Record<string, string> = {
   campaign: "کمپین",
@@ -240,6 +241,10 @@ export function OverviewSection({
           {error} اعداد زیر مربوط به آخرین بازخوانی موفق است.
         </p>
       ) : null}
+
+      {/* Issue #1590 — outcome-first ready-to-run playbooks; Growth stays the
+          owner of every outbound action (no second sender). */}
+      <PlaybookFeaturedSection app="growth" viewAllHref="/growth/templates" />
 
       {recommendations.length > 0 ? (
         <SectionCard

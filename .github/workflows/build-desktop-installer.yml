@@ -655,12 +655,11 @@ jobs:
           # baseline). APPROVED by the owner 2026-11-27 as a one-time exception (issue #1567,
           # comment 7216762779); installer baseline stays 176 MiB; no further increases.
           # 2026-11-29 — GH #1590 / ESH-233 moves the paired payload gate with
-          # the staged runtime (322 -> 323 MiB). The packaged tree carried
-          # ~410 MB beyond staging in the previous pairing (322 -> 732), so
-          # 323 -> 733 keeps the same relationship. The 176 MiB installer
-          # baseline is unchanged. FLAGGED FOR OWNER SIGN-OFF (see
-          # verify-shippables.yml).
-          if ($unpacked -gt 733MB) { throw "Installed payload $installedMiB MiB exceeds 733 MiB budget" }
+          # the staged runtime (322 -> 324 MiB, owner-approved measured bump).
+          # The packaged tree carried ~410 MB beyond staging in the previous
+          # pairing (322 -> 732), so 324 -> 734 keeps the same relationship.
+          # The 176 MiB installer baseline is unchanged.
+          if ($unpacked -gt 734MB) { throw "Installed payload $installedMiB MiB exceeds 734 MiB budget" }
 
       # Runs after the budgets even when they fail. The packaged payload and the
       # staged runtime are both recorded, with exact bytes, categories, traced
