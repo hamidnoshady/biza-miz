@@ -6,6 +6,7 @@
  */
 import { query, withTenant } from "./db";
 import { readBusinessIndustry } from "./business-industry";
+import { industryProfile } from "./industry-profile";
 import { effectiveAppAvailability } from "./app-availability-service";
 import { resolveMembershipAuthority } from "./membership-authority";
 import type { AppKey } from "./apps";
@@ -171,7 +172,10 @@ export async function resolveAdaptiveContextForMember(input: ResolveContextInput
     authorization: {
       permissions,
       enabledApps,
-      enabledModules: new Set(), // module enforcement is `isModuleEnabled` re-checked server-side per template
+      // This trade's own module set (industry-profile). Runtime module state is
+      // re-checked with `isModuleEnabled` at launch; this axis only decides
+      // whether a template is *shown* for the industry.
+      enabledModules: new Set(industry ? industryProfile(industry).modules : []),
       locationScope: null, // branch-scope enforcement is re-checked server-side per operation
       capabilities: messagingCapabilities(readiness),
     },

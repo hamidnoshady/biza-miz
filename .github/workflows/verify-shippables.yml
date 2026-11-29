@@ -517,10 +517,12 @@ jobs:
           # MiB in CI; consolidating them into ONE command endpoint
           # (`/api/playbooks`, `op` dispatch) removed ~0.9 MiB of per-route
           # client-reference manifests and bundles (staged 322.4 MiB), and the
-          # next slice adds the two real gallery pages + the featured home
-          # sections (clients for the same library): locally measured 323.4
-          # MiB. The Studio page is platform-realm and excluded from the
-          # desktop runtime. Gate moves 322 -> 324 MiB on owner approval
+          # next slice adds the two real gallery pages (clients for the same
+          # library): locally measured 323.4 MiB with the home sections also
+          # mounted; the featured home sections are currently held back for a
+          # CI-equivalent baseline recording, so this is an upper bound. The
+          # Studio page is platform-realm and excluded from the desktop
+          # runtime. Gate moves 322 -> 324 MiB on owner approval
           # (Hamid, 2026-11-29, "do remaining" — approve a measured bump) with
           # ~0.6 MiB of headroom: real pages/surface, not a leak — a cache,
           # source maps or node_modules still trips it by tens of MiB.

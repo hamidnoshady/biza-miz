@@ -149,9 +149,9 @@ checklists.
 |---|---|---|---|---|
 | G1 | Adaptive across solo/small/growing/org | `adaptive-context.ts`, `businessSizeProfile` | `adaptive-context.test.ts` | in-progress |
 | G2 | Industry/goal accurate; permissions independent of size | `eligibility.ts` | `eligibility.test.ts` | in-progress |
-| G3 | CRM+Growth task-first, no-data safe | overview pages + `playbooks` featured | — | not-started |
+| G3 | CRM+Growth task-first, no-data safe | existing queues retained; featured home sections built but held back for a valid baseline | design/loading lint | in-progress |
 | G4 | My Tools/All Tools, favorites, Simple/Advanced | `presentation`, `playbook_preferences` | — | not-started |
-| G5 | Both galleries | `/crm/templates`, `/growth/templates` | — | not-started |
+| G5 | Both galleries | `/crm/templates`, `/growth/templates` (search, goal/readiness/channel filters, deep links, detail sheet, preflight+launch) | design/loading lint | in-progress (visual/a11y evidence pending) |
 | G6 | #1012 discovery+preview+quick-launch | `preflight.ts`, quick wizard | — | in-progress |
 | G7 | 15–20 functional playbooks | `catalog.ts` + executors + tests | `catalog.test.ts`, executor tests | in-progress |
 | G8 | ≥1 CRM + ≥1 Growth end-to-end, trustworthy | CRM executor + Growth message-campaign adapter | integration test | in-progress |
@@ -207,10 +207,13 @@ Superadmin publish/version governance. See `docs` on #1590 for verbatim original
    (flagged for owner sign-off, since #1567 said "no further increases"). New
    pages/routes for the galleries + Studio will need an explicit budget
    decision.
-2. **Visual baselines**: adding the featured sections to `/crm/overview` and
-   `/growth/overview` will change their screenshots. AGENTS.md forbids
-   re-recording a baseline without Hamid's approval in the conversation.
-   Approval needed before those screens land.
+2. **Visual baselines**: the two home-page featured sections are approved in
+   principle, but a local `--update` in this environment (a) rewrote 23
+   unrelated screens and (b) rendered the Growth page's cloud-connect gate
+   instead of the overview — i.e. it was not a valid recording. They are
+   therefore **held back** (the component is built and lint-clean) until the
+   baseline can be recorded in the CI-equivalent fixture. The galleries and
+   Studio are new routes and are not in the baseline set.
 3. **Linear ESH-233**: no CLI/token in this environment; GitHub #1590 is the
    only live tracker updated.
 4. **#901 reward execution/ledger**, **#900 referrals**, `clothing` (#1567),

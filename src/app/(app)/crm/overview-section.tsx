@@ -39,7 +39,6 @@ import { crmCustomerHref, type CrmSectionKey } from "./crm-routes";
 import { CrmCardHeading } from "./crm-card-heading";
 import { CrmLifecycleRow } from "./crm-lifecycle-row";
 import { CrmTodayQueues } from "./today-queues";
-import { PlaybookFeaturedSection } from "../playbooks/playbook-library";
 
 /** A labelled proportion bar — lifecycle mix and consent coverage both read better as a shape. */
 function ShareBar({ parts }: { parts: { key: string; label: string; count: number; tone: string }[] }) {
@@ -184,9 +183,6 @@ export function CrmOverviewSection({
           below it, because «چه کسی به توجه نیاز دارد» is the question somebody
           opens the CRM with. */}
       <CrmTodayQueues />
-
-      {/* Issue #1590 — ready-to-run playbooks, deterministic and truthful. */}
-      <PlaybookFeaturedSection app="crm" viewAllHref="/crm/templates" />
 
       <KpiRow className="xl:grid-cols-3">
         <KpiCard
