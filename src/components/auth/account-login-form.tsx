@@ -2,8 +2,8 @@
 
 /**
  * The cloud account door: verified mobile number (or a legacy email) +
- * password is the default, then the second factor, then the optional
- * «اعتماد به این دستگاه برای ۷ روز».
+ * password is the default, then the second factor. One opt-in box,
+ * «مرا در این دستگاه به خاطر بسپار», keeps the browser signed in afterwards.
  *
  * This is the cloud deployment's primary way in (the hybrid/offline install
  * keeps its PIN-only door). Two deliberate things it offers:
@@ -18,9 +18,9 @@
  *    purposes and separate screens; conflating them was the pre-#1386 bug.
  *
  * Everything below the fields is the existing contract: the MFA interstitial
- * (`MfaStep`), the business picker for a member of several businesses, the
- * seven-day device trust, and the shared wording for every failure. The parent
- * screen supplies the card, heading and the link to the PIN roster.
+ * (`MfaStep`), the business picker for a member of several businesses, and the
+ * shared wording for every failure. The parent screen supplies the card, heading
+ * and the link to the PIN roster.
  *
  * `/admin` renders this same component (`identifierLabel="ایمیل"`,
  * `defaultNext="/"`), so the owner door cannot drift from the cloud door: one
@@ -41,11 +41,7 @@ import {
   type PhoneOtpSendSpec,
 } from "@/components/auth/phone-otp-step";
 import { PhonePasswordRecovery } from "@/components/auth/phone-password-recovery";
-import {
-  loginErrorMessage,
-  REMEMBERED_LOGIN_IDLE_DAYS,
-  TRUSTED_DEVICE_DAYS,
-} from "@/lib/login-contract";
+import { loginErrorMessage } from "@/lib/login-contract";
 import { networkErrorMessage, useLoginRequest } from "@/components/auth/use-login-request";
 import { toPersianDigits } from "@/lib/digits";
 import { readDeviceToken } from "@/lib/device-token";
@@ -82,10 +78,11 @@ export function AccountLoginForm({
   /** Where a successful sign-in lands when no `?next=` was carried. */
   defaultNext?: string;
   /**
-   * Whether the seven-day device-trust box starts ticked. The cloud door asks
-   * for it up front (the member came to do exactly one login and expects the
-   * PIN screen next time); `/admin` keeps it opt-in, because there it would
-   * otherwise pre-authorise a seven-day MFA bypass nobody asked for.
+   * Default for the seven-day device-trust box the MFA step offers when an
+   * account really is challenged. The cloud door starts it ticked (the member
+   * came to do exactly one login and expects the PIN screen next time);
+   * `/admin` starts it unticked, because there it would otherwise pre-authorise
+   * a seven-day MFA bypass nobody asked for.
    */
   trustDeviceDefault?: boolean;
 }) {
@@ -95,12 +92,11 @@ export function AccountLoginForm({
   const [password, setPassword] = useState("");
   /** Show the typed password. Local UI state only; hidden again whenever the password is cleared. */
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberDevice, setRememberDevice] = useState(trustDeviceDefault);
   /**
-   * #1585 — «مرا در این دستگاه به خاطر بسپار». A different authority from the
-   * seven-day trust above and deliberately a separate, opt-in checkbox: trust
-   * waives a routine second factor, this keeps the browser signed in after it
-   * closes. Never defaulted on, and never inferred from a previous login.
+   * #1585 — «مرا در این دستگاه به خاطر بسپار». One opt-in choice, deliberately
+   * unchecked by default and never inferred from a previous login: it keeps the
+   * browser signed in after it closes, which the MFA step's seven-day device
+   * trust does not do on its own.
    */
   const [rememberLogin, setRememberLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -345,7 +341,7 @@ export function AccountLoginForm({
         availableMethods={pending.availableMethods}
         theme={TENANT_MFA_THEME}
         offerTrustDevice
-        trustDeviceDefault={rememberDevice}
+        trustDeviceDefault={trustDeviceDefault}
         offerRememberLogin
         rememberLoginDefault={rememberLogin}
         endpoints={{
@@ -467,31 +463,7 @@ export function AccountLoginForm({
           onChange={(e) => setRememberLogin(e.target.checked)}
           className="mt-0.5 size-4 accent-primary"
         />
-        <span>
-          مرا در این دستگاه به خاطر بسپار
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            با فعال بودن این گزینه، پس از بستن مرورگر هم وارد حساب خود می‌مانید. این
-            ورود تا حدود {toPersianDigits(String(REMEMBERED_LOGIN_IDLE_DAYS))} روز بدون
-            استفاده و حداکثر تا پایان دورهٔ مجاز امنیتی معتبر است، و در صورت تغییرات
-            مشکوک یا تغییرات امنیتی حساب، دوباره از شما تأیید هویت خواسته می‌شود. روی
-            رایانه‌های مشترک و صندوق فروش، این گزینه را فعال نکنید.
-          </span>
-        </span>
-      </label>
-      <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-input px-3 py-2.5 text-sm">
-        <input
-          type="checkbox"
-          checked={rememberDevice}
-          onChange={(e) => setRememberDevice(e.target.checked)}
-          className="mt-0.5 size-4 accent-primary"
-        />
-        <span>
-          اعتماد به این دستگاه برای {toPersianDigits(String(TRUSTED_DEVICE_DAYS))} روز
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            پس از تأیید مرحلهٔ دوم، دفعهٔ بعد روی این دستگاه کد دومرحله‌ای پرسیده نمی‌شود.
-            اگر برای ورود سریع پین ساخته باشید، فقط پین پرسیده می‌شود.
-          </span>
-        </span>
+        <span>مرا در این دستگاه به خاطر بسپار</span>
       </label>
       {notice ? (
         <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
