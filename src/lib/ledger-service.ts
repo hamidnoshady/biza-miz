@@ -905,7 +905,6 @@ export async function postExactOrderPaymentEntry(
     WELL_KNOWN_CODES.cash,
     WELL_KNOWN_CODES.bankClearing,
     WELL_KNOWN_CODES.accountsReceivable,
-    WELL_KNOWN_CODES.cashbackPayable,
     WELL_KNOWN_CODES.dineInRevenue,
     WELL_KNOWN_CODES.takeawayRevenue,
     WELL_KNOWN_CODES.deliveryRevenue,
@@ -916,6 +915,10 @@ export async function postExactOrderPaymentEntry(
   // shouldn't have every ordinary, tip-free sale start failing.
   if (tip > 0n) codes.push(WELL_KNOWN_CODES.tipsPayable);
   if (tenders.some((tender) => tender.settlement === "snappfood")) codes.push(WELL_KNOWN_CODES.platformReceivable);
+  // Only resolved when a till slice is paid with a campaign reward — an
+  // ordinary sale never asks for the 2445 liability, so a business that has
+  // customised its chart without it keeps settling cash and card sales.
+  if (tenders.some((tender) => tender.settlement === "cashback")) codes.push(WELL_KNOWN_CODES.cashbackPayable);
   if (commission > 0n) codes.push(WELL_KNOWN_CODES.platformCommissionExpense);
   // Only resolved when a settle-with-difference checkout actually created a
   // customer credit — the ordinary, exact sale never asks for the account.
