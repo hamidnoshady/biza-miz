@@ -27,12 +27,17 @@ function definition(patch: { trigger?: object; reward?: object; limits?: object 
 }
 
 function sale(id: string, patch: Partial<SimulationSale> = {}): SimulationSale {
+  const closedAt = patch.closedAt ?? "2026-10-01T10:00:00.000Z";
   return {
     orderId: id,
     locationId: "loc-1",
     customerId: "cust-1",
     status: "completed",
-    closedAt: "2026-10-01T10:00:00.000Z",
+    closedAt,
+    // These fixtures carry no branch clock, so the day is assumed to have
+    // opened when the sale did; the real shift is pinned by the case below and
+    // by the database suite.
+    businessDayStart: closedAt,
     totalRial: 20_000_000,
     taxRial: 0,
     netPaidRial: 20_000_000,
@@ -322,6 +327,24 @@ describe("simulateCampaign", () => {
     expect(result.availableRial).toBe(1_000_000);
     expect(result.pendingRial).toBe(1_000_000);
     expect(result.availableRial + result.pendingRial).toBe(result.exposureRial);
+  });
+
+  it("counts the return hold from the business day's start, not the sale's instant", () => {
+    // 05:00 UTC is 08:30 in Tehran, so this sale belongs to the business day
+    // that opened at 20:30 UTC the evening before. A one-day hold therefore
+    // ends at 20:30 UTC today, not at 05:00 tomorrow.
+    const result = simulateCampaign(
+      definition({ reward: { holdDays: 1 } }),
+      [
+        sale("early", {
+          closedAt: "2026-10-18T05:00:00.000Z",
+          businessDayStart: "2026-10-17T20:30:00.000Z",
+        }),
+      ],
+      new Date("2026-10-18T21:00:00.000Z"),
+    );
+    expect(result.availableRial).toBe(1_000_000);
+    expect(result.pendingRial).toBe(0);
   });
 
   it("never lets total exposure exceed the budget", () => {

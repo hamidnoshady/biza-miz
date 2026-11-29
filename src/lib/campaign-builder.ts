@@ -366,6 +366,14 @@ export interface SimulationSale {
   status: "completed" | "voided" | "other";
   /** ISO instant the sale closed; orders the replay. */
   closedAt: string;
+  /**
+   * The instant the location's business day for this sale began, read the way
+   * the ledger reads it (`app_business_day_start`), so the branch's timezone
+   * and `business_day_start_minutes` are already applied. The reward's return
+   * hold counts from here, not from `closedAt`: that is the instant the sweep
+   * writes as `available_at`.
+   */
+  businessDayStart: string;
   totalRial: number;
   taxRial: number;
   netPaidRial: number;
@@ -546,7 +554,7 @@ export function simulateCampaign(definition: CampaignDefinition, sales: readonly
     rewardedSales += 1;
     if (amount > largest) largest = amount;
     perCustomer.set(sale.customerId, (perCustomer.get(sale.customerId) ?? 0) + amount);
-    if (new Date(sale.closedAt).getTime() + holdMs <= asOf.getTime()) available += amount;
+    if (new Date(sale.businessDayStart).getTime() + holdMs <= asOf.getTime()) available += amount;
     outcomes.push({ orderId: sale.orderId, closedAt: sale.closedAt, rewardRial: amount, reason: null, clippedByCustomerCap: clipped });
   }
 

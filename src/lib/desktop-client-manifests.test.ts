@@ -142,8 +142,10 @@ describe("desktop client-reference manifest compaction", () => {
     // issue #1567 comment 7216762779 — no further increases).
     expect(workflow).toContain("if ($unpacked -gt 732MB)");
     // The installer baseline moved 175 -> 176 MiB on owner instruction (2026-11-25,
-    // PR #1563) for the first measured crossing of the release baseline — see the
-    // budget comment in the workflow.
-    expect(workflow).toContain("if ($exe.Length -gt 176MB)");
+    // PR #1563) for the first measured crossing of the release baseline, then
+    // 176 -> 177 MiB on owner instruction (2026-11-29, PR #1612) when the reward-ledger
+    // surface pushed the packaged installer just over the line — see the budget comment
+    // in the workflow for both measurements.
+    expect(workflow).toContain("if ($exe.Length -gt 177MB)");
   });
 });
