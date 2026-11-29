@@ -199,6 +199,7 @@ interface CandidateRow extends Record<string, unknown> {
   location_id: string;
   customer_id: string;
   business_date: string;
+  business_day_start: string;
   net_paid: string;
   total: string;
   tax: string;
@@ -472,6 +473,7 @@ export async function sweepCampaignRewards(
       const { rows: candidates } = await client.query<CandidateRow>(
         `SELECT o.id, o.location_id, o.customer_id,
                 app_business_date(COALESCE(o.closed_at, o.opened_at), l.timezone, l.business_day_start_minutes)::text AS business_date,
+                app_business_day_start(COALESCE(o.closed_at, o.opened_at), l.timezone, l.business_day_start_minutes)::text AS business_day_start,
                 COALESCE(SUM(p.amount) FILTER (WHERE p.method NOT IN ('credit', 'cashback')), 0)::text AS net_paid,
                 o.total::text AS total, o.tax::text AS tax
            FROM orders o
@@ -553,7 +555,12 @@ export async function sweepCampaignRewards(
           continue;
         }
 
-        const availableAt = addDays(new Date(`${candidate.business_date}T00:00:00.000Z`), definition.reward.holdDays);
+        // The hold ends when the business day the sale falls on began, in the
+        // location's own zone and at its configured start — the same rule
+        // `app_business_day_start` states. Counting from UTC midnight instead
+        // left a sale just after local midnight pending for hours in a zone
+        // ahead of UTC, because that midnight had not happened yet.
+        const availableAt = addDays(new Date(candidate.business_day_start), definition.reward.holdDays);
         const expiresAt = addDays(availableAt, CAMPAIGN_REWARD_VALIDITY_DAYS);
         const entryDate = candidate.business_date;
 

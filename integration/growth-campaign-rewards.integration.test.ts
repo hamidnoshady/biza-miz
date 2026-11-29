@@ -342,6 +342,47 @@ describe("granting a reward", () => {
     expect(rows[0].n).toBe("1");
   });
 
+  it("starts the hold at the location's business-day start, not UTC midnight", async () => {
+    await db.query(
+      "UPDATE locations SET timezone = 'Asia/Tehran', business_day_start_minutes = 0 WHERE id = $1",
+      [biz.locationId],
+    );
+    const campaign = await activeCampaign();
+    const customerId = await customer();
+    // 21:00 UTC is 00:30 the next day in Tehran, so this sale belongs to a
+    // business date whose UTC midnight is still 3½ hours away.
+    await settledOrder(customerId, 1_000_000, new Date("2026-11-29T21:00:00.000Z"));
+    await sweep(campaign.id, new Date("2026-11-29T21:05:00.000Z"));
+
+    const { rows } = await db.query<{ available_at: string; status: string }>(
+      `SELECT to_char(available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS available_at, status
+         FROM growth_reward_entitlements WHERE campaign_id = $1`,
+      [campaign.id],
+    );
+    // 2026-11-30 00:00 Tehran is 2026-11-29 20:30 UTC: the day began before the
+    // sale, so a no-hold reward is spendable as soon as it is granted.
+    expect(rows[0]).toEqual({ available_at: "2026-11-29T20:30:00Z", status: "available" });
+  });
+
+  it("applies the location's business-day offset to the hold", async () => {
+    await db.query(
+      "UPDATE locations SET timezone = 'Asia/Tehran', business_day_start_minutes = 360 WHERE id = $1",
+      [biz.locationId],
+    );
+    const campaign = await activeCampaign();
+    const customerId = await customer();
+    await settledOrder(customerId, 1_000_000, new Date("2026-11-29T21:00:00.000Z"));
+    await sweep(campaign.id, new Date("2026-11-29T21:05:00.000Z"));
+
+    const { rows } = await db.query<{ available_at: string }>(
+      `SELECT to_char(available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS available_at
+         FROM growth_reward_entitlements WHERE campaign_id = $1`,
+      [campaign.id],
+    );
+    // 00:30 Tehran is still inside the 06:00-start day that opened on the 29th.
+    expect(rows[0].available_at).toBe("2026-11-29T02:30:00Z");
+  });
+
   it("refuses a reward that does not fit the remaining budget", async () => {
     const campaign = await activeCampaign({ budgetRial: 50_000 });
     const customerId = await customer();
