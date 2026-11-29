@@ -157,6 +157,7 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
     ["/accounting/vat", "گزارش مالیات"],
     ["/accounting/tax-invoices", "صورتحساب مؤدیان"],
     ["/accounting/fixed-assets", "دارایی‌های ثابت"],
+    ["/accounting/intangible-assets", "دارایی‌های نامشهود"],
     ["/accounting/financial-reports", "گزارش‌های مالی"],
     ["/accounting/growth", "رشد در حسابداری"],
     ["/accounting/settings", "تنظیمات حسابداری"],
@@ -241,7 +242,10 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
     ["/setup/costing", "روش قیمت‌گذاری موجودی"],
     ["/setup/tax", "تنظیم مالیات"],
     ["/setup/users", "نقش‌ها و کاربران"],
-    ["/setup/menu", "ورود منو"],
+    // GitHub #1580 — `/setup/menu` is no longer its own step; the old URL
+    // redirects into the unified import step, and the alias keeps an old
+    // bookmark resolving to the right help topic instead of nothing.
+    ["/setup/menu", "ورود اطلاعات (منو)"],
     ["/setup/hardware", "اتصال سخت‌افزار"],
     ["/setup/backup", "مقصد پشتیبان‌گیری"],
     ["/setup/opening", "مانده‌های افتتاحیه"],

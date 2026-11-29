@@ -92,6 +92,10 @@ const UNCHECKED_ATTRIBUTIONS: Record<string, string> = {
   'recurring_journal_template_versions.actor_user_id': 'recurring voucher template history',
   'recurring_journal_occurrence_events.actor_user_id': 'recurring voucher scheduler audit',
   'aec_project_profiles.project_manager_user_id': 'project staffing assignment',
+  // GH #1567 6B — who is working a production stage now. A live assignment,
+  // not history: the append-only item_production_order_actions log keeps the
+  // actor of every stage report, so SET NULL on member delete loses nothing.
+  'item_production_order_stages.assignee_user_id': 'production stage assignment',
   'ai_automations.authorized_by': 'AI automation setup',
   'ai_automations.created_by': 'AI automation setup',
   'ai_autopilot_activity_seen.user_id': 'AI read-state',
@@ -240,6 +244,13 @@ const UNCHECKED_ATTRIBUTIONS: Record<string, string> = {
   // cascades away with the member or the business.
   'tour_action_evidence.user_id': 'personal learning evidence (guided tours)',
   'trusted_devices.user_id': 'sign-in security',
+  // Issue #1585 — a remembered-login family is a sign-in credential, not a work
+  // record: it is written during authentication, names the member (and the
+  // global identity) it was issued to, and cascades away with either. What the
+  // renewed session then does is attributable where it happens, exactly as with
+  // `trusted_devices` above.
+  'remembered_login_families.user_id': 'sign-in security',
+  'remembered_login_families.platform_user_id': 'sign-in security',
   'telegram_identity_links.platform_user_id': 'global account-link security; not business activity',
   'telegram_link_challenges.platform_user_id': 'short-lived account-link authentication state',
   'user_locations.user_id': 'access grants — removed with the membership',
@@ -261,6 +272,7 @@ const PARENT_JOIN: Record<string, { table: string; on: string }> = {
   fixed_asset_estimate_changes: { table: "fixed_assets", on: "fixed_asset_id" },
   fixed_asset_transfers: { table: "fixed_assets", on: "fixed_asset_id" },
   intangible_asset_amortization_entries: { table: "intangible_assets", on: "intangible_asset_id" },
+  intangible_asset_estimate_changes: { table: "intangible_assets", on: "intangible_asset_id" },
   intangible_asset_impairments: { table: "intangible_assets", on: "intangible_asset_id" },
   payroll_run_lines: { table: "payroll_runs", on: "run_id" },
 };
