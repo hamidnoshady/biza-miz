@@ -14,11 +14,12 @@
  *  - a plan that changed after it was read (stock appeared) is refused;
  *  - another tenant's identical pair is invisible and untouched.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../scripts/migrate";
 import { encryptSecret } from "../src/lib/integrations/secrets";
+import { parseApprovedManifest, selectApprovedPlans } from "../src/lib/duplicate-items-approved-manifest";
 const rootDatabaseUrl = process.env.DATABASE_URL;
 if (!rootDatabaseUrl) {
   throw new Error("DATABASE_URL is required for database integration tests");
@@ -843,5 +844,53 @@ describe("reporting after an archive", () => {
     expect(after).toBe(before);
     expect(await quantityOf(orphan)).toBe(0);
     expect((await db.query<{ is_active: boolean }>(`SELECT is_active FROM items WHERE id = $1`, [orphan])).rows[0].is_active).toBe(false);
+  });
+});
+
+describe("approved-manifest gate (production execution)", () => {
+  it("archives only the approved id and refuses an unapproved archive candidate", async () => {
+    const keptA = await mapProduct(7500, "MAN-1");
+    const oldA = await insertHistoricalTwin("MAN-1", 34);
+    const keptB = await mapProduct(7501, "MAN-2");
+    const oldB = await insertHistoricalTwin("MAN-2", 34);
+
+    const groups = [
+      ...(await report.findDuplicateItemGroups(biz.id, { sku: "MAN-1" })),
+      ...(await report.findDuplicateItemGroups(biz.id, { sku: "MAN-2" })),
+    ];
+    const plans = await resolve.planOrphanArchivesForGroups(biz.id, groups);
+    expect(plans.map((plan) => plan.status)).toEqual(["archive", "archive"]);
+
+    const csv = `sku,orphan_item,kind\nMAN-1,${oldA},historical_duplicate_candidate\n`;
+    const approved = parseApprovedManifest({
+      csv: Buffer.from(csv, "utf8"),
+      expectedSha256: createHash("sha256").update(csv).digest("hex"),
+      expectedCount: 1,
+    });
+    const selection = selectApprovedPlans(plans, approved);
+    // The gate refuses to run while an unapproved candidate is archivable.
+    expect(selection.issues).toContain(`unexpected_archive_candidate:${oldB}:MAN-2`);
+    expect(selection.approved.map((plan) => plan.orphanItemId)).toEqual([oldA]);
+
+    // Applying only the approved selection (what the script does after a clean
+    // gate) touches exactly that row.
+    const result = await resolve.archiveDuplicateOrphans(biz.id, selection.approved);
+    expect(result.archived.map((plan) => plan.orphanItemId)).toEqual([oldA]);
+    expect(await isActive(oldA)).toBe(false);
+    expect(await isActive(oldB)).toBe(true);
+    expect(await isActive(keptA)).toBe(true);
+    expect(await isActive(keptB)).toBe(true);
+    expect(await auditRows("item.duplicate_historical_archived", oldB)).toHaveLength(0);
+
+    // A manifest that names both rows is clean.
+    const both = `sku,orphan_item,kind\nMAN-1,${oldA},historical_duplicate_candidate\nMAN-2,${oldB},historical_duplicate_candidate\n`;
+    const full = parseApprovedManifest({
+      csv: Buffer.from(both, "utf8"),
+      expectedSha256: createHash("sha256").update(both).digest("hex"),
+      expectedCount: 2,
+    });
+    const clean = selectApprovedPlans(plans, full);
+    expect(clean.issues).toEqual([]);
+    expect(clean.approved.map((plan) => plan.orphanItemId).sort()).toEqual([oldA, oldB].sort());
   });
 });

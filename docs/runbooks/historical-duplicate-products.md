@@ -91,13 +91,25 @@ tenant, no `--apply`):
 
 ## Applying (only after explicit owner approval of the exact plan)
 
-The screen (`/accounting/products` → «بررسی محصول تکراری») or
-`resolve-duplicate-items.ts --apply` archives only rows the plan marks
-`archive`, re-checking every guard under a row lock inside its own transaction
-and refusing a plan that changed since it was read (`duplicate_review_changed`).
-`--apply` is **not authorised for production by issue #1592**; it needs a
-separate approval that names the item ids and the expected effect (inventory
-0, no references).
+The screen (`/accounting/products` → «بررسی محصول تکراری») archives one row at
+a time, re-checking every guard under a row lock and refusing a plan that
+changed since it was read (`duplicate_review_changed`).
+
+A scripted production archive **requires the owner-approved manifest**:
+
+```bash
+npx tsx scripts/resolve-duplicate-items.ts --business <uuid> \
+  --manifest batch1-manifest.csv \
+  --manifest-sha256 <64 hex> --expected-count 96 --apply
+```
+
+The command hashes the manifest's raw bytes, requires exactly the approved ids
+(same SKU and kind), and **aborts before any write** if an approved id is
+missing/blocked/changed or if any `archive` candidate exists outside the
+manifest. It also requires the approved rows to be in one branch. A dry run
+with the same flags validates the gate without writing; a rerun after success
+reports `already archived` and writes nothing. `--apply` without the three
+manifest flags is refused.
 
 Blocked rows are not part of any archive. A stocked historical twin needs a
 domain-approved reconciliation plan:
