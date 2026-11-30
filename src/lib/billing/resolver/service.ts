@@ -18,7 +18,7 @@
  */
 import { query, withTenant, withTenantTransaction, withoutTenantScope, type PoolClient } from "../../db";
 import { BILLING_DECLARATIONS, declarationMeterKeys } from "../catalog/declarations";
-import { priceAt } from "../runtime";
+import { allocateInvoiceNumber, priceAt } from "../runtime";
 import { billingLog } from "../observability";
 import { monthWindowAt, addCalendarMonths } from "./calendar";
 import { benefitId, type BenefitIdentity } from "./identities";
@@ -42,6 +42,7 @@ import {
 } from "../../service-activation/pricing-service";
 import {
   setupFeeRial,
+  serviceLabel,
   type ServiceIdentity,
 } from "../../service-activation/catalog";
 import { postWalletEntryTx, WalletInsufficientFundsError } from "../../wallet-service";
@@ -76,6 +77,7 @@ export interface TenantCommercialPolicy {
   enrolled: boolean;
   enrolledAt: string | null;
   source: "legacy" | "enrolled";
+  independentApps: boolean;
 }
 
 export async function readCommercialPolicy(
@@ -83,8 +85,8 @@ export async function readCommercialPolicy(
   exec: ResolverExecutor = { query },
 ): Promise<TenantCommercialPolicy> {
   const run = exec.query;
-  const { rows } = await run<{ policy_version: number; enrolled_at: Date | string }>(
-    `SELECT policy_version, enrolled_at
+  const { rows } = await run<{ policy_version: number; independent_apps: boolean; enrolled_at: Date | string }>(
+    `SELECT policy_version, independent_apps, enrolled_at
        FROM business_commercial_policies
       WHERE business_id = $1`,
     [businessId],
@@ -97,6 +99,7 @@ export async function readCommercialPolicy(
       enrolled: false,
       enrolledAt: null,
       source: "legacy",
+      independentApps: false,
     };
   }
   return {
@@ -105,6 +108,7 @@ export async function readCommercialPolicy(
     enrolled: true,
     enrolledAt: row.enrolled_at instanceof Date ? row.enrolled_at.toISOString() : new Date(row.enrolled_at).toISOString(),
     source: "enrolled",
+    independentApps: row.independent_apps,
   };
 }
 
@@ -329,6 +333,7 @@ export async function readServiceChargeContext(input: {
 
 /** The score the term offers are matched against — published and versioned. */
 export interface ServiceTermOffer {
+  independentApp: boolean;
   id: string;
   termMonths: ServiceTermMonths;
   priceRial: number;
@@ -344,11 +349,12 @@ export async function readServiceTermOffer(
   const { rows } = await query<{
     id: string;
     term_months: number;
+    independent_app: boolean;
     price_rial: string | number;
     version: number;
     effective_from: Date | string;
   }>(
-    `SELECT id, term_months, price_rial, version, effective_from
+    `SELECT id, term_months, price_rial, version, effective_from, independent_app
        FROM service_term_offers
       WHERE service_kind = $1 AND service_key = $2 AND term_months = $3
         AND published
@@ -363,6 +369,7 @@ export async function readServiceTermOffer(
   return {
     id: row.id,
     termMonths: row.term_months as ServiceTermMonths,
+    independentApp: row.independent_app,
     priceRial: Number(row.price_rial),
     priceVersion: Number(row.version),
     effectiveFrom: row.effective_from instanceof Date ? row.effective_from.toISOString() : new Date(row.effective_from).toISOString(),
@@ -774,6 +781,8 @@ export async function resolveMeterCharge(input: {
 export type ServiceTermRefusal =
   | "invalid_term"
   | "no_activation"
+  | "independent_apps_not_enabled"
+  | "complimentary_coverage"
   | "term_not_offered"
   | "term_overlap"
   | "term_stale"
@@ -844,6 +853,12 @@ export async function quoteServiceTerm(input: {
   const offer = await readServiceTermOffer(context.identity, input.termMonths, at);
   if (!offer) {
     return emptyTermQuote("term_not_offered", context.identity, input.termMonths, context.policyVersion);
+  }
+  if (offer.independentApp && !(await readCommercialPolicy(input.businessId)).independentApps) {
+    return emptyTermQuote("independent_apps_not_enabled", context.identity, input.termMonths, context.policyVersion);
+  }
+  if (context.complimentaryGrant?.waiveRental) {
+    return emptyTermQuote("complimentary_coverage", context.identity, input.termMonths, context.policyVersion);
   }
   const periodStart = at;
   const periodEnd = addCalendarMonths(periodStart, input.termMonths);
@@ -976,6 +991,11 @@ export async function purchaseServiceTerm(input: {
       if (offer.id !== input.expectedOfferId) return { status: "refused", reason: "term_stale" } as const;
 
       const policy = await readCommercialPolicy(input.businessId, clientExec(client));
+      if (offer.independentApp && !policy.independentApps) {
+        return { status: "refused", reason: "independent_apps_not_enabled" } as const;
+      }
+      const grant = await readActiveComplimentaryGrant({ businessId: input.businessId, identity, at, client });
+      if (grant?.waiveRental) return { status: "refused", reason: "complimentary_coverage" } as const;
       const planKey = await planKeyTx(client, input.businessId);
       const benefits = await readPlanBenefits(planKey, policy.policyVersion, clientExec(client));
       const rentalBenefit = benefits.get(benefitId(rentalBenefitIdentity(identity))) ?? null;
@@ -1088,6 +1108,30 @@ export async function purchaseServiceTerm(input: {
         throw error;
       }
 
+      if (offer.independentApp) {
+        const reference = "service-term:" + termId;
+        const description = "اشتراک ماهانهٔ " + serviceLabel(identity.kind, identity.key);
+        const number = await allocateInvoiceNumber(client);
+        const invoice = await client.query<{ id: string }>(
+          `INSERT INTO billing_invoices
+            (business_id, invoice_number, status, subtotal_rial, total_rial, paid_rial, period_start, period_end, reference, note)
+           VALUES ($1, $2, 'paid', $3, $3, $3, $4, $5, $6, $7) RETURNING id`,
+          [input.businessId, number, netRial, periodStart, periodEnd, reference, description],
+        );
+        const invoiceId = invoice.rows[0].id;
+        await client.query(
+          `INSERT INTO billing_invoice_lines (invoice_id, kind, description, unit_amount_rial, amount_rial)
+           VALUES ($1, 'addon', $2, $3, $3)`,
+          [invoiceId, description, netRial],
+        );
+        if (ledgerId) {
+          await client.query(
+            `INSERT INTO billing_invoice_payments (invoice_id, business_id, amount_rial, idempotency_key, note)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [invoiceId, input.businessId, netRial, "wallet:" + ledgerId, description],
+          );
+        }
+      }
       const balance = await client.query<{ balance_rial: string }>(
         `SELECT balance_rial FROM business_wallets WHERE business_id = $1`,
         [input.businessId],

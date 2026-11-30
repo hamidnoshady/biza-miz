@@ -293,7 +293,7 @@ export function calculateCommercialQuote(input: CommercialQuoteInput): Commercia
       return invalidQuote("topup", "invalid_amount", rounding, taxRateBps);
     }
     const minTopUp = Math.max(0, Math.floor(input.minimumTopUpRial ?? 0));
-    if (!input.isPackage && minTopUp > 0 && input.amountRial < minTopUp) {
+    if (minTopUp > 0 && input.amountRial < minTopUp) {
       return invalidQuote("topup", "below_minimum_top_up", rounding, taxRateBps);
     }
     const creditRial =

@@ -9,5 +9,6 @@ export const GET = withTenantScope(async () => {
   const { error } = await requirePermission(PERMISSIONS.billingView);
   if (error) return error;
   const [packages, settings] = await Promise.all([listCreditPackages(true), readCommercialSettings()]);
-  return NextResponse.json({ packages, minimumTopUpRial: Number(settings.minimum_top_up_rial ?? 100_000) });
+  const minimumTopUpRial = Number(settings.minimum_top_up_rial ?? 100_000);
+  return NextResponse.json({ packages: packages.filter((pkg) => pkg.priceRial >= minimumTopUpRial), minimumTopUpRial });
 });

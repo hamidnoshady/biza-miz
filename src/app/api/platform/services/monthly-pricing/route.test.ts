@@ -91,7 +91,7 @@ describe("platform monthly service price", () => {
       "app", "accounting", effectiveFrom,
     ]);
     expect(query).toHaveBeenNthCalledWith(5, expect.stringContaining("INSERT INTO service_term_offers"), [
-      "app", "accounting", 2, 6_000_000, true, effectiveFrom, "admin",
+      "app", "accounting", 2, 6_000_000, true, effectiveFrom, "admin", false,
     ]);
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({
       entityId: "offer",

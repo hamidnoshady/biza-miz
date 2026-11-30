@@ -145,7 +145,7 @@ export async function resolveCommercialAvailability(input: {
   const termOffers: CommercialAvailability["termOffers"] = [];
   for (const term of [1, 3, 12] as const) {
     const offer = await readServiceTermOffer(identity, term, at);
-    if (offer) termOffers.push({ termMonths: term, priceRial: offer.priceRial, offerId: offer.id });
+    if (offer && (!offer.independentApp || policy.independentApps)) termOffers.push({ termMonths: term, priceRial: offer.priceRial, offerId: offer.id });
   }
 
   const state = activation?.state ?? null;

@@ -1,8 +1,11 @@
 -- Unpublished one-month offers for the independent-app pilot. Do not replace
 -- existing versions, close an offer, enrol a tenant or change a plan.
+ALTER TABLE business_commercial_policies ADD COLUMN independent_apps boolean NOT NULL DEFAULT false;
+ALTER TABLE service_term_offers ADD COLUMN independent_app boolean NOT NULL DEFAULT false;
+
 INSERT INTO service_term_offers
-  (service_kind, service_key, term_months, version, price_rial, published)
-SELECT candidate.kind, candidate.key, 1, 1, candidate.rial, false
+  (service_kind, service_key, term_months, version, price_rial, published, independent_app)
+SELECT candidate.kind, candidate.key, 1, 1, candidate.rial, false, true
 FROM (VALUES
   ('app', 'accounting', 6000000),
   ('app', 'website', 8000000),

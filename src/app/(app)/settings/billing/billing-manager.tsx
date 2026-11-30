@@ -464,7 +464,7 @@ export function BillingManager() {
           <div className="flex flex-wrap items-end gap-2">
             <div className="w-56">
               <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="customToman">مبلغ (تومان)</label>
-              <PersianNumberInput id="customToman" className={inputClass} inputMode="numeric" placeholder="مثلاً ۲۰۰٬۰۰۰" value={customAmountToman} onChange={(e) => setCustomAmountToman(e.target.value)} aria-describedby="customHint" />
+              <PersianNumberInput id="customToman" className={inputClass} inputMode="numeric" placeholder="مبلغ شارژ" value={customAmountToman} onChange={(e) => setCustomAmountToman(e.target.value)} aria-describedby="customHint" />
               {minTopUpRial != null && <p id="customHint" className="mt-1 text-xs text-muted-foreground">حداقل {toPersianDigits(String(Math.ceil(minTopUpRial / 10)))} تومان · مالیات در پیش‌نمایش اضافه می‌شود</p>}
             </div>
             {quotePreview && busy !== "custom" ? <div className="text-xs">مبلغ نهایی با مالیات: {money.format(quotePreview.totalRial)}</div> : null}

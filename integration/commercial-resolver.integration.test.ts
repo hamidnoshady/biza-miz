@@ -972,3 +972,66 @@ describe("commercial availability keeps the axes separate", () => {
     expect(projection.restricted).toBe(false);
   });
 });
+
+describe("independent app pilot", () => {
+  it("stages all approved monthly offers without making any purchasable", async () => {
+    const result = await db.withoutTenantScope("platform", () => db.query(
+      `SELECT service_kind, service_key, price_rial::int, published
+         FROM service_term_offers WHERE independent_app AND term_months = 1 ORDER BY service_kind, service_key`,
+    ));
+    expect(result.rows).toEqual([
+      { service_kind: "app", service_key: "accounting", price_rial: 6000000, published: false },
+      { service_kind: "app", service_key: "website", price_rial: 8000000, published: false },
+      { service_kind: "workspace", service_key: "suite", price_rial: 9000000, published: false },
+    ]);
+  });
+
+  it("restricts the pilot to opt-in tenants and reconciles two concurrent purchases to one paid invoice", async () => {
+    const identity = { kind: "app" as const, key: "website" };
+    const businessId = otherBusinessId;
+    await grant(businessId, 20_000_000);
+    await db.withoutTenantScope("platform", async () => {
+      await db.query("UPDATE service_term_offers SET published = true WHERE independent_app AND service_key = 'website'");
+      await db.query(
+        `INSERT INTO business_service_activations (business_id, service_kind, service_key, state, setup_paid)
+         VALUES ($1, 'app', 'website', 'active', true) ON CONFLICT DO NOTHING`, [businessId],
+      );
+    });
+    const request = { identity, businessId, termMonths: 1 as const };
+    const beforeEnrollment = await resolver.quoteServiceTerm(request);
+    expect(beforeEnrollment.refusal).toBe("independent_apps_not_enabled");
+    await db.withTenant(businessId, () => db.query(
+      `INSERT INTO business_commercial_policies (business_id, policy_version, independent_apps) VALUES ($1, 1, true)
+       ON CONFLICT (business_id) DO UPDATE SET independent_apps = true`, [businessId],
+    ));
+    const quote = await resolver.quoteServiceTerm(request);
+    expect(quote.ok).toBe(true);
+    expect(quote.totals.netRial).toBe(8_000_000);
+    const confirmation = { ...request, expectedOfferId: quote.offer!.id, expectedNetRial: 8_000_000, actorPlatformUserId: platformUserId };
+    const purchases = await Promise.all([resolver.purchaseServiceTerm(confirmation), resolver.purchaseServiceTerm(confirmation)]);
+    expect(purchases.map((purchase) => purchase.status).sort()).toEqual(["purchased", "refused"]);
+    const paid = purchases.find((purchase) => purchase.status === "purchased");
+    if (!paid || paid.status !== "purchased") throw new Error("missing paid term");
+    const invoice = await db.withTenant(businessId, () => db.query(
+      `SELECT i.status, i.total_rial::int, i.paid_rial::int, l.amount_rial::int AS line, p.idempotency_key
+       FROM billing_invoices i JOIN billing_invoice_lines l ON l.invoice_id = i.id
+       JOIN billing_invoice_payments p ON p.invoice_id = i.id
+       WHERE i.business_id = $1 AND i.reference = $2`, [businessId, "service-term:" + paid.termId],
+    ));
+    expect(invoice.rows).toEqual([{ status: "paid", total_rial: 8000000, paid_rial: 8000000, line: 8000000, idempotency_key: "wallet:" + paid.ledgerId }]);
+  });
+
+  it.each([
+    ["ai.input_tokens", "token", 7, 1000, 2000, 14],
+    ["ai.output_tokens", "token", 11, 1000, 3000, 33],
+    ["messaging.email_send", "send", 101, 1, 2, 202],
+  ] as const)("rates synthetic %s quantities in the test database", async (meterKey, unit, rate, size, quantity, total) => {
+    await db.withoutTenantScope("platform", () => db.query(
+      `INSERT INTO billing_price_versions (target_type, target_key, unit, unit_amount_rial, unit_size, version, effective_from)
+       VALUES ('meter', $1, $2, $3, $4, 100, now() - interval '1 minute')`, [meterKey, unit, rate, size],
+    ));
+    const result = await resolver.resolveMeterCharge({ businessId: otherBusinessId, meterKey, quantity });
+    expect(result.charge.ok).toBe(true);
+    expect(result.charge.totals.netRial).toBe(total);
+  });
+});

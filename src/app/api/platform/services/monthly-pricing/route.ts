@@ -9,10 +9,11 @@ interface MonthlyPriceRow {
   version: number;
   priceRial: string | number;
   published: boolean;
+  independentApp?: boolean;
   effectiveFrom: Date | string;
 }
 
-const PRICE_COLUMNS = `id, version, price_rial AS "priceRial", published,
+const PRICE_COLUMNS = `id, version, price_rial AS "priceRial", published, independent_app AS "independentApp",
   effective_from AS "effectiveFrom"`;
 
 const LATEST_PRICE = `SELECT ${PRICE_COLUMNS}
@@ -100,10 +101,10 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     const { rows: [next] } = await client.query<MonthlyPriceRow>(
       `INSERT INTO service_term_offers
          (service_kind, service_key, term_months, version, price_rial,
-          published, effective_from, created_by)
-       VALUES ($1, $2, 1, $3, $4, $5, $6::timestamptz, $7)
+          published, effective_from, created_by, independent_app)
+       VALUES ($1, $2, 1, $3, $4, $5, $6::timestamptz, $7, $8)
        RETURNING ${PRICE_COLUMNS}`,
-      [kind, key, currentVersion + 1, priceRial, published, effectiveFrom, session.padmin],
+      [kind, key, currentVersion + 1, priceRial, published, effectiveFrom, session.padmin, current?.independentApp === true],
     );
     await platformAudit({
       adminId: session.padmin,
