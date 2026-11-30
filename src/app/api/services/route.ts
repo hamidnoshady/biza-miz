@@ -27,6 +27,7 @@ export const GET = withTenantScope(async () => {
     query<{ service_kind: string; service_key: string }>(
       `SELECT DISTINCT o.service_kind, o.service_key FROM service_term_offers o
         JOIN business_commercial_policies p ON p.business_id = $1 AND p.independent_apps
+        JOIN businesses b ON b.id = p.business_id AND b.plan NOT IN ('pro', 'business')
         WHERE o.independent_app AND o.published AND o.term_months = 1
           AND o.effective_from <= now() AND (o.effective_until IS NULL OR o.effective_until > now())`,
       [session.businessId],

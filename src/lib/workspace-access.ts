@@ -69,7 +69,8 @@ async function workspaceServiceEnabled(businessId: string): Promise<boolean> {
   const { rows } = await withTenant(businessId, () =>
     query<{ state: string }>(
       `SELECT CASE WHEN EXISTS (
-           SELECT 1 FROM business_commercial_policies WHERE business_id = $1 AND independent_apps
+           SELECT 1 FROM business_commercial_policies p JOIN businesses b ON b.id = p.business_id
+           WHERE p.business_id = $1 AND p.independent_apps AND b.plan NOT IN ('pro', 'business')
          ) THEN CASE WHEN EXISTS (
            SELECT 1 FROM business_service_terms t
            JOIN business_service_activations a ON a.id = t.activation_id AND a.business_id = t.business_id
@@ -77,10 +78,12 @@ async function workspaceServiceEnabled(businessId: string): Promise<boolean> {
            WHERE t.business_id = $1 AND t.service_kind = 'workspace' AND t.service_key = 'suite'
              AND t.status = 'active' AND a.state = 'active' AND t.period_start <= now() AND t.period_end > now()
          ) THEN 'active' ELSE 'disabled_retained' END
-         ELSE (SELECT state FROM business_service_activations
-        WHERE business_id = $1 AND service_kind = 'workspace' AND service_key = $2
-        ORDER BY (state = 'active') DESC, updated_at DESC
-        LIMIT 1) END AS state`,
+         ELSE (
+           SELECT state FROM business_service_activations
+           WHERE business_id = $1 AND service_kind = 'workspace' AND service_key = $2
+           ORDER BY (state = 'active') DESC, updated_at DESC
+           LIMIT 1
+         ) END AS state`,
       [businessId, WORKSPACE_ACCESS_SERVICE_KEY],
     ),
   );

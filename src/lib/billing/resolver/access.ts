@@ -25,6 +25,7 @@ import { query, withTenant } from "../../db";
 import { APPS } from "../../apps";
 import type { DeploymentProfile } from "../../deployment-mode";
 import { readDeploymentProfile } from "../../deployment-mode";
+import { deploymentRole } from "../../deployment-role";
 import { getBusinessIndustry } from "../../industry-guard";
 import { deploymentSupportsApp, industrySupportsApp } from "../../setup-apps";
 import { isAppAvailable } from "../../app-availability-service";
@@ -135,7 +136,7 @@ export async function resolveCommercialAvailability(input: {
     ? resolveWorkspaceIndustryEligibility(industry).eligible
     : !app || !industry || industrySupportsApp(industry, app);
   const deploymentEligible = workspaceSuite
-    ? profile === "cloud" || profile === "hybrid"
+    ? (profile === "cloud" || profile === "hybrid") && deploymentRole() !== "site"
     : !app || deploymentSupportsApp(profile as DeploymentProfile, app);
 
   const capability = await resolveBusinessCapability(input.businessId, "services.activation", {

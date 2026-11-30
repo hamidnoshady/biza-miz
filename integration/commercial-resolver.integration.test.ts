@@ -1040,3 +1040,54 @@ describe("independent app pilot", () => {
     expect(result.charge.totals.netRial).toBe(total);
   });
 });
+
+describe("independent app usage settlement", () => {
+  it("records CRM creation and the first Growth launch once, then invoices both ratings once", async () => {
+    const businessId = otherBusinessId;
+    await db.withoutTenantScope("platform", async () => {
+      await db.query(
+        `INSERT INTO business_commercial_policies (business_id, policy_version, independent_apps) VALUES ($1, 1, true)
+         ON CONFLICT (business_id) DO UPDATE SET independent_apps = true`,
+        [businessId],
+      );
+      await db.query(
+        `INSERT INTO billing_price_versions (target_type, target_key, unit, unit_amount_rial, unit_size, version, effective_from)
+         VALUES ('meter', 'crm.deal_created', 'deal', 37, 1, 100, now() - interval '1 minute'),
+                ('meter', 'growth.campaign_activated', 'campaign', 173, 1, 100, now() - interval '1 minute')
+         ON CONFLICT DO NOTHING`,
+      );
+    });
+    const crm = await import("../src/lib/crm-service");
+    const growth = await import("../src/lib/campaign-builder-service");
+    const invoices = await import("../src/lib/billing/usage-invoice-service");
+    await db.withTenant(businessId, async () => {
+      const deal = await crm.upsertDeal(businessId, { title: "فرصت آزمون" });
+      await crm.upsertDeal(businessId, { id: deal.id, title: "ویرایش فرصت آزمون" });
+
+      const campaign = await growth.createCampaign(businessId, null, {
+        name: "کمپین آزمون",
+        definition: {
+          trigger: { type: "pos_sale_settled", minNetPaidRial: 0, locationIds: null },
+          reward: { type: "cashback", mode: "percent", percentBps: 1000, basis: "net_paid", maxPerOrderRial: null, holdDays: 0 },
+          limits: { totalBudgetRial: 1_000_000, perCustomerCapRial: null },
+        },
+      });
+      for (const action of ["submit", "approve", "activate", "activate", "pause", "resume"] as const) {
+        await growth.transitionCampaign(businessId, null, campaign.id, action);
+      }
+      const usage = await db.query(
+        `SELECT e.meter_key, e.unit, e.quantity::int, r.rated_amount_rial::int
+           FROM billing_usage_events e JOIN billing_usage_ratings r ON r.usage_event_id = e.id
+           WHERE e.business_id = $1 AND e.resource_id IN ($2, $3) ORDER BY e.meter_key`,
+        [businessId, deal.id, campaign.id],
+      );
+      expect(usage.rows).toEqual([
+        { meter_key: "crm.deal_created", unit: "deal", quantity: 1, rated_amount_rial: 37 },
+        { meter_key: "growth.campaign_activated", unit: "campaign", quantity: 1, rated_amount_rial: 173 },
+      ]);
+    });
+    const issued = await invoices.issueUsageInvoice({ businessId });
+    expect(issued).toMatchObject({ created: true, lineCount: 2 });
+    expect((await invoices.issueUsageInvoice({ businessId })).invoiceId).toBe(issued.invoiceId);
+  });
+});

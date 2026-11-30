@@ -75,7 +75,7 @@ export async function appServiceActivationStates(
 }
 
 /**
- * ESH-193 — is this app's mutating surface restricted because the paid service
+ * Is this app's mutating surface restricted because the paid service
  * is unpaid? True only when BOTH facts hold:
  *
  *   - the business is explicitly enrolled in a reviewed commercial policy
