@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from "react";
 import { normalizeSecurityDigits, toPersianDigits } from "@/lib/digits";
-import { otpFromPastedText, TRUSTED_DEVICE_DAYS } from "@/lib/login-contract";
+import { otpFromPastedText } from "@/lib/login-contract";
 import { MfaStep } from "./mfa-step";
 import { BusinessPicker, useBusinessSelection } from "./business-picker";
 import { networkErrorMessage, useLoginRequest } from "./use-login-request";
@@ -97,10 +97,11 @@ export function PhoneOtpStep({
   onCancel: () => void;
   deviceToken?: string | null;
   /**
-   * #1585 — the «مرا در این دستگاه به خاطر بسپار» choice made on the form that
-   * opened this step. Carried through every half of the ceremony (the code, the
-   * business choice, the second factor) so it is honoured only on the request
-   * that actually completes the login, and never lost on the way.
+   * #1585 — «مرا در این دستگاه به خاطر بسپار» chosen on the form that opened
+   * this step. It starts that box ticked; the box here is the last word, so the
+   * member can still change their mind before the request that actually
+   * completes the login. It also carries into a second factor, if one is
+   * required.
    */
   remember?: boolean;
 }) {
@@ -122,15 +123,15 @@ export function PhoneOtpStep({
    */
   const { busy, send, cancel } = useLoginRequest();
   /**
-   * Issue #885 — «اعتماد به این دستگاه برای ۷ روز».
-   *
-   * Off by default and explicit. It is offered here rather than granted
-   * silently because trust is the member's choice made *after* every required
-   * factor has succeeded; sending `trustDevice: true` on a verification that
-   * does not complete simply does nothing, because the server only registers
-   * trust on the path where all factors passed.
+   * Issue #885 — «مرا در این دستگاه به خاطر بسپار», offered at the verification
+   * step. One box for both authorities: it registers the seven-day device trust
+   * and, when this door carries the persistent-login consent, that too. It is a
+   * convenience, not a credential: on a trusted device the PIN or password is
+   * still required at every login, and only this routine OTP is skipped. Kept
+   * visually separate from the code field so it cannot be read as part of the
+   * ceremony.
    */
-  const [trustDevice, setTrustDevice] = useState(false);
+  const [staySignedIn, setStaySignedIn] = useState(remember);
   const [mfaPending, setMfaPending] = useState<{
     token: string;
     method: "totp" | "sms_otp" | null;
@@ -273,12 +274,26 @@ export function PhoneOtpStep({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    await verify({ code, deviceToken, trustDevice, ...(remember ? { remember: true } : {}) }, token);
+    await verify(
+      {
+        code,
+        deviceToken,
+        ...(staySignedIn ? { trustDevice: true, remember: true } : {}),
+      },
+      token,
+    );
   }
 
   async function chooseBusiness(businessId: string) {
     if (!selection?.token) return;
-    await verify({ businessId, deviceToken, ...(remember ? { remember: true } : {}) }, selection.token);
+    await verify(
+      {
+        businessId,
+        deviceToken,
+        ...(staySignedIn ? { remember: true } : {}),
+      },
+      selection.token,
+    );
   }
 
   if (mfaPending) {
@@ -290,9 +305,9 @@ export function PhoneOtpStep({
         primaryAuth="phone_otp"
         endpointPrefix="/api/auth/mfa"
         offerTrustDevice
-        trustDeviceDefault={trustDevice}
+        trustDeviceDefault={staySignedIn}
         offerRememberLogin
-        rememberLoginDefault={remember}
+        rememberLoginDefault={staySignedIn}
         onVerified={onVerified}
         onCancel={() => {
           setMfaPending(null);
@@ -363,26 +378,20 @@ export function PhoneOtpStep({
       />
 
       {/*
-        Issue #885 — the trust choice, offered at the verification step. It is
-        a convenience, not a credential: on a trusted device the PIN or
-        password is still required at every login, and only this routine OTP
-        is skipped. Kept visually separate from the code field so it cannot be
-        read as part of the ceremony.
+        Issue #885 — «مرا در این دستگاه به خاطر بسپار», offered at the
+        verification step. It is a convenience, not a credential: on a trusted
+        device the PIN is still required at every login, and only this routine
+        OTP is skipped. Kept visually separate from the code field so it cannot
+        be read as part of the ceremony.
       */}
       <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-input px-3 py-2.5 text-sm">
         <input
           type="checkbox"
-          checked={trustDevice}
-          onChange={(e) => setTrustDevice(e.target.checked)}
+          checked={staySignedIn}
+          onChange={(e) => setStaySignedIn(e.target.checked)}
           className="mt-0.5 size-4 accent-primary"
         />
-        <span>
-          اعتماد به این دستگاه برای {toPersianDigits(String(TRUSTED_DEVICE_DAYS))} روز
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            دفعهٔ بعد روی این دستگاه کد پیامکی پرسیده نمی‌شود. از تنظیمات امنیتی
-            قابل لغو است.
-          </span>
-        </span>
+        <span>مرا در این دستگاه به خاطر بسپار</span>
       </label>
 
       <button

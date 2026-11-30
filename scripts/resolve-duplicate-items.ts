@@ -22,11 +22,28 @@
  *   npx tsx scripts/resolve-duplicate-items.ts --business <uuid> --kind historical_duplicate_candidate
  *   npx tsx scripts/resolve-duplicate-items.ts --business <uuid> --apply          # guarded archive
  *   npx tsx scripts/resolve-duplicate-items.ts --business <uuid> --json          # machine-readable plan
+ *
+ * A production `--apply` requires the owner-approved manifest:
+ *
+ *   npx tsx scripts/resolve-duplicate-items.ts --business <uuid> \
+ *     --manifest batch1-manifest.csv \
+ *     --manifest-sha256 <64 hex> --expected-count 96 --apply
+ *
+ * The manifest's raw bytes are hashed, every id must be present with the same
+ * SKU/kind and be archive-or-already-archived, and **no** archive candidate
+ * outside the manifest may exist. Any mismatch aborts before a single write.
  */
 import "dotenv/config";
-import { getPool } from "../src/lib/db";
+import { readFileSync } from "node:fs";
+import { getPool, query, withTenant } from "../src/lib/db";
 import { archiveDuplicateOrphans, planDuplicateOrphanArchives } from "../src/lib/duplicate-items-resolve-service";
 import { ORPHAN_BLOCKER_LABEL, type OrphanPlan } from "../src/lib/duplicate-items-resolution";
+import {
+  ApprovedManifestError,
+  parseApprovedManifest,
+  selectApprovedPlans,
+  type ApprovedManifest,
+} from "../src/lib/duplicate-items-approved-manifest";
 import { formatJalali } from "../src/lib/jalali";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,7 +76,7 @@ async function main(): Promise<number> {
   const businessId = argValue("--business");
   if (!businessId || !UUID_RE.test(businessId)) {
     console.error(
-      "usage: npx tsx scripts/resolve-duplicate-items.ts --business <uuid> [--sku <sku>] [--location <uuid>] [--kind race_orphan|historical_duplicate_candidate] [--apply] [--json]",
+      "usage: npx tsx scripts/resolve-duplicate-items.ts --business <uuid> [--sku <sku>] [--location <uuid>] [--kind race_orphan|historical_duplicate_candidate|historical_variant_orphan] [--manifest <csv> --manifest-sha256 <hex> --expected-count <n>] [--apply] [--json]",
     );
     return 2;
   }
@@ -90,8 +107,108 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  const manifestPath = argValue("--manifest");
+  const manifestSha = argValue("--manifest-sha256");
+  const expectedCountRaw = argValue("--expected-count");
+  if (apply && (!manifestPath || !manifestSha || !expectedCountRaw)) {
+    console.error(
+      "--apply requires --manifest <csv> --manifest-sha256 <hex> --expected-count <n>; a production archive must name the approved list.",
+    );
+    return 2;
+  }
+  if (manifestPath === "" || manifestSha === "" || expectedCountRaw === "") {
+    console.error("--manifest, --manifest-sha256 and --expected-count need values.");
+    return 2;
+  }
+  let manifest: ApprovedManifest | null = null;
+  if (manifestPath) {
+    if (!manifestSha || !expectedCountRaw) {
+      console.error("--manifest also needs --manifest-sha256 and --expected-count.");
+      return 2;
+    }
+    const expectedCount = Number(expectedCountRaw);
+    try {
+      manifest = parseApprovedManifest({
+        csv: readFileSync(manifestPath),
+        expectedSha256: manifestSha,
+        expectedCount,
+      });
+    } catch (cause) {
+      if (cause instanceof ApprovedManifestError) {
+        console.error(cause.message);
+        return 2;
+      }
+      throw cause;
+    }
+  }
+
   const planned = await planDuplicateOrphanArchives(businessId, { sku, locationId });
   const plans = kind ? planned.filter((plan) => plan.kind === kind) : planned;
+
+  if (manifest) {
+    const selection = selectApprovedPlans(plans, manifest);
+    const summary = {
+      approvedManifest: { path: manifestPath, sha256: manifest.hash, count: manifest.entries.size },
+      approvedToArchive: selection.approved.map((plan) => plan.orphanItemId),
+      alreadyArchived: selection.alreadyArchived.map((plan) => plan.orphanItemId),
+      issues: selection.issues,
+    };
+    if (asJson) {
+      console.log(JSON.stringify(summary, null, 2));
+      return selection.issues.length > 0 ? 1 : 0;
+    }
+    console.log(
+      `Approved manifest ${manifest.hash}: ${manifest.entries.size} row(s); ` +
+        `${selection.approved.length} ready to archive, ${selection.alreadyArchived.length} already archived.`,
+    );
+    if (selection.issues.length > 0) {
+      console.error("ABORT — the approved set does not match production:");
+      for (const issue of selection.issues) console.error(`  ${issue}`);
+      return 1;
+    }
+    if (!apply) {
+      console.log("Dry run only; pass --apply to archive exactly the approved rows.");
+      return 0;
+    }
+
+    // Tenant + branch isolation: every approved row must be in this business
+    // (RLS/withTenant) and in one branch.
+    const ids = [...selection.approved, ...selection.alreadyArchived].map((plan) => plan.orphanItemId);
+    const locations = await withTenant(businessId, async () => {
+      const { rows } = await query<{ location_id: string }>(
+        `SELECT DISTINCT location_id::text AS location_id FROM items WHERE id = ANY($1::uuid[])`,
+        [ids],
+      );
+      return rows.map((row) => row.location_id);
+    });
+    if (locations.length !== 1) {
+      console.error(`ABORT — approved rows span ${locations.length} branches (expected exactly 1).`);
+      return 1;
+    }
+    if (locationId && locations[0] !== locationId) {
+      console.error(`ABORT — approved rows are in branch ${locations[0]}, not the requested ${locationId}.`);
+      return 1;
+    }
+
+    if (selection.approved.length === 0) {
+      console.log(JSON.stringify({ ...summary, archived: [], changedSincePlan: [], alreadyArchivedCount: selection.alreadyArchived.length }));
+      console.log(`Nothing to archive; ${selection.alreadyArchived.length} approved row(s) are already archived.`);
+      return 0;
+    }
+
+    const result = await archiveDuplicateOrphans(businessId, [...selection.approved, ...selection.alreadyArchived]);
+    const report = {
+      ...summary,
+      archived: result.archived.map((plan) => plan.orphanItemId),
+      changedSincePlan: result.changedSincePlan.map(({ plan, blockers }) => ({
+        itemId: plan.orphanItemId,
+        blockers,
+      })),
+    };
+    console.log(JSON.stringify(report, null, 2));
+    console.log(`Archived ${result.archived.length} approved orphan(s); ${result.changedSincePlan.length} changed since the plan.`);
+    return result.changedSincePlan.length > 0 ? 1 : 0;
+  }
 
   if (asJson) {
     console.log(JSON.stringify(plans, null, 2));
@@ -123,16 +240,6 @@ async function main(): Promise<number> {
     console.log("");
   }
 
-  if (apply && toArchive.length > 0) {
-    const result = await archiveDuplicateOrphans(businessId, plans);
-    console.log(`Archived ${result.archived.length} orphan(s).`);
-    for (const { plan, blockers } of result.changedSincePlan) {
-      console.log(
-        `  left alone: ${plan.orphanItemId} changed since the plan (${blockers.map((b) => ORPHAN_BLOCKER_LABEL[b]).join("; ")})`,
-      );
-    }
-    return result.changedSincePlan.length > 0 ? 1 : 0;
-  }
   return 0;
 }
 

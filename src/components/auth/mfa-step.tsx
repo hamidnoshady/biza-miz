@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeSecurityDigits, toPersianDigits } from "@/lib/digits";
-import { TRUSTED_DEVICE_DAYS } from "@/lib/login-contract";
 
 export type MfaMethod = "totp" | "sms_otp";
 
@@ -129,21 +128,21 @@ export interface MfaStepProps {
   endpointPrefix?: "/api/auth/mfa" | "/api/platform/auth/mfa";
   theme?: MfaTheme;
   /**
-   * Offer «اعتماد به این دستگاه» under the code field (issue #885).
+   * Offer the «مرا در این دستگاه به خاطر بسپار» box under the code field.
    *
    * Off unless a tenant sign-in door asks for it: the console's realm has no
    * trusted-device table, and the invitation hand-off is not a routine login.
    */
   offerTrustDevice?: boolean;
-  /** Initial state of that checkbox; false unless the member already ticked it on an earlier step. */
+  /** Initial state of that box; false unless the member already ticked it on an earlier step. */
   trustDeviceDefault?: boolean;
   /**
-   * #1585 — offer «مرا در این دستگاه به خاطر بسپار» here.
+   * #1585 — let the same box also grant the persistent login.
    *
-   * Separate from `offerTrustDevice` because it is a different authority: trust
-   * waives this routine challenge for seven days, whereas remembering keeps the
-   * browser signed in. A member who wants neither, or only one, must be able to
-   * say so — so the two boxes are independent and both opt-in.
+   * One box, two authorities: device trust waives this routine challenge for
+   * seven days, while remembering keeps the browser signed in after it closes.
+   * They are one choice because a member asking to stay on this device means
+   * both; each flag is only sent when its own door asked for it.
    */
   offerRememberLogin?: boolean;
   /** Carried from the sign-in form so the choice survives the second factor. */
@@ -184,8 +183,7 @@ export function MfaStep({
   const [code, setCode] = useState("");
   const [phone, setPhone] = useState("");
   const [recoveryMode, setRecoveryMode] = useState(false);
-  const [trustDevice, setTrustDevice] = useState(trustDeviceDefault);
-  const [rememberLogin, setRememberLogin] = useState(rememberLoginDefault);
+  const [staySignedIn, setStaySignedIn] = useState(trustDeviceDefault || rememberLoginDefault);
   const [enrolment, setEnrolment] = useState<EnrolResponse | null>(null);
   const [maskedPhone, setMaskedPhone] = useState<string | null>(null);
   const [issuedRecoveryCodes, setIssuedRecoveryCodes] = useState<string[]>([]);
@@ -301,11 +299,9 @@ export function MfaStep({
           ...(method ? { method } : {}),
           // A recovery code never earns trust (the route refuses it too), so
           // the choice is not even sent with one.
-          ...(offerTrustDevice && trustDevice && !recoveryMode ? { trustDevice: true } : {}),
-          // #1585 — the separate persistent-login consent. Kept across a recovery
-          // code too: it is a different authority from device trust, and the
-          // route still refuses to honour it unless the factor was accepted.
-          ...(offerRememberLogin && rememberLogin ? { remember: true } : {}),
+          ...(offerTrustDevice && staySignedIn && !recoveryMode ? { trustDevice: true } : {}),
+          // #1585 — the persistent-login consent carried by the same box.
+          ...(offerRememberLogin && staySignedIn ? { remember: true } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -571,39 +567,15 @@ export function MfaStep({
         className={theme.input}
       />
 
-      {offerTrustDevice && !recoveryMode ? (
+      {(offerTrustDevice || offerRememberLogin) && !recoveryMode ? (
         <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-input px-3 py-2.5 text-sm">
           <input
             type="checkbox"
-            checked={trustDevice}
-            onChange={(e) => setTrustDevice(e.target.checked)}
+            checked={staySignedIn}
+            onChange={(e) => setStaySignedIn(e.target.checked)}
             className="mt-0.5 size-4 accent-primary"
           />
-          <span>
-            اعتماد به این دستگاه برای {toPersianDigits(String(TRUSTED_DEVICE_DAYS))} روز
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              دفعهٔ بعد روی این دستگاه کد دومرحله‌ای پرسیده نمی‌شود؛ رمز عبور همچنان
-              لازم است. از تنظیمات امنیتی قابل لغو است.
-            </span>
-          </span>
-        </label>
-      ) : null}
-
-      {offerRememberLogin ? (
-        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-input px-3 py-2.5 text-sm">
-          <input
-            type="checkbox"
-            checked={rememberLogin}
-            onChange={(e) => setRememberLogin(e.target.checked)}
-            className="mt-0.5 size-4 accent-primary"
-          />
-          <span>
-            مرا در این دستگاه به خاطر بسپار
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              پس از بستن مرورگر هم وارد می‌مانید؛ با تغییرات امنیتی حساب، دوباره تأیید
-              هویت لازم می‌شود. روی رایانه‌های مشترک فعال نکنید.
-            </span>
-          </span>
+          <span>مرا در این دستگاه به خاطر بسپار</span>
         </label>
       ) : null}
 
