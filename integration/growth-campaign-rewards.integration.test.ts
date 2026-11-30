@@ -194,6 +194,17 @@ async function databaseNow(): Promise<Date> {
   return rows[0].now;
 }
 
+/**
+ * These two tests pin the sale to a fixed instant (2026-11-29 21:00 UTC) to
+ * assert the Tehran business-day boundary. Activation normally stamps `now()`,
+ * so once the wall clock passed that fixture the sale fell before activation and
+ * no reward was granted. Backdate activation before the fixed sale instead of
+ * making the assertion depend on the day the suite runs.
+ */
+async function backdateActivation(campaignId: string, at: Date) {
+  await db.query("UPDATE growth_campaigns SET activated_at = $2 WHERE id = $1", [campaignId, at.toISOString()]);
+}
+
 /** A sweep a second after the sale, on the database's clock (see `databaseNow`). */
 async function sweep(campaignId: string, now?: Date) {
   const at = now ?? new Date((await databaseNow()).getTime() + 1_000);
@@ -354,6 +365,7 @@ describe("granting a reward", () => {
       [biz.locationId],
     );
     const campaign = await activeCampaign();
+    await backdateActivation(campaign.id, new Date("2026-11-29T20:00:00.000Z"));
     const customerId = await customer();
     // 21:00 UTC is 00:30 the next day in Tehran, so this sale belongs to a
     // business date whose UTC midnight is still 3½ hours away.
@@ -376,6 +388,7 @@ describe("granting a reward", () => {
       [biz.locationId],
     );
     const campaign = await activeCampaign();
+    await backdateActivation(campaign.id, new Date("2026-11-29T20:00:00.000Z"));
     const customerId = await customer();
     await settledOrder(customerId, 1_000_000, new Date("2026-11-29T21:00:00.000Z"));
     await sweep(campaign.id, new Date("2026-11-29T21:05:00.000Z"));
