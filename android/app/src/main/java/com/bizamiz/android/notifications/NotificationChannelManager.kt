@@ -363,7 +363,7 @@ object NotificationChannelManager {
         }
 
         val notification = builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -432,7 +432,7 @@ object NotificationChannelManager {
         }
 
         val notification = builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_notification)
             .setContentTitle("تماس مشتری: $displayName")
             .setContentText(bodyText)
             .setAutoCancel(true)

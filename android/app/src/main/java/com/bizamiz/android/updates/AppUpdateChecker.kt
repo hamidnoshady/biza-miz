@@ -126,7 +126,7 @@ object AppUpdateChecker {
         }
         val body = context.getString(R.string.update_available_body, installedVersion)
         val notification = builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_notification)
             .setContentTitle(context.getString(R.string.update_available_title, release.version))
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(if (release.notes.isBlank()) body else "${body}\n${release.notes}"))
