@@ -36,7 +36,6 @@ export default function AdminLoginForm() {
           identifierLabel="ایمیل"
           identifierType="email"
           defaultNext="/"
-          trustDeviceDefault={false}
         />
 
         {/*

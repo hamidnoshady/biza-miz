@@ -68,7 +68,6 @@ export function AccountLoginForm({
   identifierLabel = "شمارهٔ موبایل",
   identifierType = "text",
   defaultNext = "/dashboard",
-  trustDeviceDefault = true,
 }: {
   /** Shown only on a door that also offers the PIN roster (the cloud login). */
   onStaffPin?: () => void;
@@ -77,14 +76,6 @@ export function AccountLoginForm({
   identifierType?: "text" | "email";
   /** Where a successful sign-in lands when no `?next=` was carried. */
   defaultNext?: string;
-  /**
-   * Default for the seven-day device-trust box the MFA step offers when an
-   * account really is challenged. The cloud door starts it ticked (the member
-   * came to do exactly one login and expects the PIN screen next time);
-   * `/admin` starts it unticked, because there it would otherwise pre-authorise
-   * a seven-day MFA bypass nobody asked for.
-   */
-  trustDeviceDefault?: boolean;
 }) {
   const router = useRouter();
   const next = useNextPath(defaultNext);
@@ -341,7 +332,7 @@ export function AccountLoginForm({
         availableMethods={pending.availableMethods}
         theme={TENANT_MFA_THEME}
         offerTrustDevice
-        trustDeviceDefault={trustDeviceDefault}
+        trustDeviceDefault={rememberLogin}
         offerRememberLogin
         rememberLoginDefault={rememberLogin}
         endpoints={{
