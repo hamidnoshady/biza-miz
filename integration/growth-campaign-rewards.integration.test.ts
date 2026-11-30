@@ -200,6 +200,41 @@ async function sweep(campaignId: string, now?: Date) {
   return rewards.sweepCampaignRewards(biz.id, campaignId, { now: at });
 }
 
+/**
+ * A sale at the first 21:00 UTC after `now`, and the day starts its date
+ * implies, for the two business-day cases below.
+ *
+ * A campaign only earns a sale inside the window its activation opened (see
+ * `databaseNow`), so these fixtures cannot name a fixed instant: the pair of
+ * hard-coded 2026-11-29 timestamps passed only while the suite ran before that
+ * date had gone by, and then failed on every later run. The 21:00 UTC clock
+ * time is what the cases are about — in Tehran (UTC+03:30, no DST) it is 00:30
+ * the following day, so the sale's business date is not its UTC date.
+ */
+function tehranLateSale(now: Date) {
+  const saleAt = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 21, 0, 0),
+  );
+  // Never before the activation: an out-of-window sale earns nothing at all,
+  // which is a different case, covered above.
+  if (saleAt.getTime() <= now.getTime()) saleAt.setUTCDate(saleAt.getUTCDate() + 1);
+  const tehranMidnight = new Date(saleAt.getTime() - 30 * 60_000);
+  return {
+    saleAt,
+    sweepAt: new Date(saleAt.getTime() + 5 * 60_000),
+    // business_day_start_minutes = 0: the day opened 30 minutes before the sale.
+    dayStart: tehranMidnight,
+    // business_day_start_minutes = 360: 00:30 is still inside the day that
+    // opened at 06:00 on the previous local morning.
+    shiftedDayStart: new Date(tehranMidnight.getTime() - 18 * 3600_000),
+  };
+}
+
+/** `YYYY-MM-DDTHH:MM:SSZ`, the shape the coverage assertions' `to_char()` returns. */
+function utcSecond(at: Date): string {
+  return at.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 async function settledOrder(customerId: string, amountRial: number, closedAt?: Date): Promise<string> {
   const at = closedAt ?? (await databaseNow());
   const { rows } = await db.query<{ id: string }>(
@@ -355,19 +390,20 @@ describe("granting a reward", () => {
     );
     const campaign = await activeCampaign();
     const customerId = await customer();
+    const late = tehranLateSale(await databaseNow());
     // 21:00 UTC is 00:30 the next day in Tehran, so this sale belongs to a
     // business date whose UTC midnight is still 3½ hours away.
-    await settledOrder(customerId, 1_000_000, new Date("2026-11-29T21:00:00.000Z"));
-    await sweep(campaign.id, new Date("2026-11-29T21:05:00.000Z"));
+    await settledOrder(customerId, 1_000_000, late.saleAt);
+    await sweep(campaign.id, late.sweepAt);
 
     const { rows } = await db.query<{ available_at: string; status: string }>(
       `SELECT to_char(available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS available_at, status
          FROM growth_reward_entitlements WHERE campaign_id = $1`,
       [campaign.id],
     );
-    // 2026-11-30 00:00 Tehran is 2026-11-29 20:30 UTC: the day began before the
-    // sale, so a no-hold reward is spendable as soon as it is granted.
-    expect(rows[0]).toEqual({ available_at: "2026-11-29T20:30:00Z", status: "available" });
+    // The Tehran day began at 00:00 that morning — half an hour before the
+    // sale — so a no-hold reward is spendable as soon as it is granted.
+    expect(rows[0]).toEqual({ available_at: utcSecond(late.dayStart), status: "available" });
   });
 
   it("applies the location's business-day offset to the hold", async () => {
@@ -377,16 +413,18 @@ describe("granting a reward", () => {
     );
     const campaign = await activeCampaign();
     const customerId = await customer();
-    await settledOrder(customerId, 1_000_000, new Date("2026-11-29T21:00:00.000Z"));
-    await sweep(campaign.id, new Date("2026-11-29T21:05:00.000Z"));
+    const late = tehranLateSale(await databaseNow());
+    await settledOrder(customerId, 1_000_000, late.saleAt);
+    await sweep(campaign.id, late.sweepAt);
 
     const { rows } = await db.query<{ available_at: string }>(
       `SELECT to_char(available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS available_at
          FROM growth_reward_entitlements WHERE campaign_id = $1`,
       [campaign.id],
     );
-    // 00:30 Tehran is still inside the 06:00-start day that opened on the 29th.
-    expect(rows[0].available_at).toBe("2026-11-29T02:30:00Z");
+    // 00:30 Tehran is still inside the 06:00-start day that opened on the
+    // previous local morning.
+    expect(rows[0].available_at).toBe(utcSecond(late.shiftedDayStart));
   });
 
   it("refuses a reward that does not fit the remaining budget", async () => {
