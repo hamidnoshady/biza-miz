@@ -146,6 +146,40 @@ const MANAGED_TONE: Record<TenantManagedServiceView["status"], "positive" | "neu
   unavailable: "neutral",
 };
 
+function MonthlyPurchase({ identity }: { identity: ServiceIdentity }) {
+  type TermQuote = { offer: { id: string }; totals: { netRial: number }; wallet: { shortfallRial: number } };
+  const [quote, setQuote] = useState<TermQuote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function submit() {
+    setBusy(true);
+    const result = await api<{ quote?: TermQuote; error?: string }>("/api/services/" + identityParam(identity), {
+      method: "POST",
+      body: JSON.stringify({
+        action: quote ? "term_purchase" : "term_quote", termMonths: 1,
+        runtimeInstanceId: identity.runtimeInstanceId,
+        ...(quote ? { offerId: quote.offer.id, expectedNetRial: quote.totals.netRial, autoRenew: false } : {}),
+      }),
+    });
+    setBusy(false);
+    if (result.ok && !quote && result.data.quote) {
+      setQuote(result.data.quote);
+      setMessage(result.data.quote.wallet.shortfallRial > 0 ? "موجودی کیف پول کافی نیست." : "");
+      return;
+    }
+    setQuote(null);
+    setMessage(result.ok ? "اشتراک یک‌ماهه خریداری شد." : errorMessageOrRaw(result.data.error ?? "خرید یک‌ماهه در دسترس نیست."));
+  }
+  return (
+    <div className="space-y-1">
+      <Button variant="outline" disabled={busy || Boolean(quote?.wallet.shortfallRial)} onClick={() => void submit()}>
+        {quote ? "تأیید خرید یک ماه از کیف پول · " + formatToman(quote.totals.netRial) : "مشاهدهٔ قیمت یک ماه"}
+      </Button>
+      {quote && <Button variant="outline" disabled={busy} onClick={() => { setQuote(null); setMessage(""); }}>انصراف</Button>}
+      <p role="status" className="text-xs">{message}</p>
+    </div>
+  );
+}
 export function ServicesSettings({ canManage }: { canManage: boolean }) {
   const [services, setServices] = useState<TenantService[] | null>(null);
   const [error, setError] = useState("");
@@ -413,7 +447,8 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                     )}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {canManage && service.state === "active" && service.setupPaid && ((service.identity.kind === "app" && ["accounting", "website"].includes(service.identity.key)) || (service.identity.kind === "workspace" && service.identity.key === "suite")) && <MonthlyPurchase identity={service.identity} />}
                     <Link
                       href="/settings/billing"
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
