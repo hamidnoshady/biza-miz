@@ -98,6 +98,52 @@ const SETUP_MODE_LABELS: Record<PriceVersion["setupMode"], string> = {
 // Pricing tab
 // ---------------------------------------------------------------------------
 
+function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
+  const [version, setVersion] = useState<number | null>(null);
+  const [amount, setAmount] = useState("");
+  const [published, setPublished] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const url = "/api/platform/services/monthly-pricing";
+  type Price = { version: number; priceRial: number; published: boolean };
+
+  useEffect(() => {
+    let active = true;
+    const query = new URLSearchParams({ kind: service.kind, key: service.key });
+    void api<{ price: Price | null }>(url + "?" + query).then((result) => {
+      if (!active) return;
+      if (!result.ok) { setMessage("دریافت قیمت ممکن نشد."); return; }
+      const price = result.data.price;
+      setVersion(price?.version ?? 0);
+      setAmount(price ? String(price.priceRial) : "");
+      setPublished(price?.published ?? false);
+    });
+    return () => { active = false; };
+  }, [service.kind, service.key]);
+
+  async function save() {
+    const priceRial = Number(amount);
+    if (!/^[0-9]+$/.test(amount) || !Number.isSafeInteger(priceRial) || published || version === null) return;
+    setBusy(true);
+    const result = await api<{ price: Price }>(url, {
+      method: "POST",
+      body: JSON.stringify({ kind: service.kind, key: service.key, priceRial, expectedVersion: version, published: false }),
+    });
+    setBusy(false);
+    if (result.ok) setVersion(result.data.price.version);
+    setMessage(result.ok ? "پیش‌نویس ذخیره شد." : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
+  }
+  return (
+    <Card title={"قیمت ماهانهٔ " + service.label}>
+      <Field label="مبلغ یک ماه (ریال)">
+        <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={published || busy || version === null} />
+      </Field>
+      {published ? <p>این قیمت منتشر شده است.</p> :
+        <Button disabled={busy || version === null || !/^[0-9]+$/.test(amount) || !Number.isSafeInteger(Number(amount))} onClick={() => void save()}>ذخیرهٔ پیش‌نویس</Button>}
+      <p role="status">{message}</p>
+    </Card>
+  );
+}
 export function BillingServicesTab() {
   const canManage = useCan()("billing.manage");
   const [data, setData] = useState<ServicesPayload | null>(null);
@@ -195,6 +241,7 @@ export function BillingServicesTab() {
       <ErrorBox>{error}</ErrorBox>
       {info && <InfoBox>{info}</InfoBox>}
 
+      {canManage && current && ((current.kind === "app" && ["accounting", "website"].includes(current.key)) || (current.kind === "workspace" && current.key === "suite")) && <MonthlyDraftEditor key={identityOf(current)} service={current} />}
       <Card title="تعرفهٔ راه‌اندازی و اجارهٔ ساعتی هر سرویس">
         <p className="mb-3 text-xs leading-6 text-muted-foreground">
           هزینهٔ راه‌اندازی برای هر کسب‌وکار فقط <span className="font-medium text-foreground">یک‌بار</span> و به‌ازای هویت پایدار سرویس

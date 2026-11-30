@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
+import { query } from "@/lib/db";
 import { PERMISSIONS } from "@/lib/permissions";
 import {
   listBusinessServices,
@@ -20,9 +21,24 @@ export const GET = withTenantScope(async () => {
   const { session, error } = await requirePermission(PERMISSIONS.billingView);
   if (error) return error;
 
-  const [services, runtime] = await Promise.all([
+  const [services, runtime, monthly] = await Promise.all([
     listBusinessServices(session.businessId),
     listServiceRuntimeSummary(session.businessId),
+    query<{ service_kind: string; service_key: string }>(
+      `SELECT DISTINCT o.service_kind, o.service_key FROM service_term_offers o
+        JOIN business_commercial_policies p ON p.business_id = $1 AND p.independent_apps
+        JOIN businesses b ON b.id = p.business_id AND b.plan NOT IN ('pro', 'business')
+        WHERE o.independent_app AND o.published AND o.term_months = 1
+          AND o.effective_from <= now() AND (o.effective_until IS NULL OR o.effective_until > now())`,
+      [session.businessId],
+    ),
   ]);
-  return NextResponse.json({ services, runtime });
+  const offered = new Set(monthly.rows.map((offer) => offer.service_kind + ":" + offer.service_key));
+  return NextResponse.json({
+    services: services.map((service) => ({
+      ...service,
+      monthlyOffered: offered.has(service.identity.kind + ":" + service.identity.key),
+    })),
+    runtime,
+  });
 });

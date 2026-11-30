@@ -157,7 +157,7 @@ export function BillingManager() {
    */
   const [paymentMode, setPaymentMode] = useState<"online" | "manual">("online");
   const [loading, setLoading] = useState(true);
-  const [minTopUpRial, setMinTopUpRial] = useState(100_000);
+  const [minTopUpRial, setMinTopUpRial] = useState<number | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -181,7 +181,7 @@ export function BillingManager() {
     setLoading(true);
     const [walletRes, pkgRes, usageRes, subRes, ledgerRes, invRes, servicesRes] = await Promise.all([
       api<{ wallet: Wallet }>("/api/billing/wallet"),
-      api<{ packages: Pkg[] }>("/api/billing/packages"),
+      api<{ packages: Pkg[]; minimumTopUpRial: number }>("/api/billing/packages"),
       api<{ usage: { meters: UsageMeter[] }; wallet: Wallet; subscription: SubscriptionBrief | null; spend: { budgetRial: number | null; spentRial: number; action: string | null } }>("/api/billing/usage"),
       api<{ subscription: SubscriptionBrief | null; canManage: boolean }>("/api/billing/subscription"),
       api<{ entries: LedgerEntry[]; total: number }>("/api/billing/ledger?limit=20"),
@@ -194,8 +194,14 @@ export function BillingManager() {
       setWallet(walletRes.data.wallet);
       setWalletError(null);
     } else setWalletError(errorMessage((walletRes.data as { error?: string })?.error) || "خطا در دریافت موجودی");
-    if (pkgRes.ok) setPackages(pkgRes.data.packages ?? []);
-    else setPkgError(errorMessage((pkgRes.data as { error?: string })?.error) || "خطا در بسته‌ها");
+    if (pkgRes.ok) {
+      setPackages(pkgRes.data.packages ?? []);
+      setMinTopUpRial(pkgRes.data.minimumTopUpRial);
+      setPkgError(null);
+    } else {
+      setMinTopUpRial(null);
+      setPkgError(errorMessage((pkgRes.data as { error?: string })?.error) || "خطا در بسته‌ها");
+    }
     if (usageRes.ok) {
       setMeters(usageRes.data.usage?.meters ?? []);
       setSpend(usageRes.data.spend ?? null);
@@ -222,11 +228,6 @@ export function BillingManager() {
       setServiceCosts(servicesRes.data.services ?? []);
       setServiceRuntime(servicesRes.data.runtime ?? []);
     }
-    // Fetch commercial settings for min top-up to enforce safe bound
-    try {
-      const q = await api<{ minimumTopUpRial?: number }>("/api/billing/quote", { method: "POST", body: JSON.stringify({ kind: "topup", amountRial: 1000 }) });
-      // ignore, fallback to 10k tomans
-    } catch {}
     setLoading(false);
   }, []);
 
@@ -350,6 +351,7 @@ export function BillingManager() {
     const amountToman = Math.floor(Number(raw || "0"));
     if (!Number.isFinite(amountToman) || amountToman <= 0) { setError("مبلغ را به تومان وارد کنید."); return; }
     if (amountToman * 10 > 5_000_000_000) { setError("مبلغ بیش از سقف مجاز است."); return; }
+    if (minTopUpRial == null) return;
     const minToman = Math.ceil(minTopUpRial / 10);
     if (amountToman < minToman) { setError(`حداقل مبلغ شارژ ${toPersianDigits(String(minToman))} تومان است.`); return; }
     void startPaymentWithQuote({ kind: "topup", amountRial: amountToman * 10 }, "custom");
@@ -462,11 +464,11 @@ export function BillingManager() {
           <div className="flex flex-wrap items-end gap-2">
             <div className="w-56">
               <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="customToman">مبلغ (تومان)</label>
-              <PersianNumberInput id="customToman" className={inputClass} inputMode="numeric" placeholder="مثلاً ۲۰۰٬۰۰۰" value={customAmountToman} onChange={(e) => setCustomAmountToman(e.target.value)} aria-describedby="customHint" />
-              <p id="customHint" className="mt-1 text-xs text-muted-foreground">حداقل {toPersianDigits(String(Math.ceil(minTopUpRial / 10)))} تومان · مالیات در پیش‌نمایش اضافه می‌شود</p>
+              <PersianNumberInput id="customToman" className={inputClass} inputMode="numeric" placeholder="مبلغ شارژ" value={customAmountToman} onChange={(e) => setCustomAmountToman(e.target.value)} aria-describedby="customHint" />
+              {minTopUpRial != null && <p id="customHint" className="mt-1 text-xs text-muted-foreground">حداقل {toPersianDigits(String(Math.ceil(minTopUpRial / 10)))} تومان · مالیات در پیش‌نمایش اضافه می‌شود</p>}
             </div>
             {quotePreview && busy !== "custom" ? <div className="text-xs">مبلغ نهایی با مالیات: {money.format(quotePreview.totalRial)}</div> : null}
-            <Button variant="secondary" disabled={!canManage || busy !== null} onClick={topupCustom}>{busy === "custom" ? "در حال پردازش…" : "نمایش قیمت و پرداخت"}</Button>
+            <Button variant="secondary" disabled={!canManage || busy !== null || minTopUpRial == null} onClick={topupCustom}>{busy === "custom" ? "در حال پردازش…" : "نمایش قیمت و پرداخت"}</Button>
           </div>
         </div>
       </SectionCard>

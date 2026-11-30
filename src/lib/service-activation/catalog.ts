@@ -104,6 +104,12 @@ export const APP_SERVICE_DEFINITIONS: readonly ServiceDefinition[] = [
 export const WORKSPACE_SERVICE_DEFINITIONS: readonly ServiceDefinition[] = [
   {
     kind: "workspace",
+    key: "suite",
+    label: "اشتراک فضای کار",
+    description: "اشتراک مستقل ابزارهای کسب‌وکار در فضای کار.",
+  },
+  {
+    kind: "workspace",
     key: "projects",
     label: "مدیریت پروژه‌ها",
     description: "پروژه‌ها، نقشه‌ها و پیگیری پیشرفت کار در فضای کار.",

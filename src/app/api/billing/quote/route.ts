@@ -152,6 +152,9 @@ export const POST = withTenantScope(async (req: Request) => {
       if (pkgId) {
         const pkg = packages.find((p) => p.id === pkgId);
         if (!pkg) return NextResponse.json({ error: "package_not_found" }, { status: 404 });
+        if (pkg.priceRial < minTopUpRial) {
+          return NextResponse.json({ error: "below_minimum_top_up", minimumTopUpRial: minTopUpRial }, { status: 400 });
+        }
         const quoted = applyTaxAndRounding({ subtotalRial: pkg.priceRial, taxRateBps, rounding });
         const snapshot = {
           kind: "topup_package" as const,

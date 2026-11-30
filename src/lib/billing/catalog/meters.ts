@@ -6,6 +6,32 @@ import type { MeterDefinition } from "./types";
  */
 export const METER_CATALOGUE: readonly MeterDefinition[] = [
   {
+    key: "crm.deal_created",
+    name: "فرصت فروش جدید",
+    description: "ثبت یک فرصت فروش جدید در فرم CRM",
+    unit: "deal",
+    aggregation: "sum",
+    billingPeriodBehavior: "reset",
+    customerVisible: true,
+    billable: true,
+    active: true,
+    source: "platform",
+    critical: false,
+  },
+  {
+    key: "growth.campaign_activated",
+    name: "فعال‌سازی کمپین",
+    description: "اولین فعال‌سازی یک کمپین در برنامهٔ رشد",
+    unit: "campaign",
+    aggregation: "sum",
+    billingPeriodBehavior: "reset",
+    customerVisible: true,
+    billable: true,
+    active: true,
+    source: "platform",
+    critical: false,
+  },
+  {
     key: "ai.input_tokens",
     name: "توکن ورودی هوش مصنوعی",
     description: "توکن‌های ورودی یک درخواست تکمیل‌شده.",

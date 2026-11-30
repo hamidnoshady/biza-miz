@@ -1390,7 +1390,7 @@ export async function previewCommercialQuote(input: {
       ...quote,
       kind: input.kind,
       minimumTopUpRial,
-      belowMinimumTopUp: false,
+      belowMinimumTopUp: quote.error === "below_minimum_top_up",
       creditGrantedRial: credit,
     };
   }

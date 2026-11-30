@@ -459,10 +459,9 @@ export function withTenantScope<Args extends unknown[]>(
           let unpaid = false;
           try {
             activationState = await appServiceActivationState(session.businessId, app);
-            // ESH-193: only an explicitly enrolled tenant whose paid service is
-            // suspended is restricted. This is one extra query only in the
-            // suspension state, and it is false for every legacy business.
-            if (activationState === "suspended_insufficient_credit") {
+            // Monthly pilot access depends on term coverage. Other apps retain
+            // the existing enrolled-tenant restriction on credit suspension.
+            if (app === "accounting" || app === "website" || activationState === "suspended_insufficient_credit") {
               unpaid = await appServiceCommercialRestriction(session.businessId, app);
             }
           } catch {

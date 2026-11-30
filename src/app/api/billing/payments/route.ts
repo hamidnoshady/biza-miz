@@ -112,6 +112,9 @@ export const POST = withTenantScope(async (req: Request) => {
       const packages = await listCreditPackages(true);
       const pkg = body.packageId ? packages.find((p) => p.id === body.packageId) : undefined;
       if (pkg) {
+        if (pkg.priceRial < minTopUpRial) {
+          return NextResponse.json({ error: "below_minimum_top_up", minimumTopUpRial: minTopUpRial }, { status: 400 });
+        }
         const quoted = applyTaxAndRounding({
           subtotalRial: pkg.priceRial,
           taxRateBps,

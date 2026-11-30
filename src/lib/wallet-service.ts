@@ -1069,7 +1069,7 @@ export async function createPayment(input: {
   termMonths?: 1 | 3 | 12;
 }): Promise<PaymentRecord> {
   if (!positiveInt(input.amountRial)) throw new Error("bad_amount");
-  if (input.purpose === "top_up" && !input.packageId) {
+  if (input.purpose === "top_up") {
     const { rows: settingsRows } = await query<{ minimum_top_up_rial: string }>(
       `SELECT minimum_top_up_rial FROM billing_commercial_settings WHERE id = true`,
     );

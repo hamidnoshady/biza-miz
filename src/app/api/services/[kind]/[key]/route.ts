@@ -129,6 +129,7 @@ export const POST = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   const action = body.action;
   if (
     action !== "activate" &&
@@ -170,7 +171,7 @@ export const POST = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
     const access = await enforceCommercialServiceAccess({
       businessId,
       identity: fullIdentity,
-      intent: action === "activate" || action === "reenable" ? "activate" : "use",
+      intent: "activate",
     });
     if (!access.allowed) {
       return NextResponse.json(
@@ -193,9 +194,15 @@ export const POST = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
       const quote = await quoteServiceTerm({ businessId, identity: fullIdentity, termMonths });
       return NextResponse.json({ quote }, { status: quote.ok ? 200 : 409 });
     }
+    const selected = await quoteServiceTerm({ businessId, identity: fullIdentity, termMonths });
+    if (selected?.offer?.independentApp) {
+      const wizard = await getServiceWizardState(businessId, fullIdentity);
+      const completion = wizardProgress(wizardStepsFor(identity.kind, identity.key), wizard?.progress ?? {});
+      if (!completion.complete) return NextResponse.json({ error: "wizard_incomplete", nextStep: completion.nextStep?.key ?? null }, { status: 409 });
+    }
     const offerId = typeof body.offerId === "string" ? body.offerId : "";
-    const expectedNetRial = Number(body.expectedNetRial);
-    if (!offerId || !Number.isSafeInteger(expectedNetRial) || expectedNetRial < 0) {
+    const expectedNetRial = body.expectedNetRial;
+    if (!offerId || typeof expectedNetRial !== "number" || !Number.isSafeInteger(expectedNetRial) || expectedNetRial < 0) {
       return NextResponse.json({ error: "bad_request" }, { status: 400 });
     }
     const purchase = await purchaseServiceTerm({

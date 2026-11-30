@@ -121,3 +121,11 @@ describe("rating", () => {
     expect(okTopUp.totalRial).toBe(218_000);
   });
 });
+
+describe("approved wallet funding floor", () => {
+  it.each([false, true])("applies the 10,000,000 IRR minimum before tax (package=%s)", (isPackage) => {
+    const settings = { kind: "topup" as const, minimumTopUpRial: 10_000_000, isPackage, taxRateBps: 1000 };
+    expect(calculateCommercialQuote({ ...settings, amountRial: 9_999_999 }).error).toBe("below_minimum_top_up");
+    expect(calculateCommercialQuote({ ...settings, amountRial: 10_000_000 }).valid).toBe(true);
+  });
+});
