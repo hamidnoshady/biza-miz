@@ -366,7 +366,7 @@ export async function transitionCampaign(
   const startsAt = parseOptionalInstant(input.startsAt, "starts_at");
   const endsAt = parseOptionalInstant(input.endsAt, "ends_at");
 
-  return withTenantTransaction(businessId, async () => {
+  return withTenantTransaction(businessId, async (client) => {
     const { rows } = await query<{
       status: CampaignStatus;
       starts_at: string | null;
@@ -452,6 +452,10 @@ export async function transitionCampaign(
         }
         await lockLatest();
         await apply("live", "growth.campaign_activated");
+        if (!current.activated_at) {
+          const { recordIndependentAppUsage } = await import("./billing/usage/independent-app");
+          await recordIndependentAppUsage(client, businessId, "growth_campaign", id);
+        }
         break;
       }
       case "pause": {

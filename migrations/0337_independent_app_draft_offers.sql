@@ -20,5 +20,6 @@ ON CONFLICT DO NOTHING;
 
 -- No rate is seeded. The pilot meter counts interactive creation only.
 INSERT INTO billing_meters (key, name, description, unit, aggregation, source)
-VALUES ('crm.deal_created', 'فرصت فروش جدید', 'ثبت یک فرصت فروش جدید در فرم CRM', 'deal', 'sum', 'platform')
+VALUES ('crm.deal_created', 'فرصت فروش جدید', 'ثبت یک فرصت فروش جدید در فرم CRM', 'deal', 'sum', 'platform'),
+       ('growth.campaign_activated', 'فعال‌سازی کمپین', 'اولین فعال‌سازی یک کمپین در برنامهٔ رشد', 'campaign', 'sum', 'platform')
 ON CONFLICT (key) DO NOTHING;

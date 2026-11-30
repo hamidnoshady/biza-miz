@@ -2102,21 +2102,8 @@ export async function upsertDeal(businessId: string, input: UpsertDealInput): Pr
       ],
     );
     const id = rows[0].id;
-    const policy = await client.query("SELECT independent_apps FROM business_commercial_policies WHERE business_id = $1", [businessId]);
-    if (policy.rows[0]?.independent_apps) {
-      const { appendUsageEvent } = await import("./billing/runtime");
-      const usage = await appendUsageEvent({
-        eventId: "crm-deal:" + id,
-        businessId,
-        meterKey: "crm.deal_created",
-        source: "platform",
-        resource: "crm_deal",
-        resourceId: id,
-        quantity: 1,
-        unit: "deal",
-      }, client);
-      if (usage.status === "rejected") throw new Error(usage.code);
-    }
+    const { recordIndependentAppUsage } = await import("./billing/usage/independent-app");
+    await recordIndependentAppUsage(client, businessId, "crm_deal", id);
     return id;
   });
   const created = (await getDeal(businessId, dealId))!;

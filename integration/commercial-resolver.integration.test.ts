@@ -1026,6 +1026,7 @@ describe("independent app pilot", () => {
 
   it.each([
     ["crm.deal_created", "deal", 37, 1, 2, 74],
+    ["growth.campaign_activated", "campaign", 173, 1, 2, 346],
     ["ai.input_tokens", "token", 7, 1000, 2000, 14],
     ["ai.output_tokens", "token", 11, 1000, 3000, 33],
     ["messaging.email_send", "send", 101, 1, 2, 202],
