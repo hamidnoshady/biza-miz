@@ -142,14 +142,16 @@ describe("MFA verify response contract (gap 5)", () => {
 });
 
 /**
- * «اعتماد به این دستگاه» — the trusted-device choice at the MFA step (#885).
+ * «مرا در این دستگاه به خاطر بسپار» — the single device choice at the MFA step.
  *
- * The server already issues trust when `/api/auth/mfa/verify` is told
- * `trustDevice: true`; these cases pin when the step offers the box and when it
- * is allowed to say so.
+ * One box, two authorities: the server issues a seven-day trusted device when
+ * `/api/auth/mfa/verify` is told `trustDevice: true`, and a persistent login
+ * when it is told `remember: true` (#1585). These cases pin that the box is
+ * offered only to doors that asked for it, starts unchecked, says nothing more
+ * than its label, and grants nothing the member did not tick.
  */
-describe("trusted-device checkbox", () => {
-  const TRUST_LABEL = /اعتماد به این دستگاه/;
+describe("stay-signed-in checkbox", () => {
+  const REMEMBER_LABEL = /مرا در این دستگاه به خاطر بسپار/;
 
   function sentBody(fetchMock: ReturnType<typeof stubVerify>): Record<string, unknown> {
     const init = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0][1];
@@ -159,43 +161,62 @@ describe("trusted-device checkbox", () => {
   it("is not offered unless a sign-in door asks for it", () => {
     stubVerify(200, { status: "verified" });
     renderStep(() => {});
-    expect(screen.queryByLabelText(TRUST_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(REMEMBER_LABEL)).toBeNull();
   });
 
-  it("is offered unchecked, and says how long it lasts", () => {
+  it("is offered unchecked, with no description under it", () => {
     stubVerify(200, { status: "verified" });
-    renderStep(() => {}, { offerTrustDevice: true });
-    const box = screen.getByLabelText(TRUST_LABEL) as HTMLInputElement;
+    renderStep(() => {}, { offerTrustDevice: true, offerRememberLogin: true });
+    const box = screen.getByLabelText(REMEMBER_LABEL) as HTMLInputElement;
     expect(box.checked).toBe(false);
-    expect(screen.getByText(/۷ روز/)).toBeTruthy();
+    // The device copy was removed on request: the label is the whole message.
+    expect(screen.queryByText(/۷ روز/)).toBeNull();
+    expect(screen.queryByText(/دفعهٔ بعد/)).toBeNull();
   });
 
-  it("sends no trust choice when left unchecked", async () => {
+  it("sends no device choice when left unchecked", async () => {
     const fetchMock = stubVerify(200, { status: "verified" });
-    renderStep(() => {}, { offerTrustDevice: true });
+    renderStep(() => {}, { offerTrustDevice: true, offerRememberLogin: true });
 
     submitCode();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect("trustDevice" in sentBody(fetchMock)).toBe(false);
+    const body = sentBody(fetchMock);
+    expect("trustDevice" in body).toBe(false);
+    expect("remember" in body).toBe(false);
   });
 
   it("sends trustDevice: true once the member ticks it", async () => {
     const fetchMock = stubVerify(200, { status: "verified" });
     renderStep(() => {}, { offerTrustDevice: true });
 
-    fireEvent.click(screen.getByLabelText(TRUST_LABEL));
+    fireEvent.click(screen.getByLabelText(REMEMBER_LABEL));
     submitCode();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(sentBody(fetchMock).trustDevice).toBe(true);
+    // The door did not ask for the persistent login, so the box never grants it.
+    expect("remember" in sentBody(fetchMock)).toBe(false);
+  });
+
+  it("grants the persistent login from the same tick when that door offered it", async () => {
+    const fetchMock = stubVerify(200, { status: "verified" });
+    renderStep(() => {}, { offerTrustDevice: true, offerRememberLogin: true });
+
+    fireEvent.click(screen.getByLabelText(REMEMBER_LABEL));
+    submitCode();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = sentBody(fetchMock);
+    expect(body.trustDevice).toBe(true);
+    expect(body.remember).toBe(true);
   });
 
   it("carries a choice made on the previous step", async () => {
     const fetchMock = stubVerify(200, { status: "verified" });
     renderStep(() => {}, { offerTrustDevice: true, trustDeviceDefault: true });
 
-    expect((screen.getByLabelText(TRUST_LABEL) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(REMEMBER_LABEL) as HTMLInputElement).checked).toBe(true);
     submitCode();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -206,9 +227,9 @@ describe("trusted-device checkbox", () => {
     const fetchMock = stubVerify(200, { status: "verified" });
     renderStep(() => {}, { offerTrustDevice: true, availableMethods: ["totp"] });
 
-    fireEvent.click(screen.getByLabelText(TRUST_LABEL));
+    fireEvent.click(screen.getByLabelText(REMEMBER_LABEL));
     fireEvent.click(screen.getByRole("button", { name: "استفاده از کد بازیابی" }));
-    expect(screen.queryByLabelText(TRUST_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(REMEMBER_LABEL)).toBeNull();
 
     fireEvent.change(screen.getByLabelText("کد بازیابی"), { target: { value: "ABCDE-FGHJK" } });
     fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود" }));
@@ -223,6 +244,6 @@ describe("trusted-device checkbox", () => {
     // The console passes no `offerTrustDevice`; its realm has no trust table.
     stubVerify(200, { status: "verified" });
     renderStep(() => {}, { endpointPrefix: "/api/platform/auth/mfa" });
-    expect(screen.queryByLabelText(TRUST_LABEL)).toBeNull();
+    expect(screen.queryByLabelText(REMEMBER_LABEL)).toBeNull();
   });
 });
