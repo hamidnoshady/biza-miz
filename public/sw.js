@@ -94,7 +94,7 @@ self.addEventListener("push", (event) => {
       payload = { title: "اعلان تازه", body: "برای مشاهده وارد حساب خود شوید.", url: "/login", tag: "signed-out-notification" };
     }
     await self.registration.showNotification(payload.title || "اعلان جدید", {
-      body: payload.body || "", icon: "/icon-192.png", badge: "/icon-192.png",
+      body: payload.body || "", icon: "/icon-192.png", badge: "/notification-badge.png",
       tag: payload.tag || undefined, renotify: false, requireInteraction: false,
       dir: "rtl", lang: "fa",
       data: { url: payload.url || "/settings/notifications", notificationId: payload.notificationId || null },
