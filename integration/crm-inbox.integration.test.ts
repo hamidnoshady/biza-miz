@@ -5,19 +5,32 @@
  * the unique keys that make ingestion idempotent, the out-of-order update
  * rules, the composite foreign keys that keep a member/party inside its
  * tenant, and RLS itself.
+ *
+ * The service runs as an unprivileged role, because RLS says nothing when the
+ * connection is a superuser: PostgreSQL lets a superuser (or any role with
+ * BYPASSRLS) read every row with the policies still installed. The superuser
+ * connection only creates the database, runs migrations, seeds fixtures and
+ * reads back ground truth; `DATABASE_URL` is repointed at the restricted role
+ * before `src/lib/db` is imported, so the pool under test has no such power.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../scripts/migrate";
+import { createAppRole, dropAppRole } from "../src/lib/create-app-role";
 
 const rootDatabaseUrl = process.env.DATABASE_URL;
 if (!rootDatabaseUrl) {
   throw new Error("DATABASE_URL is required for database integration tests");
 }
 
+const APP_ROLE_PASSWORD = "inbox-probe-password";
+
 let databaseName: string;
+/** Superuser: migrations, fixtures and ground-truth reads (bypasses RLS). */
 let db: Client;
+/** The restricted runtime role's name — the one the service actually uses. */
+let appRole: string;
 let dbLib: typeof import("../src/lib/db");
 let service: typeof import("../src/lib/conversations/conversation-service");
 
@@ -35,6 +48,15 @@ function maintenanceUrl(): string {
   return url.toString();
 }
 
+/** The same database, but logging in as the restricted runtime role. */
+function appUrlFor(database: string): string {
+  const url = new URL(rootDatabaseUrl!);
+  url.pathname = `/${database}`;
+  url.username = appRole;
+  url.password = APP_ROLE_PASSWORD;
+  return url.toString();
+}
+
 beforeAll(async () => {
   databaseName = `pos_crm_inbox_${randomUUID().replaceAll("-", "")}`;
   const maintenance = new Client({ connectionString: maintenanceUrl() });
@@ -46,34 +68,51 @@ beforeAll(async () => {
   }
   await runMigrations({ databaseUrl: urlFor(databaseName), quiet: true });
 
-  process.env.DATABASE_URL = urlFor(databaseName);
-  dbLib = await import("../src/lib/db");
-  service = await import("../src/lib/conversations/conversation-service");
-
   db = new Client({ connectionString: urlFor(databaseName) });
   await db.connect();
-}, 180_000);
+
+  appRole = `pos_crm_inbox_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  await createAppRole({
+    databaseUrl: urlFor(databaseName),
+    roleName: appRole,
+    password: APP_ROLE_PASSWORD,
+    quiet: true,
+  });
+
+  // Only now does the pool learn its connection string: it must be the
+  // restricted role, or every isolation assertion below would pass for free.
+  process.env.DATABASE_URL = appUrlFor(databaseName);
+  dbLib = await import("../src/lib/db");
+  service = await import("../src/lib/conversations/conversation-service");
+  // Migrations against a developer's local disk are the slow part of this
+  // suite (each migration commits), and the default is worth leaving alone
+  // rather than shortening.
+}, 300_000);
 
 afterAll(async () => {
   await dbLib?.closeDatabasePool();
   await db?.end();
+  process.env.DATABASE_URL = rootDatabaseUrl;
+
   const maintenance = new Client({ connectionString: maintenanceUrl() });
   await maintenance.connect();
   try {
-    await maintenance.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
+    await maintenance.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    await maintenance.query(`DROP OWNED BY "${appRole}"`).catch(() => {});
+    await dropAppRole(maintenance, appRole).catch(() => {});
   } finally {
     await maintenance.end();
   }
 }, 60_000);
 
 beforeEach(async () => {
+  // Only the inbox tables are cleared. The tenants, members and parties are
+  // cheap to add and expensive to remove — `businesses` is the root of a few
+  // hundred foreign keys, so a cascade from there takes seconds per test — and
+  // every test builds the ones it needs below.
   await db.query("DELETE FROM crm_proposed_orders");
   await db.query("DELETE FROM crm_conversation_events");
   await db.query("DELETE FROM crm_conversations");
-  await db.query("DELETE FROM parties");
-  await db.query("DELETE FROM users");
-  await db.query("DELETE FROM locations");
-  await db.query("DELETE FROM businesses");
 
   const makeBusiness = async (label: string) => {
     const row = await db.query<{ id: string }>(
@@ -269,6 +308,14 @@ describe("staff actions", () => {
 });
 
 describe("tenant isolation", () => {
+  it("runs the service as a role that RLS actually applies to", async () => {
+    const role = await db.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1",
+      [appRole],
+    );
+    expect(role.rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+  });
+
   it("hides one tenant's conversations from another tenant under RLS", async () => {
     await dbLib.withTenant(fixture.businessId, () => service.recordConversationEvent(baseEvent()));
 
