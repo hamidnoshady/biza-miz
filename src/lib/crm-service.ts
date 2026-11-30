@@ -2070,43 +2070,62 @@ export async function upsertDeal(businessId: string, input: UpsertDealInput): Pr
     return updated;
   }
 
-  const { rows } = await query<{ id: string }>(
-    `INSERT INTO crm_deals
-       (business_id, customer_id, title, description, stage, value_rial, probability,
-        expected_close_date, owner_user, source, lost_reason, order_id, closed_at, created_by,
-        stage_id, pipeline_id, stage_entered_at, last_activity_at, owner_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12,
-             CASE WHEN $13 THEN now() ELSE NULL END, $14, $15, $16,
-             CASE WHEN $16::uuid IS NOT NULL THEN now() ELSE NULL END,
-             CASE WHEN $16::uuid IS NOT NULL THEN now() ELSE NULL END, $17)
-     RETURNING id`,
-    [
-      businessId,
-      input.customerId ?? null,
-      input.title.trim(),
-      input.description?.trim() ?? "",
-      stage,
-      Math.max(0, Math.round(input.valueRial ?? 0)),
-      input.probability ?? null,
-      input.expectedCloseDate ?? null,
-      owner.name,
-      input.source?.trim() ?? "",
-      input.lostReason?.trim() || null,
-      input.orderId ?? null,
-      terminal,
-      input.createdBy ?? "",
-      resolved?.id ?? null,
-      resolved?.pipelineId ?? null,
-      owner.userId,
-    ],
-  );
-  const created = (await getDeal(businessId, rows[0].id))!;
+  const dealId = await withTenantTransaction(businessId, async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO crm_deals
+         (business_id, customer_id, title, description, stage, value_rial, probability,
+          expected_close_date, owner_user, source, lost_reason, order_id, closed_at, created_by,
+          stage_id, pipeline_id, stage_entered_at, last_activity_at, owner_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12,
+               CASE WHEN $13 THEN now() ELSE NULL END, $14, $15, $16,
+               CASE WHEN $16::uuid IS NOT NULL THEN now() ELSE NULL END,
+               CASE WHEN $16::uuid IS NOT NULL THEN now() ELSE NULL END, $17)
+       RETURNING id`,
+      [
+        businessId,
+        input.customerId ?? null,
+        input.title.trim(),
+        input.description?.trim() ?? "",
+        stage,
+        Math.max(0, Math.round(input.valueRial ?? 0)),
+        input.probability ?? null,
+        input.expectedCloseDate ?? null,
+        owner.name,
+        input.source?.trim() ?? "",
+        input.lostReason?.trim() || null,
+        input.orderId ?? null,
+        terminal,
+        input.createdBy ?? "",
+        resolved?.id ?? null,
+        resolved?.pipelineId ?? null,
+        owner.userId,
+      ],
+    );
+    const id = rows[0].id;
+    const policy = await client.query("SELECT independent_apps FROM business_commercial_policies WHERE business_id = $1", [businessId]);
+    if (policy.rows[0]?.independent_apps) {
+      const { appendUsageEvent } = await import("./billing/runtime");
+      const usage = await appendUsageEvent({
+        eventId: "crm-deal:" + id,
+        businessId,
+        meterKey: "crm.deal_created",
+        source: "platform",
+        resource: "crm_deal",
+        resourceId: id,
+        quantity: 1,
+        unit: "deal",
+      }, client);
+      if (usage.status === "rejected") throw new Error(usage.code);
+    }
+    return id;
+  });
+  const created = (await getDeal(businessId, dealId))!;
   const summary = await fireDealStageTrigger(businessId, before, created, {
     name: input.createdBy ?? "",
     userId: input.createdById ?? null,
   });
   if (summary && (summary.applied > 0 || summary.growthSignals > 0)) {
-    return (await getDeal(businessId, rows[0].id))!;
+    return (await getDeal(businessId, dealId))!;
   }
   return created;
 }

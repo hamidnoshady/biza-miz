@@ -17,3 +17,8 @@ WHERE NOT EXISTS (
     AND existing.term_months = 1
 )
 ON CONFLICT DO NOTHING;
+
+-- No rate is seeded. The pilot meter counts interactive creation only.
+INSERT INTO billing_meters (key, name, description, unit, aggregation, source)
+VALUES ('crm.deal_created', 'فرصت فروش جدید', 'ثبت یک فرصت فروش جدید در فرم CRM', 'deal', 'sum', 'platform')
+ON CONFLICT (key) DO NOTHING;

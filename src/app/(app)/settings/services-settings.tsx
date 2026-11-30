@@ -68,6 +68,7 @@ interface TenantService {
   stateLabel: string;
   enabled: boolean;
   setupPaid: boolean;
+  monthlyOffered?: boolean;
   retentionDeadline: string | null;
   purgeState: string;
   wizardStep: string | null;
@@ -97,6 +98,7 @@ interface Quote {
 }
 
 interface PurgeDetail {
+  commercial?: { termOffers: { independentApp?: boolean }[] };
   quote: Quote | null;
   wizard: {
     step: string;
@@ -146,7 +148,7 @@ const MANAGED_TONE: Record<TenantManagedServiceView["status"], "positive" | "neu
   unavailable: "neutral",
 };
 
-function MonthlyPurchase({ identity }: { identity: ServiceIdentity }) {
+function MonthlyPurchase({ identity, onPurchased }: { identity: ServiceIdentity; onPurchased: () => void }) {
   type TermQuote = { offer: { id: string }; totals: { netRial: number }; wallet: { shortfallRial: number } };
   const [quote, setQuote] = useState<TermQuote | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,6 +170,7 @@ function MonthlyPurchase({ identity }: { identity: ServiceIdentity }) {
       return;
     }
     setQuote(null);
+    if (result.ok) onPurchased();
     setMessage(result.ok ? "اشتراک یک‌ماهه خریداری شد." : errorMessageOrRaw(result.data.error ?? "خرید یک‌ماهه در دسترس نیست."));
   }
   return (
@@ -195,6 +198,8 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [answerError, setAnswerError] = useState<{ field: string; code: string } | null>(null);
   const [savedDraft, setSavedDraft] = useState(false);
+  const [monthlyReady, setMonthlyReady] = useState(false);
+  const monthlyOffer = detail?.commercial?.termOffers.some((offer) => offer.independentApp) === true;
   /** Issue #902 §9 item 5: readiness for the provider-backed capabilities. */
   const [managed, setManaged] = useState<TenantManagedServiceView[] | null>(null);
   const [managedError, setManagedError] = useState("");
@@ -237,6 +242,7 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
       setAnswers({});
       setAnswerError(null);
       setSavedDraft(false);
+      setMonthlyReady(false);
       setLoadingDetail(true);
       const query = service.identity.runtimeInstanceId
         ? `?runtimeInstanceId=${encodeURIComponent(service.identity.runtimeInstanceId)}`
@@ -313,6 +319,7 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
         return;
       }
       setAnswerError(null);
+      if (monthlyOffer) { setMonthlyReady(true); return; }
     }
 
     setPending(key);
@@ -448,7 +455,9 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {canManage && service.state === "active" && service.setupPaid && ((service.identity.kind === "app" && ["accounting", "website"].includes(service.identity.key)) || (service.identity.kind === "workspace" && service.identity.key === "suite")) && <MonthlyPurchase identity={service.identity} />}
+                    {canManage && service.monthlyOffered && service.state === "active" && (
+                      <MonthlyPurchase identity={service.identity} onPurchased={() => void load()} />
+                    )}
                     <Link
                       href="/settings/billing"
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
@@ -543,7 +552,7 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                 </DialogTitle>
                 <DialogDescription>
                   {dialog.mode === "enable"
-                    ? "با تأیید، هزینهٔ راه‌اندازی از کیف پول کسر و هزینهٔ ساعتی از همین لحظه آغاز می‌شود."
+                    ? monthlyOffer ? "پس از تکمیل راه‌اندازی، قیمت یک ماه را بررسی و از کیف پول پرداخت کنید." : "با تأیید، هزینهٔ راه‌اندازی از کیف پول کسر و هزینهٔ ساعتی از همین لحظه آغاز می‌شود."
                     : "با غیرفعال‌سازی، هزینهٔ ساعتی متوقف می‌شود و شمارش مهلت نگهداری داده آغاز می‌شود."}
                 </DialogDescription>
               </DialogHeader>
@@ -559,7 +568,7 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                     serviceKey={dialog.service.identity.key}
                     answers={answers}
                     error={answerError}
-                    disabled={!canManage}
+                    disabled={!canManage || monthlyReady}
                     onChange={(field, value) => {
                       setAnswers((prev) => ({ ...prev, [field]: value }));
                       setAnswerError(null);
@@ -571,7 +580,9 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                       پاسخ‌های شما ذخیره شد؛ بعداً از همین صفحه ادامه دهید.
                     </p>
                   )}
-                  <EnableBody detail={detail} service={dialog.service} />
+                  {monthlyOffer
+                    ? monthlyReady && <MonthlyPurchase identity={dialog.service.identity} onPurchased={() => { setDialog(null); setInfo("اشتراک یک‌ماهه خریداری شد."); void load(); }} />
+                    : <EnableBody detail={detail} service={dialog.service} />}
                 </div>
               ) : (
                 <DisableBody detail={detail} service={dialog.service} />
@@ -581,12 +592,12 @@ export function ServicesSettings({ canManage }: { canManage: boolean }) {
                 <Button variant="ghost" onClick={() => setDialog(null)}>
                   انصراف
                 </Button>
-                <Button
+                {!(monthlyOffer && monthlyReady && dialog.mode === "enable") && <Button
                   disabled={loadingDetail || Boolean(detailError) || pending !== null}
                   onClick={() => void submit()}
                 >
-                  {dialog.mode === "enable" ? "تأیید و فعال‌سازی" : "تأیید غیرفعال‌سازی"}
-                </Button>
+                  {dialog.mode === "enable" ? monthlyOffer ? "ذخیره و ادامهٔ خرید" : "تأیید و فعال‌سازی" : "تأیید غیرفعال‌سازی"}
+                </Button>}
               </DialogFooter>
             </>
           )}

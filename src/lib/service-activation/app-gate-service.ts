@@ -95,6 +95,29 @@ export async function appServiceCommercialRestriction(
       `SELECT EXISTS (
          SELECT 1
            FROM business_commercial_policies p
+           JOIN businesses b ON b.id = p.business_id
+          WHERE p.business_id = $1 AND p.independent_apps
+            AND b.plan NOT IN ('pro', 'business') AND $2 IN ('accounting', 'website')
+            AND NOT EXISTS (
+              SELECT 1 FROM service_price_schedules r WHERE r.service_kind = 'app' AND r.service_key = $2
+                AND r.published AND r.effective_from <= now() AND (r.effective_until IS NULL OR r.effective_until > now())
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM business_service_terms t
+              JOIN service_term_offers o ON o.id = t.offer_id AND o.independent_app
+              JOIN business_service_activations svc ON svc.id = t.activation_id AND svc.business_id = t.business_id
+              WHERE t.business_id = $1 AND t.service_kind = 'app' AND t.service_key = $2
+                AND t.status = 'active' AND svc.state = 'active' AND t.period_start <= now() AND t.period_end > now()
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM business_complimentary_grants g
+              WHERE g.business_id = $1 AND g.service_kind = 'app' AND g.service_key = $2
+                AND g.status = 'active' AND g.waive_rental AND g.starts_at <= now()
+                AND (g.expires_at IS NULL OR g.expires_at > now())
+            )
+       ) OR EXISTS (
+         SELECT 1
+           FROM business_commercial_policies p
            JOIN business_service_activations a ON a.business_id = p.business_id
           WHERE p.business_id = $1
             AND a.service_kind = 'app'

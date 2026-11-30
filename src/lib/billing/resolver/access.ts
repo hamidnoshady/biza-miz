@@ -28,6 +28,7 @@ import { readDeploymentProfile } from "../../deployment-mode";
 import { getBusinessIndustry } from "../../industry-guard";
 import { deploymentSupportsApp, industrySupportsApp } from "../../setup-apps";
 import { isAppAvailable } from "../../app-availability-service";
+import { resolveWorkspaceIndustryEligibility } from "../../workspace-eligibility";
 import { resolveBusinessCapability } from "../../entitlement-service";
 import { SERVICE_STATE_META, type ServiceIdentity, type ServiceState } from "../../service-activation/catalog";
 import { getServiceActivation } from "../../service-activation/activation-service";
@@ -76,7 +77,7 @@ export interface CommercialAvailability {
   /** The itemised setup quote, for the UI's price panel. */
   setup: Awaited<ReturnType<typeof resolveServiceSetupCharge>>["charge"] | null;
   hourlyRial: number | null;
-  termOffers: { termMonths: 1 | 3 | 12; priceRial: number; offerId: string }[];
+  termOffers: { termMonths: 1 | 3 | 12; priceRial: number; offerId: string; independentApp?: boolean }[];
 }
 
 function activationProjection(state: ServiceState | null | undefined): ActivationProjection {
@@ -129,9 +130,13 @@ export async function resolveCommercialAvailability(input: {
 
   // An app's industry/deployment eligibility comes from the same registry the
   // setup gallery uses; workspace capabilities and agents are platform-wide.
-  const industryEligible =
-    !app || !industry ? true : industrySupportsApp(industry, app);
-  const deploymentEligible = !app || deploymentSupportsApp(profile as DeploymentProfile, app);
+  const workspaceSuite = identity.kind === "workspace" && identity.key === "suite";
+  const industryEligible = workspaceSuite
+    ? resolveWorkspaceIndustryEligibility(industry).eligible
+    : !app || !industry || industrySupportsApp(industry, app);
+  const deploymentEligible = workspaceSuite
+    ? profile === "cloud" || profile === "hybrid"
+    : !app || deploymentSupportsApp(profile as DeploymentProfile, app);
 
   const capability = await resolveBusinessCapability(input.businessId, "services.activation", {
     permissions: input.permissions,
@@ -145,7 +150,9 @@ export async function resolveCommercialAvailability(input: {
   const termOffers: CommercialAvailability["termOffers"] = [];
   for (const term of [1, 3, 12] as const) {
     const offer = await readServiceTermOffer(identity, term, at);
-    if (offer && (!offer.independentApp || policy.independentApps)) termOffers.push({ termMonths: term, priceRial: offer.priceRial, offerId: offer.id });
+    if (!offer) continue;
+    if (offer.independentApp && (!policy.independentApps || context.tariff || ["pro", "business"].includes(context.planKey))) continue;
+    termOffers.push({ termMonths: term, priceRial: offer.priceRial, offerId: offer.id, independentApp: offer.independentApp });
   }
 
   const state = activation?.state ?? null;

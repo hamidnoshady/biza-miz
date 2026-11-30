@@ -462,7 +462,7 @@ export function withTenantScope<Args extends unknown[]>(
             // ESH-193: only an explicitly enrolled tenant whose paid service is
             // suspended is restricted. This is one extra query only in the
             // suspension state, and it is false for every legacy business.
-            if (activationState === "suspended_insufficient_credit") {
+            if (app === "accounting" || app === "website" || activationState === "suspended_insufficient_credit") {
               unpaid = await appServiceCommercialRestriction(session.businessId, app);
             }
           } catch {

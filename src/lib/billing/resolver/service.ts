@@ -43,6 +43,7 @@ import {
 import {
   setupFeeRial,
   serviceLabel,
+  serviceIdentityKey,
   type ServiceIdentity,
 } from "../../service-activation/catalog";
 import { postWalletEntryTx, WalletInsufficientFundsError } from "../../wallet-service";
@@ -782,6 +783,7 @@ export type ServiceTermRefusal =
   | "invalid_term"
   | "no_activation"
   | "independent_apps_not_enabled"
+  | "legacy_contract"
   | "complimentary_coverage"
   | "term_not_offered"
   | "term_overlap"
@@ -847,15 +849,21 @@ export async function quoteServiceTerm(input: {
     identity: input.identity,
     at,
   });
-  if (!context.activationState || !context.setupPaid) {
+  const offer = await readServiceTermOffer(context.identity, input.termMonths, at);
+  if (!offer?.independentApp && (!context.activationState || !context.setupPaid)) {
     return emptyTermQuote("no_activation", context.identity, input.termMonths, context.policyVersion);
   }
-  const offer = await readServiceTermOffer(context.identity, input.termMonths, at);
   if (!offer) {
     return emptyTermQuote("term_not_offered", context.identity, input.termMonths, context.policyVersion);
   }
   if (offer.independentApp && !(await readCommercialPolicy(input.businessId)).independentApps) {
     return emptyTermQuote("independent_apps_not_enabled", context.identity, input.termMonths, context.policyVersion);
+  }
+  if (offer.independentApp && (["pro", "business"].includes(context.planKey) || context.tariff)) {
+    return emptyTermQuote("legacy_contract", context.identity, input.termMonths, context.policyVersion);
+  }
+  if (offer.independentApp && context.activationState && context.activationState !== "active") {
+    return emptyTermQuote("no_activation", context.identity, input.termMonths, context.policyVersion);
   }
   if (context.complimentaryGrant?.waiveRental) {
     return emptyTermQuote("complimentary_coverage", context.identity, input.termMonths, context.policyVersion);
@@ -974,6 +982,9 @@ export async function purchaseServiceTerm(input: {
 
   try {
     return await withTenantTransaction<TenantTermPurchase>(input.businessId, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
+        "service_activation:" + input.businessId + ":" + serviceIdentityKey(identity),
+      ]);
       const activation = await client.query<{ id: string; state: string; setup_paid: boolean }>(
         `SELECT id, state, setup_paid
            FROM business_service_activations
@@ -983,10 +994,10 @@ export async function purchaseServiceTerm(input: {
         [input.businessId, identity.kind, identity.key, identity.runtimeInstanceId],
       );
       const row = activation.rows[0];
-      if (!row || !row.setup_paid) return { status: "refused", reason: "no_activation" } as const;
-      if (row.state !== "active") return { status: "refused", reason: "no_activation" } as const;
+      if (row && row.state !== "active") return { status: "refused", reason: "no_activation" } as const;
 
       const offer = await readServiceTermOffer(identity, input.termMonths, at);
+      if (!offer?.independentApp && !row?.setup_paid) return { status: "refused", reason: "no_activation" } as const;
       if (!offer) return { status: "refused", reason: "term_not_offered" } as const;
       if (offer.id !== input.expectedOfferId) return { status: "refused", reason: "term_stale" } as const;
 
@@ -997,6 +1008,9 @@ export async function purchaseServiceTerm(input: {
       const grant = await readActiveComplimentaryGrant({ businessId: input.businessId, identity, at, client });
       if (grant?.waiveRental) return { status: "refused", reason: "complimentary_coverage" } as const;
       const planKey = await planKeyTx(client, input.businessId);
+      if (offer.independentApp && (["pro", "business"].includes(planKey) || await serviceTariffAt(identity, at, client))) {
+        return { status: "refused", reason: "legacy_contract" } as const;
+      }
       const benefits = await readPlanBenefits(planKey, policy.policyVersion, clientExec(client));
       const rentalBenefit = benefits.get(benefitId(rentalBenefitIdentity(identity))) ?? null;
 
@@ -1007,7 +1021,7 @@ export async function purchaseServiceTerm(input: {
           WHERE activation_id = $1 AND status = 'active'
             AND period_start < $3::timestamptz AND period_end > $2::timestamptz
           LIMIT 1`,
-        [row.id, periodStart, periodEnd],
+        [row?.id ?? null, periodStart, periodEnd],
       );
       if (overlap.rows[0]) return { status: "refused", reason: "term_overlap" } as const;
 
@@ -1073,6 +1087,13 @@ export async function purchaseServiceTerm(input: {
         throw error;
       }
 
+      const activationId = row?.id ?? (await client.query<{ id: string }>(
+        `INSERT INTO business_service_activations
+           (business_id, service_kind, service_key, runtime_instance_id, label, state, setup_paid,
+            setup_paid_at, setup_amount_rial, activated_at, provisioned_at)
+         VALUES ($1, $2, $3, $4, $5, 'active', true, $6, 0, $6, $6) RETURNING id`,
+        [input.businessId, identity.kind, identity.key, identity.runtimeInstanceId, serviceLabel(identity.kind, identity.key), at],
+      )).rows[0].id;
       let termId: string;
       try {
         const { rows } = await client.query<{ id: string }>(
@@ -1084,7 +1105,7 @@ export async function purchaseServiceTerm(input: {
            RETURNING id`,
           [
             input.businessId,
-            row.id,
+            activationId,
             identity.kind,
             identity.key,
             input.termMonths,

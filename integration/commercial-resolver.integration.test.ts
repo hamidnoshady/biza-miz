@@ -992,10 +992,6 @@ describe("independent app pilot", () => {
     await grant(businessId, 20_000_000);
     await db.withoutTenantScope("platform", async () => {
       await db.query("UPDATE service_term_offers SET published = true WHERE independent_app AND service_key = 'website'");
-      await db.query(
-        `INSERT INTO business_service_activations (business_id, service_kind, service_key, state, setup_paid)
-         VALUES ($1, 'app', 'website', 'active', true) ON CONFLICT DO NOTHING`, [businessId],
-      );
     });
     const request = { identity, businessId, termMonths: 1 as const };
     const beforeEnrollment = await resolver.quoteServiceTerm(request);
@@ -1004,6 +1000,12 @@ describe("independent app pilot", () => {
       `INSERT INTO business_commercial_policies (business_id, policy_version, independent_apps) VALUES ($1, 1, true)
        ON CONFLICT (business_id) DO UPDATE SET independent_apps = true`, [businessId],
     ));
+    expect((await resolver.quoteServiceTerm(request)).refusal).toBe("legacy_contract");
+    await db.withoutTenantScope("platform", () => db.query(
+      "UPDATE service_price_schedules SET effective_until = now() WHERE service_kind = 'app' AND service_key = 'website' AND effective_until IS NULL",
+    ));
+    const appGate = await import("../src/lib/service-activation/app-gate-service");
+    expect(await appGate.appServiceCommercialRestriction(businessId, "website")).toBe(true);
     const quote = await resolver.quoteServiceTerm(request);
     expect(quote.ok).toBe(true);
     expect(quote.totals.netRial).toBe(8_000_000);
@@ -1012,6 +1014,7 @@ describe("independent app pilot", () => {
     expect(purchases.map((purchase) => purchase.status).sort()).toEqual(["purchased", "refused"]);
     const paid = purchases.find((purchase) => purchase.status === "purchased");
     if (!paid || paid.status !== "purchased") throw new Error("missing paid term");
+    expect(await appGate.appServiceCommercialRestriction(businessId, "website")).toBe(false);
     const invoice = await db.withTenant(businessId, () => db.query(
       `SELECT i.status, i.total_rial::int, i.paid_rial::int, l.amount_rial::int AS line, p.idempotency_key
        FROM billing_invoices i JOIN billing_invoice_lines l ON l.invoice_id = i.id
@@ -1022,6 +1025,7 @@ describe("independent app pilot", () => {
   });
 
   it.each([
+    ["crm.deal_created", "deal", 37, 1, 2, 74],
     ["ai.input_tokens", "token", 7, 1000, 2000, 14],
     ["ai.output_tokens", "token", 11, 1000, 3000, 33],
     ["messaging.email_send", "send", 101, 1, 2, 202],
