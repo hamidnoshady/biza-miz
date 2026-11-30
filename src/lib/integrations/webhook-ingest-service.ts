@@ -81,6 +81,9 @@ import type { IncomingParty } from "../import-reconciliation/types";
 
 const zero = "0" as RialText;
 
+/** A refund waits durably until its parent order has a local mapping. */
+export const REFUND_PARENT_ORDER_PENDING = "refund_parent_order_pending";
+
 /** The reconciliation engine's view of a WooCommerce customer webhook. */
 export function wooCustomerToIncomingParty(customer: WooCustomer): IncomingParty {
   const name =
@@ -311,7 +314,12 @@ async function dispatchIngestEvent(
   const businessId = connection.business_id;
   const remoteId = event.payload?.id != null ? String(event.payload.id) : "";
   try {
-    const reconciliationRun = await findReconciliationRunForWebhook(businessId, connection.id, event.topic);
+    const reconciliationRun = await findReconciliationRunForWebhook(
+      businessId,
+      connection.id,
+      event.topic,
+      event.payload,
+    );
     if (reconciliationRun) {
       // A completed first-handshake export is the point to move its buffered
       // records into review. Records stay durable in the inbox; staging writes
@@ -344,9 +352,9 @@ async function dispatchIngestEvent(
       }
       await query(
         `UPDATE integration_webhook_events
-            SET status = 'deferred', error = NULL, processed_at = NULL
+            SET status = 'deferred', error = $2, processed_at = NULL
           WHERE id = $1`,
-        [inboxId],
+        [inboxId, reconciliationRun.reason],
       );
       await writeIntegrationAudit({
         businessId,
@@ -354,6 +362,12 @@ async function dispatchIngestEvent(
         action: "inbox.deferred_for_reconciliation",
         entityType: event.topic,
         remoteId,
+        payload: {
+          reason: reconciliationRun.reason,
+          runId: reconciliationRun.id,
+          domain: reconciliationRun.domain,
+          runStatus: reconciliationRun.status,
+        },
       });
       return { status: "deferred" };
     }
@@ -369,6 +383,10 @@ async function dispatchIngestEvent(
       // revenue journal entry.
       if (connection.sync_orders && shouldImportWooOrder(order.status)) {
         await ingestOrder(connection, order);
+        // A refund may have arrived before its parent sale. Now that the order
+        // has a local mapping, release exactly those deferred deliveries; a
+        // failure there must not fail the order that just committed.
+        await releaseDeferredRefundsForOrder(connection, remoteId);
       } else if (connection.sync_orders && order.status === "cancelled") {
         // A cancelled unpaid checkout has no local sale to reverse. For an
         // imported retail sale, restore only its remaining sold quantities;
@@ -561,6 +579,26 @@ async function dispatchIngestEvent(
       });
       return { status: "deferred" };
     }
+    if (message === REFUND_PARENT_ORDER_PENDING) {
+      // An out-of-order refund is not a delivery failure. Keep it in the
+      // durable inbox with the reason visible, and release it when the parent
+      // order lands (or on the queue's own retry).
+      await query(
+        `UPDATE integration_webhook_events
+            SET status = 'deferred', error = $2, processed_at = NULL
+          WHERE id = $1`,
+        [inboxId, REFUND_PARENT_ORDER_PENDING],
+      );
+      await writeIntegrationAudit({
+        businessId,
+        connectionId: connection.id,
+        action: "inbox.deferred_for_reconciliation",
+        entityType: event.topic,
+        remoteId,
+        payload: { reason: REFUND_PARENT_ORDER_PENDING },
+      });
+      return { status: "deferred" };
+    }
     await query(`UPDATE integration_webhook_events SET status = 'failed', error = $2 WHERE id = $1`, [inboxId, message]);
     return { status: "failed", error: message };
   }
@@ -610,6 +648,41 @@ export async function reprocessExistingIngestEvent(
     deliveryId: row.delivery_id,
     payload: row.payload ?? {},
   });
+}
+
+/**
+ * Release the refund deliveries a just-imported order unblocked.
+ *
+ * A refund that arrived before its parent sale is parked with
+ * `refund_parent_order_pending`. As soon as the order mapping exists, those
+ * rows may be replayed. Each row is isolated: a malformed refund stays queued
+ * and never turns a committed order into a failed webhook.
+ */
+async function releaseDeferredRefundsForOrder(
+  connection: ConnectionRow,
+  orderRemoteId: string,
+): Promise<void> {
+  try {
+    const { rows } = await query<{ id: string }>(
+      `SELECT id
+         FROM integration_webhook_events
+        WHERE business_id = $1 AND connection_id = $2 AND status = 'deferred'
+          AND (event_topic = 'refund.created' OR event_topic LIKE '%.refund.created')
+          AND payload->>'parent_id' = $3
+        ORDER BY created_at ASC, id ASC
+        LIMIT 100`,
+      [connection.business_id, connection.id, orderRemoteId],
+    );
+    for (const row of rows) {
+      try {
+        await reprocessExistingIngestEvent(connection, row.id);
+      } catch {
+        // Leave the row deferred for the queue's next retry.
+      }
+    }
+  } catch {
+    // Releasing dependants is best-effort; the order is already committed.
+  }
 }
 
 export async function reprocessDeferredIngestEvents(connection: ConnectionRow): Promise<{ processed: number; failed: number }> {
@@ -1581,8 +1654,24 @@ async function ingestRefund(
 
     const industry = await getBusinessIndustry(businessId);
     // Same refusal as ingestOrder, for the same reason: a reversal must never be
-    // the door a storefront-less business acquires a sale row through.
+    // the door a storefront-less business acquires a sale row through. This is
+    // checked before the parent-order wait: such a business can never have the
+    // sale this refund claims to reverse, so it is a refusal, not a queue.
     if (!hasSellableCatalogue(industry)) throw new Error(INDUSTRY_NOT_STOREFRONT);
+
+    // A money refund must always resolve the sale it reverses. Posting it
+    // against no order used to be possible on an amount-only payload; that
+    // leaves a customer refund with no original revenue or payment to match.
+    if (!options.stockOnly) {
+      const { rows: parentOrder } = await client.query<{ id: string }>(
+        `SELECT local_id::text AS id FROM integration_mappings
+          WHERE business_id = $1 AND connection_id = $2
+            AND entity_type = 'order' AND remote_id = $3`,
+        [businessId, connection.id, String(refund.parent_id)],
+      );
+      if (!parentOrder[0]) throw new Error(REFUND_PARENT_ORDER_PENDING);
+    }
+
     if (isRetailCatalogueIndustry(industry)) {
       await ingestRetailRefund(client, connection, refund, { businessId, locationId, amount, tax, net, remoteId, inboxId, industry, stockOnly: options.stockOnly });
     } else {

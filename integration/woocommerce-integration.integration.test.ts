@@ -379,7 +379,7 @@ describe("WooCommerce webhook ingest", () => {
     ]);
   });
 
-  it("posts a money-only refund entry when the refund cannot be tied to an imported order", async () => {
+  it("parks a refund until its original order exists, instead of posting money-only", async () => {
     const body = JSON.stringify({
       id: 78,
       parent_id: 999, // no order mapping
@@ -388,30 +388,41 @@ describe("WooCommerce webhook ingest", () => {
       total_tax: "0",
       reason: "return",
     });
-    const res = await ingest.handleWooCommerceWebhook(biz.connectionId, body, signedHeaders(body, "refund.created", `d-${randomUUID()}`));
-    expect(res.status).toBe(200);
-
-    const entry = await db.query<{ id: string }>(
-      "SELECT id FROM journal_entries WHERE business_id = $1 AND source_type = 'woocommerce_refund'",
+    const deliveryId = `d-${randomUUID()}`;
+    const before = await db.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM journal_entries WHERE business_id = $1 AND source_type = 'woocommerce_refund'",
       [biz.id],
     );
-    expect(entry.rowCount).toBe(1);
-    const lines = await db.query<{ code: string; debit: string; credit: string }>(
-      `SELECT a.code, jl.debit, jl.credit FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
-        WHERE jl.entry_id = $1 ORDER BY jl.debit DESC`,
-      [entry.rows[0].id],
-    );
-    // 1,000 toman = 10,000 rial, no tax.
-    expect(lines.rows).toEqual([
-      { code: "4400", debit: "10000", credit: "0" },
-      { code: "1120", debit: "0", credit: "10000" },
-    ]);
-
-    const returns = await db.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM customer_returns WHERE business_id = $1",
+    const returnsBefore = await db.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM customer_returns WHERE business_id = $1",
       [biz.id],
     );
-    expect(returns.rows[0].n).toBe(1); // only the resolvable refund created a return
+
+    const res = await ingest.handleWooCommerceWebhook(biz.connectionId, body, signedHeaders(body, "refund.created", deliveryId));
+    expect(res.status).toBe(202);
+
+    const { rows: [queued] } = await db.query<{ status: string; error: string }>(
+      `SELECT status, error FROM integration_webhook_events
+        WHERE connection_id = $1 AND delivery_id = $2`,
+      [biz.connectionId, deliveryId],
+    );
+    expect(queued).toEqual({ status: "deferred", error: "refund_parent_order_pending" });
+
+    const after = await db.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM journal_entries WHERE business_id = $1 AND source_type = 'woocommerce_refund'",
+      [biz.id],
+    );
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+    const returns = await db.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM customer_returns WHERE business_id = $1",
+      [biz.id],
+    );
+    expect(returns.rows[0].n).toBe(returnsBefore.rows[0].n);
+    const mapping = await db.query(
+      "SELECT 1 FROM integration_mappings WHERE connection_id = $1 AND entity_type = 'refund' AND remote_id = '78'",
+      [biz.connectionId],
+    );
+    expect(mapping.rowCount).toBe(0);
   });
 });
 

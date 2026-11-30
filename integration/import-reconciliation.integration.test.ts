@@ -1271,13 +1271,19 @@ describe("party, financial document, inventory, rejected remote edits & cutover 
     );
     expect(retriedInbox.rows[0]?.status).toBe("deferred");
 
-    // 3. Orders wait behind the product run too: a historical sale must not
+    // 3. An order that references the product under review waits: it must not
     // create a customer or relieve stock before product identity is reviewed.
+    // An unrelated order is covered by its own regression below.
     const orderOutcome = await asBusiness(biz.id, () =>
       ingestSvc.applyIngestEvent(conn as never, {
         topic: "order.created",
         deliveryId: "deliv-reconcile-order-1",
-        payload: { id: 555, status: "processing", total: "100000", line_items: [] },
+        payload: {
+          id: 555,
+          status: "processing",
+          total: "100000",
+          line_items: [{ product_id: 901, quantity: 1, price: "100000", total: "100000" }],
+        },
       }),
     );
     expect(orderOutcome).toEqual({ status: "deferred" });

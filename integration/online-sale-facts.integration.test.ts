@@ -36,6 +36,7 @@ let cmsIngest: typeof import("../src/lib/cms/order-ingest-service");
 let cosmetics: typeof import("../src/lib/cosmetics-service");
 let itemsService: typeof import("../src/lib/items-service");
 let provisioning: typeof import("../src/lib/business-provisioning");
+let reconcile: typeof import("../src/lib/import-reconciliation/service");
 
 const biz = { id: "", locationId: "", wooConnectionId: "", cmsConnectionId: "", siteId: "" };
 
@@ -152,6 +153,7 @@ beforeAll(async () => {
   cosmetics = await import("../src/lib/cosmetics-service");
   itemsService = await import("../src/lib/items-service");
   provisioning = await import("../src/lib/business-provisioning");
+  reconcile = await import("../src/lib/import-reconciliation/service");
 
   db = new Client({ connectionString: urlFor(databaseName) });
   await db.connect();
@@ -490,18 +492,61 @@ describe("online sale facts — refunds", () => {
     expect((await factFor(itemId))[0].restored_cogs_rial).toBe("100");
   });
 
-  it("keeps an early refund retryable until its order is imported", async () => {
+  it("keeps an early refund durably queued until its order is imported, then posts it once", async () => {
     const itemId = await item("early refund", "754", { quantity: "5", unitCost: 100 });
     const body = wooRefund(9055, 7054, 754, 1, "50000");
     const early = await wooIngest.handleWooCommerceWebhook(biz.wooConnectionId, body, wooHeaders(body, "refund.created", `d-${randomUUID()}`));
-    expect(early.status).toBeGreaterThanOrEqual(400);
+    expect(early.status).toBe(202);
+    const { rows: [queued] } = await db.query<{ status: string; error: string }>(
+      `SELECT status, error FROM integration_webhook_events
+        WHERE connection_id = $1 AND payload->>'id' = '9055' ORDER BY created_at DESC LIMIT 1`,
+      [biz.wooConnectionId],
+    );
+    expect(queued).toEqual({ status: "deferred", error: "refund_parent_order_pending" });
     const { rowCount } = await db.query(
       "SELECT 1 FROM integration_mappings WHERE connection_id = $1 AND entity_type = 'refund' AND remote_id = '9055'",
       [biz.wooConnectionId],
     );
     expect(rowCount).toBe(0);
+
+    // The order landing releases the dependent refund in the same ingest pass.
     await deliver(wooOrder(7054, 754, 1, "50000"));
+    const { rows: [refundMapping] } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM integration_mappings
+        WHERE connection_id = $1 AND entity_type = 'refund' AND remote_id = '9055'`,
+      [biz.wooConnectionId],
+    );
+    expect(refundMapping.n).toBe("1");
+    expect((await stock(itemId)).quantity).toBe("5.000000000");
+
+    const [fact] = await factFor(itemId);
+    const orderId = fact.order_id;
+    const counts = async () => {
+      const { rows: [row] } = await db.query<{
+        orders: string; payments: string; revenue: string; refunds: string; refundJournal: string;
+      }>(
+        `SELECT
+           (SELECT count(*) FROM integration_mappings
+             WHERE connection_id = $1 AND entity_type = 'order' AND remote_id = '7054')::text AS orders,
+           (SELECT count(*) FROM payments WHERE order_id = $2)::text AS payments,
+           (SELECT count(*) FROM journal_entries
+             WHERE business_id = $3 AND source_id = $2 AND posting_kind = 'revenue')::text AS revenue,
+           (SELECT count(*) FROM integration_mappings
+             WHERE connection_id = $1 AND entity_type = 'refund' AND remote_id = '9055')::text AS refunds,
+           (SELECT count(*) FROM journal_entries e
+              JOIN integration_webhook_events w ON w.id = e.source_id
+             WHERE e.business_id = $3 AND w.payload->>'id' = '9055')::text AS "refundJournal"`,
+        [biz.wooConnectionId, orderId, biz.id],
+      );
+      return row;
+    };
+    const afterFirstPass = await counts();
+    expect(afterFirstPass).toEqual({ orders: "1", payments: "1", revenue: "1", refunds: "1", refundJournal: "2" });
+
+    // Duplicate and out-of-order deliveries add nothing.
     await deliver(body, "refund.created");
+    await deliver(wooOrder(7054, 754, 1, "50000"), "order.updated");
+    expect(await counts()).toEqual(afterFirstPass);
     expect((await stock(itemId)).quantity).toBe("5.000000000");
   });
 
@@ -568,6 +613,118 @@ describe("online sale facts — refunds", () => {
     expect(result.status).toBeGreaterThanOrEqual(400);
     expect((await stock(itemId)).quantity).toBe("4.000000000");
     expect((await db.query(`SELECT 1 FROM integration_mappings WHERE connection_id=$1 AND entity_type='refund' AND remote_id='9061'`, [biz.wooConnectionId])).rowCount).toBe(0);
+  });
+});
+
+describe("online sale facts — order-specific reconciliation holds", () => {
+  it("processes an unrelated paid order and queues only the order that references the disputed catalogue item", async () => {
+    const unrelatedItem = await item("unrelated catalogue row", "991", { quantity: "5", unitCost: 200 });
+    const disputedItem = await item("disputed catalogue row", "990", { quantity: "5", unitCost: 200 });
+    // Make the disputed row genuinely unresolved: the active run is deciding
+    // which canonical row owns remote product 990.
+    await db.query(
+      `DELETE FROM integration_mappings
+        WHERE connection_id = $1 AND entity_type = 'product' AND remote_id = '990'`,
+      [biz.wooConnectionId],
+    );
+
+    const run = await dbLib.withTenant(biz.id, () => reconcile.openRun({
+      businessId: biz.id,
+      locationId: biz.locationId,
+      domain: "product",
+      sourceKind: "provider",
+      provider: "woocommerce",
+      sourceKey: `woo-order-hold-${randomUUID()}`,
+      connectionId: biz.wooConnectionId,
+      importMode: "live_link",
+      sourceFingerprint: `order-hold-${randomUUID()}`,
+      actor: { userId: null, name: "آزمون" },
+    }));
+    await dbLib.withTenant(biz.id, () => reconcile.stageProducts(biz.id, run.id, [{
+      domain: "product",
+      externalId: "990",
+      name: "disputed catalogue row",
+      sku: "SKU-DISPUTED",
+      stockQuantity: "1",
+      fields: { stock_quantity: 1, regular_price: "50000" },
+    }]));
+    await dbLib.withTenant(biz.id, () => reconcile.completeProductDiscovery(biz.id, run.id, {
+      userId: null,
+      name: "آزمون",
+    }));
+
+    // The order that does not name item 990 imports normally.
+    await deliver(wooOrder(7100, 991, 1, "50000"));
+    const { rows: [unrelatedFact] } = await db.query<{ order_id: string }>(
+      `SELECT order_id FROM online_sale_lines WHERE item_id = $1 ORDER BY created_at LIMIT 1`,
+      [unrelatedItem],
+    );
+    expect(unrelatedFact.order_id).toBeTruthy();
+    expect((await stock(unrelatedItem)).quantity).toBe("4.000000000");
+    const { rows: [{ n: unrelatedPayments }] } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM payments WHERE order_id = $1`,
+      [unrelatedFact.order_id],
+    );
+    expect(unrelatedPayments).toBe("1");
+
+    // The order that names the disputed item stays durable and says why.
+    const affectedBody = wooOrder(7101, 990, 1, "50000");
+    const affected = await wooIngest.handleWooCommerceWebhook(
+      biz.wooConnectionId,
+      affectedBody,
+      wooHeaders(affectedBody, "order.created", "deliv-order-hold-990"),
+    );
+    expect(affected.status).toBe(202);
+    const { rows: [queued] } = await db.query<{ status: string; error: string }>(
+      `SELECT status, error FROM integration_webhook_events
+        WHERE connection_id = $1 AND delivery_id = 'deliv-order-hold-990'`,
+      [biz.wooConnectionId],
+    );
+    expect(queued).toEqual({ status: "deferred", error: "reconciliation_product_dependency" });
+
+    const { rows: [mapped] } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM integration_mappings
+        WHERE connection_id = $1 AND entity_type = 'order' AND remote_id = '7101'`,
+      [biz.wooConnectionId],
+    );
+    expect(mapped.n).toBe("0");
+    expect((await stock(disputedItem)).quantity).toBe("5.000000000");
+
+    // A replay of the same delivery remains the one queued row, not a new one.
+    const replay = await wooIngest.handleWooCommerceWebhook(
+      biz.wooConnectionId,
+      affectedBody,
+      wooHeaders(affectedBody, "order.created", "deliv-order-hold-990"),
+    );
+    expect(replay.status).toBe(200);
+    const { rows: [{ n: queuedRows }] } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM integration_webhook_events
+        WHERE connection_id = $1 AND delivery_id = 'deliv-order-hold-990'`,
+      [biz.wooConnectionId],
+    );
+    expect(queuedRows).toBe("1");
+
+    // Closing the review releases the queue on the normal recovery pass.
+    await dbLib.withTenant(biz.id, () => reconcile.cancelRun(biz.id, run.id, {
+      userId: null,
+      name: "آزمون",
+    }));
+    const recovered = await dbLib.withTenant(biz.id, () => wooIngest.reprocessDeferredIngestEvents({
+      business_id: biz.id,
+      id: biz.wooConnectionId,
+      status: "active",
+      location_id: biz.locationId,
+      currency_unit: "rial",
+      sync_orders: true,
+    } as never));
+    expect(recovered.failed).toBe(0);
+    const { rows: [recoveredMapping] } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM integration_mappings
+        WHERE connection_id = $1 AND entity_type = 'order' AND remote_id = '7101'`,
+      [biz.wooConnectionId],
+    );
+    expect(recoveredMapping.n).toBe("1");
+    expect((await stock(disputedItem)).quantity).toBe("5.000000000");
   });
 });
 

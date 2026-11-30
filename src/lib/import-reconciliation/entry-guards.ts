@@ -6,6 +6,7 @@
 import { query, withTenantTransaction } from "../db";
 import { remoteEditFingerprint } from "./field-authority";
 import { canPublishOutbound } from "./lifecycle";
+import { normalizeEmailKey, normalizePhoneKey, normalizeSkuKey } from "./normalize";
 import { isRemoteEditSuppressed } from "./service";
 import { duplicateStockConflictForRemote } from "../integrations/product-authority-guard";
 import type { ReconciliationDomain, ReconciliationRunStatus } from "./types";
@@ -205,33 +206,212 @@ export async function hasNewSourceEventsForRun(run: {
   return Boolean(rows[0]?.exists);
 }
 
+/** Why a financial webhook is waiting, in a form the queue can show verbatim. */
+export type WebhookReconciliationHoldReason =
+  | "reconciliation_scope_active"
+  | "reconciliation_financial_dependency"
+  | "reconciliation_product_dependency"
+  | "reconciliation_customer_dependency"
+  | "reconciliation_stock_dependency";
+
+export interface WebhookReconciliationHold extends ActiveRunRef {
+  reason: WebhookReconciliationHoldReason;
+}
+
+interface OrderDependencyLine {
+  /** Every remote id the line could resolve through: its variation before its parent. */
+  remoteIds: string[];
+  /** Normalised SKU keys, for a product run staged before the mapping exists. */
+  skuKeys: string[];
+}
+
+interface OrderDependencyContext {
+  lines: OrderDependencyLine[];
+  customerRemoteId: string | null;
+  customerPhoneKeys: string[];
+  customerEmail: string | null;
+}
+
+function orderDependencyContext(
+  topic: string,
+  payload: Record<string, unknown>,
+): OrderDependencyContext | null {
+  if (!/(?:^|\.)(?:order|refund)\./.test(topic)) return null;
+  const rawLines = Array.isArray(payload.line_items) ? payload.line_items : [];
+  const lines: OrderDependencyLine[] = rawLines.map((raw) => {
+    const line = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const variationId = Number(line.variation_id ?? 0) || 0;
+    const productId = Number(line.product_id ?? 0) || 0;
+    const remoteIds = [...new Set(
+      [variationId > 0 ? String(variationId) : "", productId > 0 ? String(productId) : ""]
+        .filter(Boolean),
+    )];
+    const sku = normalizeSkuKey(typeof line.sku === "string" ? line.sku : null);
+    return { remoteIds, skuKeys: sku ? [`sku:${sku}`] : [] };
+  });
+  const billing = payload.billing && typeof payload.billing === "object"
+    ? (payload.billing as Record<string, unknown>)
+    : {};
+  const customerRemoteId = Number(payload.customer_id ?? 0) > 0
+    ? String(Number(payload.customer_id))
+    : null;
+  const phone = normalizePhoneKey(typeof billing.phone === "string" ? billing.phone : null);
+  const email = normalizeEmailKey(typeof billing.email === "string" ? billing.email : null);
+  return {
+    lines,
+    customerRemoteId,
+    customerPhoneKeys: phone ? [`phone:${phone}`] : [],
+    customerEmail: email,
+  };
+}
+
+/** True when an active run still has an unsettled item for one of these keys. */
+async function runHasUnsettledOrderItem(
+  businessId: string,
+  runId: string,
+  domain: "product" | "party" | "inventory",
+  ctx: OrderDependencyContext,
+): Promise<boolean> {
+  const remoteIds = [...new Set(ctx.lines.flatMap((line) => line.remoteIds))];
+  if (domain === "party") {
+    if (!ctx.customerRemoteId && ctx.customerPhoneKeys.length === 0 && !ctx.customerEmail) return false;
+    const { rows } = await query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM import_reconciliation_items i
+          WHERE i.run_id = $1 AND i.business_id = $2
+            AND i.status NOT IN ('applied', 'skipped')
+            AND (
+              i.external_key = $3
+              OR i.identity_keys && $4::text[]
+              OR ($5::text IS NOT NULL AND lower(i.snapshot->>'email') = lower($5))
+            )
+       ) AS exists`,
+      [runId, businessId, ctx.customerRemoteId ?? "", ctx.customerPhoneKeys, ctx.customerEmail],
+    );
+    return rows[0]?.exists === true;
+  }
+
+  if (remoteIds.length === 0) return false;
+  if (domain === "inventory") {
+    const { rows } = await query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM import_reconciliation_items i
+          WHERE i.run_id = $1 AND i.business_id = $2
+            AND i.status NOT IN ('applied', 'skipped')
+            AND i.snapshot->>'productExternalId' = ANY($3::text[])
+       ) AS exists`,
+      [runId, businessId, remoteIds],
+    );
+    return rows[0]?.exists === true;
+  }
+
+  const skuKeys = [...new Set(ctx.lines.flatMap((line) => line.skuKeys))];
+  const { rows } = await query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM import_reconciliation_items i
+        WHERE i.run_id = $1 AND i.business_id = $2
+          AND i.status NOT IN ('applied', 'skipped')
+          AND (
+            i.external_key = ANY($3::text[])
+            OR (cardinality($4::text[]) > 0 AND i.identity_keys && $4::text[])
+          )
+     ) AS exists`,
+    [runId, businessId, remoteIds, skuKeys],
+  );
+  return rows[0]?.exists === true;
+}
+
+/** A line with no verified product mapping is not safe to import while its run is open. */
+async function orderHasUnmappedProductLine(
+  businessId: string,
+  connectionId: string,
+  ctx: OrderDependencyContext,
+): Promise<boolean> {
+  const candidates = [...new Set(ctx.lines.flatMap((line) => line.remoteIds))];
+  if (candidates.length === 0) return ctx.lines.length > 0;
+  const { rows } = await query<{ remote_id: string }>(
+    `SELECT remote_id FROM integration_mappings
+      WHERE business_id = $1 AND connection_id = $2 AND entity_type = 'product'
+        AND remote_id = ANY($3::text[])`,
+    [businessId, connectionId, candidates],
+  );
+  const mapped = new Set(rows.map((row) => row.remote_id));
+  return ctx.lines.some((line) => !line.remoteIds.some((id) => mapped.has(id)));
+}
+
 /**
- * The run that owns an inbound webhook. Financial events (orders, refunds) wait
- * behind *any* active run on the connection, not only a financial one: an order
- * must not create a customer or relieve stock while the first-sync identity
- * decisions for those domains are still open.
+ * A financial event waits only for the dependencies it actually references.
+ *
+ * The previous rule held every order behind *any* active run on the connection:
+ * one catalogue item in review stopped every unrelated paid sale, and a refund
+ * could not resolve its parent order while any product/party run was open. That
+ * is a connection-wide outage caused by a single disputed row. The dependencies
+ * checked here are the order's own: a financial run (the first-sync safeguard),
+ * then a product/customer/stock item that the order itself names.
+ */
+async function findOrderDependencyHold(
+  businessId: string,
+  connectionId: string,
+  ctx: OrderDependencyContext,
+): Promise<WebhookReconciliationHold | null> {
+  const product = await findActiveRunForConnection(businessId, connectionId, "product");
+  if (product) {
+    if (await runHasUnsettledOrderItem(businessId, product.id, "product", ctx)) {
+      return { ...product, reason: "reconciliation_product_dependency" };
+    }
+    if (await orderHasUnmappedProductLine(businessId, connectionId, ctx)) {
+      return { ...product, reason: "reconciliation_product_dependency" };
+    }
+  }
+
+  const party = await findActiveRunForConnection(businessId, connectionId, "party");
+  if (party && await runHasUnsettledOrderItem(businessId, party.id, "party", ctx)) {
+    return { ...party, reason: "reconciliation_customer_dependency" };
+  }
+
+  const inventory = await findActiveRunForConnection(businessId, connectionId, "inventory");
+  if (inventory && await runHasUnsettledOrderItem(businessId, inventory.id, "inventory", ctx)) {
+    return { ...inventory, reason: "reconciliation_stock_dependency" };
+  }
+
+  return null;
+}
+
+/**
+ * The run that owns an inbound webhook, if any. Product/customer topics still
+ * wait on their own domain. Financial events check their own run first and then
+ * only the order-specific dependencies, never the whole connection.
  */
 export async function findReconciliationRunForWebhook(
   businessId: string,
   connectionId: string,
   topic: string,
-): Promise<ActiveRunRef | null> {
+  payload?: Record<string, unknown>,
+): Promise<WebhookReconciliationHold | null> {
   const domain = webhookTopicDomain(topic);
   if (!domain) return null;
   const exact = await findActiveRunForConnection(businessId, connectionId, domain);
-  if (exact) return exact;
-  if (domain === "financial_document") {
-    return findActiveRunForConnection(businessId, connectionId);
+  if (exact) {
+    return {
+      ...exact,
+      reason: domain === "financial_document"
+        ? "reconciliation_financial_dependency"
+        : "reconciliation_scope_active",
+    };
   }
-  return null;
+  if (domain !== "financial_document" || !payload) return null;
+  const ctx = orderDependencyContext(topic, payload);
+  if (!ctx) return null;
+  return findOrderDependencyHold(businessId, connectionId, ctx);
 }
 
 export async function shouldDeferWebhookForReconciliation(
   businessId: string,
   connectionId: string,
   topic: string,
+  payload?: Record<string, unknown>,
 ): Promise<boolean> {
-  return (await findReconciliationRunForWebhook(businessId, connectionId, topic)) !== null;
+  return (await findReconciliationRunForWebhook(businessId, connectionId, topic, payload)) !== null;
 }
 
 /**
