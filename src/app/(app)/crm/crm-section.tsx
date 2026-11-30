@@ -31,6 +31,7 @@ import {
 } from "@/lib/crm-permissions";
 import { canViewCrmSection } from "@/lib/crm-permissions";
 import { CrmOverviewSection } from "./overview-section";
+import { InboxSection } from "./inbox-section";
 import { DirectorySection } from "./directory-section";
 import { LeadsSection } from "./leads-section";
 import { SegmentsSection } from "./segments-section";
@@ -74,6 +75,7 @@ export function CrmSection({
         canRecompute={canWriteCrmSection(held, "overview")}
       />
     );
+  if (section === "inbox") return <InboxSection permissions={permissions} />;
   if (section === "directory") return <DirectorySection role={role} permissions={permissions} />;
   if (section === "leads") return <LeadsSection canManage={canWriteCrmSection(held, "leads")} canViewMarketingHistory={canViewMarketingLeadHistory(held)} />;
   if (section === "segments") return <SegmentsSection />;

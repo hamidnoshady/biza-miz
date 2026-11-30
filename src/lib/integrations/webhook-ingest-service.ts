@@ -59,7 +59,8 @@ import {
   upsertProductFromWoo,
   wooProductToIncoming,
 } from "./sync-service";
-import { markWooCustomerDeleted } from "../crm-external-identity";
+import { markWooCustomerDeleted, partyForExternalCustomer } from "../crm-external-identity";
+import { recordWooOrderConversationEvent } from "../conversations/conversation-service";
 import { isUuid } from "../uuid";
 import { wooLineCandidateIds, shouldImportWooOrder } from "./woo-catalogue";
 import { deleteWpContent, upsertWpContent, type WpContentPayload } from "./wp-content-service";
@@ -387,6 +388,34 @@ async function dispatchIngestEvent(
         // has a local mapping, release exactly those deferred deliveries; a
         // failure there must not fail the order that just committed.
         await releaseDeferredRefundsForOrder(connection, remoteId);
+        // Issue #1087 — mirror the sale's provider identity into the CRM inbox.
+        // This runs *after* the order committed, and a failure here must not
+        // turn a successful financial import into a failed delivery (which the
+        // sender would retry, and the connection screen would report as a
+        // provider fault). The mirror is idempotent per (order, status,
+        // modified-at), so the next event for this order repairs a missed one.
+        // The conversation is a *reading* of the order; it creates no second
+        // sale and no financial effect.
+        try {
+          const remoteCustomerId = order.customer_id ? String(order.customer_id) : "";
+          const partyId = remoteCustomerId
+            ? await partyForExternalCustomer(businessId, connection.id, remoteCustomerId)
+            : null;
+          await recordWooOrderConversationEvent({
+            businessId,
+            connectionId: connection.id,
+            locationId: await connectionLocationId(connection),
+            order,
+            partyId,
+            sourceUrl: `${connection.base_url.replace(/\/$/, "")}/wp-admin/admin.php?page=wc-orders`,
+          });
+        } catch (error) {
+          console.error("woo_order_conversation_mirror_failed", {
+            connectionId: connection.id,
+            remoteOrderId: String(order.id),
+            error: (error as Error).message,
+          });
+        }
       } else if (connection.sync_orders && order.status === "cancelled") {
         // A cancelled unpaid checkout has no local sale to reverse. For an
         // imported retail sale, restore only its remaining sold quantities;

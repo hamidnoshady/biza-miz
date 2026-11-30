@@ -43,6 +43,7 @@ import {
   HistoryIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
+  MessagesSquareIcon,
   MegaphoneIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -70,6 +71,15 @@ export const CRM_NAV_ITEMS: readonly CrmNavItem[] = [
     label: "امروز",
     description: "چه کسی به توجه نیاز دارد و قدم بعدی چیست",
     icon: LayoutDashboardIcon,
+  },
+  {
+    // Issue #1087. The inbox is a question of the day — what did a customer ask,
+    // and what is the next step — so it sits beside «امروز» rather than inside
+    // Deals or Contacts.
+    key: "inbox",
+    label: "صندوق گفتگو",
+    description: "پرسش مشتریان از کانال‌های متصل، هویت و تبدیل به سفارش",
+    icon: MessagesSquareIcon,
   },
   {
     key: "directory",
@@ -180,7 +190,7 @@ export const CRM_NAV_ITEMS: readonly CrmNavItem[] = [
  * Management uses to keep its two managers distinct in one menu.
  */
 export const CRM_NAV_GROUPS: ReadonlyArray<AppSectionNavGroup<CrmSectionKey>> = [
-  { label: "امروز", keys: ["overview"] },
+  { label: "امروز", keys: ["overview", "inbox"] },
   { label: "مشتریان", keys: ["directory"] },
   { label: "فرصت‌ها", keys: ["deals", "briefs", "proposals", "client-campaigns", "leads"] },
   { label: "ارتباط و پیگیری", keys: ["activities", "cases"] },

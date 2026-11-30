@@ -66,6 +66,24 @@ export function normalizeCrmPhrase(value: string): string {
  */
 const SECTION_ALIASES: Record<CrmSectionKey, readonly string[]> = {
   overview: ["امروز", "کارهای امروز", "میز کار", "صف", "صف کار", "چه خبر", "توجه"],
+  // Issue #1087 — the words a person types about an incoming conversation, not
+  // the section's own label (the caller already compares that).
+  inbox: [
+    "گفتگو",
+    "گفتگوها",
+    "صندوق",
+    "صندوق گفتگو",
+    "پیام",
+    "پیام‌ها",
+    "پاسخ",
+    "چت",
+    "واتساپ",
+    "اینستاگرام",
+    "تلگرام",
+    "ووکامرس",
+    "سفارش مشتری",
+    "پیگیری سفارش",
+  ],
   directory: ["مشتری", "مشتریان", "اشخاص", "دفترچه", "پرونده", "تلفن", "شماره", "مخاطب"],
   persons: ["پرونده مشتری", "پرونده ۳۶۰", "فایل مشتری"],
   leads: ["سرنخ", "سرنخ‌ها", "سرنخ تازه", "پرس‌وجو", "استعلام"],

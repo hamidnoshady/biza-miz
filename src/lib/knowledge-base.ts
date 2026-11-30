@@ -165,6 +165,7 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
   ]),
   ...pageGroup("ارتباط با مشتری (CRM)", [
     ["/crm/overview", "میز کار CRM"],
+    ["/crm/inbox", "صندوق گفتگو"],
     ["/crm/directory", "مشتریان CRM"],
     ["/crm/persons", "پروندهٔ شخص"],
     ["/crm/deals", "فرصت‌ها"],

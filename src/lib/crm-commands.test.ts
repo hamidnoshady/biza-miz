@@ -88,6 +88,9 @@ describe("interpretCrmCommand", () => {
     for (const section of CRM_SECTION_KEYS) {
       const queries = [
         "امروز", "مشتریان", "سرنخ‌ها", "فرصت‌ها", "بریف", "پیشنهاد قیمت", "پیگیری‌ها",
+        // Issue #1087 — the conversation inbox is a menu destination like any
+        // other, so it must be reachable by the words a person types for it.
+        "صندوق گفتگو", "گفتگو",
         // «کمپین» moved off the brief's alias list when 0278 gave a campaign a
         // record of its own — before that, the brief was the nearest thing to point
         // at. Aliases match longest-first, so the word now lands on the section that

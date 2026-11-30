@@ -60,6 +60,12 @@ import { PERMISSIONS, type Permission } from "./permissions";
  */
 export const CRM_SECTION_KEYS = [
   "overview",
+  // The customer conversation inbox (issue #1087). Management-tier like the
+  // pipeline: it carries purchase history, identity decisions and draft orders,
+  // so a cashier's floor list does not grow a back door into a customer's
+  // messages. Reply is absent by construction — the channel capability registry
+  // decides whether a channel can send at all.
+  "inbox",
   "directory",
   "persons",
   "leads",
@@ -189,6 +195,7 @@ const {
   crmExport,
   crmConfigure,
   crmDelete,
+  ordersCreate,
 } = PERMISSIONS;
 
 /**
@@ -230,6 +237,22 @@ export const CRM_SECTION_ACCESS: Record<CrmSectionKey, CrmSectionAccess> = {
     // routes are the same key: a view is a decision about how the business reads
     // its customer list, not a per-member preference the floor owns.
     write: [crmManage],
+  },
+  // The conversation inbox (issue #1087). Reading is management work: the same
+  // base read plus a management capability as the pipeline, because a thread
+  // includes purchase history, an identity decision and a drafted sale. Writing
+  // is `crm.manage` — assign, note, link a customer, draft an order.
+  //
+  // Confirmation is the one action that creates a real order, so it is refined
+  // to `orders.create`: a CRM member who may not sell at the till may not turn a
+  // draft into a sale either. Declared here rather than inline because the
+  // route and this table must agree, and `crm-permissions.test.ts` checks it.
+  inbox: {
+    read: { all: [crmView, crmManage], anyOf: MANAGEMENT_READ },
+    write: [crmManage],
+    routes: {
+      "POST inbox/proposed-orders/[id]/confirm": [ordersCreate],
+    },
   },
   // The shared parties directory, seen through the CRM's scope. The screen
   // renders itself from the member's permissions — a cashier takes a phone
