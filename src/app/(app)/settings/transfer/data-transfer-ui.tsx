@@ -49,6 +49,8 @@ export interface CatalogueEntity {
   label: string;
   description: string;
   locationScoped: boolean;
+  /** The unit a source file of this entity is normally denominated in. */
+  defaultMoneyUnit?: "toman" | "rial" | null;
   canExport: boolean;
   canImport: boolean;
   defaultExportFields: string[];
@@ -193,6 +195,8 @@ const ERRORS: Record<string, string> = {
     "سرویس این داده متوقف است؛ پیش‌نمایش ممکن است اما ورود اطلاعات اجرا نمی‌شود.",
   service_unavailable:
     "این برنامه در حال حاضر در دسترس نیست؛ ورود اطلاعات تا فعال‌شدن آن انجام نمی‌شود.",
+  reconciliation_review_required:
+    "بخشی از رکوردها نیاز به تصمیم شما دارد (اتصال به رکورد موجود یا ثبت جداگانه). بخش ایمن به‌طور خودکار اعمال شد؛ موارد باقی‌مانده را در «تطبیق پیش از اعمال» حل کنید.",
 };
 
 export function dataError(code: string | undefined): string {

@@ -117,6 +117,23 @@ describe("catalogue XLSX profile", () => {
     expect(() => validateCatalogueMapping({ sku: 0, title: 2 }, 2)).toThrow("catalogue_mapping_invalid");
   });
 
+  it("accepts a catalogue with no SKU column and derives a stable legacy key", () => {
+    expect(validateCatalogueMapping({ title: 0 }, 1)).toEqual({ title: 0 });
+    const buffer = new TextEncoder().encode(
+      "نام کالا,گروه فرعی,قیمت فروش,میانگین خرید\nپتک استیل,پتک,2000,1000\n",
+    ).buffer as ArrayBuffer;
+    const sheet = readCatalogueCsv(buffer, 100);
+    const mapping = suggestCatalogueMapping(sheet.columns);
+    expect(mapping).toMatchObject({ title: 0, brand: 1, price: 2, cost: 3 });
+    const first = parseCatalogueRows(sheet, mapping);
+    expect(first.rows[0].sku).toMatch(/^LG-[A-F0-9]{24}$/);
+    expect(first.rows[0].issues).not.toContainEqual(
+      expect.objectContaining({ field: "sku", code: "invalid_identity" }),
+    );
+    const second = parseCatalogueRows(sheet, mapping);
+    expect(second.rows[0].sku).toBe(first.rows[0].sku);
+  });
+
   it.skipIf(!process.env.OMAX_CATALOGUE_FIXTURE)("verifies the customer workbook without committing customer data", async () => {
     const data = await readFile(process.env.OMAX_CATALOGUE_FIXTURE!);
     const sheet = await readCatalogueWorksheet(Uint8Array.from(data).buffer, 1_000);

@@ -73,6 +73,32 @@ const target = {
 };
 
 describe("importAccessForTarget", () => {
+  it("lets the customer directory fall back to Accounting when CRM is not selected", async () => {
+    const permissions = new Set(["data.import", "crm.export"]);
+    const denied = await importAccessForTarget({
+      businessId,
+      module: "crm",
+      requiredPermission: "crm.export",
+      importable: true,
+      permissions,
+      at: AT,
+    });
+    expect(denied.allowed).toBe(false);
+    expect(denied.reason).toBe("app_not_selected");
+
+    const allowed = await importAccessForTarget({
+      businessId,
+      module: "crm",
+      requiredPermission: "crm.export",
+      importable: true,
+      fallbackAppKeys: ["accounting"],
+      permissions,
+      at: AT,
+    });
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.reason).toBeNull();
+  });
+
   it("allows an active paid app and reads the selection + activation axes", async () => {
     const decision = await importAccessForTarget({
       businessId,

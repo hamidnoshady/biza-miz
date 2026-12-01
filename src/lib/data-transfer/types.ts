@@ -104,6 +104,8 @@ export interface FieldValidation {
   max?: number;
   /** GH #1567 F5 — the cell is an image link: absolute http(s), bounded, never `data:`/`blob:`/`javascript:`. */
   mediaUrl?: boolean;
+  /** Money only: a credit (negative) amount is meaningful — an opening balance can be in debit or credit. */
+  allowNegative?: boolean;
   /**
    * Money only: the file's value must land on a whole Rial. The codec's Toman
    * conversion rounds (`۱۵/۷۵` → 1508), which is right for a price list and
@@ -119,6 +121,14 @@ export interface FieldValidation {
   pattern?: string;
   /** Persian explanation shown when `pattern` fails. */
   patternMessage?: string;
+  /**
+   * A legacy national ID (کد ملی). Only a ten-digit value is checked (the
+   * Iranian check digit); a blank, a shorter number or an alphanumeric foreign
+   * identifier is *not* rejected, because the source system's column mixes all
+   * three and refusing the row would lose the customer over a field the
+   * platform can store as text.
+   */
+  nationalId?: boolean;
 }
 
 export interface EntityField {
@@ -194,6 +204,26 @@ export interface EntityDefinition {
   locationScoped?: boolean;
   /** The industry module this entity needs; absent ⇒ every trade has it. */
   requiresModule?: string;
+  /**
+   * Fields that make a *document* out of many rows. Present ⇒ the import is
+   * document-shaped: rows are grouped by these fields, the group is validated
+   * as one record, and a row that names no line is the file's grand-total row
+   * rather than a broken line. Only the flat legacy invoice entity uses it.
+   */
+  documentGrouping?: readonly string[];
+  /**
+   * Whether two rows of one file carrying the same duplicate key are an error.
+   * Default true. A legacy customer export legitimately repeats a person (one
+   * row with the identity and a zero balance, one with the balance), and the
+   * adapter merges those rows; refusing the second would lose the balance.
+   */
+  dedupeInFile?: boolean;
+  /**
+   * The money unit a source file of this entity is normally denominated in.
+   * The mapping screen starts from this (the operator can still override) so a
+   * legacy Toman export is not read as Rial by a Rial-displaying business.
+   */
+  defaultMoneyUnit?: "toman" | "rial";
   /**
    * The one industry this entity belongs to; absent ⇒ every trade has it.
    *
@@ -362,6 +392,11 @@ export interface ValidatedRow {
   messages: RowMessage[];
   /** No error messages. A row may be valid and still carry warnings. */
   valid: boolean;
+  /**
+   * A document-shaped import's own verdict: the file's grand-total row is
+   * `skipped` rather than `error`, so it does not appear as a rejected sale.
+   */
+  stagedStatus?: "valid" | "warning" | "error" | "skipped";
 }
 
 /** The preview the operator approves. */

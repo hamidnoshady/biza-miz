@@ -85,6 +85,12 @@ const CRM_CUSTOMERS: EntityDefinition = {
   description: "پروندهٔ اشخاص با نقش مشتری: نام، تماس، دسته‌بندی و برچسب‌ها.",
   exportPermission: PERMISSIONS.crmExport,
   importPermission: PERMISSIONS.crmExport,
+  // A legacy export legitimately repeats a person across rows (identity in one,
+  // balance in another); the adapter merges them rather than refusing the file.
+  dedupeInFile: false,
+  // The reference customer/price exports are Toman; a Rial-displaying business
+  // must not read them as Rial by default.
+  defaultMoneyUnit: "toman",
   fields: [
     ID_FIELD,
     {
@@ -92,9 +98,23 @@ const CRM_CUSTOMERS: EntityDefinition = {
       label: "نام",
       type: "text",
       required: true,
-      aliases: ["full name", "fullname", "نام مشتری", "مشتری", "نام کامل", "عنوان"],
+      aliases: ["full name", "fullname", "نام مشتری", "مشتری", "نام کامل", "عنوان", "نام طرف حساب", "طرف حساب"],
       validation: { maxLength: 200 },
       exportDefault: true,
+    },
+    {
+      /*
+       * The source system's party number. It is the strongest duplicate key a
+       * legacy customer sheet has — stronger than a phone number, because a
+       * family can share one and the source still treats them as two parties.
+       */
+      key: "legacyCode",
+      label: "کد طرف حساب",
+      type: "text",
+      aliases: ["کد طرف حساب", "کد مشتری", "کد شخص", "کد حساب مشتری", "party code", "customer code", "legacy code", "کد"],
+      validation: { maxLength: 64 },
+      exportDefault: true,
+      hint: "کد طرف حساب در سامانهٔ مبدأ؛ کلید اصلی تشخیص تکراری است.",
     },
     {
       key: "firstName",
@@ -114,7 +134,7 @@ const CRM_CUSTOMERS: EntityDefinition = {
       key: "phone",
       label: "تلفن",
       type: "phone",
-      aliases: ["mobile", "موبایل", "شماره", "شمارهٔ تلفن", "شماره تماس", "همراه"],
+      aliases: ["mobile", "موبایل", "شماره", "شمارهٔ تلفن", "شماره تماس", "همراه", "تلفن", "تلفن همراه"],
       exportDefault: true,
     },
     {
@@ -128,14 +148,75 @@ const CRM_CUSTOMERS: EntityDefinition = {
       key: "nationalId",
       label: "کد ملی",
       type: "text",
-      aliases: ["national id", "کدملی", "شمارهٔ ملی"],
-      validation: { pattern: "^\\d{10}$", patternMessage: "کد ملی باید ۱۰ رقم باشد." },
+      aliases: ["national id", "کدملی", "شمارهٔ ملی", "کد ملی"],
+      validation: { nationalId: true, maxLength: 20 },
     },
     {
       key: "economicCode",
       label: "کد اقتصادی",
       type: "text",
-      aliases: ["economic code", "کداقتصادی"],
+      aliases: ["economic code", "کداقتصادی", "کد اقتصادی"],
+    },
+    {
+      key: "postalCode",
+      label: "کد پستی",
+      type: "text",
+      aliases: ["کد پستی", "postal code", "zip code", "zip", "کدپستی"],
+      validation: { maxLength: 20 },
+    },
+    {
+      key: "job",
+      label: "شغل",
+      type: "text",
+      aliases: ["شغل", "حرفه", "job", "occupation"],
+      validation: { maxLength: 120 },
+    },
+    {
+      key: "broker",
+      label: "نام واسطه",
+      type: "text",
+      aliases: ["نام واسطه", "واسطه", "معرف", "بازاریاب", "broker", "marketer"],
+      validation: { maxLength: 200 },
+    },
+    {
+      key: "openingBalance",
+      label: "مانده",
+      type: "money",
+      aliases: ["مانده", "مانده حساب", "مانده اول دوره", "بدهی", "opening balance", "balance"],
+      validation: { allowNegative: true },
+      exportDefault: true,
+      hint: "ماندهٔ حساب طرف در سامانهٔ مبدأ، به ریال ذخیره می‌شود.",
+    },
+    {
+      key: "creditLimit",
+      label: "حد اعتبار",
+      type: "money",
+      aliases: ["حد اعتبار", "سقف اعتبار", "اعتبار", "credit limit"],
+      validation: { min: 0 },
+    },
+    {
+      key: "lastPaymentAmount",
+      label: "آخرین پرداختی",
+      type: "money",
+      aliases: ["آخرین پرداختی", "مبلغ آخرین پرداخت", "last payment", "last payment amount"],
+    },
+    {
+      key: "lastPaymentDate",
+      label: "تاریخ آخرین پرداخت",
+      type: "date",
+      aliases: ["تاریخ آخرین پرداخت", "last payment date"],
+    },
+    {
+      key: "lastReceiptAmount",
+      label: "آخرین دریافتی",
+      type: "money",
+      aliases: ["آخرین دریافتی", "مبلغ آخرین دریافت", "last receipt", "last receipt amount"],
+    },
+    {
+      key: "lastReceiptDate",
+      label: "تاریخ آخرین دریافت",
+      type: "date",
+      aliases: ["تاریخ آخرین دریافت", "last receipt date"],
     },
     {
       key: "address",
@@ -212,6 +293,8 @@ const CRM_CUSTOMERS: EntityDefinition = {
     CREATED_AT_FIELD,
   ],
   duplicateRules: [
+    { key: "legacy_code", label: "کد طرف حساب", fields: ["legacyCode"] },
+    { key: "phone_name", label: "تلفن و نام", fields: ["phone", "name"] },
     { key: "phone", label: "شمارهٔ تماس", fields: ["phone"] },
     { key: "email", label: "ایمیل", fields: ["email"] },
     { key: "national_id", label: "کد ملی", fields: ["nationalId"] },
@@ -870,6 +953,10 @@ const INVENTORY_ITEMS: EntityDefinition = {
   exportPermission: PERMISSIONS.inventoryView,
   importPermission: PERMISSIONS.inventoryAdjust,
   locationScoped: true,
+  // A legacy catalogue repeats one product across several rows (one per
+  // source line); the adapter aggregates their opening quantities.
+  dedupeInFile: false,
+  defaultMoneyUnit: "toman",
   fields: [
     ID_FIELD,
     {
@@ -877,7 +964,7 @@ const INVENTORY_ITEMS: EntityDefinition = {
       label: "نام کالا",
       type: "text",
       required: true,
-      aliases: ["نام", "کالا", "ماده", "item"],
+      aliases: ["نام", "کالا", "ماده", "item", "نام كالا"],
       validation: { maxLength: 200 },
       exportDefault: true,
     },
@@ -885,17 +972,78 @@ const INVENTORY_ITEMS: EntityDefinition = {
       key: "sku",
       label: "کد کالا",
       type: "text",
-      aliases: ["کد", "sku", "code"],
+      aliases: ["کد", "sku", "code", "شناسه کالا", "کد كالا"],
+      exportDefault: true,
+      hint: "اگر خالی باشد، کلید پایدار از نام، زیرگروه، قیمت فروش و بهای میانگین ساخته می‌شود.",
+    },
+    {
+      key: "legacyCode",
+      label: "کد قدیمی",
+      type: "text",
+      aliases: ["کد قدیمی", "کد مبدأ", "legacy code", "ردیف", "ردیف کالا"],
+      validation: { maxLength: 64 },
+      hint: "شناسهٔ کالا در سامانهٔ مبدأ؛ برای تشخیص تکراری و پیگیری مهاجرت.",
+    },
+    {
+      key: "groupName",
+      label: "گروه اصلی",
+      type: "text",
+      aliases: ["گروه اصلی", "گروه", "گروه كالا", "group", "category"],
+      validation: { maxLength: 120 },
+      exportDefault: true,
+    },
+    {
+      key: "subgroupName",
+      label: "گروه فرعی / برند",
+      type: "text",
+      aliases: ["گروه فرعی", "زیرگروه", "برند", "گروه فرعي", "subgroup", "brand"],
+      validation: { maxLength: 120 },
       exportDefault: true,
     },
     {
       key: "unit",
       label: "واحد",
       type: "text",
-      required: true,
-      aliases: ["واحد شمارش", "unit", "یکا"],
+      aliases: ["واحد شمارش", "unit", "یکا", "واحد هاي کالا", "واحدهای کالا"],
       exportDefault: true,
-      hint: "مثلاً کیلوگرم، عدد، لیتر.",
+      hint: "خالی یعنی «عدد».",
+    },
+    {
+      key: "quantity",
+      label: "موجودی",
+      type: "number",
+      aliases: ["موجودی", "تعداد", "stock", "qty", "موجودي"],
+      exportDefault: true,
+      hint: "موجودی اول دوره؛ در یک حرکت افتتاحیه ثبت می‌شود.",
+    },
+    {
+      key: "avgCost",
+      label: "بهای میانگین",
+      type: "money",
+      aliases: ["بهای میانگین", "میانگین خرید", "ميانگين خريد", "avg cost", "average cost"],
+      exportDefault: true,
+      hint: "به ریال ذخیره می‌شود؛ مبلغ تومانی فایل در همین‌جا تبدیل می‌شود.",
+    },
+    {
+      key: "salePrice",
+      label: "قیمت فروش",
+      type: "money",
+      aliases: ["قیمت فروش", "قيمت فروش", "قیمت", "sale price", "price"],
+      exportDefault: true,
+    },
+    {
+      key: "lastCost",
+      label: "آخرین بهای خرید",
+      type: "money",
+      aliases: ["آخرین بهای خرید", "آخرين في خريد", "آخرین خرید", "last cost", "last purchase"],
+      exportDefault: true,
+    },
+    {
+      key: "discount",
+      label: "درصد تخفیف",
+      type: "number",
+      aliases: ["درصد تخفیف", "تخفیف", "discount"],
+      validation: { min: 0, max: 100 },
     },
     {
       key: "reorderLevel",
@@ -917,18 +1065,16 @@ const INVENTORY_ITEMS: EntityDefinition = {
       type: "number",
       validation: { min: 0 },
     },
-    {
-      key: "avgCost",
-      label: "بهای میانگین",
-      type: "money",
-      readOnly: true,
-      exportDefault: true,
-    },
     ACTIVE_FIELD,
     CREATED_AT_FIELD,
   ],
   duplicateRules: [
     { key: "sku", label: "کد کالا", fields: ["sku"] },
+    {
+      key: "legacy_item",
+      label: "نام، زیرگروه، قیمت فروش و بهای میانگین",
+      fields: ["name", "subgroupName", "salePrice", "avgCost"],
+    },
     { key: "name", label: "نام کالا", fields: ["name"] },
   ],
 };
@@ -1081,6 +1227,145 @@ const ACCOUNTING_INVOICES: EntityDefinition = {
     { key: "paid", label: "پرداخت‌شده", type: "money", readOnly: true, exportDefault: true },
     { key: "balance", label: "مانده", type: "money", readOnly: true, exportDefault: true },
     { key: "branchName", label: "شعبه", type: "text", readOnly: true, exportDefault: true },
+  ],
+};
+
+/**
+ * A flat invoice export — one row per line, with the invoice number, date and
+ * status repeated on every row. This is the shape a real legacy POS produces,
+ * and it is deliberately a *document* import rather than a row import: one
+ * invoice is many rows, and its total is the sum of its lines, not a column
+ * the file repeats.
+ *
+ * The entity is import-only and its executor is `legacy-invoice-service.ts`.
+ * It is registered here so it inherits the same two-key guard, the same
+ * service-activation gate, the same audit trail and the same history as every
+ * other transfer — the exact things the old staging-only path lacked.
+ */
+const ACCOUNTING_LEGACY_INVOICES: EntityDefinition = {
+  key: "accounting.legacy_invoices",
+  module: "accounting",
+  label: "فاکتورهای فروش قدیمی (تخت)",
+  description:
+    "فایل تخت فاکتور فروش: هر سطر یک ردیف کالا، با شمارهٔ فاکتور، تاریخ شمسی، وضعیت و مبالغ تومانی.",
+  exportPermission: PERMISSIONS.ordersView,
+  importPermission: PERMISSIONS.ordersCreate,
+  locationScoped: true,
+  // The flat files are Toman-denominated; the preview and apply convert once at
+  // the boundary, regardless of the business's display unit.
+  defaultMoneyUnit: "toman",
+  documentGrouping: ["invoiceNumber", "invoiceDate", "status"],
+  fields: [
+    ID_FIELD,
+    {
+      key: "invoiceNumber",
+      label: "شمارهٔ فاکتور",
+      type: "text",
+      required: true,
+      aliases: ["شمارهٔ فاکتور", "شماره فاكتور", "شماره فاکتور", "فاکتور", "invoice number", "invoice no", "number"],
+      validation: { maxLength: 64 },
+      exportDefault: true,
+    },
+    {
+      key: "invoiceDate",
+      label: "تاریخ فاکتور",
+      type: "date",
+      required: true,
+      aliases: ["تاریخ فاکتور", "تاريخ فاكتور", "تاریخ", "date", "invoice date"],
+      exportDefault: true,
+    },
+    {
+      key: "status",
+      label: "وضعیت فاکتور",
+      type: "text",
+      aliases: ["وضعیت فاکتور", "وضعيت فاكتور", "وضعیت", "status"],
+      validation: { maxLength: 80 },
+      exportDefault: true,
+    },
+    {
+      key: "partyCode",
+      label: "کد طرف حساب",
+      type: "text",
+      aliases: ["کد طرف حساب", "كد طرف حساب", "کد مشتری", "party code", "customer code"],
+      validation: { maxLength: 64 },
+    },
+    {
+      key: "partyName",
+      label: "نام طرف حساب",
+      type: "text",
+      aliases: ["نام طرف حساب", "نام طرف‌حساب", "نام مشتری", "مشتری", "طرف حساب", "customer", "party"],
+      validation: { maxLength: 200 },
+      exportDefault: true,
+    },
+    {
+      key: "partyPhone",
+      label: "تلفن طرف حساب",
+      type: "phone",
+      aliases: ["تلفن", "تلفن همراه", "موبایل", "شماره تماس", "phone", "mobile"],
+    },
+    {
+      key: "itemName",
+      label: "نام کالا",
+      type: "text",
+      required: true,
+      aliases: ["نام کالا", "نام كالا", "کالا", "شرح کالا", "item", "product", "description"],
+      validation: { maxLength: 200 },
+      exportDefault: true,
+    },
+    {
+      key: "itemSku",
+      label: "کد کالا",
+      type: "text",
+      aliases: ["کد کالا", "كد كالا", "کد", "sku", "code"],
+      validation: { maxLength: 100 },
+    },
+    {
+      key: "quantity",
+      label: "مقدار",
+      type: "number",
+      required: true,
+      aliases: ["مقدار", "تعداد", "quantity", "qty"],
+      validation: { min: 0 },
+      exportDefault: true,
+    },
+    {
+      key: "unitPrice",
+      label: "فی",
+      type: "money",
+      required: true,
+      aliases: ["فی", "في", "قیمت واحد", "مبلغ واحد", "unit price", "price"],
+      exportDefault: true,
+    },
+    {
+      key: "lineTotal",
+      label: "جمع هر سطر",
+      type: "money",
+      aliases: ["جمع هر سطر", "جمع سطر", "جمع", "مبلغ سطر", "line total", "total"],
+      exportDefault: true,
+      hint: "اگر خالی باشد از مقدار × فی محاسبه می‌شود؛ اگر آمده باشد همان مرجع است.",
+    },
+    {
+      key: "lineDiscount",
+      label: "تخفیف ردیف",
+      type: "money",
+      aliases: ["تخفیف ردیف", "تخفیف", "line discount"],
+    },
+    {
+      key: "paid",
+      label: "پرداخت‌شده",
+      type: "money",
+      aliases: ["پرداخت‌شده", "پرداخت شده", "پرداختی", "paid"],
+      hint: "اگر خالی باشد، فاکتور «تسویه‌شده» تمام‌مبلغ پرداخت‌شده فرض می‌شود.",
+    },
+    ACTIVE_FIELD,
+    CREATED_AT_FIELD,
+  ],
+  duplicateRules: [
+    {
+      key: "invoice_document",
+      label: "شمارهٔ فاکتور، تاریخ و وضعیت",
+      fields: ["invoiceNumber", "invoiceDate", "status"],
+    },
   ],
 };
 
@@ -1800,6 +2085,7 @@ export const DATA_ENTITIES: readonly EntityDefinition[] = [
   // Accounting
   ACCOUNTING_ACCOUNTS,
   ACCOUNTING_INVOICES,
+  ACCOUNTING_LEGACY_INVOICES,
   ACCOUNTING_PAYMENTS,
   ACCOUNTING_EXPENSES,
   // Website

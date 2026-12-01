@@ -277,17 +277,25 @@ describe("analysing an upload", () => {
     expect(job.validRows).toBe(1);
   });
 
-  it("catches a duplicate inside the same file rather than creating two", async () => {
+  it("merges a duplicate inside the same file rather than creating two", async () => {
     const { job } = await uploadCsv(
       "crm.customers",
-      "نام,موبایل\nعلی,09121112233\nعلی رضایی,09121112233\n",
+      "نام,موبایل\nعلی رضایی,09121112233\nعلی رضایی,09121112233\n",
     );
-    expect(job.validRows).toBe(1);
-    expect(job.errorRows).toBe(1);
-    const { rows } = await asBusiness(biz.id, () =>
-      importService.listImportRows(biz.id, job.id, { status: "error" }),
+    // A legacy customer file repeats a person across rows; the adapter merges
+    // the second row instead of the mapping step refusing it.
+    expect(job.validRows).toBe(2);
+    expect(job.errorRows).toBe(0);
+    const result = await asBusiness(biz.id, () =>
+      importService.runImportJob(biz.id, job.id, {
+        locationId: biz.locationId,
+        actorUserId: actor.actorUserId,
+        actorName: actor.actorName,
+      }),
     );
-    expect(rows[0].messages[0].message).toContain("سطر ۲".replace("۲", "2"));
+    expect(result.created).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(await partyCount()).toBe(1);
   });
 
   it("reports a required field left empty", async () => {

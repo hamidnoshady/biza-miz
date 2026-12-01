@@ -8,6 +8,7 @@ import Decimal from "decimal.js";
 import type { PoolClient } from "pg";
 import { withTenantTransaction } from "../db";
 import { getBusinessIndustry } from "../industry-guard";
+import { partyWriteAudienceForActor } from "../member-access";
 import { isRetailCatalogueIndustry } from "../industries";
 import { createItem, createVariantChild } from "../items-service";
 import { createParty } from "../parties-service";
@@ -150,8 +151,7 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
   if (run.domain === "product") {
     const isRetail = isRetailCatalogueIndustry(industry);
     const isInventoryItemsScope =
-      run.scope?.canonicalTable === "inventory_items" ||
-      (industry === "food_service" && run.scope?.entityKey === "inventory.items");
+      run.scope?.entityKey === "inventory.items" || run.scope?.canonicalTable === "inventory_items";
     handler = createProductApplyHandler({
       async create(ctx) {
         const snap = ctx.item.snapshot as {
@@ -169,12 +169,20 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
             purchaseUnit?: string | null;
             purchaseUnitFactor?: number | string | null;
             isActive?: boolean | null;
+            legacyCode?: string | null;
+            groupName?: string | null;
+            subgroupName?: string | null;
+            salePrice?: number | string | null;
+            lastCost?: number | string | null;
+            avgCost?: number | string | null;
+            discount?: number | string | null;
+            quantity?: number | string | null;
           };
         };
         if (!locationId) throw new Error("location_required");
         const name = (snap.name ?? "").trim() || `کالا ${ctx.item.externalKey}`;
         if (isInventoryItemsScope) {
-          const unit = (snap.unit ?? snap.fields?.unit ?? "").trim() || "unit";
+          const unit = (snap.unit ?? snap.fields?.unit ?? "").trim() || "عدد";
           const reorderRaw = snap.fields?.reorderLevel;
           const reorder =
             reorderRaw != null && reorderRaw !== "" && Number.isFinite(Number(reorderRaw))
@@ -190,13 +198,105 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
               ? snap.fields.purchaseUnit.trim()
               : null;
           const isActive = typeof snap.fields?.isActive === "boolean" ? snap.fields.isActive : true;
-          const { rows } = await ctx.client.query<{ id: string }>(
-            `INSERT INTO inventory_items
-               (location_id, name, sku, unit, reorder_level, purchase_unit, purchase_unit_factor, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-             RETURNING id::text AS id`,
-            [locationId, name, snap.sku ?? null, unit, reorder, purchaseUnit, factor, isActive],
+          const legacyCode =
+            typeof snap.fields?.legacyCode === "string" && snap.fields.legacyCode.trim()
+              ? snap.fields.legacyCode.trim()
+              : null;
+          const groupName =
+            typeof snap.fields?.groupName === "string" && snap.fields.groupName.trim()
+              ? snap.fields.groupName.trim()
+              : null;
+          const subgroupName =
+            typeof snap.fields?.subgroupName === "string" && snap.fields.subgroupName.trim()
+              ? snap.fields.subgroupName.trim()
+              : null;
+          const money = (value: unknown): number | null => {
+            if (value == null || value === "") return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? Math.round(parsed) : null;
+          };
+          const salePrice = money(snap.fields?.salePrice);
+          const lastCost = money(snap.fields?.lastCost);
+          const avgCost = money(snap.fields?.avgCost);
+          const discount = money(snap.fields?.discount);
+          const { legacyItemIdentity, openingStockQuantity } = await import(
+            "../data-transfer/legacy-item"
           );
+          const legacyIdentity =
+            legacyCode ||
+            groupName ||
+            subgroupName ||
+            salePrice != null ||
+            lastCost != null ||
+            discount != null ||
+            snap.fields?.quantity != null
+              ? legacyItemIdentity({ name, subgroupName, salePrice, avgCost })
+              : null;
+          let rows: Array<{ id: string }> = [];
+          try {
+            ({ rows } = await ctx.client.query<{ id: string }>(
+              `INSERT INTO inventory_items
+                 (location_id, name, sku, unit, reorder_level, purchase_unit, purchase_unit_factor, is_active,
+                  legacy_code, legacy_identity, group_name, subgroup_name, sale_price_rial, last_cost_rial,
+                  discount_percent, avg_cost)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, coalesce($16, 0))
+               RETURNING id::text AS id`,
+              [
+                locationId,
+                name,
+                snap.sku ?? null,
+                unit,
+                reorder,
+                purchaseUnit,
+                factor,
+                isActive,
+                legacyCode,
+                legacyIdentity,
+                groupName,
+                subgroupName,
+                salePrice,
+                lastCost,
+                discount,
+                avgCost,
+              ],
+            ));
+          } catch (error) {
+            // A legacy catalogue repeats a product on several rows. The first
+            // row created the item; the second is the same catalogue entry and
+            // must add its quantity, not fail on the deterministic-key index.
+            if (
+              legacyIdentity &&
+              (error as { code?: string } | null)?.code === "23505"
+            ) {
+              const existing = await ctx.client.query<{ id: string }>(
+                `SELECT id::text AS id FROM inventory_items
+                  WHERE location_id = $1 AND legacy_identity = $2 LIMIT 1`,
+                [locationId, legacyIdentity],
+              );
+              if (!existing.rows[0]) throw error;
+              rows = existing.rows;
+            } else {
+              throw error;
+            }
+          }
+          const openingQuantity = openingStockQuantity(snap.fields?.quantity ?? snap.stockQuantity);
+          if (openingQuantity > 0) {
+            const note = `legacy-opening:${legacyCode ?? ctx.item.externalKey}`;
+            const { rows: prior } = await ctx.client.query<{ id: string }>(
+              `SELECT id::text AS id FROM stock_movements
+                WHERE location_id = $1 AND inventory_item_id = $2 AND source_type = 'opening'
+                  AND note = $3 LIMIT 1`,
+              [locationId, rows[0].id, note],
+            );
+            if (!prior[0]) {
+              await ctx.client.query(
+                `INSERT INTO stock_movements
+                   (location_id, inventory_item_id, type, quantity, unit_cost, source_type, note, created_by)
+                 VALUES ($1, $2, 'adjustment', $3, $4, 'opening', $5, $6::uuid)`,
+                [locationId, rows[0].id, openingQuantity, avgCost, note, ctx.actor.userId],
+              );
+            }
+          }
           return { canonicalId: rows[0].id };
         }
         if (isRetail) {
@@ -268,6 +368,7 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
       },
     });
   } else if (run.domain === "party") {
+    const partyAudience = await partyWriteAudienceForActor(input.businessId, input.actor.userId);
     handler = createPartyApplyHandler({
       async create(ctx) {
         const snap = ctx.item.snapshot as {
@@ -275,9 +376,44 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
           phone?: string | null;
           email?: string | null;
           role?: string;
+          fields?: Record<string, unknown>;
         };
         const displayName = (snap.name ?? "").trim() || `شخص ${ctx.item.externalKey}`;
         const role = snap.role === "supplier" ? "Supplier" : "Customer";
+        const fields = snap.fields ?? {};
+        const text = (value: unknown): string | null => {
+          const trimmed = String(value ?? "").trim();
+          return trimmed === "" ? null : trimmed;
+        };
+        const money = (value: unknown): string | undefined => {
+          if (value === null || value === undefined || value === "") return undefined;
+          const parsed = Number(value);
+          return Number.isFinite(parsed) ? String(Math.round(parsed)) : undefined;
+        };
+        const legacyCode = text(fields.legacyCode);
+        const job = text(fields.job);
+        const broker = text(fields.broker);
+        const postalCode = text(fields.postalCode);
+        const nationalId = text(fields.nationalId);
+        const economicCode = text(fields.economicCode);
+        const openingBalance = money(fields.openingBalance);
+        const creditLimit = money(fields.creditLimit);
+        const lastPaymentAmount = money(fields.lastPaymentAmount);
+        const lastPaymentDate = text(fields.lastPaymentDate);
+        const lastReceiptAmount = money(fields.lastReceiptAmount);
+        const lastReceiptDate = text(fields.lastReceiptDate);
+        const legacyCodeInUse = legacyCode
+          ? (
+              await ctx.client.query<{ id: string }>(
+                `SELECT id::text AS id FROM parties
+                  WHERE business_id = $1 AND legacy_code = $2 LIMIT 1`,
+                [input.businessId, legacyCode],
+              )
+            ).rows[0] ?? null
+          : null;
+        const manualAccountingCode =
+          text(fields.accountingCode) ??
+          (legacyCode && !legacyCodeInUse && legacyCode.length <= 20 ? `1-${legacyCode}` : null);
         const party = await createParty(
           input.businessId,
           {
@@ -286,6 +422,27 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
             roles: [role],
             phone: snap.phone ?? null,
             email: snap.email ?? null,
+            legacyCode,
+            accountingCode: manualAccountingCode,
+            accountingCodeMode: manualAccountingCode ? "Manual" : "Automatic",
+            generalInfo: {
+              ...(partyAudience?.personnel !== false && nationalId ? { nationalId } : {}),
+              ...(partyAudience?.personnel !== false && economicCode ? { economicCode } : {}),
+              ...(job ? { job } : {}),
+              ...(broker ? { broker } : {}),
+            },
+            addressInfo:
+              partyAudience?.personnel !== false && postalCode ? { zipCode: postalCode } : undefined,
+            financialInfo: partyAudience?.financial !== false
+              ? {
+                  ...(openingBalance !== undefined ? { openingBalanceRial: openingBalance } : {}),
+                  ...(creditLimit !== undefined ? { creditLimitRial: creditLimit } : {}),
+                  ...(lastPaymentAmount !== undefined ? { lastPaymentRial: lastPaymentAmount } : {}),
+                  ...(lastPaymentDate ? { lastPaymentDate } : {}),
+                  ...(lastReceiptAmount !== undefined ? { lastReceiptRial: lastReceiptAmount } : {}),
+                  ...(lastReceiptDate ? { lastReceiptDate } : {}),
+                }
+              : undefined,
           },
           { locationId: locationId ?? undefined, actorId: input.actor.userId ?? null },
         );

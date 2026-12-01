@@ -13,6 +13,7 @@ import {
   approveSafeBatch,
   cancelRun,
   decideItem,
+  decideMany,
   getRunSummary,
   listItems,
   ReconciliationError,
@@ -45,6 +46,13 @@ const commandSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().max(500).optional(),
   }),
   z.object({ action: z.literal("approve_safe") }),
+  z.object({
+    action: z.literal("decide_many"),
+    decision: z.enum(["link", "create_separate", "skip", "keep_for_review"]),
+    outcome: z.enum(["safe_match", "create_new", "field_conflict", "ambiguous"]).optional(),
+    reason: z.string().trim().max(500).optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+  }),
   z.object({
     action: z.literal("cutover"),
     cutoverAuthority: z.enum(["books", "source", "two_way", "archive_only"]),
@@ -195,6 +203,18 @@ export const POST = withTenantScope(
         case "approve_safe": {
           const { approved } = await approveSafeBatch(owner.businessId, id, actor);
           return NextResponse.json({ ok: true, approvedCount: approved, ...(await getRunSummary(owner.businessId, id)) });
+        }
+        case "decide_many": {
+          const result = await decideMany({
+            businessId: owner.businessId,
+            runId: id,
+            decision: cmd.decision,
+            outcome: cmd.outcome,
+            reason: cmd.reason,
+            limit: cmd.limit,
+            actor,
+          });
+          return NextResponse.json({ ok: true, ...result, ...(await getRunSummary(owner.businessId, id)) });
         }
         case "cutover": {
           await setRunCutoverPolicy(

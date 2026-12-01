@@ -19,7 +19,7 @@ import {
   isImportable,
 } from "@/lib/data-transfer/registry";
 import { listImportJobs } from "@/lib/data-transfer/import-service";
-import { importAccessForTargets } from "@/lib/import-access-service";
+import { importAccessForTargets, importFallbackApps } from "@/lib/import-access-service";
 import {
   setupImportCandidates,
   setupImportSessionState,
@@ -75,6 +75,7 @@ export const GET = withTenantScope(async () => {
     industryEligible: entity.requiresModule
       ? industryModules.has(entity.requiresModule)
       : true,
+    fallbackAppKeys: importFallbackApps(entity.key),
   }));
 
   const decisions = await importAccessForTargets(

@@ -110,6 +110,68 @@ job, and one business's fifty-thousand-row upload cannot starve everyone
 queued behind it. Three failed attempts park a job as failed rather than
 retrying forever.
 
+### Legacy POS migration (the shape a real export has)
+
+A migration from a real system is not a tidy CSV, and the engine now carries the
+three shapes a legacy POS actually produces:
+
+- **Customers.** `crm.customers` declares `legacyCode`, `openingBalance`,
+  `creditLimit`, `job`, `broker`, `postalCode`, `lastPayment*` and
+  `lastReceipt*`. The phone field is optional and is normalised through
+  `phone.ts` (`+98`, `0098`, `98`, a ten-digit mobile without its trunk zero,
+  Persian digits, a blank and the literal `0` all become one canonical value).
+  A national ID is check-digit validated only when it is ten digits; anything
+  else is stored as text with a warning. The duplicate chain is
+  `legacyCode → phone+name → name`; a phone match with a different name is
+  `ambiguous` (`name_mismatch`), never an automatic link. `dedupeInFile: false`
+  lets the adapter merge a person split across rows: a zero balance is filled
+  from the later row, a non-zero balance is never overwritten.
+- **Money unit.** The three legacy entities declare `defaultMoneyUnit: "toman"`,
+  so the mapping screen starts a Toman export as Toman even when the business
+  displays Rial; the operator can still override it.
+- **Catalogue.** `inventory.items` declares group/subgroup (brand), quantity,
+  average cost, sale price, last cost, discount and unit; unit is optional and
+  defaults to «عدد». A missing SKU gets a deterministic key from
+  name + subgroup + sale price + average cost (`legacy-item.ts`), so a re-import
+  finds the same item. Opening stock is written as a `stock_movements` row of
+  type `adjustment`, source `opening`, keyed by the source row so a retry cannot
+  add it twice. The reviewed catalogue path raises its cap from 1,000 to 50,000
+  rows, accepts a missing SKU (deriving `LG-…` from the same facts), and applies
+  in resumable batches.
+- **Invoices.** `accounting.legacy_invoices` is a *document* entity: rows are
+  grouped by invoice number + date + status, the file's grand-total row is
+  staged as `skipped`, Jalali dates and Toman→Rial are parsed by the shared
+  codec, and the line total the file states is authoritative. The executor
+  (`legacy-invoice-service.ts`) writes one `orders` row (type `retail`, opened
+  then completed), its `order_items` and, for a settled invoice, one `payments`
+  row. The natural key is stored in `orders.legacy_invoice_*` and protected by a
+  unique index, so a second upload is a no-op. A fractional source line is
+  stored as one unit at its line total with the exact source values in
+  `order_items.legacy_snapshot`, which is what keeps every invoice's line sum
+  equal to its total.
+- **Service gates.** The customer import and the invoice import ask the same
+  effective-service question. The customer directory is an Accounting work area
+  as well as a CRM one, so `crm.customers`/`crm.companies` may fall back to the
+  Accounting app when CRM is not effective (`importFallbackApps`). The
+  historical-invoice route no longer checks `isAppAvailable` itself; it calls
+  `entityAccess` like every other transfer.
+- **Bulk reconciliation.** `runImportReconciliationTick` (every 10s) claims one
+  open run tied to an import job, approves the safe half, resumes an interrupted
+  apply, and queues the job once the run is applied. A run with genuine
+  conflicts is left in review and the job carries
+  `reconciliation_review_required`, so it is visible rather than silently
+  sitting in `ready`. `decideMany` resolves a class of conflicts in one reviewed
+  action (link only when exactly one candidate was offered; create-separate or
+  skip with the operator's reason).
+
+The real reference files were used as an acceptance suite
+(`src/lib/data-transfer/legacy-acceptance.test.ts`): 5,738 distinct items plus
+one service item, 3,022 units, 2,445,304,277,054 Rial of stock; 9,784 distinct
+customers with 1,379,832,583,140 Rial of opening balances; 13,167 orders,
+18,988 lines, 12,970 settled payments, 12,373,424,579,990 Rial total and
+11,408,731,596,840 Rial paid; zero line-sum mismatches and an identical second
+pass.
+
 ---
 
 ## 2. Database changes
@@ -117,6 +179,14 @@ retrying forever.
 `migrations/0169_data_transfer_engine.sql` — six tables, each RLS-forced with a
 `tenant_isolation` policy whose `USING` **and** `WITH CHECK` follow the
 templates in 0021/0167, verified by `tenant-isolation.integration.test.ts`:
+
+`migrations/0338_legacy_pos_migration.sql` adds the legacy facts to existing
+tables (no new table, so no new policy): `parties.legacy_code`,
+`inventory_items.legacy_code/legacy_identity/group_name/subgroup_name/sale_price_rial/last_cost_rial/discount_percent`,
+and `orders.legacy_invoice_number/date/status` plus
+`order_items.legacy_snapshot`. The legacy invoice index is unique per branch and
+partial on a non-null number; the party code index is deliberately **not**
+unique, because a real export can repeat a party number for two people.
 
 | Table | Holds |
 |---|---|
@@ -304,6 +374,37 @@ and `assertRlsEffective` boot guards:
   (name, not id) and `۱۴۰۵/۰۶/۳۱` (Shamsi).
 - Permission matrix as in §3.
 - `/settings/data-transfer` renders server-side in RTL with every section.
+
+### Legacy POS migration verification (2026-12-01)
+
+The real reference workbooks live on the operator's machine, not in the
+repository (they are personal data). The acceptance suite reads them from
+`BIZAMIZ_FIXTURES` or `~/Desktop` and skips cleanly when they are absent:
+
+| Gate | Result |
+|---|---|
+| `npx tsc --noEmit` | clean |
+| `npm run lint` | clean |
+| `npm run test:design` | 5 files / 47 tests pass |
+| `src/lib/data-transfer/legacy-acceptance.test.ts` (real files) | 4 pass: 5,738 distinct items + service, 3,022 units, 2,445,304,277,054 Rial stock; 9,784 customers, 1,379,832,583,140 Rial balances; 13,167 orders / 18,988 lines / 12,970 payments, 12,373,424,579,990 Rial total and 11,408,731,596,840 Rial paid; identical second pass |
+| `src/lib/data-transfer` + `import-reconciliation` + `import-access*` unit suites | 440 pass |
+| `integration/data-transfer.integration.test.ts` | 69 pass |
+| `integration/legacy-pos-migration.integration.test.ts` | 3 pass (customer split/merge, catalogue + opening stock, invoice executor + replay) |
+| `integration/reconciliation.integration.test.ts` + `integration/setup-import-access.integration.test.ts` | 61 pass |
+| `npm run build` | succeeds (958 static pages generated) |
+
+The build check was run with a temporary `outputFileTracingRoot` pin because this
+Windows workspace has a stray `C:\Users\hamid\package-lock.json`, which makes
+Next choose the home directory as the trace root; the pin was reverted and no
+repo configuration changed.
+
+The full `npm test` run in this Windows workspace also reports failures in
+`desktop-installer-staging`, `desktop-update-engine`, `desktop-profile-registry`,
+`ci/required-gate` (the WSL `/bin/bash` is absent) and `ai-approval-policy`
+(Windows path separator); `client-bundle-boundary` exceeds the default 15 s
+scan but passes when allowed 120 s. None of those exercise the code changed
+here, and all data-transfer, reconciliation, import-access and API data suites
+pass.
 
 ---
 

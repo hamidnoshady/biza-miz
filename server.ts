@@ -805,6 +805,20 @@ app.prepare().then(async () => {
     runImportQueueTick().catch((err) => console.error("data import tick failed:", err));
   scheduleBackgroundTick(importQueueTick, IMPORT_TICK_INTERVAL_MS, 40_000);
 
+  // Reconciliation progress for those imports. A populated tenant's file is
+  // staged for review rather than applied blindly; this tick approves the safe
+  // half, resumes an interrupted apply and queues the job once the run is
+  // applied, so a migration cannot sit in `ready` forever waiting for somebody
+  // to find the review screen.
+  const { runImportReconciliationTick, RECONCILIATION_TICK_INTERVAL_MS } = await import(
+    "./src/lib/data-transfer/reconciliation-worker"
+  );
+  const reconciliationTick = () =>
+    runImportReconciliationTick().catch((err) =>
+      console.error("data reconciliation tick failed:", err),
+    );
+  scheduleBackgroundTick(reconciliationTick, RECONCILIATION_TICK_INTERVAL_MS, 55_000);
+
   // Scheduled exports («فروش روزانه»، «مشتریان هفتگی»، «حسابداری ماهانه») plus
   // the retention sweep that drops the stored bytes of expired exports. Five
   // minutes is fine granularity for an hourly schedule and cheap when nothing

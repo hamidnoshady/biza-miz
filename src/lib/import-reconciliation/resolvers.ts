@@ -337,6 +337,15 @@ export function resolveParty(record: IncomingParty, ctx: PartyContext): Resoluti
   if (emailContradicts) {
     return resolution("ambiguous", ["identifier_conflict"], { candidates: refs, evidence, notes: consentNote });
   }
+  /*
+   * One phone, two names. A shared family number is common and the source
+   * treats the two people as different parties, so this is never a silent
+   * link: the owner chooses link, create-separate or keep. The same rule
+   * applies to an email match, because a shared inbox is the same ambiguity.
+   */
+  if (name && normalizeNameKey(candidate.name) !== name) {
+    return resolution("ambiguous", ["name_mismatch"], { candidates: refs, evidence, notes: consentNote });
+  }
   if (phone && phoneHits.length === 1 && candidate.verifiedPhones.includes(phone)) {
     return resolution("safe_match", ["verified_phone"], {
       canonicalId: candidate.id,

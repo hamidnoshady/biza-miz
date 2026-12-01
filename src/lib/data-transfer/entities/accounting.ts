@@ -355,6 +355,49 @@ const invoicesAdapter: EntityAdapter = {
   },
 };
 
+/**
+ * The flat legacy invoice entity is document-shaped: `runImportJob` routes it
+ * to `legacy-invoice-service`, which writes the order, its lines and its
+ * payment together. The adapter exists so the registry's structural invariant
+ * (one adapter per entity) holds and so a row-level caller gets a clear
+ * refusal instead of a silent half-write.
+ */
+const legacyInvoicesAdapter: EntityAdapter = {
+  entity: "accounting.legacy_invoices",
+  async read(context, options) {
+    const where = ["l.business_id = $1", "o.legacy_invoice_number IS NOT NULL"];
+    const params: unknown[] = [context.businessId];
+    if (context.locationId) {
+      params.push(context.locationId);
+      where.push(`o.location_id = $${params.length}`);
+    }
+    params.push(options.limit);
+    const { rows } = await query<Record<string, unknown>>(
+      `SELECT o.id, o.legacy_invoice_number AS "invoiceNumber",
+              o.legacy_invoice_date AS "invoiceDate", o.legacy_invoice_status AS "status",
+              p.name AS "partyName", p.phone AS "partyPhone", o.total AS "lineTotal",
+              o.total, o.closed_at AS "createdAt"
+         FROM orders o
+         JOIN locations l ON l.id = o.location_id
+         LEFT JOIN parties p ON p.id = o.customer_id
+        WHERE ${where.join(" AND ")}
+        ORDER BY o.legacy_invoice_date DESC, o.legacy_invoice_number DESC
+        LIMIT $${params.length}`,
+      params,
+    );
+    return rows.map((row) => ({
+      ...row,
+      invoiceDate: isoDate(row.invoiceDate),
+      createdAt: isoDate(row.createdAt),
+    }));
+  },
+  async write() {
+    throw new RowRejection(
+      "فاکتورهای تخت به‌صورت سند گروهی ثبت می‌شوند؛ این سطر به‌تنهایی قابل ثبت نیست.",
+    );
+  },
+};
+
 const paymentsAdapter: EntityAdapter = {
   entity: "accounting.payments",
   async read(context, options) {
@@ -741,6 +784,7 @@ const expensesAdapter: EntityAdapter = {
 export function registerAccountingAdapters(): void {
   registerAdapter(accountsAdapter);
   registerAdapter(invoicesAdapter);
+  registerAdapter(legacyInvoicesAdapter);
   registerAdapter(paymentsAdapter);
   registerAdapter(expensesAdapter);
 }

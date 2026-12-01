@@ -142,6 +142,7 @@ export function ImportSection({
   const [notice, setNotice] = useState("");
   const [reconcileRunId, setReconcileRunId] = useState<string | null>(null);
   const resumedJobRef = useRef<string | null>(null);
+  const lastMoneyEntityRef = useRef<string>("");
 
   useEffect(() => {
     if (initialEntityKey === CATALOGUE_IMPORT_ENTITY_KEY && cataloguePermitted) {
@@ -155,6 +156,17 @@ export function ImportSection({
     () => (isCatalogue ? null : (importable.find((candidate) => candidate.key === entityKey) ?? null)),
     [importable, entityKey, isCatalogue],
   );
+
+  // Start each entity's upload from the unit its source files are normally in
+  // (a legacy Toman export), not from the business's display unit. The operator
+  // can still change it on the mapping screen. Pin it to the entity selection,
+  // not to every re-render of the catalogue, so a changed choice survives a job.
+  useEffect(() => {
+    if (!isCatalogue && !entity) return;
+    if (lastMoneyEntityRef.current === entityKey) return;
+    lastMoneyEntityRef.current = entityKey;
+    setMoneyUnit(entity?.defaultMoneyUnit ?? money.unit);
+  }, [entity, entityKey, isCatalogue, money.unit]);
 
   // The saved mappings for this entity. Reloaded when the entity changes: a
   // template built for products would confidently map the wrong columns of a
