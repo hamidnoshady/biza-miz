@@ -151,7 +151,8 @@ export async function applyReconciliationRunWithDomainHandlers(input: {
   if (run.domain === "product") {
     const isRetail = isRetailCatalogueIndustry(industry);
     const isInventoryItemsScope =
-      run.scope?.entityKey === "inventory.items" || run.scope?.canonicalTable === "inventory_items";
+      run.scope?.canonicalTable === "inventory_items" ||
+      (industry === "food_service" && run.scope?.entityKey === "inventory.items");
     handler = createProductApplyHandler({
       async create(ctx) {
         const snap = ctx.item.snapshot as {

@@ -134,22 +134,22 @@ export async function hasCanonicalOverlapForImportEntity(
   locationId?: string | null,
 ): Promise<boolean> {
   if (entityKey === "inventory.items") {
-    const { rows: bizRows } = await query<{ industry: string }>(
-      `SELECT industry FROM businesses WHERE id = $1`,
-      [businessId],
+    /*
+     * The anbar entity writes `inventory_items` for every trade — a retail
+     * business can keep its warehouse catalogue there too. A populated anbar is
+     * therefore canonical overlap even when the retail `items` catalogue is
+     * still empty, or the import would skip the review it needs.
+     */
+    const { rows } = await query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM inventory_items ii
+           JOIN locations l ON l.id = ii.location_id
+          WHERE l.business_id = $1
+            AND ($2::uuid IS NULL OR ii.location_id = $2::uuid)
+       ) AS exists`,
+      [businessId, locationId ?? null],
     );
-    if (bizRows[0]?.industry === "food_service") {
-      const { rows } = await query<{ exists: boolean }>(
-        `SELECT EXISTS (
-           SELECT 1 FROM inventory_items ii
-            JOIN locations l ON l.id = ii.location_id
-           WHERE l.business_id = $1
-             AND ($2::uuid IS NULL OR ii.location_id = $2::uuid)
-         ) AS exists`,
-        [businessId, locationId ?? null],
-      );
-      return rows[0]?.exists === true;
-    }
+    if (rows[0]?.exists === true) return true;
     return hasCanonicalOverlapForDomain(businessId, "product", locationId);
   }
   if (entityKey === "pos.products") {

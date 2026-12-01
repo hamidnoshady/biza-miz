@@ -593,7 +593,11 @@ async function catalogueTableFor(
   const industry = rows[0]?.industry;
   const scopeTable = run?.scope?.canonicalTable;
   const scopeEntity = run?.scope?.entityKey;
-  if (industry === "food_service" && (scopeTable === "inventory_items" || scopeEntity === "inventory.items")) {
+  // The scope is explicit per run: a legacy catalogue import names the anbar
+  // table even in a retail trade, while an ordinary retail catalogue import
+  // keeps `items`. Never let the industry alone override the staged target.
+  if (scopeTable === "inventory_items") return "inventory_items";
+  if (industry === "food_service" && scopeEntity === "inventory.items") {
     return "inventory_items";
   }
   if (industry === "food_service") return "menu_items";

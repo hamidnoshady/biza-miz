@@ -21,6 +21,8 @@ let db: Client;
 let dbLib: typeof import("../src/lib/db");
 let importService: typeof import("../src/lib/data-transfer/import-service");
 let entities: typeof import("../src/lib/data-transfer/entities");
+let reconciliation: typeof import("../src/lib/import-reconciliation/service");
+let applyRunner: typeof import("../src/lib/import-reconciliation/apply-runner");
 
 const biz = { id: "", locationId: "" };
 
@@ -51,6 +53,8 @@ beforeAll(async () => {
   importService = await import("../src/lib/data-transfer/import-service");
   entities = await import("../src/lib/data-transfer/entities");
   entities.ensureAdaptersRegistered();
+  reconciliation = await import("../src/lib/import-reconciliation/service");
+  applyRunner = await import("../src/lib/import-reconciliation/apply-runner");
 
   db = new Client({ connectionString: urlFor(databaseName) });
   await db.connect();
@@ -192,6 +196,77 @@ describe("a legacy POS migration", () => {
     );
     expect(after.rows[0].n).toBe("3");
     expect(Number(after.rows[0].qty)).toBe(5);
+  }, 120_000);
+
+  it("stages a legacy catalogue into the anbar table even in a retail trade, and applies it there", async () => {
+    const csv = [
+      "ردیف,گروه اصلی,گروه فرعی,نام کالا,موجودی,میانگین خرید,قیمت فروش,آخرین بهای خرید,درصد تخفیف,واحد",
+      "1,ساعتMID,پتک,پتک استیل,2,1000,2000,1000,0,",
+    ].join("\n");
+    const first = await upload("inventory.items", csv);
+    const staged = await dbLib.withTenant(biz.id, () =>
+      importService.stageImportJobToReconciliation(
+        biz.id,
+        first.job.id,
+        { userId: null, name: "مهاجرت" },
+        biz.locationId,
+      ),
+    );
+    expect(staged.run.scope).toEqual({
+      entityKey: "inventory.items",
+      canonicalTable: "inventory_items",
+    });
+
+    const actor = { userId: null, name: "مهاجرت" };
+    await dbLib.withTenant(biz.id, () =>
+      reconciliation.approveSafeBatch(biz.id, staged.runId, actor),
+    );
+    const applied = await dbLib.withTenant(biz.id, () =>
+      applyRunner.applyReconciliationRunWithDomainHandlers({
+        businessId: biz.id,
+        runId: staged.runId,
+        locationId: biz.locationId,
+        actor,
+      }),
+    );
+    expect(applied.summary.run.status).toBe("applied");
+
+    const item = await db.query<{
+      name: string;
+      legacy_code: string;
+      group_name: string;
+      subgroup_name: string;
+      sale_price_rial: string;
+      avg_cost: string;
+    }>(
+      `SELECT name, legacy_code, group_name, subgroup_name,
+              sale_price_rial::text AS sale_price_rial, avg_cost::bigint::text AS avg_cost
+         FROM inventory_items WHERE location_id = $1`,
+      [biz.locationId],
+    );
+    expect(item.rows).toHaveLength(2);
+    const product = item.rows.find((row) => row.name === "پتک استیل");
+    expect(product).toMatchObject({
+      name: "پتک استیل",
+      legacy_code: "1",
+      group_name: "ساعتMID",
+      subgroup_name: "پتک",
+      sale_price_rial: "20000",
+      avg_cost: "10000",
+    });
+    expect(item.rows.some((row) => row.name === "خدمات")).toBe(true);
+    const movement = await db.query<{ qty: string }>(
+      `SELECT coalesce(sum(quantity), 0)::bigint::text AS qty
+         FROM stock_movements
+        WHERE location_id = $1 AND source_type = 'opening'`,
+      [biz.locationId],
+    );
+    expect(movement.rows[0].qty).toBe("2");
+    const retail = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM items WHERE location_id = $1`,
+      [biz.locationId],
+    );
+    expect(retail.rows[0].n).toBe("0");
   }, 120_000);
 
   it("turns a flat invoice file into orders, lines and settled payments, idempotently", async () => {

@@ -835,7 +835,8 @@ export async function stageImportJobToReconciliation(
   const resolvedLocationId = locationIdOverride ?? jobLocRows[0]?.location_id ?? null;
   const industry = jobLocRows[0]?.industry ?? null;
   const scope: Record<string, unknown> =
-    job.entityKey === "inventory.items" && industry === "food_service"
+    job.entityKey === "inventory.items" &&
+    (industry === "food_service" || isLegacyItemImport(job))
       ? { entityKey: job.entityKey, canonicalTable: "inventory_items" }
       : { entityKey: job.entityKey };
 
@@ -1231,6 +1232,7 @@ async function buildSafeReconciledLinkPayload(
   mapped: Record<string, unknown>,
   allowedFields: Set<string> | null,
   rejectedFields: Set<string>,
+  runScopeTable?: string | null,
 ): Promise<{ mode: "skip" } | { mode: "retail_item" } | { mode: "adapter"; mapped: Record<string, unknown> }> {
   const domain = reconciliationDomainForImportEntity(entityKey);
   if (domain === "product") {
@@ -1239,10 +1241,15 @@ async function buildSafeReconciledLinkPayload(
       [businessId],
     );
     const industry = bizRows[0]?.industry;
-    if (isRetailCatalogueIndustry(industry)) {
+    // A legacy catalogue run stages an explicit target table; that outranks the
+    // trade's default catalogue. An ordinary retail run keeps `items`.
+    if (runScopeTable !== "inventory_items" && isRetailCatalogueIndustry(industry)) {
       return { mode: "retail_item" };
     }
-    const table = entityKey === "inventory.items" && industry === "food_service" ? "inventory_items" : "menu_items";
+    const table =
+      runScopeTable === "inventory_items" || (entityKey === "inventory.items" && industry === "food_service")
+        ? "inventory_items"
+        : "menu_items";
     const { rows: canonicalRows } =
       table === "inventory_items"
         ? await query<{ name: string; sku: string | null; unit: string | null }>(
@@ -1379,8 +1386,14 @@ async function executeReconciledImportRows(
   const runId = job.reconciliationRunId;
   if (!runId) return { created: 0, updated: 0, skipped: 0, failed: 0 };
 
-  const { rows: runRows } = await query<{ status: string; source_key: string; domain: string; location_id: string | null }>(
-    `SELECT status, source_key, domain, location_id::text AS location_id
+  const { rows: runRows } = await query<{
+    status: string;
+    source_key: string;
+    domain: string;
+    location_id: string | null;
+    scope: { canonicalTable?: string | null } | null;
+  }>(
+    `SELECT status, source_key, domain, location_id::text AS location_id, scope
        FROM import_reconciliation_runs
       WHERE business_id = $1 AND id = $2`,
     [businessId, runId],
@@ -1502,6 +1515,7 @@ async function executeReconciledImportRows(
             row.mapped ?? {},
             allowedFields,
             rejectedFields,
+            runRows[0].scope?.canonicalTable ?? null,
           );
           if (payload.mode === "skip") {
             result.skipped += 1;
