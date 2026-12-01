@@ -593,7 +593,11 @@ async function catalogueTableFor(
   const industry = rows[0]?.industry;
   const scopeTable = run?.scope?.canonicalTable;
   const scopeEntity = run?.scope?.entityKey;
-  if (industry === "food_service" && (scopeTable === "inventory_items" || scopeEntity === "inventory.items")) {
+  // The scope is explicit per run: a legacy catalogue import names the anbar
+  // table even in a retail trade, while an ordinary retail catalogue import
+  // keeps `items`. Never let the industry alone override the staged target.
+  if (scopeTable === "inventory_items") return "inventory_items";
+  if (industry === "food_service" && scopeEntity === "inventory.items") {
     return "inventory_items";
   }
   if (industry === "food_service") return "menu_items";
@@ -2147,6 +2151,70 @@ export async function approveSafeBatch(businessId: string, runId: string, actor:
     await audit(client, businessId, actor, "reconciliation.batch_approved", run.id, { approved });
     return { approved };
   });
+}
+
+export interface DecideManyInput {
+  businessId: string;
+  runId: string;
+  decision: ReconciliationDecision;
+  /** Only items with this verdict are touched. */
+  outcome?: ReconciliationOutcome;
+  reason?: string;
+  /** Hard ceiling so one click cannot decide an unbounded run. */
+  limit?: number;
+  actor: Actor;
+}
+
+/**
+ * Resolve a whole class of conflicts in one reviewed action.
+ *
+ * A real migration produces hundreds of the same shape — «name only», «same
+ * phone, different name», «field conflict» — and deciding them one screen at a
+ * time is how a review never finishes. The rule stays the engine's: an item is
+ * decided only when its own verdict allows the decision, and a `link` is only
+ * chosen when exactly one candidate was offered. Anything else is counted as
+ * skipped and left for a person.
+ */
+export async function decideMany(input: DecideManyInput): Promise<{ decided: number; skipped: number }> {
+  const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
+  const candidates = await withTenantTransaction(input.businessId, async (client) => {
+    const run = await loadRun(client, input.businessId, input.runId, true);
+    if (run.importMode === "preview_only") throw new ReconciliationError("preview_only_run");
+    if (!REVIEWABLE.includes(run.status)) throw new ReconciliationError("run_not_reviewable", { status: run.status });
+    const result = await client.query<{ id: number }>(
+      `SELECT id FROM import_reconciliation_items
+        WHERE business_id = $1 AND run_id = $2
+          AND status IN ('proposed', 'held')
+          AND ($3::text IS NULL OR outcome = $3)
+        ORDER BY id
+        LIMIT $4`,
+      [input.businessId, input.runId, input.outcome ?? null, limit],
+    );
+    return result.rows;
+  });
+
+  let decided = 0;
+  let skipped = 0;
+  for (const row of candidates) {
+    try {
+      await decideItem({
+        businessId: input.businessId,
+        runId: input.runId,
+        itemId: row.id,
+        decision: input.decision,
+        canonicalId: undefined,
+        reason: input.reason,
+        actor: input.actor,
+      });
+      decided += 1;
+    } catch (error) {
+      // A decision the item's own verdict does not allow is skipped; a real
+      // database failure must not be reported as "some conflicts were left".
+      if (!(error instanceof ReconciliationError)) throw error;
+      skipped += 1;
+    }
+  }
+  return { decided, skipped };
 }
 
 // ---------------------------------------------------------------------------

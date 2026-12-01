@@ -54,7 +54,7 @@ const wooLabels = { linked: "از قبل پیوند دارد", link: "پیوند
 const errors: Record<string, string> = {
   catalogue_file_limit: "حجم فایل از محدوده مجاز بیشتر است.",
   catalogue_file_invalid: "فایل اکسل خوانده نشد.",
-  catalogue_sheet_limit: "برگه باید حداکثر هزار ردیف داده و صد ستون داشته باشد.",
+  catalogue_sheet_limit: "برگه باید حداکثر ۵۰٬۰۰۰ ردیف داده و صد ستون داشته باشد.",
   catalogue_mapping_required: "ستون‌های شناسه کالا و نام محصول را مشخص کنید.",
   catalogue_mapping_invalid: "برای هر فیلد یک ستون یکتا انتخاب کنید.",
   catalogue_brand_required: "ستون برند انتخاب نشده است؛ پیش از پیش‌نمایش، نام برند پیش‌فرض را وارد کنید.",

@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { createHash } from "node:crypto";
 import { xlsxCellToString } from "./codecs";
 import { normaliseHeader, parseCsv, westernDigits } from "./csv";
 import { normalizeSkuKey } from "../import-reconciliation/normalize";
@@ -88,15 +89,15 @@ export function readCatalogueCsv(buffer: ArrayBuffer, maxRows: number): Catalogu
   return { name: "CSV", columns, rows };
 }
 
-export const CATALOGUE_MAX_ROWS = 1_000;
-export const CATALOGUE_MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const CATALOGUE_MAX_ROWS = 50_000;
+export const CATALOGUE_MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export const CATALOGUE_FIELDS = {
   sku: ["شناسه کالا", "کد کالا", "reference"],
   title: ["نام کالا", "نام", "name"],
   barcode: ["بارکد"],
-  collection: ["مجموعه", "category"],
-  brand: ["برند"],
+  collection: ["مجموعه", "category", "گروه اصلی", "گروه اصلي"],
+  brand: ["برند", "گروه فرعی", "گروه فرعي", "زیرگروه", "subgroup", "brand"],
   case_dimension: ["ابعاد قاب"],
   case_material: ["جنس قاب"],
   band_material: ["جنس بند"],
@@ -106,9 +107,9 @@ export const CATALOGUE_FIELDS = {
   lock_type: ["نوع قفل"],
   case_color: ["رنگ قاب"],
   case_form: ["شکل قاب"],
-  price: ["قیمت", "قیمت فروش"],
-  cost: ["بهای خرید", "قیمت خرید", "cost"],
-  quantity: ["موجودی", "stock", "qty"],
+  price: ["قیمت", "قیمت فروش", "قيمت فروش"],
+  cost: ["بهای خرید", "قیمت خرید", "cost", "میانگین خرید", "ميانگين خريد", "آخرین بهای خرید", "آخرين في خريد"],
+  quantity: ["موجودی", "stock", "qty", "موجودي"],
   parent_sku: ["شناسه والد", "group_sku"],
   parent_title: ["نام والد"],
   option: ["گزینه تنوع", "option_1", "گزینه تنوع ۱"],
@@ -153,7 +154,7 @@ export function validateCatalogueMapping(value: unknown, width: number): Catalog
     used.add(index);
     mapping[key as CatalogueField] = index;
   }
-  if (mapping.sku === undefined || mapping.title === undefined) throw new Error("catalogue_mapping_required");
+  if (mapping.title === undefined) throw new Error("catalogue_mapping_required");
   return mapping;
 }
 
@@ -201,6 +202,24 @@ export function normalizeBrandFallback(fallbackBrand: string | null | undefined)
 }
 
 export type BrandSource = "excel" | "fallback" | "none";
+
+/**
+ * The deterministic SKU a file without one gets. `LG-` names its origin so an
+ * operator can tell a derived key from a printed one; the digest is over the
+ * same facts the item duplicate rule uses, so the key is stable across imports
+ * and different for a genuinely different price.
+ */
+export function legacyCatalogueSku(
+  title: string,
+  brand: string | undefined,
+  salePriceRial: number | null,
+  costRial: number | null,
+): string {
+  const key = [title, brand ?? "", salePriceRial ?? "", costRial ?? ""]
+    .map((part) => String(part).replace(/\s+/g, " ").trim().toLowerCase())
+    .join("\u0000");
+  return `LG-${createHash("sha256").update(key).digest("hex").slice(0, 24).toUpperCase()}`;
+}
 
 export interface ParseCatalogueOptions {
   fallbackBrand?: string | null;
@@ -299,8 +318,17 @@ export function parseCatalogueRows(
       const color = values[field];
       if (color) values[field] = colors[color.toLowerCase()] ?? color;
     }
-    const sku = normalizeSkuKey(values.sku);
+    const rawSku = normalizeSkuKey(values.sku);
     const title = values.title ?? "";
+    /*
+     * A real legacy catalogue often has no SKU column at all: the identity is
+     * the product's name plus its brand and its price. Deriving a stable key
+     * from those four facts keeps the reviewed-catalogue path usable for that
+     * file instead of refusing every row — and because the key is a hash of
+     * the same facts the duplicate rule names, a second import of the same
+     * file lands on the same item rather than a twin.
+     */
+    const sku = rawSku || (title ? legacyCatalogueSku(title, values.brand, amounts.price.rial, amounts.cost.rial) : "");
     if (!sku || sku.length > 100) issues.push({ field: "sku", code: "invalid_identity" });
     if (!title || title.length > 200) issues.push({ field: "title", code: "invalid_identity" });
     // GH #1567 F6: the product form rejects a bad check digit at apply, which

@@ -36,7 +36,7 @@
 import { query, withoutTenantScope, withTenant } from "../db";
 import { partyWriteAudienceForActor } from "../member-access";
 import { SERVICE_STATES, SERVICE_STATE_META } from "../service-activation/catalog";
-import { importAccessForTarget } from "../import-access-service";
+import { importAccessForTarget, importFallbackApps } from "../import-access-service";
 import type { ImportAccessDecision } from "../import-access";
 import { DATA_ENTITIES, findEntity, requireEntity } from "./registry";
 import { ensureAdaptersRegistered } from "./entities";
@@ -55,11 +55,13 @@ import {
   unmappedColumns,
   validateSheet,
 } from "./mapping";
+import { applyLegacyInvoiceRowRules, previewLegacyInvoices } from "./legacy-invoice";
 import { recordDataTransferAudit } from "./audit";
 import { isRetailCatalogueIndustry } from "../industries";
 import {
   completePartyDiscovery,
   completeProductDiscovery,
+  getRunSummary,
   openRun as openReconciliationRun,
   stageParties as stageReconciliationParties,
   stageProducts as stageReconciliationProducts,
@@ -112,12 +114,24 @@ async function importEntityAccess(
     permissions: new Set<string>(),
     importable: true,
     permissionAlreadyEnforced: true,
+    fallbackAppKeys: importFallbackApps(entity.key),
     // The HTTP route already applied the install's deployment gate. The worker
     // must not re-litigate a property of the *install* (and #1110's runtime
     // decision is unchanged by an import); industry eligibility and service
     // state are still read from the canonical axes.
     deploymentAgnostic: true,
   });
+}
+
+/** Does this job look like a legacy catalogue (no SKU, group/subgroup columns)? */
+function isLegacyItemImport(job: ImportJob): boolean {
+  return (
+    job.entityKey === "inventory.items" &&
+    (job.sourceColumns.includes("رديف") ||
+      job.mapping.columns.some((column) =>
+        ["legacyCode", "groupName", "subgroupName"].includes(column.field),
+      ))
+  );
 }
 
 /** The engine's stable error code for a service that cannot receive a write. */
@@ -168,7 +182,7 @@ export class ImportAccessDeniedError extends ImportError {
  * Refuse a mutating boundary (queue, run, retry, resumed job) unless the owning
  * service is effective for this business at this instant.
  */
-async function assertImportServiceOperational(
+export async function assertImportServiceOperational(
   businessId: string,
   entity: EntityDefinition,
 ): Promise<void> {
@@ -406,6 +420,9 @@ export async function createImportJob(input: CreateImportJobInput): Promise<{
     validOnly: true,
     ...input.options,
   };
+  if (!options.moneyUnit && entity.defaultMoneyUnit) {
+    options.moneyUnit = entity.defaultMoneyUnit;
+  }
 
   const { rows } = await query<JobRow>(
     `INSERT INTO data_import_jobs
@@ -466,7 +483,9 @@ async function insertRows(
   mapping: ImportMapping,
   options: ImportOptions,
 ): Promise<ValidatedRow[]> {
-  const validated = validateSheet(entity, sheet, mapping, options);
+  const validated = entity.documentGrouping
+    ? applyLegacyInvoiceRowRules(validateSheet(entity, sheet, mapping, options))
+    : validateSheet(entity, sheet, mapping, options);
   await query(`DELETE FROM data_import_rows WHERE job_id = $1`, [jobId]);
 
   // One multi-row INSERT per chunk: 5,000 individual statements is a minute of
@@ -497,7 +516,8 @@ async function insertRows(
   return validated;
 }
 
-function rowStatus(row: ValidatedRow): "valid" | "warning" | "error" {
+function rowStatus(row: ValidatedRow): "valid" | "warning" | "error" | "skipped" {
+  if (row.stagedStatus) return row.stagedStatus;
   if (row.messages.some((message) => message.severity === "error")) return "error";
   if (row.messages.length > 0) return "warning";
   return "valid";
@@ -594,6 +614,31 @@ export async function getImportJob(businessId: string, jobId: string): Promise<I
     [businessId, jobId],
   );
   return rows[0] ? toJob(rows[0]) : null;
+}
+
+/**
+ * The reconciliation half of a job's progress, for the screen that has to show
+ * "staged, 120 approved, applying, 4 conflicts" without re-deriving it from
+ * two endpoints. Null when the job never needed a reconciliation run.
+ */
+export async function importJobReconciliationProgress(
+  businessId: string,
+  jobId: string,
+): Promise<{
+  runId: string;
+  status: string;
+  counts: Awaited<ReturnType<typeof getRunSummary>>["counts"];
+  progress: Awaited<ReturnType<typeof getRunSummary>>["progress"];
+} | null> {
+  const job = await getImportJob(businessId, jobId);
+  if (!job?.reconciliationRunId) return null;
+  const summary = await getRunSummary(businessId, job.reconciliationRunId);
+  return {
+    runId: job.reconciliationRunId,
+    status: summary.run.status,
+    counts: summary.counts,
+    progress: summary.progress,
+  };
 }
 
 export async function listImportJobs(
@@ -700,6 +745,8 @@ export async function previewImportJob(
     unmappedColumns: string[];
     missingRequired: string[];
     rows: ValidatedRow[];
+    /** Present for a document-shaped entity (a flat legacy invoice file). */
+    documentPreview?: ReturnType<typeof previewLegacyInvoices>;
   };
 }> {
   const job = await getImportJob(businessId, jobId);
@@ -727,6 +774,9 @@ export async function previewImportJob(
       unmappedColumns: unmappedColumns(sheet, mapping),
       missingRequired: missingRequiredFields(entity, mapping),
       rows: validated.slice(0, PREVIEW_ROW_LIMIT),
+      ...(entity.documentGrouping
+        ? { documentPreview: previewLegacyInvoices(validated) }
+        : {}),
     },
   };
 }
@@ -785,7 +835,8 @@ export async function stageImportJobToReconciliation(
   const resolvedLocationId = locationIdOverride ?? jobLocRows[0]?.location_id ?? null;
   const industry = jobLocRows[0]?.industry ?? null;
   const scope: Record<string, unknown> =
-    job.entityKey === "inventory.items" && industry === "food_service"
+    job.entityKey === "inventory.items" &&
+    (industry === "food_service" || isLegacyItemImport(job))
       ? { entityKey: job.entityKey, canonicalTable: "inventory_items" }
       : { entityKey: job.entityKey };
 
@@ -819,19 +870,25 @@ export async function stageImportJobToReconciliation(
     const incoming: IncomingProduct[] = rows.map((row) => {
       const m = row.mapped ?? {};
       const sku = typeof m.sku === "string" && m.sku.trim() ? m.sku.trim() : null;
+      const legacyCode =
+        typeof m.legacyCode === "string" && m.legacyCode.trim() ? m.legacyCode.trim() : null;
       const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : `ردیف ${row.row_number}`;
-      const price = m.price != null ? String(m.price) : undefined;
+      const price = m.salePrice != null ? String(m.salePrice) : m.price != null ? String(m.price) : undefined;
       const fields: Record<string, unknown> = { ...m };
       if (m.avgCost != null && fields.average_cost == null) {
         fields.average_cost = String(m.avgCost);
       }
       return {
         domain: "product",
-        externalId: sku ?? `row:${row.row_number}`,
+        externalId: sku ?? legacyCode ?? `row:${row.row_number}`,
         rowNumber: row.row_number,
         name,
         sku,
         priceRial: price,
+        stockQuantity:
+          m.quantity != null && String(m.quantity).trim() !== ""
+            ? String(m.quantity)
+            : undefined,
         unit: typeof m.unit === "string" ? m.unit : undefined,
         fields,
       };
@@ -846,9 +903,11 @@ export async function stageImportJobToReconciliation(
     const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : `ردیف ${row.row_number}`;
     const phone = typeof m.phone === "string" && m.phone.trim() ? m.phone.trim() : null;
     const email = typeof m.email === "string" && m.email.trim() ? m.email.trim() : null;
+    const legacyCode =
+      typeof m.legacyCode === "string" && m.legacyCode.trim() ? m.legacyCode.trim() : null;
     return {
       domain: "party",
-      externalId: phone ?? email ?? `row:${row.row_number}`,
+      externalId: legacyCode ?? phone ?? email ?? `row:${row.row_number}`,
       rowNumber: row.row_number,
       name,
       phone,
@@ -919,6 +978,51 @@ export async function runImportJob(
   if (!job) throw new ImportError("job_not_found");
   const entity = requireEntity(job.entityKey);
   await assertImportServiceOperational(businessId, entity);
+
+  if (entity.key === "accounting.legacy_invoices") {
+    await query(
+      `UPDATE data_import_jobs
+          SET status = 'running', started_at = now(), attempts = attempts + 1, updated_at = now()
+        WHERE business_id = $1 AND id = $2`,
+      [businessId, jobId],
+    );
+    const { applyLegacyInvoiceJob } = await import("./legacy-invoice-service");
+    const result = await applyLegacyInvoiceJob({
+      businessId,
+      locationId: (() => {
+        if (!context.locationId) throw new ImportError("location_required");
+        return context.locationId;
+      })(),
+      jobId,
+      actorUserId: context.actorUserId,
+      actorName: context.actorName,
+    });
+    await updateJob(businessId, jobId, {
+      status: "completed",
+      createdRows: result.created,
+      updatedRows: result.updated,
+      skippedRows: result.skipped,
+      failedRows: result.failed,
+      finishedAt: "now",
+    });
+    await recordDataTransferAudit({
+      businessId,
+      action: "data.import.completed",
+      entityKey: entity.key,
+      entityId: jobId,
+      actorUserId: context.actorUserId,
+      payload: {
+        fileName: job.fileName,
+        created: result.created,
+        updated: result.updated,
+        skipped: result.skipped,
+        failed: result.failed,
+        consentGranted: false,
+      },
+    });
+    return result;
+  }
+
   const adapter = requireAdapter(entity.key);
   if (!adapter.write) throw new ImportError("entity_not_importable");
 
@@ -1002,7 +1106,11 @@ export async function runImportJob(
     for (const row of rows) {
       const messages: RowMessage[] = Array.isArray(row.messages) ? [...row.messages] : [];
       try {
-        const outcome = await adapter.write(adapterContext, row.mapped ?? {}, writeOptions);
+        const outcome = await adapter.write(
+          { ...adapterContext, jobId, rowNumber: row.row_number },
+          row.mapped ?? {},
+          writeOptions,
+        );
         for (const warning of ("warnings" in outcome && outcome.warnings) || []) {
           messages.push({ field: null, severity: "warning", message: warning });
         }
@@ -1038,6 +1146,18 @@ export async function runImportJob(
         );
       }
     }
+  }
+
+  /*
+   * A legacy catalogue's «خدمات» line is a real sellable service, not stock.
+   * The file's own service row carries the grand-total sentinel and is treated
+   * as zero quantity; the branch still needs one ordinary service item the POS
+   * can ring up. It is created once, keyed by the same deterministic identity,
+   * so a re-import finds it rather than adding a twin.
+   */
+  if (isLegacyItemImport(job) && context.locationId) {
+    const { ensureLegacyServiceItem } = await import("./entities/inventory");
+    if (await ensureLegacyServiceItem(businessId, context.locationId)) result.created += 1;
   }
 
   await updateJob(businessId, jobId, {
@@ -1112,6 +1232,7 @@ async function buildSafeReconciledLinkPayload(
   mapped: Record<string, unknown>,
   allowedFields: Set<string> | null,
   rejectedFields: Set<string>,
+  runScopeTable?: string | null,
 ): Promise<{ mode: "skip" } | { mode: "retail_item" } | { mode: "adapter"; mapped: Record<string, unknown> }> {
   const domain = reconciliationDomainForImportEntity(entityKey);
   if (domain === "product") {
@@ -1120,10 +1241,15 @@ async function buildSafeReconciledLinkPayload(
       [businessId],
     );
     const industry = bizRows[0]?.industry;
-    if (isRetailCatalogueIndustry(industry)) {
+    // A legacy catalogue run stages an explicit target table; that outranks the
+    // trade's default catalogue. An ordinary retail run keeps `items`.
+    if (runScopeTable !== "inventory_items" && isRetailCatalogueIndustry(industry)) {
       return { mode: "retail_item" };
     }
-    const table = entityKey === "inventory.items" && industry === "food_service" ? "inventory_items" : "menu_items";
+    const table =
+      runScopeTable === "inventory_items" || (entityKey === "inventory.items" && industry === "food_service")
+        ? "inventory_items"
+        : "menu_items";
     const { rows: canonicalRows } =
       table === "inventory_items"
         ? await query<{ name: string; sku: string | null; unit: string | null }>(
@@ -1260,8 +1386,14 @@ async function executeReconciledImportRows(
   const runId = job.reconciliationRunId;
   if (!runId) return { created: 0, updated: 0, skipped: 0, failed: 0 };
 
-  const { rows: runRows } = await query<{ status: string; source_key: string; domain: string; location_id: string | null }>(
-    `SELECT status, source_key, domain, location_id::text AS location_id
+  const { rows: runRows } = await query<{
+    status: string;
+    source_key: string;
+    domain: string;
+    location_id: string | null;
+    scope: { canonicalTable?: string | null } | null;
+  }>(
+    `SELECT status, source_key, domain, location_id::text AS location_id, scope
        FROM import_reconciliation_runs
       WHERE business_id = $1 AND id = $2`,
     [businessId, runId],
@@ -1383,6 +1515,7 @@ async function executeReconciledImportRows(
             row.mapped ?? {},
             allowedFields,
             rejectedFields,
+            runRows[0].scope?.canonicalTable ?? null,
           );
           if (payload.mode === "skip") {
             result.skipped += 1;
@@ -1459,6 +1592,11 @@ async function executeReconciledImportRows(
         );
       }
     }
+  }
+
+  if (isLegacyItemImport(job) && scopedContext.locationId) {
+    const { ensureLegacyServiceItem } = await import("./entities/inventory");
+    if (await ensureLegacyServiceItem(businessId, scopedContext.locationId)) result.created += 1;
   }
 
   await updateJob(businessId, job.id, {

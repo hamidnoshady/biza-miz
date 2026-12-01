@@ -99,6 +99,8 @@ export interface Party extends Record<string, unknown> {
   isActive: boolean;
   accountingCode: string | null;
   accountingCodeMode: AccountingCodeMode;
+  /** The source system's party number, when the record came from a migration. */
+  legacyCode: string | null;
   profileImage: string | null;
   /** Migration 0181 — the canonical Media Library asset for an uploaded avatar. */
   profileImageAssetId: string | null;
@@ -304,6 +306,7 @@ export class PartyValidationError extends Error {
 const PARTY_COLUMNS = `p.id, p.name, p.first_name AS "firstName", p.last_name AS "lastName",
        p.role, p.roles, p.person_type AS "personType", p.is_active AS "isActive",
        p.accounting_code AS "accountingCode", p.accounting_code_mode AS "accountingCodeMode",
+       p.legacy_code AS "legacyCode",
        p.profile_image AS "profileImage", p.profile_image_asset_id AS "profileImageAssetId",
        p.category_id AS "categoryId",
        p.general_info AS "generalInfo", p.address_info AS "addressInfo",
@@ -383,6 +386,7 @@ function toParty(row: PartyRow, dek: Buffer | null): Party {
     accountingCodeMode: (ACCOUNTING_CODE_MODES as readonly string[]).includes(String(row.accountingCodeMode))
       ? (row.accountingCodeMode as AccountingCodeMode)
       : "Automatic",
+    legacyCode: (row.legacyCode as string | null) ?? null,
     profileImage: (row.profileImage as string | null) ?? null,
     profileImageAssetId: (row.profileImageAssetId as string | null) ?? null,
     categoryId: (row.categoryId as string | null) ?? null,
@@ -579,6 +583,8 @@ export interface PartyInput {
   categoryId?: string | null;
   accountingCodeMode?: string | null;
   accountingCode?: string | null;
+  /** The source system's party number; written by a legacy migration. */
+  legacyCode?: string | null;
   profileImage?: string | null;
   /**
    * Migration 0181 — a Media Library asset id for an uploaded avatar. Not
@@ -625,6 +631,7 @@ interface NormalizedWrite {
   accountingCodeMode: AccountingCodeMode;
   /** Already validated as present-and-shaped when the mode is Manual. */
   accountingCode: string | null;
+  legacyCode: string | null;
   nationalId: string | null;
   economicCode: string | null;
   taxPercentage: PartyTaxPercentage;
@@ -850,6 +857,12 @@ function normalizePartyWrite(input: PartyInput, existing?: Party | null): Normal
   const notes = input.notes !== undefined ? textOf(input.notes) : (existing?.notes ?? null);
   if (notes && notes.length > MAX_PARTY_NOTES) throw new PartyValidationError("notes_too_long", "notes");
 
+  const legacyCode =
+    input.legacyCode !== undefined ? textOf(input.legacyCode) : (existing?.legacyCode ?? null);
+  if (legacyCode && legacyCode.length > 64) {
+    throw new PartyValidationError("legacy_code_too_long", "legacyCode");
+  }
+
   // Migration 0181. Shape-only here (a real string or null); `createParty`/
   // `updateParty` still validate it against the caller's tenant and the
   // asset's kind before it is ever written — this function has no database
@@ -891,6 +904,7 @@ function normalizePartyWrite(input: PartyInput, existing?: Party | null): Normal
      * allocates a new number only when it still sees NULL.
      */
     accountingCode: accountingCodeValue,
+    legacyCode,
     nationalId,
     economicCode: general ? textOf(general.economicCode) : (textOf(existing?.generalInfo?.economicCode) ?? null),
     taxPercentage,
@@ -1492,15 +1506,15 @@ async function createPartyInner(
         const { rows } = await query<PartyRow>(
           `INSERT INTO parties (
               business_id, location_id, name, first_name, last_name, role, roles, person_type, is_active,
-              accounting_code, accounting_code_mode, profile_image, category_id,
+              accounting_code, accounting_code_mode, legacy_code, profile_image, category_id,
               general_info, address_info, contact_info, financial_info,
               national_id, national_id_enc, national_id_bidx, economic_code, economic_code_enc,
               phone, phone_enc, phone_bidx, phone_e164, phone_last4, phone_kind,
               address, address_enc, notes, notes_enc, email, birthday, tags,
               marketing_consent, sms_consent, employee_user_id, profile_image_asset_id
             )
-           VALUES ($1,$2,$3,$4,$5,$6,$7::text[],$8,$9,$10,$11,$12,$13::uuid,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,
-                   $18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34::date,$35,$36,$37,$38::uuid,$39::uuid)
+           VALUES ($1,$2,$3,$4,$5,$6,$7::text[],$8,$9,$10,$11,$12,$13,$14::uuid,$15::jsonb,$16::jsonb,$17::jsonb,$18::jsonb,
+                   $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::date,$36,$37,$38,$39::uuid,$40::uuid)
            RETURNING id`,
           [
             businessId,
@@ -1514,6 +1528,7 @@ async function createPartyInner(
             write.status,
             code,
             write.accountingCodeMode.toLowerCase(),
+            write.legacyCode,
             write.profileImage,
             write.categoryId,
             JSON.stringify(write.generalInfo),
@@ -1730,6 +1745,7 @@ async function updatePartyInner(
     add("is_active", write.status);
     add("accounting_code", resolvedAccountingCode);
     add("accounting_code_mode", write.accountingCodeMode.toLowerCase());
+    add("legacy_code", write.legacyCode);
     add("profile_image", write.profileImage);
     add("profile_image_asset_id", write.profileImageAssetId);
     add("category_id", write.categoryId);

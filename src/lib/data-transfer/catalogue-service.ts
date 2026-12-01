@@ -446,7 +446,11 @@ export async function applyCatalogue(
     if (approveSafe && run.status !== "applying") await approveSafeBatch(owner.businessId, runId, owner.actor);
     const base = createProductApplyHandler({ create: createCatalogueItem });
     const applied = await applyRun({
-      businessId: owner.businessId, runId, actor: owner.actor, current, maxBatches: 1, maxPreviewAgeMs,
+      businessId: owner.businessId, runId, actor: owner.actor, current,
+      // A real catalogue is thousands of rows. The route is resumable: a call
+      // that hits this ceiling leaves the run `applying`, and the next call
+      // continues from the approved items still queued.
+      maxBatches: 200, maxPreviewAgeMs,
       handler: {
         ...base,
         async link(ctx) {

@@ -397,7 +397,7 @@ describe("applyReconciliationRunWithDomainHandlers domain writers", () => {
     expect(created).toEqual({ canonicalId: "inv-item-99" });
     expect(fakeFoodClient.query).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO inventory_items"),
-      [locId, "آرد گندم", "RAW-1", "kg", null, null, 1, true],
+      [locId, "آرد گندم", "RAW-1", "kg", null, null, 1, true, null, null, null, null, null, null, null, null],
     );
     expect(mockFinalizeImportJob).toHaveBeenCalledWith(bizId, runId, {
       locationId: locId,

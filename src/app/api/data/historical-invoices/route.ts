@@ -3,11 +3,7 @@ import { z } from "zod";
 import { requirePermissions, withTenantScope } from "@/lib/auth";
 import { dataOwner, entityAccess, PERMISSIONS } from "../guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
-import { isAppAvailable } from "@/lib/app-availability-service";
-import { isModuleEnabled } from "@/lib/industry-guard";
 import { isFeatureEnabled } from "@/lib/features";
-import { serviceActivationState } from "@/lib/service-activation/app-gate-service";
-import { serviceGateBlocks } from "@/lib/service-activation/app-gate";
 import { readBoundedJson } from "@/lib/product-attributes";
 import { HISTORICAL_INVOICE_FIELDS, HistoricalMappingError } from "@/lib/data-transfer/historical-invoice-mapping";
 import { HistoricalJobPreviewError } from "@/lib/data-transfer/historical-invoice-staged-rows";
@@ -61,29 +57,27 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   // The identity decision also needs manage authority, not just a view grant.
   const { owner, error } = await dataOwner(PERMISSIONS.dataImport);
   if (error) return error;
-  // Linking a customer is a CRM import operation; keep the registry's own
-  // customer-import gate as well as the Accounting and party permissions.
-  const access = await entityAccess(owner, "crm.customers", "import");
-  if (access.error) return access.error;
+  try {
+    // Linking a customer is a CRM import operation; keep the registry's own
+    // customer-import gate as well as the Accounting and party permissions.
+    const access = await entityAccess(owner, "crm.customers", "import");
+    if (access.error) return access.error;
+    // The invoice import and the customer import now pass the same effective
+    // service gate. Before this, the historical route checked `isAppAvailable`
+    // and the activation state itself while customer uploads went through
+    // `entityAccess`, so the same tenant could be told `app_unavailable` by one
+    // and `service_not_selected` by the other.
+    const invoiceAccess = await entityAccess(owner, "accounting.legacy_invoices", "import");
+    if (invoiceAccess.error) return invoiceAccess.error;
+  } catch {
+    return NextResponse.json({ error: "service_activation_check_unavailable" }, { status: 503 });
+  }
   const permissions = await requirePermissions(PERMISSIONS.ordersView, PERMISSIONS.partiesView, PERMISSIONS.partiesManage);
   if (permissions.error) return permissions.error;
   const session = owner.session;
   const location = await resolveActiveLocation(session);
   if (!location) return NextResponse.json({ error: "location_required" }, { status: 409 });
   try {
-    for (const app of ["accounting", "crm"] as const) {
-      if (!(await isAppAvailable(session.businessId, app))) {
-        return NextResponse.json({ error: "app_unavailable", app }, { status: 503 });
-      }
-      if (serviceGateBlocks(await serviceActivationState(session.businessId, "app", app))) {
-        return NextResponse.json({ error: "service_disabled" }, { status: 403 });
-      }
-    }
-    for (const module of ["ledger", "crm"] as const) {
-      if (!(await isModuleEnabled(session.businessId, module))) {
-        return NextResponse.json({ error: "module_unavailable", module }, { status: 403 });
-      }
-    }
     if (!(await isFeatureEnabled(session.businessId, "ledger"))) {
       return NextResponse.json({ error: "feature_disabled", flag: "ledger" }, { status: 403 });
     }

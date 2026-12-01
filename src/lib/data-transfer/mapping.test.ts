@@ -20,6 +20,7 @@ import {
   validateValue,
 } from "./mapping";
 import { requireEntity } from "./registry";
+import { jalaliToIsoDate } from "../jalali";
 import type { EntityDefinition, EntityField, ParsedSheet } from "./types";
 
 const customers = requireEntity("crm.customers");
@@ -179,6 +180,12 @@ describe("parseDateText", () => {
     expect(parseDateText("2024-08-02")).toBe("2024-08-02");
   });
 
+  it("reads a two-digit Shamsi year the way a legacy export writes it", () => {
+    // The customer file's last-payment dates are «05.07.02» — 1405/07/02, not
+    // 2005. Reading it as Gregorian would move every date back four centuries.
+    expect(parseDateText("05.07.02")).toBe(jalaliToIsoDate(1405, 7, 2));
+  });
+
   it("rejects an impossible date rather than rolling it over", () => {
     expect(parseDateText("1403/13/01")).toBeNull();
     expect(parseDateText("2024-02-31")).toBeNull();
@@ -285,11 +292,16 @@ describe("coerceValue", () => {
 });
 
 describe("validateValue", () => {
-  it("enforces a pattern with its own Persian message", () => {
+  it("validates a national ID only when it is ten digits", () => {
     const nationalId = field("nationalId");
-    expect(validateValue(nationalId, "1234567890")).toEqual([]);
+    // A real ten-digit national ID passes the check digit.
+    expect(validateValue(nationalId, "0013542419")).toEqual([]);
+    // Ten digits with a bad check digit is an error.
+    expect(validateValue(nationalId, "1234567890")).toHaveLength(1);
+    // A shorter/foreign identifier is kept as text with a warning, not refused.
     const messages = validateValue(nationalId, "123");
-    expect(messages[0].message).toContain("۱۰ رقم");
+    expect(messages[0].severity).toBe("warning");
+    expect(messages[0].message).toContain("ده‌رقمی");
   });
 
   it("enforces a numeric range", () => {
@@ -347,7 +359,11 @@ describe("validateSheet", () => {
       ["علی", "09121112233"],
       ["علی رضایی", "09121112233"],
     ]);
-    const rows = validateSheet(customers, sheet, mapping, { duplicateRule: "phone" });
+    // Customers opt out of in-file duplicate errors (a legacy export repeats a
+    // person to carry a balance); the generic rule is exercised on the same
+    // definition with the flag restored.
+    const strict = { ...customers, dedupeInFile: true };
+    const rows = validateSheet(strict, sheet, mapping, { duplicateRule: "phone" });
     expect(rows[0].valid).toBe(true);
     expect(rows[1].valid).toBe(false);
     expect(rows[1].messages[0].message).toContain("سطر 2");

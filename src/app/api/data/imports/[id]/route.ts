@@ -3,6 +3,7 @@ import { withTenantScope } from "@/lib/auth";
 import {
   cancelImportJob,
   getImportJob,
+  importJobReconciliationProgress,
   listImportRows,
   previewImportJob,
   queueImportJob,
@@ -41,7 +42,8 @@ export const GET = withTenantScope(
         limit: Number(search.get("limit")) || undefined,
         offset: Number(search.get("offset")) || undefined,
       });
-      return NextResponse.json({ job, rows: rows.rows, total: rows.total });
+      const reconciliation = await importJobReconciliationProgress(owner.businessId, id);
+      return NextResponse.json({ job, rows: rows.rows, total: rows.total, reconciliation });
     } catch (err) {
       return handleDataError(err);
     }

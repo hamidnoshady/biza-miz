@@ -68,19 +68,19 @@ describe("historical invoice review API", () => {
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
-  it("requires the active branch and both app activations, failing closed on lookup errors", async () => {
+  it("requires the active branch and the unified entity gate, failing closed on lookup errors", async () => {
     mocks.location.mockResolvedValueOnce(null);
     expect((await POST(request({ action: "preview", ...job }))).status).toBe(409);
-    mocks.activation.mockResolvedValueOnce("disabled_retained");
+    // The customer gate passes; the invoice entity's own gate refuses.
+    mocks.entity
+      .mockResolvedValueOnce({ entity: {}, error: null })
+      .mockResolvedValueOnce({
+        entity: null,
+        error: NextResponse.json({ error: "service_disabled" }, { status: 403 }),
+      });
     expect((await POST(request({ action: "preview", ...job }))).status).toBe(403);
-    mocks.activation.mockResolvedValueOnce(null).mockResolvedValueOnce("disabled_retained");
-    expect((await POST(request({ action: "preview", ...job }))).status).toBe(403);
-    mocks.activation.mockRejectedValueOnce(new Error("database unavailable"));
+    mocks.entity.mockRejectedValueOnce(new Error("database unavailable"));
     expect((await POST(request({ action: "preview", ...job }))).status).toBe(503);
-    mocks.availability.mockResolvedValueOnce(false);
-    expect((await POST(request({ action: "preview", ...job }))).status).toBe(503);
-    mocks.module.mockResolvedValueOnce(false);
-    expect((await POST(request({ action: "preview", ...job }))).status).toBe(403);
     mocks.feature.mockResolvedValueOnce(false);
     expect((await POST(request({ action: "preview", ...job }))).status).toBe(403);
     expect(mocks.preview).not.toHaveBeenCalled();
@@ -91,8 +91,13 @@ describe("historical invoice review API", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toMatchObject({ executionAvailable: false, preview: { crossSourceChecked: false } });
     expect(mocks.preview).toHaveBeenCalledWith({ ...job, sampleLimit: 20, documentOffset: 10, businessId: "tenant", locationId: "active-branch" });
-    expect(mocks.activation.mock.calls).toEqual([["tenant", "app", "accounting"], ["tenant", "app", "crm"]]);
-    expect(mocks.module.mock.calls).toEqual([["tenant", "ledger"], ["tenant", "crm"]]);
+    // Both the customer link and the invoice write go through the same
+    // effective-service gate now; the route no longer checks app activation
+    // itself.
+    expect(mocks.entity.mock.calls).toEqual([
+      [expect.anything(), "crm.customers", "import"],
+      [expect.anything(), "accounting.legacy_invoices", "import"],
+    ]);
   });
   it("rejects scope spoofing, unsafe mappings, oversized bodies and archive actions", async () => {
     for (const body of [

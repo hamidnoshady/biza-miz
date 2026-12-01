@@ -22,6 +22,7 @@ import {
   PartyValidationError,
 } from "../../parties-service";
 import { phoneE164 } from "../../phone";
+import { legacyPartyName } from "../legacy-customer";
 import type { PartyRole } from "../../parties";
 import { postgresDateToIso } from "../../jalali";
 import { FULL_PARTY_AUDIENCE, restrictPartyColumnsForAudience } from "../../personnel-access";
@@ -70,6 +71,39 @@ async function findParty(
 ): Promise<{ id: string; name: string; roles: string[] } | null> {
   const roleClause = roles.length > 0 ? "AND p.roles && $2::text[]" : "";
   const roleParam = roles.length > 0 ? [roles] : [];
+
+  const byLegacyCode = async () => {
+    const code = text(values.legacyCode);
+    if (!code) return null;
+    const name = legacyPartyName(values.name);
+    const { rows } = await query<{ id: string; name: string; roles: string[] }>(
+      `SELECT p.id, p.name, p.roles FROM parties p
+        WHERE p.business_id = $1 ${roleClause}
+          AND p.merged_into_id IS NULL AND p.legacy_code = $${roleParam.length + 2}
+          AND ($${roleParam.length + 3}::text IS NULL
+               OR lower(btrim(p.name)) = lower(btrim($${roleParam.length + 3})))
+        LIMIT 1`,
+      [businessId, ...roleParam, code, name],
+    );
+    return rows[0] ?? null;
+  };
+
+  const byPhoneAndName = async () => {
+    const raw = text(values.phone);
+    const name = legacyPartyName(values.name);
+    if (!raw || !name) return null;
+    const e164 = phoneE164(raw) ?? raw;
+    const { rows } = await query<{ id: string; name: string; roles: string[] }>(
+      `SELECT p.id, p.name, p.roles FROM parties p
+        WHERE p.business_id = $1 ${roleClause}
+          AND p.merged_into_id IS NULL
+          AND (p.phone_e164 = $${roleParam.length + 2} OR p.phone = $${roleParam.length + 3})
+          AND lower(btrim(p.name)) = lower(btrim($${roleParam.length + 4}))
+        LIMIT 1`,
+      [businessId, ...roleParam, e164, raw, name],
+    );
+    return rows[0] ?? null;
+  };
 
   const byPhone = async () => {
     const raw = text(values.phone);
@@ -126,7 +160,7 @@ async function findParty(
   };
 
   const byName = async () => {
-    const name = text(values.name);
+    const name = legacyPartyName(values.name);
     if (!name) return null;
     const { rows } = await query<{ id: string; name: string; roles: string[] }>(
       `SELECT p.id, p.name, p.roles FROM parties p
@@ -139,6 +173,20 @@ async function findParty(
   };
 
   switch (rule) {
+    case "legacy_code":
+      // The source's own party number is the first key; a file that omits it
+      // for some rows still falls back to the contact pair. Name alone is a
+      // *review* key, not a silent merge: two people can share a name, and the
+      // reference file proves it (9,490 names, 9,784 phone+name groups). The
+      // one exception is a row with neither a phone nor a code — it has no
+      // other identity, so its name is the only key a re-run can match.
+      return (
+        (await byLegacyCode()) ??
+        (await byPhoneAndName()) ??
+        (!text(values.phone) && !text(values.legacyCode) ? await byName() : null)
+      );
+    case "phone_name":
+      return byPhoneAndName();
     case "email":
       return byEmail();
     case "national_id":
@@ -247,6 +295,16 @@ async function readParties(
             p.economic_code     AS "economicCode",
             p.address,
             p.notes,
+            p.legacy_code       AS "legacyCode",
+            p.general_info->>'job'    AS "job",
+            p.general_info->>'broker' AS "broker",
+            p.address_info->>'zipCode' AS "postalCode",
+            p.financial_info->>'openingBalanceRial' AS "openingBalance",
+            p.financial_info->>'creditLimitRial'    AS "creditLimit",
+            p.financial_info->>'lastPaymentRial'    AS "lastPaymentAmount",
+            p.financial_info->>'lastPaymentDate'    AS "lastPaymentDate",
+            p.financial_info->>'lastReceiptRial'    AS "lastReceiptAmount",
+            p.financial_info->>'lastReceiptDate'    AS "lastReceiptDate",
             -- Issue #947 (TEAM-F01): the row has to say what it is before the
             -- projection can decide — an Employee file's address is HR data, the
             -- same column on a plain customer is ordinary CRM data. Compared on the
@@ -282,9 +340,27 @@ async function readParties(
       context.partyAudience ?? FULL_PARTY_AUDIENCE,
       row.isEmployee === true,
     );
+    const numeric = (value: unknown, fallback: number | null = null): number | null => {
+      if (value === null || value === undefined || value === "") return fallback;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    const withholdsFinancial = context.partyAudience?.financial === false;
     return {
       ...projected,
       totalSpentRial: Number(row.totalSpentRial ?? 0),
+      // The legacy financial facts live in the party's `financial_info`
+      // document (the tab the form already round-trips) and come back as text;
+      // the registry declares them as money, which the export layer renders in
+      // the business's display unit. A caller without the financial audience
+      // sees the same record with those cells empty — the same rule
+      // `partyForAudience` applies to the bank tab.
+      openingBalance: withholdsFinancial ? 0 : numeric(row.openingBalance, 0) ?? 0,
+      creditLimit: withholdsFinancial ? 0 : numeric(row.creditLimit, 0) ?? 0,
+      lastPaymentAmount: withholdsFinancial ? null : numeric(row.lastPaymentAmount),
+      lastReceiptAmount: withholdsFinancial ? null : numeric(row.lastReceiptAmount),
+      lastPaymentAt: withholdsFinancial ? null : isoDate(row.lastPaymentDate),
+      lastReceiptAt: withholdsFinancial ? null : isoDate(row.lastReceiptDate),
       lastPurchaseAt: isoDate(row.lastPurchaseAt),
       createdAt: isoDate(row.createdAt),
       tags: tagList(row.tags),
@@ -323,11 +399,97 @@ async function writeParty(
     ["customer"],
   );
 
+  // The tab documents are where the legacy facts live. Read the matched row's
+  // documents so a re-import fills the legacy keys without erasing a bank
+  // account or an address a person typed in the meantime.
+  const storedDocuments = existing
+    ? (
+        await query<{
+          generalInfo: Record<string, unknown> | null;
+          addressInfo: Record<string, unknown> | null;
+          financialInfo: Record<string, unknown> | null;
+        }>(
+          `SELECT general_info AS "generalInfo", address_info AS "addressInfo",
+                  financial_info AS "financialInfo"
+             FROM parties WHERE business_id = $1 AND id = $2`,
+          [context.businessId, existing.id],
+        )
+      ).rows[0] ?? null
+    : null;
+
+  const legacyCode = text(values.legacyCode);
+  const job = text(values.job);
+  const broker = text(values.broker);
+  const postalCode = text(values.postalCode);
+  const openingBalance = values.openingBalance;
+  const creditLimit = values.creditLimit;
+  const lastPaymentAmount = values.lastPaymentAmount;
+  const lastPaymentDate = text(values.lastPaymentDate);
+  const lastReceiptAmount = values.lastReceiptAmount;
+  const lastReceiptDate = text(values.lastReceiptDate);
+
+  const generalInfo = {
+    ...(storedDocuments?.generalInfo ?? {}),
+    ...(job ? { job } : {}),
+    ...(broker ? { broker } : {}),
+  };
+  const addressInfo = {
+    ...(storedDocuments?.addressInfo ?? {}),
+    ...(postalCode ? { zipCode: postalCode } : {}),
+  };
+  const financialInfo = {
+    ...(storedDocuments?.financialInfo ?? {}),
+    ...(openingBalance !== undefined ? { openingBalanceRial: String(openingBalance) } : {}),
+    ...(creditLimit !== undefined ? { creditLimitRial: String(creditLimit) } : {}),
+    ...(lastPaymentAmount !== undefined ? { lastPaymentRial: String(lastPaymentAmount) } : {}),
+    ...(lastPaymentDate ? { lastPaymentDate } : {}),
+    ...(lastReceiptAmount !== undefined ? { lastReceiptRial: String(lastReceiptAmount) } : {}),
+    ...(lastReceiptDate ? { lastReceiptDate } : {}),
+  };
+
+  /*
+   * A legacy export often splits one person across two rows: the first carries
+   * the identity with a zero balance, the second the real balance (or the
+   * reverse). Skipping the second row because the name and phone match would
+   * lose the only balance the file has. The rule is deliberately narrow: fill a
+   * zero balance from a duplicate row, never overwrite a non-zero one, and
+   * never touch any other field of the matched record.
+   */
+  const existingBalance = Number(storedDocuments?.financialInfo?.openingBalanceRial ?? 0);
+  const incomingBalance = Number(openingBalance ?? 0);
+  const fillsZeroBalance =
+    existing != null &&
+    options.duplicateStrategy === "skip" &&
+    existingBalance === 0 &&
+    incomingBalance !== 0 &&
+    context.partyAudience?.financial !== false;
+
   if (existing && options.duplicateStrategy === "skip") {
+    if (!fillsZeroBalance) {
+      return {
+        status: "skipped",
+        id: existing.id,
+        reason: `«${existing.name}» از پیش در سیستم ثبت شده است.`,
+      };
+    }
+    await updateParty(
+      context.businessId,
+      existing.id,
+      {
+        displayName: existing.name,
+        generalInfo,
+        addressInfo,
+        financialInfo,
+      },
+      {
+        actorId: context.actorUserId,
+        ...(context.partyAudience ? { audience: context.partyAudience } : {}),
+      },
+    );
     return {
-      status: "skipped",
+      status: "updated",
       id: existing.id,
-      reason: `«${existing.name}» از پیش در سیستم ثبت شده است.`,
+      warnings: ["ماندهٔ صفرِ رکورد موجود از سطر تکراری همین فایل تکمیل شد."],
     };
   }
 
@@ -379,8 +541,22 @@ async function writeParty(
   // Deliberately no consent field anywhere in this input. A spreadsheet of
   // names is not permission to text those people: consent is a legal record
   // with a source and a timestamp, and a CSV cell is not that.
+  const legacyAccountingCode =
+    legacyCode && !existing
+      ? (
+          await query<{ id: string }>(
+            `SELECT id FROM parties
+              WHERE business_id = $1 AND legacy_code = $2 LIMIT 1`,
+            [context.businessId, legacyCode],
+          )
+        ).rows[0]
+        ? null
+        : legacyCode.length <= 20
+          ? `1-${legacyCode}`
+          : null
+      : null;
   const input = {
-    displayName: text(values.name) ?? "",
+    displayName: legacyPartyName(values.name) ?? "",
     firstName: text(values.firstName),
     lastName: text(values.lastName),
     /*
@@ -399,12 +575,26 @@ async function writeParty(
     notes: text(values.notes),
     tags: tagList(values.tags),
     categoryId,
-    accountingCode: text(values.accountingCode),
-    accountingCodeMode: text(values.accountingCode) ? "Manual" : "Automatic",
+    accountingCode:
+      text(values.accountingCode) ?? (existing ? undefined : legacyAccountingCode ?? undefined),
+    accountingCodeMode: text(values.accountingCode)
+      ? "Manual"
+      : existing
+        ? undefined
+        : legacyAccountingCode
+          ? "Manual"
+          : "Automatic",
+    legacyCode,
     generalInfo: {
-      nationalId: text(values.nationalId) ?? "",
-      economicCode: text(values.economicCode) ?? "",
+      ...generalInfo,
+      nationalId:
+        text(values.nationalId) ?? text(storedDocuments?.generalInfo?.nationalId) ?? "",
+      economicCode:
+        text(values.economicCode) ?? text(storedDocuments?.generalInfo?.economicCode) ?? "",
     },
+    addressInfo,
+    financialInfo:
+      context.partyAudience?.financial === false ? undefined : financialInfo,
     status: values.isActive === undefined ? true : values.isActive !== false,
   };
 
@@ -447,6 +637,8 @@ function partyErrorMessage(error: PartyValidationError): string {
       return "کد ملی معتبر نیست.";
     case "invalid_economic_code":
       return "کد اقتصادی معتبر نیست.";
+    case "legacy_code_too_long":
+      return "کد قدیمی طرف حساب بیش از حد طولانی است.";
     case "name_required":
       return "نام شخص الزامی است.";
     case "invalid_role":

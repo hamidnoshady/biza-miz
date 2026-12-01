@@ -45,6 +45,14 @@ import {
 export interface ImportAccessTarget {
   /** The Data Transfer module that owns the entity. */
   module: DataModuleKey;
+  /**
+   * Other apps that may legitimately own this target when the module's own app
+   * is not effective. The customer directory is an Accounting work area as
+   * well as a CRM one, so a business that runs Accounting without the CRM app
+   * can still migrate its customers — and the invoice import and the customer
+   * import agree about that instead of returning two different gates.
+   */
+  fallbackAppKeys?: readonly AppKey[];
   /** The entity's own import permission (registry), if it has one. */
   requiredPermission?: string | null;
   /** The platform registered a write path for this entity. */
@@ -198,6 +206,13 @@ async function readSharedAxes(
   };
 }
 
+/** The app(s) a target may fall back to when its own app is not effective. */
+export function importFallbackApps(entityKey: string): AppKey[] {
+  return entityKey === "crm.customers" || entityKey === "crm.companies"
+    ? ["accounting"]
+    : [];
+}
+
 /**
  * Resolve the effective import access for several targets of one business.
  * The wizard uses this for its whole catalogue; the engine uses it for one.
@@ -215,41 +230,70 @@ export async function importAccessForTargets(
     at,
     targets.some((target) => target.module === "workspace"),
   );
+
+  const decide = async (
+    target: ImportAccessTarget,
+    appKey: AppKey | null,
+  ): Promise<ImportAccessDecision> => {
+    const isWorkspace = target.module === "workspace";
+    const [activation, grant] = await Promise.all([
+      axes.activationFor(appKey, isWorkspace),
+      axes.grantFor(appKey),
+    ]);
+    // A failed activation read must not become "no row" (which would
+    // grandfather the target). Treat it as pending: staging only.
+    const activationState: string | null = activation.ok
+      ? activation.state
+      : "payment_reserved";
+    return resolveImportAccess({
+      appKey,
+      selection: axes.selection,
+      activationState,
+      grant,
+      workspace: isWorkspace
+        ? axes.workspace
+          ? {
+              ...axes.workspace,
+              deploymentSupported:
+                target.deploymentAgnostic === true ? true : axes.workspace.deploymentSupported,
+            }
+          : null
+        : null,
+      permitted:
+        target.permissionAlreadyEnforced === true ||
+        importPermissionHeld(permissions, target.requiredPermission),
+      importable: target.importable,
+      industryEligible: target.industryEligible,
+      deploymentSupported: appKey ? axes.availability[appKey] !== false : true,
+      at,
+    });
+  };
+
+  const APP_AXIS_REASONS = new Set([
+    "app_not_selected",
+    "awaiting_activation",
+    "service_disabled",
+    "service_suspended",
+    "service_purged",
+    "grant_inactive",
+    "app_unavailable",
+    "deployment_unsupported",
+  ]);
+
   return Promise.all(
     targets.map(async (target) => {
       const appKey: AppKey | null = SETUP_IMPORT_MODULE_APP[target.module] ?? null;
-      const isWorkspace = target.module === "workspace";
-      const [activation, grant] = await Promise.all([
-        axes.activationFor(appKey, isWorkspace),
-        axes.grantFor(appKey),
-      ]);
-      // A failed activation read must not become "no row" (which would
-      // grandfather the target). Treat it as pending: staging only.
-      const activationState: string | null = activation.ok
-        ? activation.state
-        : "payment_reserved";
-      return resolveImportAccess({
-        appKey,
-        selection: axes.selection,
-        activationState,
-        grant,
-        workspace: isWorkspace
-          ? axes.workspace
-            ? {
-                ...axes.workspace,
-                deploymentSupported:
-                  target.deploymentAgnostic === true ? true : axes.workspace.deploymentSupported,
-              }
-            : null
-          : null,
-        permitted:
-          target.permissionAlreadyEnforced === true ||
-          importPermissionHeld(permissions, target.requiredPermission),
-        importable: target.importable,
-        industryEligible: target.industryEligible,
-        deploymentSupported: appKey ? axes.availability[appKey] !== false : true,
-        at,
-      });
+      const primary = await decide(target, appKey);
+      if (primary.allowed || primary.reason === null) return primary;
+      // A permission/industry/not-importable refusal is not about the app; a
+      // fallback app would give the same answer, so it is not tried.
+      if (!APP_AXIS_REASONS.has(primary.reason)) return primary;
+      for (const fallback of target.fallbackAppKeys ?? []) {
+        if (fallback === appKey) continue;
+        const decision = await decide(target, fallback);
+        if (decision.allowed) return decision;
+      }
+      return primary;
     }),
   );
 }

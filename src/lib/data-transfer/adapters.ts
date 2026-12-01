@@ -24,6 +24,13 @@ export interface AdapterContext {
   actorUserId: string | null;
   actorName: string;
   /**
+   * The job and row this write belongs to. A legacy opening movement is keyed
+   * on this pair so a retried job cannot add the same stock twice; ordinary
+   * writes ignore it.
+   */
+  jobId?: string;
+  rowNumber?: number;
+  /**
    * What *this* caller may read of an Employee file (issue #947, TEAM-F01).
    *
    * An export is a read like any other, and one with a wider blast radius than a screen:
@@ -57,7 +64,7 @@ export interface ReadOptions {
 export type WriteOutcome =
   | { status: "created"; id: string; warnings?: string[] }
   | { status: "updated"; id: string; warnings?: string[] }
-  | { status: "skipped"; id?: string; reason: string }
+  | { status: "skipped"; id?: string; reason: string; warnings?: string[] }
   | { status: "failed"; reason: string };
 
 export interface WriteOptions {

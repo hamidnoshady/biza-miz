@@ -48,6 +48,7 @@ export const GET = withTenantScope(async () => {
         label: entity.label,
         description: entity.description,
         locationScoped: entity.locationScoped === true,
+        defaultMoneyUnit: entity.defaultMoneyUnit ?? null,
         canExport: true,
         canImport:
           mayImport &&

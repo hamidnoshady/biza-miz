@@ -19,6 +19,8 @@
 import { normaliseHeader, westernDigits } from "./codecs";
 import { isValidIsoDate, jalaliToIsoDate } from "../jalali";
 import { isWholeRial } from "../money";
+import { isValidIranianNationalId } from "../parties";
+import { normalizePhone, phoneDigits } from "../phone";
 import { EMBEDDED_MEDIA_MESSAGE, findEmbeddedMedia, MEDIA_URL_MESSAGES, parseMediaUrl } from "../embedded-media-guard";
 import type {
   ColumnMapping,
@@ -209,11 +211,18 @@ export function parseDateText(input: string): string | null {
   const text = westernDigits(String(input ?? "")).trim().replace(/[.\\]/g, "/");
   if (!text) return null;
 
-  const ymd = /^(\d{3,4})[/-](\d{1,2})[/-](\d{1,2})/.exec(text);
+  const ymd = /^(\d{2,4})[/-](\d{1,2})[/-](\d{1,2})/.exec(text);
   if (ymd) {
-    const year = Number(ymd[1]);
+    let year = Number(ymd[1]);
     const month = Number(ymd[2]);
     const day = Number(ymd[3]);
+    /*
+     * A legacy Iranian export writes the year with two digits («05.07.02»).
+     * In this platform's files that is a Shamsi year in the 1400s, not 2005:
+     * the source has never emitted a Gregorian date, and reading it as one
+     * would move every last-payment date back by four centuries.
+     */
+    if (ymd[1].length === 2) year += 1400;
     if (year >= 1700) {
       const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       return isValidIsoDate(iso) ? iso : null;
@@ -284,11 +293,48 @@ export function coerceValue(
     }
 
     case "phone": {
-      const value = westernDigits(trimmed).replace(/[\s()-]/g, "");
-      if (!/^\+?\d{6,15}$/.test(value)) {
+      /*
+       * A legacy export's phone column is not a phone column in the strict
+       * sense: it carries `+98…`, `0098…`, `98…`, a ten-digit mobile without
+       * its trunk zero, a blank, and the literal `0` for "unknown". All of
+       * those are the same fact, and `normalizePhone` is the platform's one
+       * answer for it (`+98…` stored as the national `09…` form the POS
+       * displays and `phone_e164` compares).
+       *
+       * `0` is deliberately *not* an error: the source uses it as a null, and
+       * refusing 1,180 customers over a placeholder is the failure this path
+       * exists to remove. A genuinely malformed value is a warning when the
+       * field is optional, so the row still imports and the operator sees the
+       * cell in the report.
+       */
+      const normalized = normalizePhone(trimmed);
+      if (normalized.valid && normalized.national) {
+        return { value: normalized.national, message: null };
+      }
+      const digits = phoneDigits(trimmed);
+      // A cell with no digits at all is not a phone number in any spelling —
+      // that is a real row error. A cell with digits that do not form an
+      // Iranian number is kept as a warning so a legacy "0" or a short
+      // internal extension does not reject a real customer.
+      if (!digits) {
         return error(`«${field.label}» یک شمارهٔ تماس معتبر نیست.`);
       }
-      return { value, message: null };
+      if (
+        /^0+$/.test(digits) ||
+        digits === "98" ||
+        digits === "0098" ||
+        digits === "009898"
+      ) {
+        return { value: null, message: null };
+      }
+      return {
+        value: null,
+        message: {
+          field: field.key,
+          severity: field.required ? "error" : "warning",
+          message: `«${field.label}» یک شمارهٔ تماس معتبر نیست؛ خالی ثبت می‌شود.`,
+        },
+      };
     }
 
     case "integer": {
@@ -307,7 +353,9 @@ export function coerceValue(
     case "money": {
       const value = parseNumeric(trimmed);
       if (value === null) return error(`«${field.label}» باید مبلغ باشد.`);
-      if (value < 0) return error(`«${field.label}» نمی‌تواند منفی باشد.`);
+      if (value < 0 && field.validation?.allowNegative !== true) {
+        return error(`«${field.label}» نمی‌تواند منفی باشد.`);
+      }
       // Storage is always integer Rial. A file denominated in Toman is
       // multiplied here, once, rather than at each call site — the 10× price
       // error is the single most expensive import bug there is.
@@ -392,6 +440,22 @@ export function validateValue(field: EntityField, value: unknown): RowMessage[] 
     if (rules.maxLength !== undefined && value.length > rules.maxLength) {
       error(`«${field.label}» نباید بیشتر از ${rules.maxLength} نویسه باشد.`);
     }
+    if (rules.nationalId) {
+      // Only a ten-digit value is a national ID this platform can validate.
+      // Anything else (a blank, a foreign identifier, an eleven-digit typo) is
+      // kept as text and surfaced as a warning, never used to reject a party.
+      if (/^\d{10}$/.test(value)) {
+        if (!isValidIranianNationalId(value)) {
+          error("کد ملی ده‌رقمی معتبر نیست.");
+        }
+      } else {
+        messages.push({
+          field: field.key,
+          severity: "warning",
+          message: "کد ملی ده‌رقمی نیست؛ همان‌طور که در فایل آمده ثبت می‌شود.",
+        });
+      }
+    }
     if (rules.pattern) {
       let ok = true;
       try {
@@ -430,10 +494,11 @@ export function validateSheet(
     return column.column >= 0 || (column.constant ?? "").trim() !== "";
   });
 
-  const rule =
-    entity.duplicateRules?.find((candidate) => candidate.key === options.duplicateRule) ??
-    entity.duplicateRules?.[0] ??
-    null;
+  const rule = entity.documentGrouping || entity.dedupeInFile === false
+    ? null
+    : (entity.duplicateRules?.find((candidate) => candidate.key === options.duplicateRule) ??
+      entity.duplicateRules?.[0] ??
+      null);
   const seen = new Map<string, number>();
 
   return sheet.rows.map((cells, index) => {
