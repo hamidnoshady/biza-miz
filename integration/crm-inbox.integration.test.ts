@@ -84,9 +84,12 @@ beforeAll(async () => {
   process.env.DATABASE_URL = appUrlFor(databaseName);
   dbLib = await import("../src/lib/db");
   service = await import("../src/lib/conversations/conversation-service");
-  // Migrations against a developer's local disk are the slow part of this
-  // suite (each migration commits), and the default is worth leaving alone
-  // rather than shortening.
+  // 300s, not vitest's 30s default: this hook creates the database, replays
+  // every migration in `migrations/` and provisions the runtime role. Each
+  // migration commits on its own, so each one pays an fsync, and on a
+  // developer's local disk the set takes minutes — the default expired
+  // halfway through it on Windows. A CI runner's Postgres finishes far inside
+  // 180s, so the extra headroom only covers the slow local case.
 }, 300_000);
 
 afterAll(async () => {
