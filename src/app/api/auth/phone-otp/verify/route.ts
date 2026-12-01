@@ -139,7 +139,8 @@ export async function POST(request: NextRequest) {
        * membership, not on any membership that happens to carry the number.
        * A membership whose linked identity holds a different global number is
        * not admissible; a legacy membership (no global identity, or one with
-       * no global number yet) stays compatible.
+       * no global number yet) stays compatible — verified or not, because the
+       * code that produced this token is the proof being spent.
        */
       const { rows } = await query<MemberRow>(
         `SELECT u.id, u.business_id, b.slug::text AS business_slug,
@@ -160,7 +161,6 @@ export async function POST(request: NextRequest) {
               )
               OR (
                 u.phone_e164 = $2
-                AND u.phone_verified_at IS NOT NULL
                 AND (u.platform_user_id IS NULL OR p.phone_e164 IS NULL)
               )
             )`,
@@ -224,7 +224,11 @@ export async function POST(request: NextRequest) {
        * number, which could mix two different people's businesses and let a
        * business-controlled membership phone stand in for a global identity.
        * Legacy memberships (no global identity, or an identity with no global
-       * number yet) keep the old lookup.
+       * number yet) keep the old lookup — including one whose number has never
+       * been verified: the code just redeemed is the proof (and the login that
+       * follows stamps it), which is the first login of a member the owner
+       * added. Excluding those answered a first-time member's correct code with
+       * `invalid_code`.
        */
       const { rows: global } = await query<{ id: string }>(
         `SELECT id FROM platform_users
@@ -253,7 +257,6 @@ export async function POST(request: NextRequest) {
                JOIN businesses b ON b.id = u.business_id
                LEFT JOIN platform_users p ON p.id = u.platform_user_id
               WHERE u.phone_e164 = $1 AND u.is_active
-                AND u.phone_verified_at IS NOT NULL
                 AND b.status = 'active'
                 AND (u.platform_user_id IS NULL OR p.phone_e164 IS NULL)
               ORDER BY b.name`,

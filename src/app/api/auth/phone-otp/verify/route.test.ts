@@ -692,6 +692,39 @@ describe("#1386 — multi-business OTP selection happens after proof", () => {
     expect(sqls.some((sql) => sql.includes("u.platform_user_id = $1"))).toBe(true);
   });
 
+  it("lists a legacy membership whose number was never verified", async () => {
+    // The member the owner just added has no global identity and an unproven
+    // number; the code redeemed above is the proof. The legacy lookup must not
+    // require an earlier stamp (the mock cannot evaluate SQL, so pin it).
+    mocks.verifyPhonePendingToken.mockResolvedValue(
+      boundPayload({
+        sub: null,
+        businessId: "00000000-0000-0000-0000-000000000000",
+        candidatePhone: PHONE,
+        multiBusiness: true,
+        otpProven: false,
+      }),
+    );
+    mocks.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM platform_users")) return { rows: [] };
+      return { rows: [{ id: USER, business_id: BUSINESS, business_name: "Alpha" }] };
+    });
+    mocks.signPhonePendingToken.mockResolvedValue("selection-token");
+
+    const res = await POST(request("123456"));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.needsBusinessSelection).toBe(true);
+    expect(body.businesses).toEqual([{ id: BUSINESS, name: "Alpha" }]);
+
+    const legacySql = mocks.query.mock.calls
+      .map((call) => String(call[0]))
+      .find((sql) => sql.includes("u.phone_e164 = $1"));
+    expect(legacySql).toBeDefined();
+    expect(legacySql).not.toContain("u.phone_verified_at IS NOT NULL");
+  });
+
   it("spends the proven selection token on a membership that holds the number", async () => {
     mocks.verifyPhonePendingToken.mockResolvedValue(
       boundPayload({
@@ -727,5 +760,13 @@ describe("#1386 — multi-business OTP selection happens after proof", () => {
     expect(res.cookies.get("pos_session")?.value).toBeTruthy();
     // The selection token means no second SMS was asked for.
     expect(mocks.verifyEmployeePhoneOtp).not.toHaveBeenCalled();
+
+    // The proven number is spent on the membership that holds it, verified or
+    // not — the code is what proved it.
+    const selectionSql = mocks.query.mock.calls
+      .map((call) => String(call[0]))
+      .find((sql) => sql.includes("u.phone_e164 = $2"));
+    expect(selectionSql).toBeDefined();
+    expect(selectionSql).not.toContain("u.phone_verified_at IS NOT NULL");
   });
 });

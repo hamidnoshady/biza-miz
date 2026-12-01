@@ -184,6 +184,14 @@ export async function POST(request: NextRequest) {
        * number, only that number may open this door. A membership with no
        * global identity (legacy PIN staff) or whose identity has no global
        * number yet keeps the old behaviour.
+       *
+       * The number an owner types on the Team screen is stored *unverified*
+       * (`src/app/api/team/[id]/route.ts`), so requiring proof that was
+       * already on file made the member's first login impossible: picking the
+       * name from the roster sent a code, but typing the same number here
+       * answered «sent» and sent nothing. The code *is* the proof, so an
+       * unverified membership number is challenged exactly as the roster
+       * challenges it; redeeming it stamps the number verified.
        */
       const { rows } = await query<MemberRow>(
         `SELECT u.id, u.full_name, u.phone_e164
@@ -200,7 +208,6 @@ export async function POST(request: NextRequest) {
               )
               OR (
                 u.phone_e164 = $2
-                AND u.phone_verified_at IS NOT NULL
                 AND (u.platform_user_id IS NULL OR p.phone_e164 IS NULL)
               )
             )`,
@@ -258,6 +265,12 @@ export async function POST(request: NextRequest) {
        * membership phone (a PIN-era membership, or one whose global identity
        * has no verified number yet). Two global identities claiming one number
        * is refused rather than guessed, exactly as the password door does.
+       *
+       * The legacy membership phone does not have to be verified yet: that is
+       * precisely the first login a member the owner just added is making, and
+       * the code is what proves the number. Requiring `phone_verified_at` here
+       * (as this query used to) answered «sent» without sending anything, so a
+       * first-time member at the cloud door could never get in.
        */
       const { rows: global } = await query<{ id: string }>(
         `SELECT DISTINCT p.id
@@ -278,7 +291,6 @@ export async function POST(request: NextRequest) {
              JOIN businesses b ON b.id = u.business_id
              LEFT JOIN platform_users p ON p.id = u.platform_user_id
             WHERE u.phone_e164 = $1 AND u.is_active
-              AND u.phone_verified_at IS NOT NULL
               AND b.status = 'active'
               AND (
                 u.platform_user_id IS NULL
