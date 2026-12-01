@@ -176,12 +176,14 @@ describe("retail price versions are effective-dated and auditable", () => {
     );
     expect(openAfterFirst.map((row) => row.version)).toEqual([first.version]);
 
-    // The boundary has to stay ahead of the version already in force, so derive
-    // it from the clock: a fixed date ages into the past and the publish is
-    // refused as back-dated.
-    const boundary = new Date(Date.now() + 24 * 60 * 60 * 1_000);
-    boundary.setUTCHours(0, 0, 0, 0);
-    const at = boundary.toISOString();
+    // The publish closes the version in force at the new one's start, and the
+    // back-dating guard refuses a start at or before that version's own
+    // `effective_from`. A pinned literal only satisfies that while it is still
+    // in the future: once the date passes, the guard correctly rejects the
+    // publish and this acceptance case fails on a clock change rather than on a
+    // regression. Deriving the boundary from the clock keeps the same
+    // assertions true whenever the suite runs.
+    const at = new Date(Date.now() + 60_000).toISOString();
     const second = await publish({ markupBps: 2_000, effectiveFrom: at, note: "second" });
     expect(second.version).toBe(first.version + 1);
 
@@ -193,9 +195,9 @@ describe("retail price versions are effective-dated and auditable", () => {
     expect(rows[1]!.effective_until).toBeNull();
 
     // Before the boundary the first price is still in force; after it, the second.
-    const beforeBoundary = await service.loadRetailPriceVersionAt(new Date(boundary.getTime() - 1_000));
+    const beforeBoundary = await service.loadRetailPriceVersionAt(new Date(Date.parse(at) - 1_000));
     expect(beforeBoundary.markupBps).toBe(1_000);
-    const afterBoundary = await service.loadRetailPriceVersionAt(boundary);
+    const afterBoundary = await service.loadRetailPriceVersionAt(new Date(at));
     expect(afterBoundary.markupBps).toBe(2_000);
     expect(afterBoundary.id).toBe(second.id);
   });
