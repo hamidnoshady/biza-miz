@@ -25,7 +25,7 @@
  * storage window twice, charge for an unverified artifact, or invent a price.
  * A missing catalog price is reported as `not_priced`, never as free.
  */
-import { getPool, query, withoutTenantScope } from "./db";
+import { getPool, query, withTenant, withoutTenantScope } from "./db";
 import { postWalletEntryTx } from "./wallet-service";
 import { LOCK_KEYS, withDistributedLock } from "./db-locks";
 import { appendUsageEvent } from "./billing/runtime";
@@ -122,9 +122,15 @@ export async function runBackupStorageBillingJob(
     const settled: StorageSettlementResult[] = [];
     for (const businessId of ids) {
       try {
-        await recordStorageSample(businessId, now);
-        const result = await settleBusinessStorage(businessId, window);
-        settled.push(result);
+        // Issue #903 §7 — the settlement reads and writes the meter's own
+        // FORCE ROW LEVEL SECURITY tables (`tenant_backup_artifacts`,
+        // `tenant_backup_storage_samples`, `usage_events`), so each business's
+        // pass has to run inside its scope; see `runBackupStorageSampleJob`.
+        await withTenant(businessId, async () => {
+          await recordStorageSample(businessId, now);
+          const result = await settleBusinessStorage(businessId, window);
+          settled.push(result);
+        });
       } catch (error) {
         console.error(
           `backup billing: storage settlement failed for ${businessId}:`,
@@ -154,6 +160,16 @@ async function listBillableBusinessIds(): Promise<string[]> {
  * The hourly sampling job. It exists separately from the nightly settlement so a
  * business that grows from 1 MB to 900 GB during the day is *observed*; the
  * night's integral is only as good as its samples.
+ *
+ * Issue #903 §7 — every sample runs inside `withTenant(businessId)`. Both
+ * statements `recordStorageSample` makes touch FORCE ROW LEVEL SECURITY tables,
+ * and a fleet job has no request session to derive a scope from: without
+ * `app_current_business()` the byte sum comes back empty and the INSERT is
+ * rejected outright (`new row violates row-level security policy for table
+ * "tenant_backup_storage_samples"`), which is how the meter stayed at zero on
+ * every central install. This is the same shape as issue #1446's heartbeat fix:
+ * keep the write tenant-scoped instead of bypassing RLS, so a sample can never
+ * be written for the wrong business.
  */
 export async function runBackupStorageSampleJob(
   now: Date = new Date(),
@@ -162,7 +178,9 @@ export async function runBackupStorageSampleJob(
   let sampled = 0;
   for (const businessId of ids) {
     try {
-      await recordStorageSample(businessId, now);
+      await withTenant(businessId, async () => {
+        await recordStorageSample(businessId, now);
+      });
       sampled += 1;
     } catch (error) {
       console.error(
