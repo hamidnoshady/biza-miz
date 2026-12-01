@@ -62,33 +62,138 @@ describe("import-reconciliation entry & outbound guards (#1118)", () => {
     });
     expect(await shouldDeferWebhookForReconciliation("biz-1", "conn-1", "product.updated")).toBe(true);
 
-    // Financial events check their own domain, then any run on the connection.
-    mockQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] });
+    // A financial event checks its own domain first; with no payload it cannot
+    // inspect dependencies, so it only consults the financial run.
+    mockQuery.mockResolvedValueOnce({ rows: [] });
     expect(await shouldDeferWebhookForReconciliation("biz-1", "conn-1", "order.created")).toBe(false);
 
     expect(await shouldDeferWebhookForReconciliation("biz-1", "conn-1", "plugin.heartbeat")).toBe(false);
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("still holds an order behind an active first-sync financial run", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: "run-fin", domain: "financial_document", status: "in_review" }],
+    });
+
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 555,
+        status: "processing",
+        line_items: [{ product_id: 901, quantity: 1 }],
+      }),
+    ).resolves.toEqual({
+      id: "run-fin",
+      domain: "financial_document",
+      status: "in_review",
+      reason: "reconciliation_financial_dependency",
+    });
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets an unrelated paid order through while a catalogue item is in review", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // no financial run
+      .mockResolvedValueOnce({ rows: [{ id: "run-prod", domain: "product", status: "in_review" }] })
+      .mockResolvedValueOnce({ rows: [{ exists: false }] }) // order's product is not in the run
+      .mockResolvedValueOnce({ rows: [{ remote_id: "901" }] }) // its mapping is verified
+      .mockResolvedValueOnce({ rows: [] }) // no party run
+      .mockResolvedValueOnce({ rows: [] }); // no inventory run
+
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 555,
+        status: "processing",
+        line_items: [{ product_id: 901, quantity: 1, sku: "SKU-OK" }],
+      }),
+    ).resolves.toBeNull();
+    expect(mockQuery).toHaveBeenCalledTimes(6);
+  });
+
+  it("holds only the order that references the disputed catalogue item", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // no financial run
+      .mockResolvedValueOnce({ rows: [{ id: "run-prod", domain: "product", status: "in_review" }] })
+      .mockResolvedValueOnce({ rows: [{ exists: true }] }); // order line matches the disputed item
+
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 556,
+        status: "processing",
+        line_items: [{ product_id: 902, quantity: 1 }],
+      }),
+    ).resolves.toEqual({
+      id: "run-prod",
+      domain: "product",
+      status: "in_review",
+      reason: "reconciliation_product_dependency",
+    });
     expect(mockQuery).toHaveBeenCalledTimes(3);
   });
 
-  it("makes an order wait behind a product/party run, not only a financial run", async () => {
-    // No financial run owns the order…
+  it("holds an order whose product line has no verified mapping yet", async () => {
     mockQuery
-      .mockResolvedValueOnce({ rows: [] })
-      // …but the first-sync product run still owns the connection.
-      .mockResolvedValueOnce({ rows: [{ id: "run-1", domain: "product", status: "discovering" }] });
+      .mockResolvedValueOnce({ rows: [] }) // no financial run
+      .mockResolvedValueOnce({ rows: [{ id: "run-prod", domain: "product", status: "discovering" }] })
+      .mockResolvedValueOnce({ rows: [{ exists: false }] }) // not staged under an identity key
+      .mockResolvedValueOnce({ rows: [] }); // and no mapping exists
 
-    await expect(findReconciliationRunForWebhook("biz-1", "conn-1", "order.created")).resolves.toEqual({
-      id: "run-1",
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 557,
+        status: "processing",
+        line_items: [{ product_id: 903, quantity: 1 }],
+      }),
+    ).resolves.toEqual({
+      id: "run-prod",
       domain: "product",
       status: "discovering",
+      reason: "reconciliation_product_dependency",
+    });
+    expect(mockQuery).toHaveBeenCalledTimes(4);
+  });
+
+  it("checks customer and stock dependencies independently of a product run", async () => {
+    // Party: no product run, but the order's customer is under review.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // no financial run
+      .mockResolvedValueOnce({ rows: [] }) // no product run
+      .mockResolvedValueOnce({ rows: [{ id: "run-party", domain: "party", status: "staged" }] })
+      .mockResolvedValueOnce({ rows: [{ exists: true }] }); // customer identity is in the run
+
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 558,
+        customer_id: 77,
+        billing: { phone: "09121234567", email: "Buyer@Example.com" },
+        line_items: [{ product_id: 901, quantity: 1 }],
+      }),
+    ).resolves.toEqual({
+      id: "run-party",
+      domain: "party",
+      status: "staged",
+      reason: "reconciliation_customer_dependency",
     });
 
-    // A product topic only checks its own domain; it never consults "any run".
-    mockQuery.mockResolvedValueOnce({ rows: [] });
-    await expect(findReconciliationRunForWebhook("biz-1", "conn-1", "product.updated")).resolves.toBeNull();
-    expect(mockQuery).toHaveBeenCalledTimes(3);
+    // Inventory: no product/party run, but the product's stock is disputed.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // no financial run
+      .mockResolvedValueOnce({ rows: [] }) // no product run
+      .mockResolvedValueOnce({ rows: [] }) // no party run
+      .mockResolvedValueOnce({ rows: [{ id: "run-stock", domain: "inventory", status: "in_review" }] })
+      .mockResolvedValueOnce({ rows: [{ exists: true }] });
+
+    await expect(
+      findReconciliationRunForWebhook("biz-1", "conn-1", "order.created", {
+        id: 559,
+        line_items: [{ product_id: 901, quantity: 1 }],
+      }),
+    ).resolves.toEqual({
+      id: "run-stock",
+      domain: "inventory",
+      status: "in_review",
+      reason: "reconciliation_stock_dependency",
+    });
   });
 
   it("detects source events that arrived after the preview was staged", async () => {
