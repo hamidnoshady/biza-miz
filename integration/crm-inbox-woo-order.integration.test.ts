@@ -306,7 +306,7 @@ describe("WooCommerce order through the inbox", () => {
         actorMembershipId: biz.userId,
         actorLabel: "Owner",
         fulfillment: "pickup",
-        lines: [{ menuItemId: biz.menuItemId, quantity: 2 }],
+        lines: [{ menuItemId: biz.menuItemId, quantity: 2, note: null }],
         clientKey: `draft-${randomUUID()}`,
       }),
     );
