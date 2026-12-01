@@ -519,6 +519,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
 
   // ============================ CRM / parties ============================
   {
+    id: "crm.inbox",
+    module: "CRM",
+    entity: "Customer conversation inbox, identity review and proposed orders",
+    routes: ["crm/inbox"],
+    note: "issue #1087: a reading of channel events joined to `parties` and `orders`. Route-only by design — every route is scoped to the CRM management tier, confirmation needs `orders.create`, and the two acts that must stay human (linking a customer identity and turning an inquiry into a real order) must not become MCP verbs",
+    status: "route-only (by design)",
+    test: "integration/crm-inbox.integration.test.ts",
+  },
+  {
     id: "crm.customers",
     module: "CRM",
     entity: "Customers (profile, notes, tags, relationships, organisation structure, merge, duplicates, consent)",

@@ -645,6 +645,32 @@ export const PARTY_REFERENCES: readonly PartyReference[] = [
     // record the business chose to keep.
     uniqueWithSql: ["field_id"],
   },
+  // Issue #1087 — the conversation inbox. Both columns are live work owed to the
+  // person, never a record of what the archived row was: an unanswered inquiry
+  // thread, and the basket drafted from it. A merge runs from the duplicates
+  // screen while the customer is still waiting, so leaving either on the loser
+  // drops that work out of the surviving file — and a draft confirmed afterwards
+  // would post a sale against a customer the business just merged away.
+  {
+    table: "crm_conversations",
+    column: "party_id",
+    scope: "business",
+    disposition: "move",
+    reason:
+      "A matched inquiry thread is live work owed to the person and the inbox filters by party, so a conversation left on the archived record vanishes from the surviving customer's file while they are still waiting for an answer.",
+    preview: true,
+    previewLabel: "گفتگوها",
+  },
+  {
+    table: "crm_proposed_orders",
+    column: "party_id",
+    scope: "business",
+    disposition: "move",
+    reason:
+      "A draft basket is pending work, not history: confirming it prices and places the canonical order for whoever this column names, so an archived pointer would sell to a customer the business just merged away.",
+    preview: true,
+    previewLabel: "سفارش‌های پیشنهادی",
+  },
 
   // -- Website / external identity -----------------------------------------
   {
