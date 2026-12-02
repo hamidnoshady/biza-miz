@@ -199,6 +199,7 @@ const CRM_CUSTOMERS: EntityDefinition = {
       label: "آخرین پرداختی",
       type: "money",
       aliases: ["آخرین پرداختی", "مبلغ آخرین پرداخت", "last payment", "last payment amount"],
+      validation: { allowNegative: true },
     },
     {
       key: "lastPaymentDate",
@@ -211,6 +212,7 @@ const CRM_CUSTOMERS: EntityDefinition = {
       label: "آخرین دریافتی",
       type: "money",
       aliases: ["آخرین دریافتی", "مبلغ آخرین دریافت", "last receipt", "last receipt amount"],
+      validation: { allowNegative: true },
     },
     {
       key: "lastReceiptDate",

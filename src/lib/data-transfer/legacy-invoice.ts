@@ -25,6 +25,7 @@
  */
 
 import type { ValidatedRow } from "./types";
+import { legacyPartyName } from "./legacy-customer";
 
 /** The normalised status a document's settlement is decided from. */
 export type LegacyInvoiceSettlement = "settled" | "credit" | "other";
@@ -103,6 +104,18 @@ function integer(value: number): number {
 }
 
 /**
+ * The status spelling that participates in the document key.
+ *
+ * The source mixes Arabic yeh/kaf with Persian forms and ZWNJ, and the same
+ * invoice may be re-exported with either spelling. The status is therefore
+ * normalized exactly like a party name before it becomes an identity; the raw
+ * source spelling is kept beside it for display and audit.
+ */
+export function legacyInvoiceStatusKey(value: unknown): string {
+  return legacyPartyName(value) ?? "";
+}
+
+/**
  * The document key. The separator is a character no source value contains, so
  * `1|2|3` cannot collide with a real number that happens to contain a pipe.
  */
@@ -110,7 +123,7 @@ export function legacyInvoiceKey(values: Record<string, unknown>): string {
   return [
     text(values.invoiceNumber) ?? "",
     text(values.invoiceDate) ?? "",
-    text(values.status) ?? "",
+    legacyInvoiceStatusKey(values.status),
   ].join("\u0000");
 }
 

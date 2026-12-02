@@ -236,14 +236,17 @@ const itemsAdapter: EntityAdapter = {
       itemId = existing.id;
       status = "updated";
     } else {
+      // The explicit ::numeric casts are load-bearing: an untyped parameter
+      // next to the integer literal `0` is inferred as int4 by coalesce, which
+      // overflows a Rial cost above 2,147,483,647.
       const { rows } = await query<{ id: string }>(
         `INSERT INTO inventory_items
            (location_id, name, sku, unit, reorder_level, purchase_unit,
             purchase_unit_factor, is_active, legacy_code, legacy_identity,
             group_name, subgroup_name, sale_price_rial, last_cost_rial,
             discount_percent, avg_cost)
-         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, 1), coalesce($8, true),
-                 $9, $10, $11, $12, $13, $14, $15, coalesce($16, 0))
+         VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::numeric, 1), coalesce($8, true),
+                 $9, $10, $11, $12, $13, $14, $15, coalesce($16::numeric, 0))
          RETURNING id`,
         [
           locationId,

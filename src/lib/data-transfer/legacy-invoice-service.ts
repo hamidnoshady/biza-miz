@@ -35,6 +35,7 @@ import { legacyPartyName } from "./legacy-customer";
 import {
   groupLegacyInvoices,
   isLegacyInvoiceTotalRow,
+  legacyInvoiceStatusKey,
   type LegacyInvoiceDocument,
 } from "./legacy-invoice";
 import type { ImportRunResult } from "./import-service";
@@ -134,13 +135,14 @@ async function writeDocument(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) {
     throw new Error("تاریخ فاکتور نامعتبر است.");
   }
+  const statusKey = legacyInvoiceStatusKey(document.sourceStatus);
 
   const existing = await client.query<ExistingOrder>(
     `SELECT id, total::text AS total FROM orders
       WHERE location_id = $1 AND legacy_invoice_number = $2
         AND legacy_invoice_date = $3::date AND legacy_invoice_status = $4
       LIMIT 1`,
-    [locationId, document.invoiceNumber, invoiceDate, document.sourceStatus],
+    [locationId, document.invoiceNumber, invoiceDate, statusKey],
   );
   if (existing.rows[0]) {
     if (Number(existing.rows[0].total) !== document.totalRial) {
@@ -163,8 +165,9 @@ async function writeDocument(
       `INSERT INTO orders
          (location_id, order_number, type, status, customer_id, subtotal, discount,
           service_charge, tax, total, note, opened_by, opened_at, client_request_id,
-          request_fingerprint, legacy_invoice_number, legacy_invoice_date, legacy_invoice_status)
-       VALUES ($1, $2, 'retail', 'open', $3, $4, 0, 0, 0, $4, $5, $6, $7, $8, $9, $10, $11::date, $12)
+          request_fingerprint, legacy_invoice_number, legacy_invoice_date,
+          legacy_invoice_status, legacy_invoice_status_source)
+       VALUES ($1, $2, 'retail', 'open', $3, $4, 0, 0, 0, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13)
        RETURNING id`,
       [
         locationId,
@@ -178,6 +181,7 @@ async function writeDocument(
         requestFingerprint(document),
         document.invoiceNumber,
         invoiceDate,
+        statusKey,
         document.sourceStatus,
       ],
     );
@@ -191,7 +195,7 @@ async function writeDocument(
           WHERE location_id = $1 AND legacy_invoice_number = $2
             AND legacy_invoice_date = $3::date AND legacy_invoice_status = $4
           LIMIT 1`,
-        [locationId, document.invoiceNumber, invoiceDate, document.sourceStatus],
+        [locationId, document.invoiceNumber, invoiceDate, statusKey],
       );
       if (prior.rows[0] && Number(prior.rows[0].total) === document.totalRial) {
         return { status: "skipped", orderId: prior.rows[0].id };
