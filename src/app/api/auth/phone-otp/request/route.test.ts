@@ -74,6 +74,11 @@ beforeEach(() => {
     error: "business_required",
   });
   mocks.getSmsProvider.mockResolvedValue({ sendOtp: mocks.sendOtp });
+  mocks.sendEmployeePhoneOtp.mockResolvedValue({
+    allowed: true,
+    maskedPhone: "+989***4567",
+    expiresAt: new Date(Date.now() + 300_000),
+  });
   mocks.issueOtpChallenge.mockResolvedValue({
     challengeId: "challenge-1",
     code: "123456",
@@ -104,6 +109,65 @@ describe("direct phone login request", () => {
       candidatePhoneE164: "+989121234567",
     });
     expect(mocks.sendOtp).toHaveBeenCalledWith("+989121234567", "123456");
+  });
+
+  it("sends the first code to an unverified membership number at the cloud door", async () => {
+    // The owner-typed number on the Team screen is unverified until the member
+    // proves it, so the legacy lookup must not require an earlier stamp. Its
+    // SQL is what carries that rule — the mock cannot evaluate it — so pin it.
+    mocks.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM platform_users p")) return { rows: [] };
+      if (sql.includes("LEFT JOIN platform_users p")) return { rows: [{ id: "member-1" }] };
+      return { rows: [] };
+    });
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.status).toBe("sent");
+    expect(mocks.issueOtpChallenge).toHaveBeenCalledWith({
+      subjectRealm: "phone_pending",
+      subjectId: "phone-subject",
+      purpose: "login",
+      candidatePhoneE164: "+989121234567",
+    });
+    expect(mocks.sendOtp).toHaveBeenCalledWith("+989121234567", "123456");
+
+    const legacySql = mocks.query.mock.calls
+      .map((call) => String(call[0]))
+      .find((sql) => sql.includes("LEFT JOIN platform_users p"));
+    expect(legacySql).toBeDefined();
+    expect(legacySql).not.toContain("u.phone_verified_at IS NOT NULL");
+  });
+
+  it("sends the first code to an unverified member at the business's own door", async () => {
+    mocks.resolveLoginBusinessId.mockResolvedValue({ businessId: "biz-1" });
+    mocks.query.mockResolvedValue({
+      rows: [{ id: "member-1", full_name: "عضو", phone_e164: "+989121234567" }],
+    });
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.status).toBe("sent");
+    expect(mocks.sendEmployeePhoneOtp).toHaveBeenCalledWith({
+      businessId: "biz-1",
+      userId: "member-1",
+      phone: "+989121234567",
+      purpose: "login",
+    });
+    // The single-business door mints no phone-wide challenge; the code is the
+    // member's own.
+    expect(mocks.issueOtpChallenge).not.toHaveBeenCalled();
+    expect(mocks.sendOtp).not.toHaveBeenCalled();
+
+    const memberSql = mocks.query.mock.calls
+      .map((call) => String(call[0]))
+      .find((sql) => sql.includes("u.business_id = $1") && sql.includes("LEFT JOIN platform_users p"));
+    expect(memberSql).toBeDefined();
+    expect(memberSql).not.toContain("u.phone_verified_at IS NOT NULL");
   });
 
   it("answers an unknown number without sending and without naming the miss", async () => {
