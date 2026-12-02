@@ -533,7 +533,10 @@ jobs:
           # reviewed reason above but the same one — real API surface, not a
           # relaxed gate — and a leak still shows up as tens of MiB.
 
-          if ($bytes -gt 324MB) { throw "Staged runtime $mib MiB exceeds 324 MiB budget" }
+          # 2026-11-29 - GH #1590 / ESH-233 galleries measured 324.1 MiB in CI
+          # (run 46274983382) against #901's 324 line; 324 -> 325 MiB on the
+          # owner-approved measured bump. The payload gate stays at 732 MB.
+          if ($bytes -gt 325MB) { throw "Staged runtime $mib MiB exceeds 325 MiB budget" }
 
       # Runs after the budget step even when it fails: the notices and the
       # manifest are the numbers a failed budget otherwise never shows.
