@@ -444,3 +444,14 @@ describe("lookup helpers", () => {
     expect(() => requireEntity("nope.nope")).toThrow();
   });
 });
+
+describe("legacy customer money fields", () => {
+  it("accept signed last payment and receipt amounts", () => {
+    // The real legacy export contains negative historical net movements
+    // (refunds/credits). They are not a credit limit and must not reject the
+    // whole customer row.
+    const entity = requireEntity("crm.customers");
+    expect(findField(entity, "lastPaymentAmount")?.validation?.allowNegative).toBe(true);
+    expect(findField(entity, "lastReceiptAmount")?.validation?.allowNegative).toBe(true);
+  });
+});

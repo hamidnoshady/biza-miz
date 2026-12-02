@@ -19,7 +19,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { xlsxToRows } from "./codecs";
 import { sheetFromRows, suggestMapping, validateSheet } from "./mapping";
-import { applyLegacyInvoiceRowRules, previewLegacyInvoices } from "./legacy-invoice";
+import { applyLegacyInvoiceRowRules, legacyInvoiceStatusKey, previewLegacyInvoices } from "./legacy-invoice";
 import { LEGACY_QUANTITY_SENTINEL, legacyItemIdentity } from "./legacy-item";
 import { requireEntity } from "./registry";
 import { legacyPartyNameKey } from "./legacy-customer";
@@ -162,4 +162,15 @@ describe.skipIf(!present)("the real bizamiz migration files", () => {
     expect(second.totalInvoices).toBe(first.totalInvoices);
     expect(second.totalRial).toBe(first.totalRial);
   }, 120_000);
+});
+
+describe("legacy invoice status key", () => {
+  it("folds the Arabic and Persian spellings into one natural key", () => {
+    expect(legacyInvoiceStatusKey("تسويه شده")).toBe("تسویه شده");
+    expect(legacyInvoiceStatusKey("  تسويه   شده ")).toBe("تسویه شده");
+    expect(legacyInvoiceStatusKey("تسویه شده")).toBe("تسویه شده");
+    expect(legacyInvoiceStatusKey("تسويه نشده")).toBe("تسویه نشده");
+    expect(legacyInvoiceStatusKey("")).toBe("");
+    expect(legacyInvoiceStatusKey(null)).toBe("");
+  });
 });

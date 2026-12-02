@@ -76,16 +76,41 @@ async function findParty(
     const code = text(values.legacyCode);
     if (!code) return null;
     const name = legacyPartyName(values.name);
-    const { rows } = await query<{ id: string; name: string; roles: string[] }>(
-      `SELECT p.id, p.name, p.roles FROM parties p
+    const rawPhone = text(values.phone);
+    const e164 = rawPhone ? phoneE164(rawPhone) ?? rawPhone : null;
+    const nameParam = roleParam.length + 3;
+    const e164Param = roleParam.length + 4;
+    const rawPhoneParam = roleParam.length + 5;
+    const { rows } = await query<{
+      id: string;
+      name: string;
+      roles: string[];
+      name_match: boolean;
+      phone_match: boolean;
+    }>(
+      `SELECT p.id, p.name, p.roles,
+              ($${nameParam}::text IS NOT NULL
+                 AND lower(btrim(p.name)) = lower(btrim($${nameParam}::text))) AS name_match,
+              (($${e164Param}::text IS NOT NULL AND p.phone_e164 = $${e164Param}::text)
+                OR ($${rawPhoneParam}::text IS NOT NULL AND p.phone = $${rawPhoneParam}::text)) AS phone_match
+         FROM parties p
         WHERE p.business_id = $1 ${roleClause}
-          AND p.merged_into_id IS NULL AND p.legacy_code = $${roleParam.length + 2}
-          AND ($${roleParam.length + 3}::text IS NULL
-               OR lower(btrim(p.name)) = lower(btrim($${roleParam.length + 3})))
-        LIMIT 1`,
-      [businessId, ...roleParam, code, name],
+          AND p.merged_into_id IS NULL
+          AND p.legacy_code = $${roleParam.length + 2}
+        ORDER BY name_match DESC, phone_match DESC, p.id
+        LIMIT 2`,
+      [businessId, ...roleParam, code, name, e164, rawPhone],
     );
-    return rows[0] ?? null;
+    if (!rows[0]) return null;
+    // A code is the source's account id: when it names exactly one account, use
+    // it even if the display name has drifted. When it names two, name/phone
+    // must choose; an unresolvable pair is a review row, never a new duplicate.
+    if (rows.length === 1) return rows[0];
+    const exact = rows.filter((row) => row.name_match || row.phone_match);
+    if (exact.length === 1) return exact[0];
+    throw new RowRejection(
+      `کد طرف حساب «${code}» روی بیش از یک پرونده است و نام/تلفن این سطر آن را مشخص نمی‌کند.`,
+    );
   };
 
   const byPhoneAndName = async () => {
@@ -166,20 +191,25 @@ async function findParty(
       `SELECT p.id, p.name, p.roles FROM parties p
         WHERE p.business_id = $1 ${roleClause}
           AND p.merged_into_id IS NULL AND lower(btrim(p.name)) = lower(btrim($${roleParam.length + 2}))
-        LIMIT 1`,
+        LIMIT 2`,
       [businessId, ...roleParam, name],
     );
+    if (rows.length > 1) {
+      throw new RowRejection(
+        `نام «${name}» روی بیش از یک پرونده است؛ برای تطبیق، کد طرف حساب یا تلفن لازم است.`,
+      );
+    }
     return rows[0] ?? null;
   };
 
   switch (rule) {
     case "legacy_code":
-      // The source's own party number is the first key; a file that omits it
-      // for some rows still falls back to the contact pair. Name alone is a
-      // *review* key, not a silent merge: two people can share a name, and the
-      // reference file proves it (9,490 names, 9,784 phone+name groups). The
-      // one exception is a row with neither a phone nor a code — it has no
-      // other identity, so its name is the only key a re-run can match.
+      // The source's own party number is the first key and, when unique, the
+      // account identity even if the display name has drifted. A shared code
+      // is disambiguated by name then phone; an unresolvable shared code is a
+      // review row, never a duplicate creation. A file that omits the code
+      // still falls back to the contact pair; name alone is only the last key
+      // for a row with neither a phone nor a code.
       return (
         (await byLegacyCode()) ??
         (await byPhoneAndName()) ??
