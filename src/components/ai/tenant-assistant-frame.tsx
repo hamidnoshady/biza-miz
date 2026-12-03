@@ -104,7 +104,7 @@ export function TenantAssistantFrame({ children, account, enabled, aiProps, hybr
       {/* The existing route content stays mounted. On `/dashboard` the V9 home
           owns its canvas and its dock; on every other route the assistant
           keeps its persistent physical-left panel. */}
-      <div className={showAssistant && legacyAssistant ? "hidden" : "contents"}>{children}</div>
+      <div className="contents">{showAssistant && legacyAssistant ? null : children}</div>
       {showAssistant ? <AiGuidedTourOverlay /> : null}
       {showAssistant && legacyAssistant ? (
         <div className="flex min-h-0 min-w-0 flex-1">
