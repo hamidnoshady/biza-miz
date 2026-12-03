@@ -76,6 +76,137 @@ interface DomainSearch {
   balanceRial: number;
 }
 
+export function WebsiteSetupWizard() {
+  const [setup, setSetup] = useState<WebsiteSetupState | null>(null);
+  const [plans, setPlans] = useState<WebsitePlan[]>([]);
+  const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [openStep, setOpenStep] = useState<WebsiteSetupStepKey | null>(null);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    Promise.all([
+      api<{ setup: WebsiteSetupState; plans: WebsitePlan[] }>("/api/cms/website/setup"),
+      api<{ connected: boolean }>("/api/cms/website/state"),
+    ]).then(([setupRes, stateRes]) => {
+      setLoading(false);
+      if (setupRes.ok) {
+        setError("");
+        setSetup(setupRes.data.setup);
+        setPlans(setupRes.data.plans);
+      } else {
+        setError(errorMessageOrRaw((setupRes.data as { error?: string }).error));
+      }
+      if (stateRes.ok) {
+        setConnected(stateRes.data.connected);
+      } else if (setupRes.ok) {
+        // Do not silently render a completed wizard as disconnected when the
+        // second request failed. Keeping the previous value is safer than
+        // replacing it with false during a transient network error.
+        setError((stateRes.data as { error?: string }).error ?? "وضعیت اتصال سایت خوانده نشد.");
+      }
+    });
+  }, []);
+
+  useEffect(reload, [reload]);
+
+  const save = useCallback(
+    async (patch: Record<string, unknown>): Promise<boolean> => {
+      const { ok, data } = await api<{ setup: WebsiteSetupState; error?: string }>("/api/cms/website/setup", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (!ok) {
+        toast.error(errorMessageOrRaw(data.error));
+        return false;
+      }
+      setSetup(data.setup);
+      return true;
+    },
+    [],
+  );
+
+  if (loading) return <SectionCardSkeleton rows={5} />;
+  if (!setup) return <ErrorBox>{error || "وضعیت ساخت سایت خوانده نشد."}</ErrorBox>;
+
+  if (connected || setup.stage === "built") {
+    return (
+      <SectionCard title="سایت ساخته شده است" description="ساخت سایت کامل شده و این حساب به آن وصل است.">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild className="px-4">
+            <Link href={cmsSectionHref("overview")}>
+              <GlobeIcon className="size-4" />
+              رفتن به میز کار سایت
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="px-4">
+            <Link href={cmsSectionHref("billing")}>اشتراک و صورت‌حساب</Link>
+          </Button>
+        </div>
+      </SectionCard>
+    );
+  }
+
+  const active = openStep ?? currentStep(setup);
+  const done = completedStepCount(setup);
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      <SectionCard
+        title="گام‌های ساخت سایت"
+        description={`${toPersianDigits(done)} گام از ${toPersianDigits(WEBSITE_SETUP_STEPS.length)} گام انجام شده است.`}
+      >
+        <ol className="space-y-2">
+          {WEBSITE_SETUP_STEPS.map((step, index) => {
+            const complete = isStepComplete(setup, step.key);
+            return (
+              <li key={step.key}>
+                <button
+                  type="button"
+                  onClick={() => setOpenStep(step.key)}
+                  aria-current={active === step.key ? "step" : undefined}
+                  className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-start transition-colors ${
+                    active === step.key
+                      ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 text-amber-950 dark:text-amber-200"
+                      : "border-border bg-card hover:bg-muted"
+                  }`}
+                >
+                  {complete ? (
+                    <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-bold">
+                      {toPersianDigits(index + 1)}
+                    </span>
+                  )}
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{step.title}</span>
+                    <span className="mt-0.5 block text-xs leading-5 opacity-80">{step.description}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </SectionCard>
+
+      {active === "domain" ? <DomainStep setup={setup} save={save} onOrdered={reload} /> : null}
+      {active === "cdn" ? <CdnStep setup={setup} save={save} /> : null}
+      {active === "type" ? <TypeStep setup={setup} plans={plans} save={save} /> : null}
+      {active === "build" ? <BuildStep setup={setup} plans={plans} onBuilt={reload} /> : null}
+
+      <SectionCard
+        title="سایت از قبل دارید؟"
+        description="اگر سایتی روی سایت‌ساز بیزامیز ساخته‌اید، به‌جای ساخت دوباره آن را در «اتصال‌های فنی» وصل کنید؛ همین‌که وصل شد، همین‌جا دیده می‌شود."
+      >
+        <Button asChild variant="outline" className="px-4">
+          <Link href="/settings/connections?tab=website">اتصال سایت موجود</Link>
+        </Button>
+      </SectionCard>
+    </div>
+  );
+}
+
 const EMPTY_CONTACT: DomainContact = {
   first_name: "",
   last_name: "",
