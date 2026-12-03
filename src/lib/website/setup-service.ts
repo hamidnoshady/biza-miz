@@ -24,12 +24,19 @@ import {
   SITE_TYPES,
   type CdnProvider,
   type CdnStatus,
+  type DomainContact,
   type DomainMode,
   type DomainStatus,
+  type IrnicHandles,
   type SiteType,
   type WebsiteSetupState,
 } from "./setup";
-import { provisionCmsWebsite, cmsWebsiteState } from "../cms/website-service";
+import {
+  cmsEnsureCdnZone,
+  cmsSiteCdn,
+  provisionCmsWebsite,
+  cmsWebsiteState,
+} from "../cms/website-service";
 import { startWebsiteSubscription } from "./billing-service";
 
 export type SetupResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -41,6 +48,8 @@ interface SetupRow extends Record<string, unknown> {
   domain_status: DomainStatus;
   domain_reference: string | null;
   domain_years: number;
+  domain_contact: Record<string, unknown> | null;
+  domain_irnic_handles: Record<string, unknown> | null;
   cdn_provider: CdnProvider;
   cdn_status: CdnStatus;
   cdn_note: string | null;
@@ -52,8 +61,14 @@ interface SetupRow extends Record<string, unknown> {
 }
 
 const COLUMNS = `step, domain, domain_mode, domain_status, domain_reference, domain_years,
+       domain_contact, domain_irnic_handles,
        cdn_provider, cdn_status, cdn_note, site_type, site_name, plan_key,
        built_at, last_error`;
+
+const objectOrNull = <T extends object>(value: unknown): T | null =>
+  value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0
+    ? (value as T)
+    : null;
 
 function toState(row: SetupRow): WebsiteSetupState {
   return {
@@ -63,6 +78,8 @@ function toState(row: SetupRow): WebsiteSetupState {
     domainStatus: row.domain_status,
     domainReference: row.domain_reference,
     domainYears: Number(row.domain_years) || 1,
+    domainContact: objectOrNull<DomainContact>(row.domain_contact),
+    domainIrnicHandles: objectOrNull<IrnicHandles>(row.domain_irnic_handles),
     cdnProvider: row.cdn_provider,
     cdnStatus: row.cdn_status,
     cdnNote: row.cdn_note,
@@ -93,6 +110,8 @@ export interface WebsiteSetupPatch {
   domain?: string;
   domainMode?: DomainMode;
   domainYears?: number;
+  domainContact?: DomainContact | null;
+  domainIrnicHandles?: IrnicHandles | null;
   cdnProvider?: CdnProvider;
   cdnStatus?: CdnStatus;
   cdnNote?: string | null;
@@ -140,6 +159,21 @@ export async function saveWebsiteSetup(
       return { ok: false, error: "invalid_period" };
     }
     next.domainYears = patch.domainYears;
+  }
+  if (patch.domainContact !== undefined) {
+    if (patch.domainContact !== null && (typeof patch.domainContact !== "object" || Array.isArray(patch.domainContact))) {
+      return { ok: false, error: "invalid_contact" };
+    }
+    next.domainContact = patch.domainContact;
+  }
+  if (patch.domainIrnicHandles !== undefined) {
+    if (
+      patch.domainIrnicHandles !== null &&
+      (typeof patch.domainIrnicHandles !== "object" || Array.isArray(patch.domainIrnicHandles))
+    ) {
+      return { ok: false, error: "invalid_irnic_handles" };
+    }
+    next.domainIrnicHandles = patch.domainIrnicHandles;
   }
   if (patch.cdnProvider !== undefined) {
     if (!["arvancloud", "cloudflare", "none"].includes(patch.cdnProvider)) {
@@ -190,8 +224,9 @@ async function persist(businessId: string, state: WebsiteSetupState): Promise<vo
   await query(
     `INSERT INTO website_setup
        (business_id, step, domain, domain_mode, domain_status, domain_reference, domain_years,
+        domain_contact, domain_irnic_handles,
         cdn_provider, cdn_status, cdn_note, site_type, site_name, plan_key, built_at, last_error)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      ON CONFLICT (business_id) DO UPDATE SET
        step = EXCLUDED.step,
        domain = EXCLUDED.domain,
@@ -199,6 +234,8 @@ async function persist(businessId: string, state: WebsiteSetupState): Promise<vo
        domain_status = EXCLUDED.domain_status,
        domain_reference = EXCLUDED.domain_reference,
        domain_years = EXCLUDED.domain_years,
+       domain_contact = EXCLUDED.domain_contact,
+       domain_irnic_handles = EXCLUDED.domain_irnic_handles,
        cdn_provider = EXCLUDED.cdn_provider,
        cdn_status = EXCLUDED.cdn_status,
        cdn_note = EXCLUDED.cdn_note,
@@ -216,6 +253,8 @@ async function persist(businessId: string, state: WebsiteSetupState): Promise<vo
       state.domainStatus,
       state.domainReference,
       state.domainYears,
+      state.domainContact ? JSON.stringify(state.domainContact) : "{}",
+      state.domainIrnicHandles ? JSON.stringify(state.domainIrnicHandles) : "{}",
       state.cdnProvider,
       state.cdnStatus,
       state.cdnNote,
@@ -258,10 +297,36 @@ export async function buildWebsite(
     return { ok: false, error: provisioned.error };
   }
 
+  // CDN on by default: the CMS puts the site's own domain behind the shared
+  // ArvanCloud account. A platform subdomain is already inside the shared
+  // `eshobe.com` / `bizamiz.ir` zone, so it is not delegated again; a failure is
+  // recorded, never allowed to undo a site that already exists.
+  const sharedHost = [".app.bizamiz.ir", ".app.eshobe.com", ".bizamiz.ir", ".eshobe.com", ".theme.bizamiz.ir", ".theme.eshobe.com"].some(
+    (suffix) => state.domain === suffix.slice(1) || state.domain!.endsWith(suffix),
+  );
+  let cdnStatus: WebsiteSetupState["cdnStatus"] = "requested";
+  let cdnNote: string | null = null;
+  if (sharedHost) {
+    cdnStatus = "active";
+    cdnNote = "از زون مشترک CDN پلتفرم سرو می‌شود.";
+  } else {
+    const zone = await cmsEnsureCdnZone(businessId, state.domain!);
+    if (!zone.ok) {
+      cdnStatus = "failed";
+      cdnNote = zone.error;
+    } else {
+      const observed = await cmsSiteCdn(businessId);
+      cdnStatus = observed.ok && observed.data.configured ? "active" : "requested";
+    }
+  }
+
   const built: WebsiteSetupState = {
     ...state,
     stage: "built",
     builtAt: new Date().toISOString(),
+    cdnNote,
+    cdnProvider: "arvancloud",
+    cdnStatus,
     lastError: null,
   };
   await persist(businessId, built);

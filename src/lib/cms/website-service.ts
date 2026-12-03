@@ -25,8 +25,12 @@ import {
   fetchRegistrarOperations,
   fetchRegistrarQuote,
   fetchSiteCdnStatus,
+  searchRegistrarDomain,
+  createSiteCdnZone,
+  requestSiteCdnSync,
   type RegistrarDomain,
   type RegistrarOperationRow,
+  type RegistrarSearch,
   orderRegistrarDomain,
   purgeSiteCdn,
   type RegistrarQuote,
@@ -720,6 +724,41 @@ export async function cmsDomainQuote(
 }
 
 /**
+ * Search a name before buying. Uses the public registry probe in the CMS (IRNIC
+ * WHOIS / RDAP), so it is accurate for a name the platform has never seen and does
+ * not spend the reseller account. Like quote, it accepts the platform key so the
+ * wizard can check a name before a site exists.
+ */
+export async function cmsDomainSearch(
+  businessId: string,
+  input: { domain: string; period?: number },
+): Promise<WebsiteResult<RegistrarSearch>> {
+  const domain = input.domain.trim().toLowerCase().replace(/\.$/, "");
+  if (!DOMAIN_RE.test(domain)) return { ok: false, error: "invalid_domain" };
+  const period = input.period ?? 1;
+  if (!Number.isInteger(period) || period < 1 || period > 5) {
+    return { ok: false, error: "invalid_period" };
+  }
+
+  let config: CmsConfig | null = null;
+  try {
+    config = await getCmsConfigForBusiness(businessId);
+  } catch {
+    config = await resolvePlatformCmsConfig();
+  }
+  if (!config) return { ok: false, error: "cms_not_configured" };
+
+  try {
+    return { ok: true, data: await searchRegistrarDomain(config, { domain, period }) };
+  } catch (error) {
+    if (error instanceof CmsNetworkError) return { ok: false, error: "cms_unreachable" };
+    if (error instanceof CmsApiError && error.status === 404) return { ok: false, error: "tld_not_sold" };
+    if (error instanceof CmsApiError && error.status === 403) return { ok: false, error: "forbidden" };
+    return { ok: false, error: "search_failed" };
+  }
+}
+
+/**
  * Place a domain order with the CMS's registrar for the connected site.
  *
  * Requires a connection: the CMS resolves the tenant from the site key, so
@@ -783,6 +822,58 @@ export async function orderCmsDomain(
 /* ------------------------------------------------------------------ */
 /* CDN — read the site's own zone, and purge its own cache             */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Put the connected site's own domain behind the platform's CDN, on by default.
+ *
+ * A `409` means the CMS already has a zone (or support manages it); that is not
+ * a failure, so the caller still reads the status. The provider work is queued
+ * by the CMS, so this returns before records/nameservers are reconciled.
+ */
+export async function cmsEnsureCdnZone(
+  businessId: string,
+  zoneName: string,
+): Promise<WebsiteResult<{ created: boolean; state: string | null }>> {
+  let config: CmsConfig;
+  try {
+    config = await getCmsConfigForBusiness(businessId);
+  } catch {
+    return { ok: false, error: "not_connected" };
+  }
+  try {
+    const result = await createSiteCdnZone(config, { provider: "arvancloud", zoneName });
+    return { ok: true, data: { created: true, state: result.state ?? null } };
+  } catch (error) {
+    if (error instanceof CmsNetworkError) return { ok: false, error: "cms_unreachable" };
+    if (error instanceof CmsApiError && error.status === 409) {
+      const message = String(error.body?.message ?? "");
+      // Already has a zone, or support manages it: a successful no-op. Anything
+      // else (self-service off, no origin, shared parent zone) is a real refusal.
+      if (message.includes("از قبل") || message.includes("پشتیبانی مدیریت")) {
+        return { ok: true, data: { created: false, state: null } };
+      }
+      return { ok: false, error: "cdn_zone_failed" };
+    }
+    return { ok: false, error: "cdn_zone_failed" };
+  }
+}
+
+/** Ask the CMS to re-check the site's self-served zone (nameservers picked up?). */
+export async function cmsRequestCdnSync(businessId: string): Promise<WebsiteResult<null>> {
+  let config: CmsConfig;
+  try {
+    config = await getCmsConfigForBusiness(businessId);
+  } catch {
+    return { ok: false, error: "not_connected" };
+  }
+  try {
+    await requestSiteCdnSync(config);
+    return { ok: true, data: null };
+  } catch (error) {
+    if (error instanceof CmsNetworkError) return { ok: false, error: "cms_unreachable" };
+    return { ok: false, error: "cdn_sync_failed" };
+  }
+}
 
 /**
  * The connected site's CDN zone as the CMS observes it.
