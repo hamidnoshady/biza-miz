@@ -125,7 +125,9 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
   const ready = Boolean(chat);
   const busy = chat?.busy ?? false;
   const messages = chat?.messages ?? [];
-  const visibleMessages = messages.length === 1 && messages[0]?.role === "assistant" ? [] : messages;
+  const greetingOnly =
+    !chat?.conversationId && messages.length === 1 && messages[0]?.role === "assistant";
+  const visibleMessages = greetingOnly ? [] : messages;
   const mode = chat?.runtimeMode ?? "auto";
   const scopeLabel = DASHBOARD_SCOPE_LABELS[scope];
   const canSend = ready && !busy && Boolean(chat?.input.trim());
