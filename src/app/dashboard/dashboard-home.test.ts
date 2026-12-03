@@ -86,6 +86,16 @@ describe("the dashboard page — the unified assistant home", () => {
     expect(code(HOME_SOURCE)).toContain("/api/dashboard/home?period=");
   });
 
+  it("scopes its own RLS reads — a Server Component has no HTTP scope wrapper", () => {
+    // The first staging render proved the failure mode: without this, the page
+    // painted zero cards and only the client refresh showed the real numbers.
+    const src = code(SERVICE_SOURCE);
+    expect(src).toContain("withTenant(");
+    expect(src).toContain("buildDashboardHomeInScope(input)");
+    expect(src).toContain("input.session.locationId");
+    expect(src).toContain("input.session.sub");
+  });
+
   it("does not load the old dashboard's data or branch on the retired shell flag", () => {
     const src = code(PAGE_SOURCE);
     expect(src).not.toContain("getBackupHealth");
