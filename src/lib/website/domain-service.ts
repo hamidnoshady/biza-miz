@@ -22,7 +22,7 @@
  * order the registrar refused, and a refund path that runs on a failure is a
  * path that is never exercised until it matters.
  */
-import { cmsDomainQuote, orderCmsDomain } from "../cms/website-service";
+import { cmsDomainQuote, cmsDomainSearch, orderCmsDomain } from "../cms/website-service";
 import { getWalletBalanceRial } from "../wallet-service";
 import { quoteToRial } from "./billing";
 import { recordWebsiteCharge, WalletInsufficientFundsError } from "./billing-service";
@@ -69,6 +69,56 @@ export async function quoteWebsiteDomain(
       availabilityMessage: result.data.availabilityMessage,
       resellerEnabled: result.data.resellerEnabled,
       balanceRial,
+    },
+  };
+}
+
+export interface DomainSearchResult {
+  domain: string;
+  tld: string;
+  period: number;
+  availability: "available" | "managedHere" | "registered" | "reservedInPlatform" | "unknown";
+  availabilityMessage: string;
+  checkedWith: "none" | "platform" | "rdap" | "whois";
+  operations: Array<"register" | "transfer" | "renew">;
+  /** Each operation's price in Rial, when the CMS currency is convertible. */
+  quotesRial: Partial<Record<"register" | "transfer" | "renew", number | null>>;
+  resellerEnabled: boolean;
+  balanceRial: number;
+}
+
+/**
+ * "Is this name free, and what would it cost?" — the public registry probe plus
+ * the platform catalogue, with every price converted to integer Rial once.
+ */
+export async function searchWebsiteDomain(
+  businessId: string,
+  input: { domain: string; period?: number },
+): Promise<DomainResult<DomainSearchResult>> {
+  const result = await cmsDomainSearch(businessId, input);
+  if (!result.ok) return result;
+
+  const balanceRial = await getWalletBalanceRial(businessId);
+  const quotesRial: DomainSearchResult["quotesRial"] = {};
+  for (const [operation, quote] of Object.entries(result.data.quotes) as Array<
+    [keyof DomainSearchResult["quotesRial"], { currency: string; price: number }]
+  >) {
+    quotesRial[operation] = quoteToRial(quote.price, quote.currency);
+  }
+
+  return {
+    ok: true,
+    data: {
+      availability: result.data.availability,
+      availabilityMessage: result.data.availabilityMessage,
+      balanceRial,
+      checkedWith: result.data.checkedWith ?? "none",
+      domain: normalizeDomain(input.domain),
+      operations: result.data.operations,
+      period: result.data.period,
+      quotesRial,
+      resellerEnabled: result.data.resellerEnabled,
+      tld: result.data.tld,
     },
   };
 }

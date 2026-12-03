@@ -17,6 +17,7 @@ import {
   issueSiteApiKey,
   normalizeCmsBaseUrl,
   provisionSite,
+  searchRegistrarDomain,
   updatePost,
   updateSiteDomain,
   type CmsConfig,
@@ -243,5 +244,30 @@ describe("fetchMediaPreview", () => {
     expect(ok?.body.byteLength).toBe(3);
     expect(calls[1]!.startsWith(`${CONFIG.baseUrl}/api/media/file/a.png`)).toBe(true);
     expect(await fetchMediaPreview(CONFIG, "m1", { fetchImpl: respond("image/svg+xml") })).toBeNull();
+  });
+});
+
+
+describe("registrar search", () => {
+  it("asks the CMS for the public availability probe and price in one call", async () => {
+    const { fetchImpl, calls } = fakeFetch(200, {
+      availability: "available",
+      availabilityMessage: "free",
+      checkedWith: "rdap",
+      domain: "acme.ir",
+      ok: true,
+      operations: ["register"],
+      period: 2,
+      quotes: { register: { price: 220_000 } },
+      resellerEnabled: true,
+      tld: "ir",
+    });
+
+    await searchRegistrarDomain(CONFIG, { domain: "acme.ir", period: 2 }, { fetchImpl });
+
+    expect(calls[0][0]).toBe(
+      "https://cms.eshobe.com/api/site/registrar/search?domain=acme.ir&period=2",
+    );
+    expect(calls[0][1].method).toBe("GET");
   });
 });

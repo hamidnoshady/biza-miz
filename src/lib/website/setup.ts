@@ -65,6 +65,26 @@ export const CDN_PROVIDER_LABELS: Record<CdnProvider, string> = {
   none: "بدون CDN",
 };
 
+/** The contact the registrar requires (ResellerArea `contact` object). */
+export interface DomainContact {
+  first_name: string;
+  last_name: string;
+  company_name?: string;
+  email: string;
+  phone: string;
+  fax?: string;
+  address: string;
+  city: string;
+  state: string;
+  postcode: string;
+  country: string;
+}
+
+/** IRNIC holder/admin/tech/bill handles, only for `.ir`. */
+export type IrnicHandles = Partial<
+  Record<"irnic_holder_handle" | "irnic_admin_handle" | "irnic_tech_handle" | "irnic_bill_handle", string>
+>;
+
 export type DomainStatus = "pending" | "ordered" | "registered" | "failed";
 export type CdnStatus = "pending" | "requested" | "active" | "failed" | "skipped";
 
@@ -76,6 +96,9 @@ export interface WebsiteSetupState {
   domainStatus: DomainStatus;
   domainReference: string | null;
   domainYears: number;
+  /** Collected once, reused by a retry; null until the owner fills it. */
+  domainContact: DomainContact | null;
+  domainIrnicHandles: IrnicHandles | null;
   cdnProvider: CdnProvider;
   cdnStatus: CdnStatus;
   cdnNote: string | null;
@@ -93,6 +116,8 @@ export const EMPTY_WEBSITE_SETUP: WebsiteSetupState = {
   domainStatus: "pending",
   domainReference: null,
   domainYears: 1,
+  domainContact: null,
+  domainIrnicHandles: null,
   cdnProvider: "arvancloud",
   cdnStatus: "pending",
   cdnNote: null,

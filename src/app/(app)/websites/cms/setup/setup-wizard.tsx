@@ -46,7 +46,7 @@ import {
   SITE_TYPE_LABELS,
   SITE_TYPES,
   WEBSITE_SETUP_STEPS,
-  type CdnProvider,
+  type DomainContact,
   type DomainMode,
   type SiteType,
   type WebsiteSetupState,
@@ -63,15 +63,15 @@ import {
 import { api, ErrorBox, errorMessageOrRaw, Field, InfoBox, inputClass } from "@/app/dashboard/ui";
 import { cmsSectionHref } from "../../website-routes";
 
-interface DomainQuote {
+interface DomainSearch {
   domain: string;
-  operation: "register" | "transfer" | "renew";
+  tld: string;
   period: number;
-  priceRial: number | null;
-  price: number;
-  currency: string;
-  availability: string;
+  availability: "available" | "managedHere" | "registered" | "reservedInPlatform" | "unknown";
   availabilityMessage: string;
+  checkedWith: "none" | "platform" | "rdap" | "whois";
+  operations: Array<"register" | "transfer" | "renew">;
+  quotesRial: Partial<Record<"register" | "transfer" | "renew", number | null>>;
   resellerEnabled: boolean;
   balanceRial: number;
 }
@@ -207,9 +207,49 @@ export function WebsiteSetupWizard() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* ۱ — دامنه                                                            */
-/* ------------------------------------------------------------------ */
+const EMPTY_CONTACT: DomainContact = {
+  first_name: "",
+  last_name: "",
+  company_name: "",
+  email: "",
+  phone: "",
+  address: "",
+  city: "",
+  state: "",
+  postcode: "",
+  country: "IR",
+};
+
+const REQUIRED_CONTACT_FIELDS = [
+  "first_name",
+  "last_name",
+  "email",
+  "phone",
+  "address",
+  "city",
+  "state",
+  "postcode",
+  "country",
+] as const;
+
+const AVAILABILITY_LABELS: Record<DomainSearch["availability"], string> = {
+  available: "آزاد",
+  managedHere: "ثبت‌شده برای همین سایت",
+  registered: "قبلاً ثبت شده",
+  reservedInPlatform: "در حال مدیریت در پلتفرم",
+  unknown: "نامشخص",
+};
+
+const AVAILABILITY_TONE: Record<
+  DomainSearch["availability"],
+  "positive" | "active" | "danger" | "neutral"
+> = {
+  available: "positive",
+  managedHere: "positive",
+  registered: "active",
+  reservedInPlatform: "active",
+  unknown: "neutral",
+};
 
 function DomainStep({
   setup,
@@ -223,7 +263,11 @@ function DomainStep({
   const [domain, setDomain] = useState(setup.domain ?? "");
   const [mode, setMode] = useState<DomainMode>(setup.domainMode);
   const [years, setYears] = useState(setup.domainYears);
-  const [quote, setQuote] = useState<DomainQuote | null>(null);
+  const [search, setSearch] = useState<DomainSearch | null>(null);
+  const [contact, setContact] = useState<DomainContact>({
+    ...EMPTY_CONTACT,
+    ...(setup.domainContact ?? {}),
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // A domain's price and the wallet balance are money: they follow the
@@ -231,30 +275,60 @@ function DomainStep({
   const money = useMoney();
 
   const valid = isValidDomain(domain);
+  const normalised = normalizeDomain(domain);
+  const contactValid = REQUIRED_CONTACT_FIELDS.every((field) => contact[field].trim());
+  const priceRial = search?.quotesRial.register ?? null;
 
-  const priceDomain = async () => {
+  const updateContact = (field: keyof DomainContact, value: string) => {
+    setContact((current) => ({ ...current, [field]: value }));
+  };
+
+  const checkDomain = async () => {
     setBusy(true);
     setError("");
-    setQuote(null);
-    const { ok, data } = await api<{ quote: DomainQuote; error?: string }>(
-      `/api/cms/website/domain/quote?domain=${encodeURIComponent(normalizeDomain(domain))}&operation=register&period=${years}`,
+    setSearch(null);
+    const { ok, data } = await api<{ search: DomainSearch; error?: string }>(
+      `/api/cms/website/domain/search?domain=${encodeURIComponent(normalised)}&period=${years}`,
     );
     setBusy(false);
     if (!ok) {
       setError(errorMessageOrRaw(data.error));
       return;
     }
-    setQuote(data.quote);
+    setSearch(data.search);
+    // Persist the domain and the contact the owner already typed, so a reload
+    // or another device does not lose the registrant details.
+    await save({
+      domain: normalised,
+      domainMode: mode,
+      domainYears: years,
+      ...(mode === "buy" ? { domainContact: contact } : {}),
+    });
   };
 
   const order = async () => {
     setBusy(true);
     setError("");
+    const saved = await save({
+      domain: normalised,
+      domainMode: "buy",
+      domainYears: years,
+      domainContact: contact,
+    });
+    if (!saved) {
+      setBusy(false);
+      return;
+    }
     const { ok, data } = await api<{ error?: string; order?: { unpaid: boolean } }>(
       "/api/cms/website/domain/order",
       {
         method: "POST",
-        body: JSON.stringify({ domain: normalizeDomain(domain), operation: "register", period: years }),
+        body: JSON.stringify({
+          domain: normalised,
+          operation: "register",
+          period: years,
+          contact,
+        }),
       },
     );
     setBusy(false);
@@ -304,10 +378,9 @@ function DomainStep({
             variant={mode === value ? "default" : "outline"}
             onClick={() => {
               setMode(value);
-              // A quote is specific to the purchase flow. Keeping it while
-              // switching to an owned domain (then back) can show a stale
-              // price for a different domain or registration period.
-              setQuote(null);
+              // A search is specific to the mode: a taken name is fine to point
+              // here, but cannot be bought again.
+              setSearch(null);
               setError("");
               void save({ domainMode: value });
             }}
@@ -324,7 +397,10 @@ function DomainStep({
           dir="ltr"
           placeholder="acme.ir"
           value={domain}
-          onChange={(event) => setDomain(event.target.value)}
+          onChange={(event) => {
+            setDomain(event.target.value);
+            setSearch(null);
+          }}
         />
       </Field>
 
@@ -336,7 +412,7 @@ function DomainStep({
             onChange={(event) => {
               const next = Number(toLatinDigits(event.target.value));
               setYears(next);
-              setQuote(null);
+              setSearch(null);
               void save({ domainYears: next });
             }}
           >
@@ -353,63 +429,192 @@ function DomainStep({
         <Button
           type="button"
           disabled={!valid || busy}
+          onClick={() => void checkDomain()}
+        >
+          <SearchIcon className="size-4" />
+          {busy ? "در حال بررسی…" : "بررسی دامنه"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!valid || busy}
           onClick={async () => {
-            const saved = await save({ domain: normalizeDomain(domain), domainMode: mode });
+            const saved = await save({ domain: normalised, domainMode: mode });
             if (saved) toast.success("دامنه ذخیره شد.");
           }}
         >
           ذخیرهٔ دامنه
         </Button>
-        {mode === "buy" ? (
-          <Button type="button" variant="outline" className="px-4" disabled={!valid || busy} onClick={priceDomain}>
-            <SearchIcon className="size-4" />
-            {busy ? "در حال استعلام…" : "استعلام قیمت"}
-          </Button>
-        ) : null}
       </div>
 
       {mode === "own" ? (
         <InfoBox>
-          دامنه را نگه دارید؛ در گام بعد تنظیم DNS و CDN را می‌گیرید و بعد از ساخت سایت، رکوردها را در پنل
-          ثبت‌کنندهٔ دامنه‌تان می‌گذارید.
+          دامنه را نگه دارید؛ در گام بعد CDN آروان و نیم‌سرورها را می‌گیرید و بعد از ساخت سایت،
+          نیم‌سرورها را در پنل ثبت‌کنندهٔ دامنه‌تان می‌گذارید.
         </InfoBox>
       ) : null}
 
-      {quote ? (
+      {search ? (
         <div className="mt-4 rounded-xl border border-border bg-muted p-3">
-          <p className="text-sm leading-6 text-foreground">
-            {quote.priceRial === null ? (
-              <>قیمت این دامنه به ارز «{quote.currency}» اعلام شده و فعلاً از این‌جا قابل خرید نیست.</>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm leading-6 text-foreground">
+              <span dir="ltr" className="font-medium">
+                {search.domain}
+              </span>
+            </p>
+            <StatusBadge tone={AVAILABILITY_TONE[search.availability]}>
+              {AVAILABILITY_LABELS[search.availability]}
+            </StatusBadge>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{search.availabilityMessage}</p>
+
+          {search.availability === "available" || search.availability === "unknown" ? (
+            priceRial === null ? (
+              <p className="mt-3 text-sm text-foreground">
+                قیمت این دامنه به ارز «{search.tld}» قابل محاسبه نیست؛ با پشتیبانی تماس بگیرید.
+              </p>
             ) : (
               <>
-                قیمت ثبت{" "}
-                <span dir="ltr" className="font-medium">
-                  {quote.domain}
-                </span>{" "}
-                برای {toPersianDigits(quote.period)} سال:{" "}
-                <span className="font-bold">{money.format(quote.priceRial)}</span>
+                <p className="mt-3 text-sm leading-6 text-foreground">
+                  قیمت ثبت برای {toPersianDigits(search.period)} سال:{" "}
+                  <span className="font-bold">{money.format(priceRial)}</span>
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  اعتبار فعلی شما: {money.format(search.balanceRial)}
+                </p>
+                {search.availability === "unknown" ? (
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    وضعیت قطعی نشد؛ اگر دامنه آزاد باشد ثبت می‌شود، وگرنه ثبت‌کننده درخواست را رد می‌کند.
+                  </p>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !search.resellerEnabled ||
+                      !contactValid ||
+                      search.balanceRial < priceRial
+                    }
+                    onClick={() => void order()}
+                  >
+                    {busy ? "در حال ثبت سفارش…" : "خرید و ثبت دامنه"}
+                  </Button>
+                  {search.balanceRial < priceRial ? (
+                    <Button asChild variant="outline" className="px-4">
+                      <Link href="/settings/billing">افزایش اعتبار</Link>
+                    </Button>
+                  ) : null}
+                </div>
+                {!contactValid ? (
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    برای ثبت، اطلاعات ثبت‌کننده را کامل کنید.
+                  </p>
+                ) : null}
               </>
-            )}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            اعتبار فعلی شما: {money.format(quote.balanceRial)} · {quote.availabilityMessage}
-          </p>
-          {quote.priceRial !== null ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={busy || !quote.resellerEnabled || quote.balanceRial < quote.priceRial}
-                onClick={order}
-              >
-                {busy ? "در حال ثبت سفارش…" : "خرید و ثبت دامنه"}
-              </Button>
-              {quote.balanceRial < quote.priceRial ? (
-                <Button asChild variant="outline" className="px-4">
-                  <Link href="/settings/billing">افزایش اعتبار</Link>
-                </Button>
-              ) : null}
-            </div>
+            )
           ) : null}
+
+          {search.availability === "registered" ? (
+            <InfoBox>
+              این دامنه قبلاً ثبت شده است. اگر مالک آن هستید، حالت «دامنه دارم» را انتخاب کنید تا
+              DNS و CDN را روی همین سایت تنظیم کنیم.
+            </InfoBox>
+          ) : null}
+
+          {search.availability === "managedHere" ? (
+            <InfoBox>این دامنه از قبل برای همین سایت در پلتفرم مدیریت می‌شود.</InfoBox>
+          ) : null}
+
+          {search.availability === "reservedInPlatform" ? (
+            <InfoBox>این دامنه در یک گردش‌کار دیگر پلتفرم رزرو شده است.</InfoBox>
+          ) : null}
+        </div>
+      ) : null}
+
+      {mode === "buy" ? (
+        <div className="mt-5 rounded-xl border border-border p-3">
+          <p className="text-sm font-medium text-foreground">اطلاعات ثبت‌کننده</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            این اطلاعات فقط برای ثبت دامنه به ثبت‌کننده ارسال می‌شود.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="نام">
+              <input
+                className={inputClass}
+                value={contact.first_name}
+                onChange={(event) => updateContact("first_name", event.target.value)}
+              />
+            </Field>
+            <Field label="نام خانوادگی">
+              <input
+                className={inputClass}
+                value={contact.last_name}
+                onChange={(event) => updateContact("last_name", event.target.value)}
+              />
+            </Field>
+            <Field label="ایمیل">
+              <input
+                className={inputClass}
+                dir="ltr"
+                type="email"
+                value={contact.email}
+                onChange={(event) => updateContact("email", event.target.value)}
+              />
+            </Field>
+            <Field label="تلفن">
+              <input
+                className={inputClass}
+                dir="ltr"
+                value={contact.phone}
+                onChange={(event) => updateContact("phone", event.target.value)}
+              />
+            </Field>
+            <Field label="شرکت (اختیاری)">
+              <input
+                className={inputClass}
+                value={contact.company_name ?? ""}
+                onChange={(event) => updateContact("company_name", event.target.value)}
+              />
+            </Field>
+            <Field label="کد پستی">
+              <input
+                className={inputClass}
+                dir="ltr"
+                value={contact.postcode}
+                onChange={(event) => updateContact("postcode", event.target.value)}
+              />
+            </Field>
+            <Field label="نشانی">
+              <input
+                className={inputClass}
+                value={contact.address}
+                onChange={(event) => updateContact("address", event.target.value)}
+              />
+            </Field>
+            <Field label="شهر">
+              <input
+                className={inputClass}
+                value={contact.city}
+                onChange={(event) => updateContact("city", event.target.value)}
+              />
+            </Field>
+            <Field label="استان">
+              <input
+                className={inputClass}
+                value={contact.state}
+                onChange={(event) => updateContact("state", event.target.value)}
+              />
+            </Field>
+            <Field label="کشور">
+              <input
+                className={inputClass}
+                dir="ltr"
+                value={contact.country}
+                onChange={(event) => updateContact("country", event.target.value)}
+              />
+            </Field>
+          </div>
         </div>
       ) : null}
     </SectionCard>
@@ -427,12 +632,10 @@ function CdnStep({
   setup: WebsiteSetupState;
   save: (patch: Record<string, unknown>) => Promise<boolean>;
 }) {
-  const [provider, setProvider] = useState<CdnProvider>(setup.cdnProvider);
-
   return (
     <SectionCard
       title="۲ — CDN و DNS"
-      description="قرار دادن سایت پشت ابر آروان: سرعت بیشتر، گواهی SSL و محافظت. ساخت زون را تیم پلتفرم انجام می‌دهد؛ شما فقط انتخاب می‌کنید."
+      description="سایت به‌صورت پیش‌فرض پشت ابر آروان می‌رود: سرعت بیشتر، گواهی SSL و محافظت. تنظیمات پیشرفته لازم نیست."
       actions={
         <StatusBadge
           tone={
@@ -440,64 +643,37 @@ function CdnStep({
               ? "positive"
               : setup.cdnStatus === "failed"
                 ? "danger"
-                : setup.cdnStatus === "skipped"
-                  ? "neutral"
-                  : "active"
+                : "active"
           }
         >
           {setup.cdnStatus === "active"
             ? "فعال"
-            : setup.cdnStatus === "requested"
-              ? "در انتظار فعال‌سازی"
-              : setup.cdnStatus === "failed"
-                ? "ناموفق"
-                : setup.cdnStatus === "skipped"
-                  ? "بدون CDN"
-                  : "انتخاب نشده"}
+            : setup.cdnStatus === "failed"
+              ? "ناموفق"
+              : setup.cdnStatus === "requested"
+                ? "در انتظار فعال‌سازی"
+                : "آماده"}
         </StatusBadge>
       }
     >
-      <div className="mb-4 flex flex-wrap gap-2">
-        {(Object.keys(CDN_PROVIDER_LABELS) as CdnProvider[]).map((value) => (
-          <Button
-            key={value}
-            type="button"
-            variant={provider === value ? "default" : "outline"}
-            onClick={() => {
-              setProvider(value);
-              void save({ cdnProvider: value });
-            }}
-          >
-            <ShieldCheckIcon className="size-4" />
-            {CDN_PROVIDER_LABELS[value]}
-          </Button>
-        ))}
+      <InfoBox>
+        پس از ساخت سایت، زون ابر آروان برای دامنهٔ شما ساخته می‌شود. اگر دامنه را از همین‌جا
+        خریده باشید، نیم‌سرورها از قبل روی آروان تنظیم شده‌اند؛ اگر دامنهٔ خودتان را آورده‌اید،
+        نیم‌سرورهای نمایش‌داده‌شده را در پنل ثبت‌کنندهٔ دامنه بگذارید.
+      </InfoBox>
+      <div className="mt-3">
+        <Button
+          type="button"
+          onClick={async () => {
+            if (await save({ cdnProvider: "arvancloud", cdnStatus: "requested" })) {
+              toast.success("CDN آروان برای این سایت ثبت شد.");
+            }
+          }}
+        >
+          <ShieldCheckIcon className="size-4" />
+          تأیید CDN آروان
+        </Button>
       </div>
-
-      {provider === "none" ? (
-        <InfoBox>
-          سایت مستقیم از سرور پلتفرم سرو می‌شود. بعداً هم می‌توانید CDN را از همین بخش فعال کنید.
-        </InfoBox>
-      ) : (
-        <>
-          <InfoBox>
-            پس از ساخت سایت، زون {CDN_PROVIDER_LABELS[provider]} برای دامنهٔ شما ساخته می‌شود و نام‌سرورها یا
-            رکوردهای لازم در بخش «میز کار سایت» نمایش داده می‌شود. تا آن زمان می‌توانید ادامه دهید.
-          </InfoBox>
-          <div className="mt-3">
-            <Button
-              type="button"
-              onClick={async () => {
-                if (await save({ cdnProvider: provider, cdnStatus: "requested" })) {
-                  toast.success("درخواست فعال‌سازی CDN ثبت شد.");
-                }
-              }}
-            >
-              درخواست فعال‌سازی CDN
-            </Button>
-          </div>
-        </>
-      )}
     </SectionCard>
   );
 }

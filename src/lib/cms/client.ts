@@ -71,6 +71,8 @@ export interface CmsRequestOptions<Body = unknown> {
   /** Extra headers (e.g. `content-type` for uploads). */
   headers?: Record<string, string>;
   fetchImpl?: FetchLike;
+  /** Per-call deadline; registrar calls need longer than ordinary content reads. */
+  timeoutMs?: number;
 }
 
 /** Payload REST error body (`{ message, errors? }` — errors carry field details). */
@@ -149,7 +151,7 @@ export async function cmsRequest<T>(
 ): Promise<T> {
   const url = cmsUrl(config, options);
   const fetchImpl: FetchLike = options.fetchImpl ?? connectionFetch;
-  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   let response: Response;
   try {
@@ -443,6 +445,34 @@ export interface RegistrarQuote {
   };
 }
 
+export interface RegistrarSearch {
+  availability: "available" | "managedHere" | "registered" | "reservedInPlatform" | "unknown";
+  availabilityMessage: string;
+  checkedWith?: "none" | "platform" | "rdap" | "whois";
+  checkedWithRegistrar?: boolean;
+  domain: string;
+  ok: boolean;
+  operations: Array<"register" | "transfer" | "renew">;
+  period: number;
+  quotes: Partial<Record<"register" | "transfer" | "renew", RegistrarQuote["quote"]>>;
+  resellerEnabled: boolean;
+  tld: string;
+}
+
+/** `GET /api/site/registrar/search` — registry availability + price in one call. */
+export function searchRegistrarDomain(
+  config: CmsConfig,
+  input: { domain: string; period: number },
+  opts?: { fetchImpl?: FetchLike },
+): Promise<RegistrarSearch> {
+  return cmsRequest<RegistrarSearch>(config, {
+    path: "/api/site/registrar/search",
+    query: { domain: input.domain, period: input.period },
+    fetchImpl: opts?.fetchImpl,
+    timeoutMs: 30_000,
+  });
+}
+
 export function fetchRegistrarQuote(
   config: CmsConfig,
   input: { domain: string; operation: "register" | "transfer" | "renew"; period: number },
@@ -452,6 +482,7 @@ export function fetchRegistrarQuote(
     path: "/api/site/registrar/quote",
     query: { domain: input.domain, operation: input.operation, period: input.period },
     fetchImpl: opts?.fetchImpl,
+    timeoutMs: 30_000,
   });
 }
 
@@ -487,6 +518,7 @@ export function orderRegistrarDomain(
     path: "/api/site/registrar/domains",
     body: input,
     fetchImpl: opts?.fetchImpl,
+    timeoutMs: 30_000,
   });
 }
 
@@ -527,6 +559,7 @@ export function fetchRegistrarDomains(
   return cmsRequest<{ domains: RegistrarDomain[] }>(config, {
     path: "/api/site/registrar/domains",
     fetchImpl: opts?.fetchImpl,
+    timeoutMs: 30_000,
   });
 }
 
@@ -538,6 +571,7 @@ export function fetchRegistrarOperations(
   return cmsRequest<{ operations: RegistrarOperationRow[] }>(config, {
     path: "/api/site/registrar/operations",
     fetchImpl: opts?.fetchImpl,
+    timeoutMs: 30_000,
   });
 }
 
@@ -572,6 +606,36 @@ export function fetchSiteCdnStatus(
   return cmsRequest<SiteCdnStatus>(config, {
     path: "/api/site/cdn",
     fetchImpl: opts?.fetchImpl,
+  });
+}
+
+/** `POST /api/site/cdn/zone` — create/adopt the site's CDN zone on the platform's
+ * shared account. Queued; the CMS sync job does the provider work. */
+export function createSiteCdnZone(
+  config: CmsConfig,
+  input: { zoneName: string; provider?: "arvancloud" | "cloudflare" },
+  opts?: { fetchImpl?: FetchLike },
+): Promise<{ ok: boolean; provider?: string; state?: string; zoneName?: string }> {
+  return cmsRequest(config, {
+    method: "POST",
+    path: "/api/site/cdn/zone",
+    body: input,
+    fetchImpl: opts?.fetchImpl,
+    timeoutMs: 15_000,
+  });
+}
+
+/** `POST /api/site/cdn/sync` — ask for a re-check of the site's own zone. */
+export function requestSiteCdnSync(
+  config: CmsConfig,
+  opts?: { fetchImpl?: FetchLike },
+): Promise<{ ok: boolean; state?: string }> {
+  return cmsRequest(config, {
+    method: "POST",
+    path: "/api/site/cdn/sync",
+    body: {},
+    fetchImpl: opts?.fetchImpl,
+    timeoutMs: 15_000,
   });
 }
 
