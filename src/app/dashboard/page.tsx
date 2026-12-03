@@ -81,7 +81,8 @@ export default async function DashboardPage() {
   // The unified home is the assistant's canvas: the cards are the assistant's
   // context and its dock sends to the same chat, so the entitlement above is
   // still the one gate. Scope-level app permissions are enforced inside the
-  // service, which returns an honest unavailable state rather than numbers.
+  // service, which returns an honest unavailable state rather than numbers;
+  // the service also owns the explicit tenant scope for its RLS reads.
   const member = await memberAccessFor(session);
   if (!member?.isActive) redirect("/login");
   const home = await buildDashboardHome({

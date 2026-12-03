@@ -12,7 +12,7 @@
  * customer base to a member whose role cannot open that app.
  */
 
-import { query } from "./db";
+import { query, withTenant } from "./db";
 import type { SessionPayload } from "./auth";
 import { PERMISSIONS, type Permission } from "./permissions";
 import { businessToday } from "./business-day-service";
@@ -733,7 +733,19 @@ export interface BuildDashboardHomeInput {
   period: DashboardPeriod;
 }
 
-export async function buildDashboardHome({
+export async function buildDashboardHome(input: BuildDashboardHomeInput): Promise<DashboardHomeData> {
+  // The dashboard is also rendered by a Server Component, where no HTTP
+  // `withTenantScope` wrapper exists. Every read below touches RLS-protected
+  // tables, so the service owns the explicit scope instead of trusting its
+  // caller to remember it. Nesting inside the API route's scope is harmless.
+  return withTenant(
+    input.session.businessId,
+    () => buildDashboardHomeInScope(input),
+    { locationId: input.session.locationId, userId: input.session.sub },
+  );
+}
+
+async function buildDashboardHomeInScope({
   session,
   permissions,
   period,
