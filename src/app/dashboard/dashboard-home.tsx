@@ -506,7 +506,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                         <p>هر مورد به صفحهٔ اصلی داده وصل است</p>
                       </div>
                       <span className={`${styles.badge} ${styles.badgeCream}`}>
-                        {active.alerts.length ? `${toPersianDigits(active.alerts.length)} مورد` : "بدون مورد"}
+                        {active.alerts.length ? `${toPersianDigits(active.alerts.length)} سیگنال` : "بدون سیگنال"}
                       </span>
                     </div>
                     <div className={styles.priorityList}>

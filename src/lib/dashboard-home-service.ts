@@ -276,7 +276,11 @@ async function accountingScope(
     ),
     insight,
     alerts,
-    attention: alerts.length,
+    attention:
+      overview.unbalancedEntryCount +
+      openCheques +
+      (receivables > 0 ? 1 : 0) +
+      (lowStock ?? 0),
   };
 }
 
@@ -349,7 +353,11 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
             body: "دادهٔ هر کارت از نمای CRM آمده است؛ عددی جداگانه بازسازی نشده.",
           },
     alerts,
-    attention: alerts.length,
+    attention:
+      overview.tasks.overdue +
+      overview.cases.urgent +
+      overview.customers.neverPurchased +
+      overview.duplicates,
   };
 }
 
@@ -409,7 +417,10 @@ function growthScope(overview: GrowthOverview): DashboardScopeData {
             body: "همهٔ اعداد از نمای Growth خوانده شده‌اند؛ برای تغییر، وارد همان برنامه شوید.",
           },
     alerts,
-    attention: alerts.length,
+    attention:
+      overview.repurchase.due +
+      overview.campaigns.counts.paused +
+      (overview.commission && overview.commission.accrued30d > 0 ? 1 : 0),
   };
 }
 
@@ -552,7 +563,7 @@ function websiteScope(cms: CmsDashboardFacts | null, wpStores: number, cmsReadFa
             body: "صفحه‌ها، نوشته‌ها و محصولات از همان اتصال CMS خوانده شده‌اند.",
           },
     alerts,
-    attention: alerts.length,
+    attention: (cms?.pendingOrders ?? 0) + (cms?.drafts ?? 0),
   };
 }
 
@@ -616,7 +627,8 @@ function workspaceScope(dashboard: Awaited<ReturnType<typeof getWorkspaceDashboa
             body: "پروژه‌ها، وظایف و تأییدها از یک نمای واحد خوانده می‌شوند.",
           },
     alerts,
-    attention: alerts.length,
+    attention:
+      dashboard.overdueTasks + dashboard.pendingApprovals + dashboard.expiringContracts,
   };
 }
 
