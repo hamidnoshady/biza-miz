@@ -813,7 +813,13 @@ export async function orderCmsDomain(
     };
   } catch (error) {
     if (error instanceof CmsNetworkError) return { ok: false, error: "cms_unreachable" };
-    if (error instanceof CmsApiError && error.status === 409) return { ok: false, error: "registrar_disabled" };
+    if (error instanceof CmsApiError && error.status === 409) {
+      const message = String(error.body?.message ?? "");
+      if (message.includes("قبلاً ثبت")) return { ok: false, error: "domain_registered" };
+      if (message.includes("workflow")) return { ok: false, error: "domain_reserved" };
+      if (message.includes("درخواست فعال")) return { ok: false, error: "domain_pending" };
+      return { ok: false, error: "registrar_disabled" };
+    }
     if (error instanceof CmsApiError && error.status === 404) return { ok: false, error: "tld_not_sold" };
     return { ok: false, error: "domain_order_failed" };
   }
