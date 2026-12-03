@@ -1023,13 +1023,6 @@
   font-size: 9px;
 }
 
-.skeleton {
-  border-radius: 12px;
-  background: linear-gradient(90deg, var(--paper-2), var(--paper), var(--paper-2));
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
-}
-
 @keyframes shimmer {
   from {
     background-position: 200% 0;

@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { useMoney } from "@/components/money/money-context";
 import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
-import { PageShell } from "@/app/dashboard/page-chrome";
+import { PageShell, LoadingSkeleton } from "@/app/dashboard/page-chrome";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import {
@@ -349,7 +349,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
           </div>
         ) : null}
         {loading ? (
-          <div className={styles.skeleton} style={{ height: 3, marginTop: 10 }} aria-label="در حال به‌روزرسانی" />
+          <LoadingSkeleton rows={1} compact className="mt-2" label="در حال به‌روزرسانی داشبورد" />
         ) : null}
 
         <section className={styles.hero} aria-label="خلاصهٔ هوشمند">
