@@ -328,6 +328,7 @@ function DomainStep({
           operation: "register",
           period: years,
           contact,
+          ...(setup.domainIrnicHandles ? { irnicHandles: setup.domainIrnicHandles } : {}),
         }),
       },
     );
@@ -469,7 +470,7 @@ function DomainStep({
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{search.availabilityMessage}</p>
 
           {search.availability === "available" || search.availability === "unknown" ? (
-            priceRial === null ? (
+            priceRial === null || priceRial === undefined ? (
               <p className="mt-3 text-sm text-foreground">
                 قیمت این دامنه به ارز «{search.tld}» قابل محاسبه نیست؛ با پشتیبانی تماس بگیرید.
               </p>
