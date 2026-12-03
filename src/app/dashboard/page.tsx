@@ -12,6 +12,8 @@ import { isHybridSite, siteHomeFor } from "@/lib/site-routes";
 import { getBusinessIndustry } from "@/lib/industry-guard";
 import { hasModule } from "@/lib/industry-profile";
 import { memberAccessFor } from "@/lib/member-access";
+import { buildDashboardHome } from "@/lib/dashboard-home-service";
+import { DashboardHome } from "./dashboard-home";
 
 /**
  * The /dashboard page owns entitlement/refusal; the single chat instance now
@@ -76,6 +78,17 @@ export default async function DashboardPage() {
   }
   // A locked business retains the platform's canonical read-only notice.
   if (locked) return <FeatureLock locked title="دستیار هوشمند"><div /></FeatureLock>;
-  // The shell renders the full-size persistent assistant in this slot.
-  return null;
+  // The unified home is the assistant's canvas: the cards are the assistant's
+  // context and its dock sends to the same chat, so the entitlement above is
+  // still the one gate. Scope-level app permissions are enforced inside the
+  // service, which returns an honest unavailable state rather than numbers;
+  // the service also owns the explicit tenant scope for its RLS reads.
+  const member = await memberAccessFor(session);
+  if (!member?.isActive) redirect("/login");
+  const home = await buildDashboardHome({
+    session,
+    permissions: member.permissions,
+    period: "week",
+  });
+  return <DashboardHome initial={home} />;
 }
