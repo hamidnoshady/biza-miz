@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -21,7 +21,20 @@ interface Props {
 /** One chat workspace, two presentations: full home / persistent physical-left sidebar. */
 export function TenantAssistantFrame({ children, account, enabled, aiProps, hybridSite = false }: Props) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const home = pathname === "/dashboard";
+  /**
+   * The pre-V9 assistant deep links still have to work:
+   * `?aiPanel=` opens the management sheet, `?ctx=` prefills a question from
+   * another page, and `?conversation=` reopens a thread. The unified home has
+   * its own dock, so only these explicit links fall back to the full chat
+   * workspace; a plain `/dashboard` never does.
+   */
+  const legacyAssistant =
+    home &&
+    (searchParams.has("aiPanel") ||
+      searchParams.has("ctx") ||
+      searchParams.has("conversation"));
   // On routes rendered by CloudPane, the guest owns both the full home and
   // its compact assistant. The desktop must leave the pane's slot visible.
   const identityReady = useTenantAiIdentityReady(account);
@@ -88,16 +101,18 @@ export function TenantAssistantFrame({ children, account, enabled, aiProps, hybr
 
   return (
     <>
-      {/* The existing route content stays mounted; only the dashboard's empty
-          placeholder is hidden while the shared full-page assistant is shown. */}
-      <div className={home && showAssistant ? "hidden" : "contents"}>{children}</div>
+      {/* The existing route content stays mounted. On `/dashboard` the V9 home
+          owns its canvas and its dock; on every other route the assistant
+          keeps its persistent physical-left panel. */}
+      <div className={showAssistant && legacyAssistant ? "hidden" : "contents"}>{children}</div>
       {showAssistant ? <AiGuidedTourOverlay /> : null}
-      {showAssistant ? (
-        home ? (
-          <div className="flex min-h-0 min-w-0 flex-1">
-            <AiChatHub {...aiProps} />
-          </div>
-        ) : wide ? (
+      {showAssistant && legacyAssistant ? (
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <AiChatHub {...aiProps} />
+        </div>
+      ) : null}
+      {showAssistant && !home ? (
+        wide ? (
           open ? (
             <aside ref={panelRef} aria-label="دستیار هوشمند" style={{ width: panelWidth }} className="relative flex h-full min-w-[300px] max-w-[min(720px,calc(100vw-420px))] shrink-0 flex-col border-r border-border bg-card">
               <button type="button" onClick={() => setSidebar(false)} title="جمع کردن دستیار" aria-label="جمع کردن دستیار"

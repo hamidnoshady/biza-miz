@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isAssistantSurface } from "./assistant-route";
 
 describe("isAssistantSurface", () => {
-  it("treats the chat home /dashboard as the assistant (full-height, pinned composer) surface", () => {
+  it("treats the unified home /dashboard as the full-height surface", () => {
     expect(isAssistantSurface("/dashboard")).toBe(true);
   });
 

@@ -1,15 +1,11 @@
 /**
- * `/dashboard` is the assistant chat home — always, for every tenant.
+ * `/dashboard` is the unified assistant home — every tenant lands here.
  *
- * The old dashboard had two homes and a flag to pick between them: the
- * `workspace` feature decided whether the business got the chat home or the
- * quick-report dashboard, and off meant a data-heavy backup-health/setup-
- * state/industry load just to draw cards a report renders better. Both homes
- * are retired as options: the chat hub is the page, unconditionally, and the
- * flag's data plumbing is gone with the old surface. This grep-based contract
- * (the same source-of-truth approach `design-lint.test.ts` uses) keeps it
- * that way: the page mounts exactly one surface, behind the one entitlement
- * that still applies.
+ * The 2026-12 V9 home replaced the bare chat page with a data canvas whose AI
+ * dock sends to the same persistent chat instance. The contract that matters
+ * is unchanged: the entitlement is still enforced on the server, the page
+ * composes a real component instead of returning an empty placeholder, and no
+ * retired quick-report dashboard or `features.workspace` switch comes back.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -35,6 +31,14 @@ const GATE_SOURCE = readFileSync(
   fileURLToPath(new URL("./app-availability-gate.tsx", import.meta.url)),
   "utf8",
 );
+const HOME_SOURCE = readFileSync(
+  fileURLToPath(new URL("./dashboard-home.tsx", import.meta.url)),
+  "utf8",
+);
+const SERVICE_SOURCE = readFileSync(
+  fileURLToPath(new URL("../../lib/dashboard-home-service.ts", import.meta.url)),
+  "utf8",
+);
 
 /** Strip comments so assertions apply to code, not to explanations. */
 function code(source: string): string {
@@ -43,12 +47,15 @@ function code(source: string): string {
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-describe("the dashboard page — always the AI chat home", () => {
-  it("mounts exactly one shared AI chat workspace in the shell", () => {
+describe("the dashboard page — the unified assistant home", () => {
+  it("renders the unified home with the server's first real payload", () => {
     const src = code(PAGE_SOURCE);
-    expect(src).not.toContain("<AiChatHub");
+    expect(src).toContain("<DashboardHome initial={home} />");
+    expect(src).toContain("buildDashboardHome(");
     expect(code(SHELL_SOURCE)).toContain("<TenantAssistantFrame");
-    // Never the retired quick-report dashboard or a shell switch.
+    // The chat lives once, in the root provider; the page never mounts a
+    // second hub or a retired quick-report dashboard.
+    expect(src).not.toContain("<AiChatHub");
     expect(src).not.toContain("DashboardOverview");
     expect(src).not.toContain("OperationsOverview");
     expect(src).not.toContain("RetailOverview");
@@ -58,10 +65,25 @@ describe("the dashboard page — always the AI chat home", () => {
     const src = code(PAGE_SOURCE);
     expect(src).toContain('featureLockedForPage(session.businessId, "ai_assistant")');
     expect(src).toContain("FeatureLock");
-    // The role gates that decide who manages the assistant still arrive from
-    // the session, not from a client heuristic.
     expect(code(SHELL_SOURCE)).toContain("canManageAi(permissions");
     expect(code(SHELL_SOURCE)).toContain('member.role === "owner"');
+  });
+
+  it("filters every app scope by the member's own permission before it reads data", () => {
+    const src = code(SERVICE_SOURCE);
+    expect(src).toContain("PERMISSIONS.ledgerView");
+    expect(src).toContain("PERMISSIONS.crmView");
+    expect(src).toContain("PERMISSIONS.growthView");
+    expect(src).toContain("PERMISSIONS.websiteView");
+    expect(src).toContain("PERMISSIONS.workspaceView");
+    // A refused scope is an honest unavailable state, never four zero cards.
+    expect(src).toContain('emptyScope("accounting", "permission")');
+    expect(src).toContain('emptyScope("crm", "permission")');
+  });
+
+  it("the dock sends to the one persistent chat instance rather than a new stream", () => {
+    expect(code(HOME_SOURCE)).toContain("<DashboardAiDock");
+    expect(code(HOME_SOURCE)).toContain("/api/dashboard/home?period=");
   });
 
   it("does not load the old dashboard's data or branch on the retired shell flag", () => {
