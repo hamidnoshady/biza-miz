@@ -337,7 +337,7 @@ function DomainStep({
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{search.availabilityMessage}</p>
 
-          {search.availability === "available" ? (
+          {search.availability === "available" || search.availability === "unknown" ? (
             priceRial === null ? (
               <p className="mt-3 text-sm text-foreground">
                 قیمت این دامنه به ارز «{search.tld}» قابل محاسبه نیست؛ با پشتیبانی تماس بگیرید.
@@ -351,6 +351,11 @@ function DomainStep({
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   اعتبار فعلی شما: {money.format(search.balanceRial)}
                 </p>
+                {search.availability === "unknown" ? (
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    وضعیت قطعی نشد؛ اگر دامنه آزاد باشد ثبت می‌شود، وگرنه ثبت‌کننده درخواست را رد می‌کند.
+                  </p>
+                ) : null}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     type="button"
