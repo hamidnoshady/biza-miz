@@ -13,6 +13,8 @@ const TOPBAR = readFileSync(fileURLToPath(new URL("./global-topbar.tsx", import.
 const HOME = readFileSync(fileURLToPath(new URL("./dashboard-home.tsx", import.meta.url)), "utf8");
 const DOCK = readFileSync(fileURLToPath(new URL("./dashboard-ai-dock.tsx", import.meta.url)), "utf8");
 const SHELL = readFileSync(fileURLToPath(new URL("./workspace-shell.tsx", import.meta.url)), "utf8");
+const BRANCH = readFileSync(fileURLToPath(new URL("./branch-switcher.tsx", import.meta.url)), "utf8");
+const USER_MENU = readFileSync(fileURLToPath(new URL("./platform-user-menu.tsx", import.meta.url)), "utf8");
 
 describe("V10 global shell", () => {
   it("applies the one rail on every authenticated route", () => {
@@ -41,6 +43,18 @@ describe("V10 global shell", () => {
     expect(HOME).toContain("AI_ASK_EVENT");
     expect(HOME).toContain("AI_SCOPE_EVENT");
     expect(HOME).not.toContain("<DashboardAiDock");
+  });
+
+  it("collapses the branch control to a square icon, not a clipped pill", () => {
+    expect(SIDEBAR).toContain("iconOnly={state === \"collapsed\"}");
+    expect(BRANCH).toContain("iconOnly?: boolean");
+    expect(BRANCH).toContain("Building2Icon");
+    expect(BRANCH).toContain("size-11 min-h-11 w-11 justify-center p-0");
+  });
+
+  it("names the signed-in member at the top of the V10 profile menu", () => {
+    expect(USER_MENU).toContain("{fullName}");
+    expect(USER_MENU).toContain("{label}");
   });
 
   it("the rail has the V10 section vocabulary and tools", () => {

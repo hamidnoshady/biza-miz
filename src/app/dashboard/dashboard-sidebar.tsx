@@ -442,7 +442,7 @@ function SidebarBrand({ title, subtitle, account, inbox, v10 = false }: {
       )}
       <div className={`${v10 ? "mt-3" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
         <div className={state === "collapsed" ? "hidden shrink-0 justify-center group-data-[state=collapsed]/sidebar:flex" : "min-w-0"}>
-          <BranchSwitcher compact={state === "collapsed"} quietLoading account={account} />
+          <BranchSwitcher iconOnly={state === "collapsed"} quietLoading account={account} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {!v10 && !isMobile ? inbox : null}
