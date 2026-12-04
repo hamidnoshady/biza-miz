@@ -326,7 +326,15 @@ export async function WorkspaceShell({
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
           v9TopBar={
             aiEnabled && permissions.has(PERMISSIONS.aiUse)
-              ? <V9DashboardTopBar role={member.role} fullName={session.fullName} />
+              ? (
+                  <V9DashboardTopBar
+                    role={member.role}
+                    fullName={session.fullName}
+                    account={`${session.businessId}:${session.sub}`}
+                    notificationBranch={session.locationId ?? null}
+                    siteInbox={runtimeRole === "site"}
+                  />
+                )
               : undefined
           }
         >

@@ -14,6 +14,7 @@
 
 import { useMemo } from "react";
 import { HistoryIcon, SearchIcon } from "lucide-react";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatJalali } from "@/lib/jalali";
 import {
@@ -29,9 +30,15 @@ function dispatch(name: string) {
 export function V9DashboardTopBar({
   role,
   fullName,
+  account,
+  notificationBranch,
+  siteInbox,
 }: {
   role: string;
   fullName: string;
+  account: string;
+  notificationBranch: string | null;
+  siteInbox: boolean;
 }) {
   const today = useMemo(() => formatJalali(new Date(), { withMonthName: true }), []);
 
@@ -70,6 +77,11 @@ export function V9DashboardTopBar({
         </span>
 
         <ThemeToggle />
+
+        <NotificationBell
+          identity={`${account}:${notificationBranch ?? ""}`}
+          local={siteInbox}
+        />
 
         <button
           type="button"

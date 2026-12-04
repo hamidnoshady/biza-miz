@@ -56,13 +56,13 @@ export function SetupWalletNotice() {
   if (!data) {
     return (
       <div
-        className={`${cardClass} mx-2 mt-2 px-3 py-2`}
+        className="mx-2 mt-2"
         role="status"
         aria-live="polite"
         aria-busy="true"
         aria-label="در حال بررسی وضعیت کیف پول و برنامه‌ها"
       >
-        <Skeleton className="h-8 w-full rounded-lg" />
+        <Skeleton className="h-1.5 w-full rounded-full" />
       </div>
     );
   }

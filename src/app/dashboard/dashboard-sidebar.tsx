@@ -435,7 +435,7 @@ function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
           <BranchSwitcher compact quietLoading account={account} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {!isMobile ? inbox : null}
+          {!v9 && !isMobile ? inbox : null}
         </div>
       </div>
     </SidebarHeader>
