@@ -262,7 +262,7 @@
 /* The current app's section menu lives inside the one global rail, not in a
    second sidebar. Its own SidebarContent becomes a plain block so the global
    side-scroll remains the only scroller. */
-:global([data-app-sections]) :global([data-slot="sidebar-content"]) {
+.appSections :global([data-slot="sidebar-content"]) {
   flex: none !important;
   min-height: 0 !important;
   overflow: visible !important;

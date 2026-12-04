@@ -366,7 +366,7 @@ function WorkspaceRail({
         ) : null}
 
         {appSections ? (
-          <div data-app-sections className="mt-3 border-t border-white/10 pt-2">
+          <div data-app-sections className={`${styles.appSections} mt-3 border-t border-white/10 pt-2`}>
             <p className={styles.sectionLabel}>بخش‌های {appLabel ?? "برنامه"}</p>
             {appSections}
           </div>
