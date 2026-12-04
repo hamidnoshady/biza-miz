@@ -324,7 +324,11 @@ export async function WorkspaceShell({
         <DashboardMain
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
-          v9TopBar={<V9DashboardTopBar role={member.role} fullName={session.fullName} />}
+          v9TopBar={
+            aiEnabled && permissions.has(PERMISSIONS.aiUse)
+              ? <V9DashboardTopBar role={member.role} fullName={session.fullName} />
+              : undefined
+          }
         >
           {session.imp && supportGrant ? (
             <SupportSessionBanner session={{
