@@ -177,6 +177,13 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
+.businessLine {
+  margin: -3px 0 8px;
+  color: var(--v9-muted);
+  font-size: 9px;
+  text-align: center;
+}
+
 .accountCard :global(button) {
   width: 100%;
   border-color: transparent;

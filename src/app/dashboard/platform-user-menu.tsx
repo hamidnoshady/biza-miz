@@ -70,10 +70,13 @@ export function PlatformUserMenu({
   fullName,
   /** The collapsed rail's icon-only trigger; the expanded rail shows the name. */
   compact = false,
+  /** The V9 top bar's lime initials avatar. */
+  v9 = false,
 }: {
   role: string;
   fullName: string;
   compact?: boolean;
+  v9?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { busy: signingOut, run: runSignOut } = useSignOut();
@@ -153,9 +156,17 @@ export function PlatformUserMenu({
             type="button"
             aria-label={`${fullName} — ${label} — منوی حساب کاربری`}
             title={`${fullName} — ${label}`}
-            className="flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-xs font-bold text-foreground transition-colors hover:border-amber-300/70 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/45 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300 dark:focus-visible:ring-amber-400/45"
+            className={
+              v9
+                ? "flex size-9 items-center justify-center rounded-full border border-emerald-200 bg-emerald-100 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-100 dark:hover:bg-emerald-500/30"
+                : "flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-xs font-bold text-foreground transition-colors hover:border-amber-300/70 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/45 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300 dark:focus-visible:ring-amber-400/45"
+            }
           >
-            <UserRoundIcon aria-hidden="true" className="size-4" />
+            {v9 ? (
+              <span aria-hidden="true">{fullName.trim().charAt(0) || "؟"}</span>
+            ) : (
+              <UserRoundIcon aria-hidden="true" className="size-4" />
+            )}
           </button>
         ) : (
           <button

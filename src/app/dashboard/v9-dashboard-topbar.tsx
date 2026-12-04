@@ -65,7 +65,7 @@ export function V9DashboardTopBar({
           </kbd>
         </button>
 
-        <span suppressHydrationWarning className="hidden whitespace-nowrap text-[10.3px] text-muted-foreground xl:inline">
+        <span suppressHydrationWarning className="hidden whitespace-nowrap text-[10.3px] text-muted-foreground lg:inline">
           {today}
         </span>
 
@@ -81,7 +81,7 @@ export function V9DashboardTopBar({
           <HistoryIcon className="size-4" aria-hidden="true" />
         </button>
 
-        <PlatformUserMenu role={role} fullName={fullName} compact />
+        <PlatformUserMenu role={role} fullName={fullName} compact v9 />
       </div>
     </header>
   );

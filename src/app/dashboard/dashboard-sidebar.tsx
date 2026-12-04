@@ -410,7 +410,7 @@ function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
               <small className={styles.brandSub}>فضای یکپارچهٔ کسب‌وکار</small>
             </span>
           </Link>
-          <SidebarTrigger className={`hidden shrink-0 md:inline-flex ${styles.trigger}`} />
+          <SidebarTrigger className={`hidden shrink-0 group-data-[state=collapsed]/sidebar:hidden md:inline-flex ${styles.trigger}`} />
         </div>
       ) : (
         <div className="flex items-start justify-between gap-2 group-data-[state=collapsed]/sidebar:flex-col group-data-[state=collapsed]/sidebar:items-center group-data-[state=collapsed]/sidebar:gap-2">
@@ -430,13 +430,7 @@ function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
           </div>
         </div>
       )}
-      {v9 ? (
-        <div className={`${styles.context} group-data-[state=collapsed]/sidebar:hidden`}>
-          <span className={styles.contextName} title={`${title} — ${subtitle}`}>{title}</span>
-          <span className="shrink-0"><CreditBadge compact /></span>
-        </div>
-      ) : null}
-      <div className={`${v9 ? "mt-2" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
+      <div className={`${v9 ? "mt-3" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
         <div className="min-w-0 group-data-[state=collapsed]/sidebar:hidden">
           <BranchSwitcher compact quietLoading account={account} />
         </div>
@@ -544,6 +538,7 @@ function BottomNavSettings({
 function DashboardSidebarFooter({
   role,
   fullName,
+  businessName,
   navItems,
   bottomNavHrefs,
   onSaveBottomNav,
@@ -553,6 +548,7 @@ function DashboardSidebarFooter({
 }: {
   role: string;
   fullName: string;
+  businessName: string;
   navItems: NavItem[];
   bottomNavHrefs: string[];
   onSaveBottomNav: (hrefs: string[]) => void;
@@ -581,8 +577,10 @@ function DashboardSidebarFooter({
             branch's fix, since a long name used to push the chevron out of the
             rail. */}
         <div className={v9 ? styles.accountCard : undefined}>
-          <PlatformUserMenu role={role} fullName={fullName} />
+          <PlatformUserMenu role={role} fullName={fullName} v9={v9} />
         </div>
+        {v9 ? <p className={styles.businessLine}>{businessName}</p> : null}
+        {v9 ? <div className="flex justify-center"><CreditBadge /></div> : null}
         <div className="md:hidden"><ThemeToggle /></div>
         <BottomNavSettings
           navItems={navItems}
@@ -1238,6 +1236,7 @@ export function DashboardSidebar({
         <DashboardSidebarFooter
           role={role}
           fullName={fullName}
+          businessName={brandTitle}
           navItems={navItems}
           // The picker always opens on the plain default, never the sell-screen
           // substitution — that swap is a live behaviour of an unconfigured bar,

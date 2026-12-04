@@ -336,9 +336,6 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <p>داده‌ها و دستیار کنار یکدیگر نیستند؛ بخشی از یک تجربهٔ کاری‌اند.</p>
           </div>
           <div className={styles.pageActions}>
-            <span className={styles.updated}>
-              {businessDate} · {updatedAt ? `آخرین به‌روزرسانی ${updatedAt}` : "به‌روزرسانی تازه"}
-            </span>
             <button
               type="button"
               className={styles.button}
@@ -659,7 +656,10 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
 
         <div className={styles.footerNote}>
           <span>داده‌ها از APIهای مجاز هر برنامه خوانده می‌شوند؛ پس از هر تصمیم، تغییری بدون تأیید ثبت نمی‌شود.</span>
-          <span>آخرین قرائت: {businessDate}</span>
+          <span>
+            آخرین به‌روزرسانی: {businessDate}
+            {updatedAt ? ` · ${updatedAt}` : ""}
+          </span>
         </div>
       </div>
 
