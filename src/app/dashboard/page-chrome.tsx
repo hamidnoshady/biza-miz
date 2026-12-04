@@ -589,7 +589,7 @@ export function StatusBadge({
         tone === "active" && "bg-amber-100 dark:bg-amber-500/20 text-amber-950 dark:text-amber-200",
         tone === "positive" && "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-100",
         tone === "neutral" && "bg-muted text-muted-foreground",
-        tone === "danger" && "bg-destructive/10 text-destructive",
+        tone === "danger" && "bg-red-50 text-red-700 dark:bg-red-500/20 dark:text-red-300",
       )}
     >
       {dot ? <span aria-hidden="true" className="size-1.5 rounded-full bg-current" /> : null}
