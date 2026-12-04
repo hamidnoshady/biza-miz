@@ -280,7 +280,10 @@ function WorkspaceRail({
       {
         ...launcher,
         href,
-        active: isActive(pathname, href),
+        // A launcher is active anywhere inside its app, not only on the app's
+        // landing URL. Comparing the resolved app shell is the same source the
+        // rest of the shell uses for "which app owns this page".
+        active: appShellForPathname(pathname)?.app === launcher.key || isActive(pathname, href),
         appState: stateByApp.get(launcher.key),
       },
     ];
