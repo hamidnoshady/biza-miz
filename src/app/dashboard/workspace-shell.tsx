@@ -22,6 +22,7 @@ import { BugReportProvider } from "@/components/bug-report/bug-report-provider";
 import { LockProvider } from "./lock-screen";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { DashboardMain } from "./dashboard-main";
+import { V9DashboardTopBar } from "./v9-dashboard-topbar";
 import { AppAvailabilityGate } from "./app-availability-gate";
 import { DeploymentCapabilityGate } from "./deployment-capability-gate";
 import { AssistantLinkProvider } from "@/components/ai/ask-assistant";
@@ -323,6 +324,7 @@ export async function WorkspaceShell({
         <DashboardMain
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+          v9TopBar={<V9DashboardTopBar role={member.role} fullName={session.fullName} />}
         >
           {session.imp && supportGrant ? (
             <SupportSessionBanner session={{

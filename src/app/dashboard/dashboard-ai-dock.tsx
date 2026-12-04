@@ -32,6 +32,10 @@ import {
   type AiRuntimeMode,
 } from "@/lib/ai-runtime-modes-shared";
 import {
+  DASHBOARD_FOCUS_EVENT,
+  DASHBOARD_HISTORY_EVENT,
+} from "@/lib/dashboard-events";
+import {
   DASHBOARD_SCOPE_LABELS,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
@@ -64,6 +68,7 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
   const greeted = useRef(false);
   const lastAsk = useRef(0);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const dockInputRef = useRef<HTMLTextAreaElement | null>(null);
   const chatRef = useRef(chat);
   chatRef.current = chat;
 
@@ -72,6 +77,40 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
     greeted.current = true;
     chat.ensureGreeting();
   }, [chat]);
+
+  // Shell controls (top bar search, sidebar history) and the reference's
+  // Ctrl/Cmd+K shortcut all open THIS dock — never a second chat surface.
+  useEffect(() => {
+    const focusDock = () => {
+      setExpanded(true);
+      window.requestAnimationFrame(() => dockInputRef.current?.focus());
+    };
+    const openHistory = () => {
+      setExpanded(true);
+      setHistoryOpen(true);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.isContentEditable ||
+        (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      focusDock();
+    };
+    window.addEventListener(DASHBOARD_FOCUS_EVENT, focusDock);
+    window.addEventListener(DASHBOARD_HISTORY_EVENT, openHistory);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener(DASHBOARD_FOCUS_EVENT, focusDock);
+      window.removeEventListener(DASHBOARD_HISTORY_EVENT, openHistory);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   // The dashboard's scope is the assistant's tool-routing hint. It is reset
   // when the page unmounts so another page does not inherit this filter.
@@ -218,6 +257,7 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
           <SparklesIcon size={15} />
         </span>
         <textarea
+          ref={dockInputRef}
           className={styles.dockTextarea}
           rows={1}
           value={chat?.input ?? ""}

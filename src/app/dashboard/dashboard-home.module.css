@@ -374,6 +374,18 @@
   font-size: 10px;
 }
 
+.sectionNote {
+  max-width: 620px;
+  margin-top: 2px !important;
+  color: var(--muted-2) !important;
+  font-size: 9.4px !important;
+}
+
+.periodSelect:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .sectionActions {
   display: flex;
   align-items: center;

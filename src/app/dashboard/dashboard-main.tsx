@@ -44,12 +44,15 @@ interface DashboardMainProps {
   hybridSite?: boolean;
   /** Server-derived site role and backup.manage permission. */
   showBackupHealth?: boolean;
+  /** The V9 home's desktop top bar; rendered only on `/dashboard`. */
+  v9TopBar?: React.ReactNode;
 }
 
 function DashboardMainFrame({
   children,
   hybridSite = false,
   showBackupHealth = false,
+  v9TopBar,
 }: DashboardMainProps) {
   const pathname = usePathname();
   const isAssistant = isAssistantSurface(pathname);
@@ -60,6 +63,7 @@ function DashboardMainFrame({
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <NavigationPendingIndicator />
         <OfflineBanner />
+        {pathname === "/dashboard" ? v9TopBar : null}
         {showBackupHealth ? <BackupHealthNotice /> : null}
         {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
         {pathname === "/dashboard" ? <SetupImportNotice /> : null}

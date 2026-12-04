@@ -46,6 +46,7 @@ import {
   type DashboardPeriod,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
+import { DASHBOARD_CUSTOMIZE_EVENT } from "@/lib/dashboard-events";
 import { DashboardAiDock } from "./dashboard-ai-dock";
 import styles from "./dashboard-home.module.css";
 
@@ -231,8 +232,13 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setCustomizeOpen(false);
     };
+    const onCustomize = () => setCustomizeOpen(true);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener(DASHBOARD_CUSTOMIZE_EVENT, onCustomize);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener(DASHBOARD_CUSTOMIZE_EVENT, onCustomize);
+    };
   }, []);
 
   useEffect(() => {
@@ -294,6 +300,14 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   }
 
   const active = data.scopes[scope] ?? data.scopes.all;
+  const periodApplies = scope === "all" || scope === "accounting";
+  const periodLabel = DASHBOARD_PERIOD_LABELS[period];
+  const sectionNote =
+    scope === "all"
+      ? "فروش و نمودار در بازهٔ انتخابی؛ شمارنده‌های مشتری و کار، وضعیت همین لحظه‌اند."
+      : scope === "accounting"
+        ? "همهٔ اعداد این حوزه در بازهٔ انتخابی خوانده می‌شوند."
+        : "این حوزه تصویر لحظه‌ای است؛ بازهٔ گزارش فقط روی فروش و نمودار حسابداری اثر دارد.";
   const scopeOptions = useMemo(() => {
     const available = data.availableScopes.filter((item) => item !== "all");
     return ["all" as DashboardScope, ...available];
@@ -393,10 +407,11 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <h2>
               <ActivityIcon size={16} style={{ color: "var(--green)" }} /> نبض کسب‌وکار{" "}
               <span className={`${styles.badge} ${styles.badgeNeutral}`}>
-                {loading ? "در حال به‌روزرسانی" : DASHBOARD_PERIOD_LABELS[period]}
+                {loading ? "در حال به‌روزرسانی" : periodApplies ? periodLabel : "تصویر لحظه‌ای"}
               </span>
             </h2>
             <p>{DASHBOARD_SCOPE_LABELS[scope]} · دادهٔ واقعی برنامه‌ها</p>
+            <p className={styles.sectionNote}>{sectionNote}</p>
           </div>
           <div className={styles.sectionActions}>
             <label>
@@ -405,6 +420,8 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                 className={styles.periodSelect}
                 value={period}
                 onChange={(event) => changePeriod(event.target.value as DashboardPeriod)}
+                disabled={!periodApplies}
+                title={periodApplies ? "بازهٔ گزارش" : "این حوزه تصویر لحظه‌ای است"}
                 aria-label="بازهٔ گزارش"
               >
                 <option value="today">{DASHBOARD_PERIOD_LABELS.today}</option>

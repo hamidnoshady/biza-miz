@@ -56,13 +56,13 @@ export function SetupWalletNotice() {
   if (!data) {
     return (
       <div
-        className={`${cardClass} mx-2 mt-2 p-4`}
+        className={`${cardClass} mx-2 mt-2 px-3 py-2`}
         role="status"
         aria-live="polite"
         aria-busy="true"
         aria-label="در حال بررسی وضعیت کیف پول و برنامه‌ها"
       >
-        <Skeleton className="h-10 w-full rounded-xl" />
+        <Skeleton className="h-8 w-full rounded-lg" />
       </div>
     );
   }
@@ -88,47 +88,42 @@ export function SetupWalletNotice() {
     <section
       dir="rtl"
       aria-label="یادآوری کیف پول و فعال‌سازی برنامه‌ها"
-      className={`${cardClass} mx-2 mt-2 p-4`}
+      className={`${cardClass} mx-2 mt-2 flex flex-wrap items-center gap-2 px-3 py-2`}
     >
-      <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
-          <WalletIcon className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <p className="font-semibold text-foreground">
-              {incomplete.length > 0
-                ? "برای فعال‌سازی، ابتدا راه‌اندازی برنامه‌های انتخاب‌شده را کامل کنید."
-                : "راه‌اندازی اولیه تکمیل شد. برنامه‌های انتخاب‌شده هنوز فعال نیستند؛ برای فعال‌سازی، کیف پول خود را بررسی یا شارژ کنید."}
-            </p>
-            <button
-              type="button"
-              onClick={dismiss}
-              aria-label="بستن یادآوری"
-              className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <XIcon className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {pending.map((card) => card.label).join("، ")} — موجودی کیف پول:{" "}
-            {money.format(data.walletBalanceRial)}
-            {setupDue > 0 ? `، جمع راه‌اندازی: ${money.format(setupDue)}` : ""}
-            {daily > 0 ? `، برآورد روزانه: ${money.format(daily)}` : ""}. هیچ مبلغی
-            تا تأیید شما کسر نمی‌شود.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-            <Link
-              href="/settings/billing"
-              className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              شارژ کیف پول
-            </Link>
-            <Link href="/settings/services" className="text-primary hover:underline">
-              {incomplete.length > 0 ? "بررسی راه‌اندازی برنامه‌ها" : "بررسی و فعال‌سازی برنامه‌ها"}
-            </Link>
-          </div>
-        </div>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+        <WalletIcon className="size-4" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-foreground">
+          {incomplete.length > 0
+            ? "برای فعال‌سازی، ابتدا راه‌اندازی برنامه‌های انتخاب‌شده را کامل کنید."
+            : "برنامه‌های انتخاب‌شده هنوز فعال نیستند؛ کیف پول را بررسی یا شارژ کنید."}
+        </p>
+        <p className="truncate text-[10px] leading-5 text-muted-foreground" title={pending.map((card) => card.label).join("، ")}>
+          {pending.map((card) => card.label).join("، ")} — موجودی:{" "}
+          {money.format(data.walletBalanceRial)}
+          {setupDue > 0 ? `، راه‌اندازی: ${money.format(setupDue)}` : ""}
+          {daily > 0 ? `، روزانه: ${money.format(daily)}` : ""}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Link
+          href="/settings/billing"
+          className="rounded-lg bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          شارژ کیف پول
+        </Link>
+        <Link href="/settings/services" className="text-[10px] font-semibold text-primary hover:underline">
+          {incomplete.length > 0 ? "راه‌اندازی" : "فعال‌سازی"}
+        </Link>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="بستن یادآوری"
+          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <XIcon className="size-4" aria-hidden="true" />
+        </button>
       </div>
     </section>
   );
