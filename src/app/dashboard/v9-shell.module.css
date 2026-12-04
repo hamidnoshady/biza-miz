@@ -256,3 +256,8 @@
     display: none;
   }
 }
+
+.mobileDrawer {
+  width: 245px;
+  max-width: 245px;
+}

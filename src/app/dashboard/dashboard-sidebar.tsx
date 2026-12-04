@@ -1211,6 +1211,7 @@ export function DashboardSidebar({
       <Sidebar
         data-ai-guide="primary-navigation"
         side="right"
+        mobileClassName={v9 ? styles.mobileDrawer : undefined}
         className={v9 ? styles.sidebar : `border-border/80 bg-card text-foreground ${draggingWidth ? "transition-none" : ""}`}
         style={
           !v9 && mode === "expanded" && sidebarWidth !== null && sidebarWidth !== SIDEBAR_DEFAULT_WIDTH

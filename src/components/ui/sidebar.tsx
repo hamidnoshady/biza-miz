@@ -118,9 +118,10 @@ function SidebarProvider({
 function Sidebar({
   side = "right",
   className,
+  mobileClassName,
   children,
   ...props
-}: React.ComponentProps<"aside"> & { side?: "left" | "right" }) {
+}: React.ComponentProps<"aside"> & { side?: "left" | "right"; mobileClassName?: string }) {
   const { state, isMobile, openMobile, setOpenMobile, mobileTriggerRef } = useSidebar();
   // Escape is the one dismissal the keyboard user asked for by hand, so it is
   // the one that must hand focus back to the hamburger. A close caused by a
@@ -138,7 +139,7 @@ function Sidebar({
         <SheetContent
           side={side}
           showCloseButton
-          className="w-[86vw] max-w-80 gap-0 p-0"
+          className={cn("w-[86vw] max-w-80 gap-0 p-0", mobileClassName)}
           onEscapeKeyDown={() => {
             escapeReturnsFocusRef.current = true;
           }}
