@@ -73,13 +73,17 @@ export function PlatformUserMenu({
   fullName,
   /** The collapsed rail's icon-only trigger; the expanded rail shows the name. */
   compact = false,
-  /** The V9 top bar's lime initials avatar. */
+  /** The V10 top bar's lime initials avatar. */
   v10 = false,
+  canRunShift = false,
+  isPinRole = false,
 }: {
   role: string;
   fullName: string;
   compact?: boolean;
   v10?: boolean;
+  canRunShift?: boolean;
+  isPinRole?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { busy: signingOut, run: runSignOut } = useSignOut();
