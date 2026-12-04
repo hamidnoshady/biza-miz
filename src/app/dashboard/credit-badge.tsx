@@ -63,7 +63,7 @@ export function CreditBadge({ compact = false, caption = false }: { compact?: bo
     >
       <WalletIcon aria-hidden="true" className="size-3.5 shrink-0" />
       {!compact && caption ? (
-        <span className="hidden text-[9px] font-medium opacity-80 sm:inline">اعتبار</span>
+        <span className="hidden text-[9px] font-medium opacity-80 lg:inline">اعتبار</span>
       ) : null}
       {!compact && (
         <span className="whitespace-nowrap tabular-nums">

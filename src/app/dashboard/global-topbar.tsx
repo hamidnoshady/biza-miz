@@ -156,12 +156,12 @@ export function GlobalTopBar({
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_FOCUS_EVENT))}
-            className="inline-flex size-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:h-9 lg:w-[min(310px,27vw)] lg:justify-start lg:px-3"
+            className="inline-flex size-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:w-[190px] md:justify-start md:px-3 lg:h-9 lg:w-[min(310px,27vw)]"
             aria-label="جست‌وجو یا پرسش از دستیار"
             title="جست‌وجو یا پرسش از دستیار"
           >
             <SearchIcon className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden min-w-0 flex-1 truncate text-[10px] lg:inline">
+            <span className="hidden min-w-0 flex-1 truncate text-[10px] md:inline">
               جست‌وجو یا از دستیار بپرسید
             </span>
             <kbd className="hidden shrink-0 rounded border border-border px-1.5 py-0.5 font-sans text-[9px] lg:inline">
