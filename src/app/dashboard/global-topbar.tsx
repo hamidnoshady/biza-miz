@@ -138,17 +138,16 @@ export function GlobalTopBar({
         </button>
 
         <div className="min-w-0 truncate text-[10.5px] text-muted-foreground">
-          <span>میز کار</span>
-          {crumbs.map((crumb) => (
+          {/* On phones the rail's own name is enough; the “میز کار /” prefix
+              only steals the few characters the current page has. */}
+          <span className="hidden sm:inline">میز کار</span>
+          {crumbs.map((crumb, index) => (
             <span key={crumb}>
-              <span className="px-1.5 text-muted-foreground/50 md:px-2">/</span>
+              <span className={`${index === 0 ? "hidden sm:inline" : "inline"} px-1.5 text-muted-foreground/50 md:px-2`}>/</span>
               <strong className="font-extrabold text-foreground">{crumb}</strong>
             </span>
           ))}
         </div>
-        <span className="hidden shrink-0 items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[9.5px] font-semibold text-muted-foreground sm:inline-flex">
-          نسخهٔ یکپارچه
-        </span>
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1.5 md:gap-2">

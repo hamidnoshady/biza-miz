@@ -224,6 +224,12 @@ export function PlatformUserMenu({
         className="min-w-56 p-1.5 text-right"
         aria-label="منوی حساب کاربری"
       >
+        {v10 ? (
+          <div className="mb-1 border-b border-border/70 px-3 pb-2.5 pt-1.5">
+            <strong className="block truncate text-sm font-semibold text-foreground">{fullName}</strong>
+            <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
+          </div>
+        ) : null}
         {v10 && (canRunShift || isPinRole) ? (
           <div className="mb-1 border-b border-border/70 pb-1" onClickCapture={() => setOpen(false)}>
             {canRunShift ? <ShiftButton menu /> : null}
