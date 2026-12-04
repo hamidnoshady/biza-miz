@@ -178,9 +178,14 @@ export function PlatformUserMenu({
         ) : (
           <button
             type="button"
-            className="flex w-full items-center justify-between rounded-xl border border-border/80 bg-background px-3 py-2.5 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
+            className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-background px-3 py-2.5 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
           >
-            <span className="min-w-0">
+            {v10 ? (
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-100 text-sm font-black text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-100">
+                {fullName.trim().charAt(0) || "؟"}
+              </span>
+            ) : null}
+            <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-foreground">{fullName}</span>
               <span className="block text-xs text-muted-foreground">{label}</span>
             </span>

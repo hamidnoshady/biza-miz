@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
-  HistoryIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   SearchIcon,
@@ -22,7 +21,6 @@ import { CreditBadge } from "./credit-badge";
 import { formatJalali } from "@/lib/jalali";
 import {
   DASHBOARD_FOCUS_EVENT,
-  DASHBOARD_HISTORY_EVENT,
   SIDEBAR_STATE_EVENT,
   SIDEBAR_TOGGLE_EVENT,
 } from "@/lib/dashboard-events";
@@ -172,27 +170,15 @@ export function GlobalTopBar({
           </button>
         ) : null}
 
+        <CreditBadge caption />
+
         <span suppressHydrationWarning className="hidden whitespace-nowrap text-[10.3px] text-muted-foreground xl:inline">
           {today}
         </span>
 
-        <CreditBadge caption />
-
         <ThemeToggle />
 
         <NotificationBell identity={`${account}:${notificationBranch ?? ""}`} local={siteInbox} />
-
-        {aiEnabled ? (
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-            title="گفتگوهای من"
-            aria-label="گفتگوهای من"
-          >
-            <HistoryIcon className="size-4" aria-hidden="true" />
-          </button>
-        ) : null}
 
         <PlatformUserMenu role={role} fullName={fullName} compact v10 canRunShift={canRunShift} isPinRole={isPinRole} />
       </div>

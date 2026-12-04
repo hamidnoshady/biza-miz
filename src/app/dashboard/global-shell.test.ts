@@ -30,7 +30,6 @@ describe("V10 global shell", () => {
 
   it("top bar actions open the existing dock rather than mounting chat", () => {
     expect(TOPBAR).toContain("DASHBOARD_FOCUS_EVENT");
-    expect(TOPBAR).toContain("DASHBOARD_HISTORY_EVENT");
     expect(TOPBAR).not.toContain("AiChatHub");
     expect(DOCK).toContain("AI_ASK_EVENT");
     expect(DOCK).toContain("AI_SCOPE_EVENT");
