@@ -78,7 +78,27 @@ period window and the explicit scope.
 The UI disables the period switch on snapshot-only scopes and prints a note;
 it never claims a snapshot changed because the date range changed.
 
-## 4. Known gaps / follow-ups
+## 4. AI integration
+
+- The dock reads `usePersistentTenantAiChat()` — the same `useAiChat` instance
+  mounted by the root `PersistentTenantAiProvider` and used by the side
+  assistant on every other page. There is no second stream or local simulator.
+- Sending from the dock calls `chat.sendMessage` (POST `/api/ai/chat`, SSE).
+  The selected dashboard scope is passed as `appFocus`; `routePath` stays
+  `/dashboard`. The server validates permissions and owns tool execution.
+- Top-bar search, `Ctrl/Cmd+K`, and the rail's «گفتگوهای من» dispatch
+  `biza:dashboard:focus` / `biza:dashboard:history`; the dock focuses its
+  composer or opens the history popover. The rail's «شخصی‌سازی» dispatches
+  `biza:dashboard:customize`; the page opens the same drawer as the header
+  button. Constants live in `src/lib/dashboard-events.ts`.
+- History is read from `/api/ai/conversations`; loading a conversation reuses
+  `chat.loadConversation`. Proposals still go through `applyProposal`, the
+  audited confirmation path; the dock never mutates business data directly.
+- Staging has no AI provider configured, so a real send returns the product's
+  503 «سرویس هوش مصنوعی هنوز آماده نشده است» — verified, not hidden. Production
+  uses the existing LiteLLM gateway.
+
+## 5. Known gaps / follow-ups
 
 1. **Period coverage is partial.** CRM, Growth, Website and Workspace are
    snapshots from their own services. A true period-aware CRM/Growth/Workspace
@@ -101,7 +121,7 @@ it never claims a snapshot changed because the date range changed.
    unfunded wallet or an unfinished import. They are real warnings, not demo
    chrome; a compact variant is a follow-up visual task.
 
-## 5. Verification
+## 6. Verification
 
 - Design lint + primitive lint + loading coverage: pass.
 - Dashboard shared/service contract tests: pass.
