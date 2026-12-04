@@ -61,6 +61,9 @@ import { clearRememberedLoginDoor } from "@/lib/login-door";
 import { browserSignedOut, signOutDestination, useSignOut } from "@/components/auth/sign-out";
 import { announceSignOutResult, retryUnconfirmedSignOut } from "@/components/auth/sign-out-feedback";
 import { roleLabel } from "@/lib/role-labels";
+import { BiometricSettingsButton } from "./biometric-settings";
+import { LockButton } from "./lock-screen";
+import { ShiftButton } from "./shift-panel";
 
 const ITEM_CLASS =
   "min-h-10 cursor-pointer rounded-lg px-3 text-sm focus:bg-muted focus-visible:bg-muted";
@@ -71,12 +74,12 @@ export function PlatformUserMenu({
   /** The collapsed rail's icon-only trigger; the expanded rail shows the name. */
   compact = false,
   /** The V9 top bar's lime initials avatar. */
-  v9 = false,
+  v10 = false,
 }: {
   role: string;
   fullName: string;
   compact?: boolean;
-  v9?: boolean;
+  v10?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { busy: signingOut, run: runSignOut } = useSignOut();
@@ -157,12 +160,12 @@ export function PlatformUserMenu({
             aria-label={`${fullName} — ${label} — منوی حساب کاربری`}
             title={`${fullName} — ${label}`}
             className={
-              v9
+              v10
                 ? "flex size-9 items-center justify-center rounded-full border border-emerald-200 bg-emerald-100 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-100 dark:hover:bg-emerald-500/30"
                 : "flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-xs font-bold text-foreground transition-colors hover:border-amber-300/70 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/45 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300 dark:focus-visible:ring-amber-400/45"
             }
           >
-            {v9 ? (
+            {v10 ? (
               <span aria-hidden="true">{fullName.trim().charAt(0) || "؟"}</span>
             ) : (
               <UserRoundIcon aria-hidden="true" className="size-4" />
@@ -212,6 +215,13 @@ export function PlatformUserMenu({
         className="min-w-56 p-1.5 text-right"
         aria-label="منوی حساب کاربری"
       >
+        {v10 && (canRunShift || isPinRole) ? (
+          <div className="mb-1 border-b border-border/70 pb-1" onClickCapture={() => setOpen(false)}>
+            {canRunShift ? <ShiftButton menu /> : null}
+            {isPinRole ? <div className="px-1"><BiometricSettingsButton /></div> : null}
+            {isPinRole ? <div className="px-1"><LockButton /></div> : null}
+          </div>
+        ) : null}
         {items.map((item) => {
           if (item.kind === "link") {
             return (

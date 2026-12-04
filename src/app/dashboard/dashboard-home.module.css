@@ -22,7 +22,7 @@
   --lime: #d7e7b0;
   --cream: #f5f4eb;
   --amber: #a97142;
-  direction: rtl;
+  direction: ltr;
   height: 100%;
   min-height: 0;
   overflow-y: auto;
@@ -53,11 +53,44 @@
   color-scheme: dark;
 }
 
+.dockRoot {
+  --bg: #f5f7f4;
+  --paper: #ffffff;
+  --paper-2: #f9faf7;
+  --ink: #1c3029;
+  --ink-2: #324a3e;
+  --muted: #7e8e83;
+  --muted-2: #a3b0a7;
+  --line: #e5eae2;
+  --green: #176b51;
+  --leaf: #e5f2e4;
+  --cream: #f5f4eb;
+  --amber: #a97142;
+  display: contents;
+  direction: rtl;
+}
+
+:global(.dark) .dockRoot {
+  --bg: #15251f;
+  --paper: #1e3028;
+  --paper-2: #24372d;
+  --ink: #eaf5ed;
+  --ink-2: #c8d9cc;
+  --muted: #a9bfaf;
+  --muted-2: #92a899;
+  --line: #345143;
+  --green: #a6d7ac;
+  --leaf: #2b4837;
+  --cream: #2c362c;
+  --amber: #e6b783;
+}
+
 .canvas {
+  direction: rtl;
   width: 100%;
   max-width: 1450px;
   margin: 0 auto;
-  padding: 24px 32px 150px;
+  padding: 24px 32px 178px;
 }
 
 .pageHeading {
@@ -1068,17 +1101,17 @@
 
 .dockLayer {
   position: fixed;
-  z-index: 60;
-  bottom: max(14px, env(safe-area-inset-bottom));
-  left: 50%;
-  width: min(595px, calc(100vw - 24px));
+  z-index: 40;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: calc((100vw - var(--app-sidebar-width, 264px)) / 2);
+  width: min(690px, calc(100vw - var(--app-sidebar-width, 264px) - 54px));
   transform: translateX(-50%);
   pointer-events: none;
   transition: width 0.18s ease;
 }
 
 .dockLayerExpanded {
-  width: min(780px, calc(100vw - 24px));
+  width: min(820px, calc(100vw - var(--app-sidebar-width, 264px) - 54px));
 }
 
 .dock {
@@ -1089,7 +1122,7 @@
   padding: 7px 9px;
   border: 1px solid rgba(52, 112, 78, 0.18);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 12px 35px rgba(23, 62, 41, 0.12);
   backdrop-filter: blur(24px) saturate(136%);
   color: var(--ink);
@@ -1099,7 +1132,7 @@
 
 :global(.dark) .dock {
   border-color: rgba(156, 217, 185, 0.18);
-  background: rgba(25, 49, 41, 0.92);
+  background: rgba(29, 51, 42, 0.97);
 }
 
 .dockExpanded {
@@ -1546,7 +1579,7 @@
 .fullOverlay {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 120;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -1597,13 +1630,14 @@
   position: fixed;
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
-  width: min(840px, calc(100vw - 22px));
+  width: min(760px, calc(100vw - 22px));
   transform: translateX(-50%);
 }
 
 /* ---------- customization drawer ---------- */
 
 .overlay {
+  direction: rtl;
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -1611,6 +1645,7 @@
 }
 
 .drawer {
+  direction: rtl;
   position: fixed;
   top: 0;
   right: 0;
@@ -1875,12 +1910,13 @@
   }
 
   .dockLayer {
-    bottom: 10px;
-    width: calc(100vw - 18px);
+    left: 50%;
+    bottom: max(9px, env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
   }
 
   .dockLayerExpanded {
-    width: calc(100vw - 18px);
+    width: calc(100vw - 20px);
   }
 
   .dockExpanded {

@@ -22,13 +22,14 @@ import { BugReportProvider } from "@/components/bug-report/bug-report-provider";
 import { LockProvider } from "./lock-screen";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { DashboardMain } from "./dashboard-main";
-import { V9DashboardTopBar } from "./v9-dashboard-topbar";
+import { GlobalTopBar } from "./global-topbar";
 import { AppAvailabilityGate } from "./app-availability-gate";
 import { DeploymentCapabilityGate } from "./deployment-capability-gate";
 import { AssistantLinkProvider } from "@/components/ai/ask-assistant";
 import { TenantAiIdentity } from "@/components/ai/persistent-tenant-ai";
 import { TenantAssistantFrame } from "@/components/ai/tenant-assistant-frame";
 import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
+import { flattenNav } from "@/lib/nav-tree";
 export { navItemsFor, accessibleNavItemsFor } from "@/lib/tenant-navigation";
 import { canManageAi, resolveAllowedAiPanelSections } from "@/lib/ai-panel";
 import { resolveAccessibleFocuses, resolveEligibleTasks, resolveStarterPrompts, resolveTenantTaskFeatures } from "@/lib/ai-tasks";
@@ -42,6 +43,7 @@ import { readDeploymentProfile } from "@/lib/deployment-mode";
 import { resolveCapability, type CapabilityKey } from "@/lib/capabilities";
 import { resolveWorkspaceAccessDecision } from "@/lib/workspace-access";
 import { deploymentRole } from "@/lib/deployment-role";
+import { PIN_ROLES } from "@/lib/roles";
 import { getServerSyncConfig } from "@/lib/server-sync";
 import { isHybridSite } from "@/lib/site-routes";
 import { isCloudEmbedUserAgent } from "@/lib/cloud-embed";
@@ -232,6 +234,7 @@ export async function WorkspaceShell({
     ? resolveEligibleTasks(eligibility, { includeCustom: false }).map((item) => item.id)
     : [];
   const accessibleFocuses = aiEnabled ? resolveAccessibleFocuses(eligibility) : [];
+  const topBarNav = flattenNav(navItems).map(({ label, href }) => ({ label, href }));
   const aiChatProps = {
     canManageAi: canManageAi(permissions),
     canAutoApply: member.role === "owner",
@@ -324,18 +327,18 @@ export async function WorkspaceShell({
         <DashboardMain
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
-          v9TopBar={
-            aiEnabled && permissions.has(PERMISSIONS.aiUse)
-              ? (
-                  <V9DashboardTopBar
-                    role={member.role}
-                    fullName={session.fullName}
-                    account={`${session.businessId}:${session.sub}`}
-                    notificationBranch={session.locationId ?? null}
-                    siteInbox={runtimeRole === "site"}
-                  />
-                )
-              : undefined
+          globalTopBar={
+            <GlobalTopBar
+              role={member.role}
+              fullName={session.fullName}
+              account={`${session.businessId}:${session.sub}`}
+              notificationBranch={session.locationId ?? null}
+              siteInbox={runtimeRole === "site"}
+              aiEnabled={aiEnabled && permissions.has(PERMISSIONS.aiUse)}
+              navItems={topBarNav}
+              canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+              isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+            />
           }
         >
           {session.imp && supportGrant ? (

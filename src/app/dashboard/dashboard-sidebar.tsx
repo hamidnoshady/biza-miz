@@ -13,7 +13,6 @@ import {
   HistoryIcon,
   LayoutGridIcon,
   SettingsIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   TrendingUpIcon,
   UsersIcon,
@@ -55,10 +54,11 @@ import {
 import { AppStateBadge } from "./app-availability-gate";
 import { CreditBadge } from "./credit-badge";
 import { navIconFor } from "./sidebar-nav-icons";
-import styles from "./v9-shell.module.css";
+import styles from "./v10-shell.module.css";
 import {
-  DASHBOARD_CUSTOMIZE_EVENT,
   DASHBOARD_HISTORY_EVENT,
+  SIDEBAR_STATE_EVENT,
+  SIDEBAR_TOGGLE_EVENT,
 } from "@/lib/dashboard-events";
 import {
   APP_NAV_BUTTON_CLASS,
@@ -256,12 +256,16 @@ function WorkspaceRail({
   navItems,
   pathname,
   workspaceAvailable,
-  v9 = false,
+  v10 = false,
+  appSections,
+  appLabel,
 }: {
   navItems: NavItem[];
   pathname: string;
   workspaceAvailable: boolean;
-  v9?: boolean;
+  v10?: boolean;
+  appSections?: React.ReactNode;
+  appLabel?: string;
 }) {
   const stateByApp = new Map<AppKey, NonNullable<NavItem["appState"]>>();
   for (const item of navItems) {
@@ -283,20 +287,20 @@ function WorkspaceRail({
   });
 
   return (
-    <SidebarContent className={v9 ? undefined : "px-3 py-4"}>
+    <SidebarContent className={v10 ? undefined : "px-3 py-4"}>
       <nav aria-label="میز کار" data-ai-guide="primary-navigation" className="space-y-4">
-        {v9 ? <p className={styles.sectionLabel}>فضای اصلی</p> : null}
+        {v10 ? <p className={styles.sectionLabel}>فضای اصلی</p> : null}
         <SidebarMenu className="space-y-1.5">
           <SidebarMenuItem>
             <SidebarMenuButton
               asChild
               isActive={pathname === DASHBOARD_HOME}
               tooltip="داشبورد هوشمند"
-              className={v9 ? styles.navButton : APP_NAV_BUTTON_CLASS}
+              className={v10 ? styles.navButton : APP_NAV_BUTTON_CLASS}
             >
               <Link href={DASHBOARD_HOME} data-ai-guide="assistant-home" aria-current={pathname === DASHBOARD_HOME ? "page" : undefined}>
                 <SparklesIcon aria-hidden="true" className="size-4 shrink-0" />
-                <span className={NAV_LABEL_CLASS}>{v9 ? "داشبورد هوشمند" : "دستیار هوشمند"}</span>
+                <span className={NAV_LABEL_CLASS}>{v10 ? "داشبورد هوشمند" : "دستیار هوشمند"}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -306,7 +310,7 @@ function WorkspaceRail({
                 asChild
                 isActive={isWorkspacePathname(pathname)}
                 tooltip="میز کار من"
-                className={v9 ? styles.navButton : APP_NAV_BUTTON_CLASS}
+                className={v10 ? styles.navButton : APP_NAV_BUTTON_CLASS}
               >
                 <Link href={WORKSPACE_MODULE_HOME}>
                   <FolderIcon aria-hidden="true" className="size-4 shrink-0" />
@@ -321,9 +325,9 @@ function WorkspaceRail({
           <div role="group" aria-labelledby="workspace-apps-heading" data-ai-guide="tenant-apps">
             <p
               id="workspace-apps-heading"
-              className={v9 ? styles.sectionLabel : "px-2 pb-0.5 text-[11px] font-medium text-muted-foreground group-data-[state=collapsed]/sidebar:hidden"}
+              className={v10 ? styles.sectionLabel : "px-2 pb-0.5 text-[11px] font-medium text-muted-foreground group-data-[state=collapsed]/sidebar:hidden"}
             >
-              {v9 ? "برنامه‌های کسب‌وکار" : "برنامه‌ها"}
+              {v10 ? "برنامه‌های کسب‌وکار" : "برنامه‌ها"}
             </p>
             <div
               aria-hidden="true"
@@ -340,7 +344,7 @@ function WorkspaceRail({
                       tooltip={
                         launcher.appState ? `${launcher.label} — ${launcher.appState.label}` : launcher.label
                       }
-                      className={v9 ? styles.navButton : APP_NAV_BUTTON_CLASS}
+                      className={v10 ? styles.navButton : APP_NAV_BUTTON_CLASS}
                     >
                       <Link href={launcher.href} data-ai-guide={`app-${launcher.key}`} aria-current={launcher.active ? "page" : undefined}>
                         <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -361,47 +365,51 @@ function WorkspaceRail({
           </div>
         ) : null}
 
-        {v9 ? (
-          <div className={styles.tools} role="group" aria-label="ابزارها">
-            <p className={styles.sectionLabel}>ابزارها</p>
-            <button
-              type="button"
-              className={styles.toolButton}
-              onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
-            >
-              <HistoryIcon aria-hidden="true" className="size-4 shrink-0" />
-              <span className={NAV_LABEL_CLASS}>گفتگوهای من</span>
-            </button>
-            <button
-              type="button"
-              className={styles.toolButton}
-              onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_CUSTOMIZE_EVENT))}
-            >
-              <SlidersHorizontalIcon aria-hidden="true" className="size-4 shrink-0" />
-              <span className={NAV_LABEL_CLASS}>شخصی‌سازی</span>
-            </button>
-            <Link href="/settings" className={styles.toolButton}>
-              <SettingsIcon aria-hidden="true" className="size-4 shrink-0" />
-              <span className={NAV_LABEL_CLASS}>تنظیمات</span>
-            </Link>
+        {appSections ? (
+          <div data-app-sections className="mt-3 border-t border-white/10 pt-2">
+            <p className={styles.sectionLabel}>بخش‌های {appLabel ?? "برنامه"}</p>
+            {appSections}
           </div>
+        ) : null}
+
+        {v10 ? (
+          <>
+            <div className={styles.tools} role="group" aria-label="ابزارها">
+              <p className={styles.sectionLabel}>ابزارها</p>
+              <button
+                type="button"
+                className={styles.toolButton}
+                title="گفتگوهای من"
+                onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
+              >
+                <HistoryIcon aria-hidden="true" className="size-4 shrink-0" />
+                <span className={NAV_LABEL_CLASS}>گفتگوهای من</span>
+              </button>
+            </div>
+            <div className={styles.settingsGroup} role="group" aria-label="تنظیمات">
+              <Link href="/settings" className={styles.toolButton} title="تنظیمات" aria-current={pathname.startsWith("/settings") ? "page" : undefined}>
+                <SettingsIcon aria-hidden="true" className="size-4 shrink-0" />
+                <span className={NAV_LABEL_CLASS}>تنظیمات</span>
+              </Link>
+            </div>
+          </>
         ) : null}
       </nav>
     </SidebarContent>
   );
 }
 
-function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
+function SidebarBrand({ title, subtitle, account, inbox, v10 = false }: {
   title: string;
   subtitle: string;
   account: string;
   inbox: React.ReactNode;
-  v9?: boolean;
+  v10?: boolean;
 }) {
-  const { isMobile } = useSidebar();
+  const { isMobile, state } = useSidebar();
   return (
-    <SidebarHeader className={v9 ? styles.header : "border-border/80 bg-card p-4 group-data-[state=collapsed]/sidebar:px-2"}>
-      {v9 ? (
+    <SidebarHeader className={v10 ? styles.header : "border-border/80 bg-card p-4 group-data-[state=collapsed]/sidebar:px-2"}>
+      {v10 ? (
         <div className="flex items-center gap-2">
           <Link href={DASHBOARD_HOME} className={`${styles.brand} min-w-0 flex-1 group-data-[state=collapsed]/sidebar:justify-center`}>
             <span className={styles.brandmark}>ب</span>
@@ -410,7 +418,6 @@ function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
               <small className={styles.brandSub}>فضای یکپارچهٔ کسب‌وکار</small>
             </span>
           </Link>
-          <SidebarTrigger className={`hidden shrink-0 group-data-[state=collapsed]/sidebar:hidden md:inline-flex ${styles.trigger}`} />
         </div>
       ) : (
         <div className="flex items-start justify-between gap-2 group-data-[state=collapsed]/sidebar:flex-col group-data-[state=collapsed]/sidebar:items-center group-data-[state=collapsed]/sidebar:gap-2">
@@ -430,12 +437,12 @@ function SidebarBrand({ title, subtitle, account, inbox, v9 = false }: {
           </div>
         </div>
       )}
-      <div className={`${v9 ? "mt-3" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
-        <div className="min-w-0 group-data-[state=collapsed]/sidebar:hidden">
-          <BranchSwitcher compact quietLoading account={account} />
+      <div className={`${v10 ? "mt-3" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
+        <div className={state === "collapsed" ? "hidden shrink-0 justify-center group-data-[state=collapsed]/sidebar:flex" : "min-w-0"}>
+          <BranchSwitcher compact={state === "collapsed"} quietLoading account={account} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {!v9 && !isMobile ? inbox : null}
+          {!v10 && !isMobile ? inbox : null}
         </div>
       </div>
     </SidebarHeader>
@@ -538,17 +545,15 @@ function BottomNavSettings({
 function DashboardSidebarFooter({
   role,
   fullName,
-  businessName,
   navItems,
   bottomNavHrefs,
   onSaveBottomNav,
   deploymentProfile,
   canRunShift,
-  v9 = false,
+  v10 = false,
 }: {
   role: string;
   fullName: string;
-  businessName: string;
   navItems: NavItem[];
   bottomNavHrefs: string[];
   onSaveBottomNav: (hrefs: string[]) => void;
@@ -559,15 +564,32 @@ function DashboardSidebarFooter({
    * render condition below still drew it for every PIN role.
    */
   canRunShift: boolean;
-  v9?: boolean;
+  v10?: boolean;
 }) {
-  const { expandSidebar } = useSidebar();
+  const { expandSidebar, state } = useSidebar();
   const isPinRole = (PIN_ROLES as readonly string[]).includes(role);
 
+  if (v10) {
+    return (
+      <SidebarFooter className={styles.footer}>
+        <div className={styles.accountCard}>
+          <PlatformUserMenu
+            role={role}
+            fullName={fullName}
+            compact={state === "collapsed"}
+            v10
+            canRunShift={canRunShift}
+            isPinRole={isPinRole}
+          />
+        </div>
+      </SidebarFooter>
+    );
+  }
+
   return (
-    <SidebarFooter className={v9 ? styles.footer : "border-border/80 bg-card group-data-[state=collapsed]/sidebar:p-2"}>
+    <SidebarFooter className="border-border/80 bg-card group-data-[state=collapsed]/sidebar:p-2">
       <div className="space-y-2 group-data-[state=collapsed]/sidebar:hidden">
-        {v9 ? null : <DeploymentStatusIndicator profile={deploymentProfile} />}
+        <DeploymentStatusIndicator profile={deploymentProfile} />
         {/* The branch switcher used to be here. It moved to the rail's header,
             beside the business name: it answers "where am I working", which is
             context for the whole screen rather than one of the account actions
@@ -576,11 +598,7 @@ function DashboardSidebarFooter({
             kept as the one identity control; the truncation below is this
             branch's fix, since a long name used to push the chevron out of the
             rail. */}
-        <div className={v9 ? styles.accountCard : undefined}>
-          <PlatformUserMenu role={role} fullName={fullName} v9={v9} />
-        </div>
-        {v9 ? <p className={styles.businessLine}>{businessName}</p> : null}
-        {v9 ? <div className="flex justify-center"><CreditBadge /></div> : null}
+        <PlatformUserMenu role={role} fullName={fullName} />
         <div className="md:hidden"><ThemeToggle /></div>
         <BottomNavSettings
           navItems={navItems}
@@ -1040,6 +1058,42 @@ function SidebarResizeHandle({
   );
 }
 
+function SidebarShellBridge() {
+  const { toggleSidebar, state, isMobile, openMobile } = useSidebar();
+
+  useEffect(() => {
+    const onToggle = () => toggleSidebar();
+    window.addEventListener(SIDEBAR_TOGGLE_EVENT, onToggle);
+    return () => window.removeEventListener(SIDEBAR_TOGGLE_EVENT, onToggle);
+  }, [toggleSidebar]);
+
+  useEffect(() => {
+    const apply = () => {
+      const expanded = isMobile ? openMobile : state === "expanded";
+      window.dispatchEvent(
+        new CustomEvent(SIDEBAR_STATE_EVENT, {
+          detail: { expanded, mobile: isMobile },
+        }),
+      );
+      const width = isMobile
+        ? 0
+        : !expanded
+          ? 78
+          : window.innerWidth <= 1000
+            ? 224
+            : window.innerWidth <= 1250
+              ? 246
+              : 264;
+      document.documentElement.style.setProperty("--app-sidebar-width", `${width}px`);
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => window.removeEventListener("resize", apply);
+  }, [isMobile, openMobile, state]);
+
+  return null;
+}
+
 export function DashboardSidebar({
   navItems,
   role,
@@ -1060,7 +1114,6 @@ export function DashboardSidebar({
   const [preferenceLoaded, setPreferenceLoaded] = useState(false);
   const [tabletMode, setTabletMode] = useState(false);
   const [tabletExpanded, setTabletExpanded] = useState(false);
-  const [v9Narrow, setV9Narrow] = useState(false);
   const [bottomNav, setBottomNav] = useState<string[] | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState<number | null>(null);
   const [draggingWidth, setDraggingWidth] = useState(false);
@@ -1068,15 +1121,13 @@ export function DashboardSidebar({
   // the viewport's foot, so the customizable mobile bottom bar stands aside
   // there rather than covering it.
   const assistantRoute = isAssistantSurface(pathname);
-  const v9 = assistantRoute;
+  const v10 = true; // V10: one global shell on every authenticated route.
   // The V9 rail follows the reference's breakpoints: 222px on desktop, 64px
   // between 768 and 1000. The legacy shell's tablet range is wider (to 1279);
   // reusing it here would collapse the V9 rail at 1024, where the reference
   // still shows labels.
-  const mode = v9
-    ? v9Narrow
-      ? "collapsed"
-      : resolveSidebarMode(pathname, preference)
+  const mode = v10
+    ? resolveSidebarMode(pathname, preference)
     : tabletMode
       ? tabletExpanded
         ? "expanded"
@@ -1139,14 +1190,6 @@ export function DashboardSidebar({
   }, []);
 
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 768px) and (max-width: 1000px)");
-    const update = () => setV9Narrow(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
     if (preferenceLoaded) window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, preference);
   }, [preference, preferenceLoaded]);
 
@@ -1157,7 +1200,7 @@ export function DashboardSidebar({
   }, [sidebarWidth, draggingWidth]);
 
   const setExpanded = useCallback((expanded: boolean) => {
-    if (v9 && !v9Narrow) {
+    if (v10) {
       setPreference(expanded ? "expanded" : "collapsed");
       return;
     }
@@ -1166,7 +1209,7 @@ export function DashboardSidebar({
       return;
     }
     setPreference(expanded ? "expanded" : "collapsed");
-  }, [tabletMode, v9, v9Narrow]);
+  }, [tabletMode, v10]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1184,7 +1227,9 @@ export function DashboardSidebar({
         return;
       }
       event.preventDefault();
-      if (tabletMode) {
+      if (v10) {
+        setPreference((current) => toggleDashboardSidebarPreference(current));
+      } else if (tabletMode) {
         setTabletExpanded((current) => !current);
       } else {
         setPreference((current) => toggleDashboardSidebarPreference(current));
@@ -1193,7 +1238,7 @@ export function DashboardSidebar({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tabletMode]);
+  }, [tabletMode, v10]);
 
   const resetWidth = useCallback(() => setSidebarWidth(SIDEBAR_DEFAULT_WIDTH), []);
   const inbox = <NotificationBell identity={`${account}:${notificationBranch ?? ""}`} local={siteInbox} />;
@@ -1201,43 +1246,52 @@ export function DashboardSidebar({
   return (
     <SidebarProvider open={mode === "expanded"} onOpenChange={setExpanded}>
       <CloseDrawerOnNavigate pathname={pathname} />
-      <MobileDashboardHeader
-        navItems={headerNavItems}
-        pathname={pathname}
-        deploymentProfile={deploymentProfile}
-        fallbackLabel={appShell?.shell.label}
-        inbox={inbox}
-      />
+      <SidebarShellBridge />
+      {v10 ? null : (
+        <MobileDashboardHeader
+          navItems={headerNavItems}
+          pathname={pathname}
+          deploymentProfile={deploymentProfile}
+          fallbackLabel={appShell?.shell.label}
+          inbox={inbox}
+        />
+      )}
       <Sidebar
         data-ai-guide="primary-navigation"
         side="right"
-        mobileClassName={v9 ? styles.mobileDrawer : undefined}
-        className={v9 ? styles.sidebar : `border-border/80 bg-card text-foreground ${draggingWidth ? "transition-none" : ""}`}
+        mobileClassName={v10 ? styles.mobileDrawer : undefined}
+        className={v10 ? styles.sidebar : `border-border/80 bg-card text-foreground ${draggingWidth ? "transition-none" : ""}`}
         style={
-          !v9 && mode === "expanded" && sidebarWidth !== null && sidebarWidth !== SIDEBAR_DEFAULT_WIDTH
+          !v10 && mode === "expanded" && sidebarWidth !== null && sidebarWidth !== SIDEBAR_DEFAULT_WIDTH
             ? { width: sidebarWidth }
             : undefined
         }
       >
-        <SidebarBrand title={brandTitle} subtitle={brandSubtitle} account={account} inbox={inbox} v9={v9} />
-        {workspaceRoute ? (
-          <WorkspaceNavigation pathname={pathname} sections={workspaceSections} />
-        ) : appShell ? (
-          <AppShellNavigation
-            nav={appShell.nav}
-            shell={appShell.shell}
-            role={role}
-            permissions={permissions}
-            pathname={pathname}
-            navItems={navItems}
-          />
-        ) : (
-          <WorkspaceRail navItems={navItems} pathname={pathname} workspaceAvailable={workspaceAvailable} v9={v9} />
-        )}
+        <SidebarBrand title={brandTitle} subtitle={brandSubtitle} account={account} inbox={inbox} v10={v10} />
+        <WorkspaceRail
+          navItems={navItems}
+          pathname={pathname}
+          workspaceAvailable={workspaceAvailable}
+          v10={v10}
+          appLabel={workspaceRoute ? "میز کار" : appShell?.shell.label}
+          appSections={
+            workspaceRoute ? (
+              <WorkspaceNavigation pathname={pathname} sections={workspaceSections} />
+            ) : appShell ? (
+              <AppShellNavigation
+                nav={appShell.nav}
+                shell={appShell.shell}
+                role={role}
+                permissions={permissions}
+                pathname={pathname}
+                navItems={navItems}
+              />
+            ) : null
+          }
+        />
         <DashboardSidebarFooter
           role={role}
           fullName={fullName}
-          businessName={brandTitle}
           navItems={navItems}
           // The picker always opens on the plain default, never the sell-screen
           // substitution — that swap is a live behaviour of an unconfigured bar,
@@ -1246,9 +1300,9 @@ export function DashboardSidebar({
           onSaveBottomNav={saveBottomNav}
           deploymentProfile={deploymentProfile}
           canRunShift={permissions.includes(PERMISSIONS.shiftsSelf)}
-          v9={v9}
+          v10={v10}
         />
-        {mode === "expanded" && !v9 ? (
+        {mode === "expanded" && !v10 ? (
           <SidebarResizeHandle
             width={sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH}
             onWidthChange={setSidebarWidth}
@@ -1257,7 +1311,7 @@ export function DashboardSidebar({
           />
         ) : null}
       </Sidebar>
-      {!assistantRoute && !workspaceRoute ? (
+      {!v10 && !assistantRoute && !workspaceRoute ? (
         <MobileBottomNavigation
           navItems={navItems}
           pathname={pathname}

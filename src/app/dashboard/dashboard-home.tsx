@@ -46,8 +46,7 @@ import {
   type DashboardPeriod,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
-import { DASHBOARD_CUSTOMIZE_EVENT } from "@/lib/dashboard-events";
-import { DashboardAiDock } from "./dashboard-ai-dock";
+import { AI_ASK_EVENT, AI_SCOPE_EVENT, DASHBOARD_CUSTOMIZE_EVENT } from "@/lib/dashboard-events";
 import styles from "./dashboard-home.module.css";
 
 const ICONS: Record<DashboardIcon, typeof WalletIcon> = {
@@ -212,8 +211,6 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   const [error, setError] = useState("");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [hiddenSections, setHiddenSections] = useState<string[]>([]);
-  const [askRequest, setAskRequest] = useState<{ id: number; text: string } | null>(null);
-  const askSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -244,6 +241,10 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   useEffect(() => {
     if (!data.availableScopes.includes(scope)) setScope("all");
   }, [data.availableScopes, scope]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(AI_SCOPE_EVENT, { detail: { scope } }));
+  }, [scope]);
 
   const refresh = useCallback(
     async (nextPeriod: DashboardPeriod) => {
@@ -295,8 +296,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   }
 
   function ask(text: string) {
-    askSeq.current += 1;
-    setAskRequest({ id: askSeq.current, text });
+    window.dispatchEvent(new CustomEvent(AI_ASK_EVENT, { detail: { text } }));
   }
 
   const active = data.scopes[scope] ?? data.scopes.all;
@@ -662,8 +662,6 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
           </span>
         </div>
       </div>
-
-      <DashboardAiDock scope={scope} askRequest={askRequest} />
 
       {customizeOpen ? (
         <>

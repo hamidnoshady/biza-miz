@@ -30,12 +30,12 @@ describe("global inbox", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
 
     fireEvent.focus(window);
-    await screen.findByRole("button", { name: "اعلان‌ها، 47 خوانده‌نشده" });
+    await screen.findByRole("button", { name: "اعلان‌ها، ۴۷ خوانده‌نشده" });
     fireEvent.focus(window);
-    await screen.findByRole("button", { name: "اعلان‌ها، 47 خوانده‌نشده، ممکن است به‌روز نباشد" });
+    await screen.findByRole("button", { name: "اعلان‌ها، ۴۷ خوانده‌نشده، ممکن است به‌روز نباشد" });
 
     rerender(<NotificationBell identity="business:other-user" />);
-    expect(screen.queryByRole("button", { name: /47 خوانده‌نشده/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /۴۷ خوانده‌نشده/ })).toBeNull();
     await screen.findByRole("button", { name: "اعلان‌ها، شمار خوانده‌نشده نامشخص است" });
   });
 
@@ -67,24 +67,22 @@ describe("global inbox", () => {
     });
     vi.stubGlobal("fetch", fetch);
     render(<NotificationBell identity="business:user" />);
-    const bell = await screen.findByRole("button", { name: "اعلان‌ها، 1 خوانده‌نشده" });
+    const bell = await screen.findByRole("button", { name: "اعلان‌ها، ۱ خوانده‌نشده" });
     fireEvent.click(bell);
-    expect(screen.getByRole("dialog", { name: "صندوق اعلان" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "اعلان‌ها" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /موجودی کم/ }).getAttribute("href")).toBe(
       "/accounting/inventory",
     );
     fireEvent.click(screen.getByRole("button", { name: "خواندن همه" }));
-    await screen.findByRole("button", { name: "اعلان‌ها، 0 خوانده‌نشده" });
+    await screen.findByRole("button", { name: "اعلان‌ها، ۰ خوانده‌نشده" });
     expect(fetch).toHaveBeenCalledWith(
       "/api/notifications/inbox",
       expect.objectContaining({ method: "PATCH", body: "{}" }),
     );
-    fireEvent.change(screen.getByRole("combobox", { name: "فیلتر اعلان‌ها" }), {
-      target: { value: "unread" },
-    });
+    fireEvent.click(screen.getByRole("tab", { name: "خوانده‌نشده" }));
     expect(screen.queryByRole("link", { name: /موجودی کم/ })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "صندوق اعلان" }), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "صندوق اعلان" })).toBeNull());
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "اعلان‌ها" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "اعلان‌ها" })).toBeNull());
     expect(document.activeElement).toBe(bell);
   });
 });

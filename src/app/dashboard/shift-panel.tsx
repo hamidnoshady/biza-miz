@@ -73,7 +73,7 @@ function formatElapsed(startedAt: string, now: number): string {
   return `${toPersianDigits(hours)} ساعت و ${toPersianDigits(rest)} دقیقه`;
 }
 
-export function ShiftButton() {
+export function ShiftButton({ menu = false }: { menu?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [shift, setShift] = useState<Shift | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -142,7 +142,7 @@ export function ShiftButton() {
           setLoaded(false);
           void load();
         }}
-        className={SIDEBAR_FOOTER_BUTTON_CLASS}
+        className={menu ? "flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-[10px] font-semibold text-foreground hover:bg-muted" : SIDEBAR_FOOTER_BUTTON_CLASS}
         title="وضعیت شیفت خوانده نشد؛ برای تلاش دوباره بزنید"
       >
         <ClockIcon aria-hidden="true" className="size-4 shrink-0" />
@@ -157,7 +157,7 @@ export function ShiftButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={shift ? SIDEBAR_FOOTER_BUTTON_ACTIVE_CLASS : SIDEBAR_FOOTER_BUTTON_CLASS}
+        className={menu ? "flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-start text-[10px] font-semibold text-primary hover:bg-muted" : shift ? SIDEBAR_FOOTER_BUTTON_ACTIVE_CLASS : SIDEBAR_FOOTER_BUTTON_CLASS}
       >
         <ClockIcon aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-start">
