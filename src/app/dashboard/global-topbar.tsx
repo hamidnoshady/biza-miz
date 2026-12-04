@@ -80,6 +80,13 @@ export function GlobalTopBar({
   const [mobile, setMobile] = useState(false);
 
   useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      setMobile(true);
+      setSidebarExpanded(false);
+    }
+  }, []);
+
+  useEffect(() => {
     const onState = (event: Event) => {
       const detail = (event as CustomEvent<{ expanded?: boolean; mobile?: boolean }>).detail;
       if (typeof detail?.expanded === "boolean") setSidebarExpanded(detail.expanded);
@@ -122,6 +129,7 @@ export function GlobalTopBar({
           className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label={toggleLabel}
           title={toggleLabel}
+          aria-controls="dashboard-sidebar"
           aria-expanded={sidebarExpanded}
         >
           {sidebarExpanded ? (
