@@ -48,8 +48,8 @@ describe("V10 global shell", () => {
   it("collapses the branch control to a square icon, not a clipped pill", () => {
     expect(SIDEBAR).toContain("iconOnly={state === \"collapsed\"}");
     expect(BRANCH).toContain("iconOnly?: boolean");
-    expect(BRANCH).toContain("Building2Icon");
-    expect(BRANCH).toContain("size-11 min-h-11 w-11 justify-center p-0");
+    expect(BRANCH).toContain("h-11 w-[50px] min-h-11 justify-center p-0");
+    expect(BRANCH).toContain("iconOnly ? null");
   });
 
   it("names the signed-in member at the top of the V10 profile menu", () => {

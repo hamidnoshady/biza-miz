@@ -29,7 +29,7 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2Icon, CheckIcon, ChevronDownIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -83,9 +83,9 @@ export function BranchSwitcher({
 }: {
   compact?: boolean;
   /**
-   * The 78px collapsed rail: a square branch control with the branch colour and
-   * a building glyph. The name still lives in the aria-label/title and in the
-   * menu, but the rail cannot show a 137px pill without clipping it.
+   * The 78px collapsed rail: the reference's 50x44 branch tile, carrying only
+   * the branch colour dot. The name still lives in the aria-label/title and in
+   * the menu, but the rail cannot show a 137px pill without clipping it.
    */
   iconOnly?: boolean;
   /** Render nothing (not a placeholder) until the first answer: for a slot above clickable rows. */
@@ -199,7 +199,7 @@ export function BranchSwitcher({
     // wrap. The dot never shrinks, so the branch stays identifiable even when
     // the name is down to a few characters.
     iconOnly
-      ? "size-11 min-h-11 w-11 justify-center p-0"
+      ? "h-11 w-[50px] min-h-11 justify-center p-0"
       : compact
         ? "w-auto max-w-32 px-2.5 sm:max-w-44 sm:px-3"
         : "w-full px-3",
@@ -227,14 +227,8 @@ export function BranchSwitcher({
           <span className="mb-1 block text-xs text-muted-foreground">شعبهٔ فعال</span>
         ) : null}
         <div className={cn(surface, "cursor-default")} role="status" aria-label={triggerLabel} title={iconOnly ? triggerLabel : undefined}>
-          {iconOnly ? (
-            <Building2Icon className="size-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <>
-              <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
-              <span className="truncate">{active.name}</span>
-            </>
-          )}
+          <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
+          {iconOnly ? null : <span className="truncate">{active.name}</span>}
         </div>
       </div>
     );
@@ -257,11 +251,9 @@ export function BranchSwitcher({
             busy && "opacity-60",
           )}
         >
-          {iconOnly ? (
-            <Building2Icon className="size-4 shrink-0" aria-hidden="true" />
-          ) : (
+          <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
+          {iconOnly ? null : (
             <>
-              <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate text-start">{active.name}</span>
               <ChevronDownIcon className="size-4 shrink-0 opacity-70" aria-hidden="true" />
             </>
