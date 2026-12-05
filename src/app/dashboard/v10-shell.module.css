@@ -131,6 +131,12 @@
   color: #1a4937 !important;
 }
 
+.settingsGroup {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--v9-line);
+}
+
 .tools {
   margin-top: 16px;
   padding-top: 11px;
@@ -222,42 +228,91 @@
   display: none;
 }
 
-@media (min-width: 1001px) {
+@media (min-width: 1251px) {
   .sidebar[data-state="expanded"] {
-    width: 222px;
+    width: 264px;
   }
 }
 
-@media (min-width: 1001px) and (max-width: 1280px) {
+@media (min-width: 1001px) and (max-width: 1250px) {
   .sidebar[data-state="expanded"] {
-    width: 190px;
+    width: 246px;
   }
 }
 
 @media (min-width: 768px) and (max-width: 1000px) {
-  .sidebar[data-state="expanded"],
-  .sidebar[data-state="collapsed"] {
-    width: 64px;
-  }
-
-  .header {
-    padding: 13px 8px;
-  }
-
-  .brandmark {
-    width: 36px;
-    height: 36px;
-    font-size: 20px;
-  }
-
-  .brandText,
-  .context,
-  .sectionLabel {
-    display: none;
+  .sidebar[data-state="expanded"] {
+    width: 224px;
   }
 }
 
+@media (min-width: 768px) {
+  .sidebar[data-state="collapsed"] {
+    width: 78px;
+  }
+}
+
+
+
 .mobileDrawer {
-  width: 245px;
-  max-width: 245px;
+  width: 286px;
+  max-width: 286px;
+}
+
+/* The current app's section menu lives inside the one global rail, not in a
+   second sidebar. Its own SidebarContent becomes a plain block so the global
+   side-scroll remains the only scroller. */
+.appSections :global([data-slot="sidebar-content"]) {
+  flex: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  padding: 0 !important;
+}
+
+:global([data-slot="sidebar"][data-state="collapsed"]) .accountCard {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* App section menus were written for the light rail. Inside the one V10 rail
+   they inherit the dark surface, so their rows, group labels and back control
+   need the same light-on-dark treatment as the global nav. */
+.appSections :global([data-slot="sidebar-menu-button"]) {
+  min-height: 38px !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: #c1d6c9 !important;
+  font-size: 10.5px !important;
+}
+
+.appSections :global([data-slot="sidebar-menu-button"]:hover) {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: #ffffff !important;
+}
+
+.appSections :global([data-slot="sidebar-menu-button"][data-active="true"]) {
+  background: #d9eab8 !important;
+  color: #1a4937 !important;
+}
+
+.appSections :global([data-slot="sidebar-menu-button"] span),
+.appSections :global([data-slot="sidebar-menu-button"] svg) {
+  color: inherit !important;
+}
+
+.appSections :global(p),
+.appSections :global([data-slot="sidebar-menu-button"] + p) {
+  color: var(--v9-muted) !important;
+}
+
+.appSections :global(button.border) {
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #d8e7dd !important;
+}
+
+.appSections :global(button.border:hover) {
+  background: rgba(255, 255, 255, 0.12) !important;
 }

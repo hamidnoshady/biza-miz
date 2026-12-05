@@ -22,7 +22,7 @@
   --lime: #d7e7b0;
   --cream: #f5f4eb;
   --amber: #a97142;
-  direction: rtl;
+  direction: ltr;
   height: 100%;
   min-height: 0;
   overflow-y: auto;
@@ -53,11 +53,44 @@
   color-scheme: dark;
 }
 
+.dockRoot {
+  --bg: #f5f7f4;
+  --paper: #ffffff;
+  --paper-2: #f9faf7;
+  --ink: #1c3029;
+  --ink-2: #324a3e;
+  --muted: #7e8e83;
+  --muted-2: #a3b0a7;
+  --line: #e5eae2;
+  --green: #176b51;
+  --leaf: #e5f2e4;
+  --cream: #f5f4eb;
+  --amber: #a97142;
+  display: contents;
+  direction: rtl;
+}
+
+:global(.dark) .dockRoot {
+  --bg: #15251f;
+  --paper: #1e3028;
+  --paper-2: #24372d;
+  --ink: #eaf5ed;
+  --ink-2: #c8d9cc;
+  --muted: #a9bfaf;
+  --muted-2: #92a899;
+  --line: #345143;
+  --green: #a6d7ac;
+  --leaf: #2b4837;
+  --cream: #2c362c;
+  --amber: #e6b783;
+}
+
 .canvas {
+  direction: rtl;
   width: 100%;
-  max-width: 1450px;
+  max-width: 1500px;
   margin: 0 auto;
-  padding: 24px 32px 150px;
+  padding: 26px 34px 170px;
 }
 
 .pageHeading {
@@ -65,7 +98,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 15px;
-  margin-bottom: 19px;
+  margin-bottom: 21px;
 }
 
 .eyebrow {
@@ -88,16 +121,16 @@
 
 .pageHeading h1 {
   margin: 1px 0 0;
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 900;
-  line-height: 1.5;
-  letter-spacing: -0.65px;
+  line-height: 1.55;
+  letter-spacing: -0.4px;
 }
 
 .pageHeading p {
   margin: 0;
   color: var(--muted);
-  font-size: 10.6px;
+  font-size: 10px;
 }
 
 .pageActions {
@@ -110,7 +143,7 @@
 
 .updated {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 8px;
   white-space: nowrap;
 }
 
@@ -205,8 +238,8 @@
   background: linear-gradient(110deg, #153d32, #1a533f 62%, #23644e);
   box-shadow: 0 12px 31px #174b341c;
   color: #f7fff7;
-  min-height: 234px;
-  padding: 26px 31px 24px;
+  min-height: 215px;
+  padding: 25px 29px;
 }
 
 .hero::before,
@@ -239,8 +272,8 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(245px, 0.82fr);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(230px, 0.75fr);
+  gap: 28px;
 }
 
 .heroKicker {
@@ -266,10 +299,10 @@
 .hero h2 {
   max-width: 680px;
   margin: 10px 0;
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 900;
   line-height: 1.75;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.35px;
 }
 
 .hero h2 em {
@@ -281,29 +314,30 @@
   max-width: 620px;
   margin: 0;
   color: #c6decf;
-  font-size: 11.2px;
+  font-size: 10px;
   line-height: 2;
 }
 
 .heroActions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
-  margin-top: 19px;
+  margin-top: 15px;
 }
 
 .heroActions button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 11px;
-  border: 1px solid #ffffff28;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid #ffffff22;
   border-radius: 9px;
-  background: #ffffff15;
+  background: #ffffff17;
   color: #e6f7eb;
   font: inherit;
-  font-size: 10.3px;
+  font-size: 9px;
   font-weight: 750;
   cursor: pointer;
 }
@@ -355,7 +389,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 27px 1px 12px;
+  margin: 25px 1px 11px;
 }
 
 .sectionHead h2 {
@@ -363,7 +397,7 @@
   align-items: center;
   gap: 9px;
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
   line-height: 1.5;
 }
@@ -477,9 +511,9 @@
 
 .metric {
   position: relative;
-  min-height: 149px;
+  min-height: 136px;
   overflow: hidden;
-  padding: 17px 19px 16px;
+  padding: 15px 17px 14px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--paper);
@@ -509,7 +543,7 @@
   justify-content: space-between;
   gap: 7px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 750;
 }
 
@@ -528,10 +562,10 @@
 .metricNumber {
   margin: 8px 0 0;
   color: var(--ink);
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 900;
-  line-height: 1.6;
-  letter-spacing: -0.3px;
+  line-height: 1.5;
+  letter-spacing: -0.5px;
   word-break: break-word;
 }
 
@@ -541,7 +575,7 @@
   justify-content: space-between;
   gap: 5px;
   color: var(--muted);
-  font-size: 9.7px;
+  font-size: 8.5px;
 }
 
 .askLink {
@@ -566,9 +600,9 @@
 .insight {
   display: flex;
   align-items: center;
-  gap: 13px;
-  margin-top: 14px;
-  padding: 13px 17px;
+  gap: 12px;
+  margin-top: 13px;
+  padding: 12px 15px;
   border: 1px solid #dfe9d8;
   border-radius: 13px;
   background: #f0f6ed;
@@ -642,8 +676,8 @@
 .lowerGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 15px;
-  margin-top: 16px;
+  gap: 13px;
+  margin-top: 13px;
 }
 
 .panel {
@@ -660,13 +694,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 17px 20px 14px;
+  min-height: 60px;
+  padding: 13px 17px;
   border-bottom: 1px solid var(--line);
 }
 
 .panelHead h3 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 900;
   line-height: 1.7;
 }
@@ -678,7 +713,7 @@
 }
 
 .panelBody {
-  padding: 19px 20px;
+  padding: 15px 17px;
 }
 
 .chartLegend {
@@ -818,7 +853,7 @@
   display: flex;
   align-items: flex-start;
   gap: 11px;
-  padding: 15px 18px;
+  padding: 12px 15px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -829,8 +864,8 @@
 .priorityNumber {
   display: grid;
   place-items: center;
-  width: 27px;
-  height: 27px;
+  width: 25px;
+  height: 25px;
   flex: none;
   border-radius: 9px;
   background: #f7ecdc;
@@ -851,7 +886,7 @@
 
 .priorityBody strong {
   display: block;
-  font-size: 10.7px;
+  font-size: 9.5px;
   font-weight: 850;
   line-height: 1.7;
 }
@@ -859,7 +894,7 @@
 .priorityBody p {
   margin: 0;
   color: var(--muted);
-  font-size: 9.6px;
+  font-size: 8px;
 }
 
 .priorityButton {
@@ -887,7 +922,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 17px;
+  padding: 10px 14px;
   background: var(--paper-2);
   color: var(--muted);
   font-size: 9.5px;
@@ -1068,17 +1103,17 @@
 
 .dockLayer {
   position: fixed;
-  z-index: 60;
-  bottom: max(14px, env(safe-area-inset-bottom));
-  left: 50%;
-  width: min(595px, calc(100vw - 24px));
+  z-index: 40;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: calc((100vw - var(--app-sidebar-width, 264px)) / 2);
+  width: min(690px, calc(100vw - var(--app-sidebar-width, 264px) - 54px));
   transform: translateX(-50%);
   pointer-events: none;
   transition: width 0.18s ease;
 }
 
 .dockLayerExpanded {
-  width: min(780px, calc(100vw - 24px));
+  width: min(820px, calc(100vw - var(--app-sidebar-width, 264px) - 54px));
 }
 
 .dock {
@@ -1089,7 +1124,7 @@
   padding: 7px 9px;
   border: 1px solid rgba(52, 112, 78, 0.18);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 12px 35px rgba(23, 62, 41, 0.12);
   backdrop-filter: blur(24px) saturate(136%);
   color: var(--ink);
@@ -1099,7 +1134,7 @@
 
 :global(.dark) .dock {
   border-color: rgba(156, 217, 185, 0.18);
-  background: rgba(25, 49, 41, 0.92);
+  background: rgba(29, 51, 42, 0.97);
 }
 
 .dockExpanded {
@@ -1546,7 +1581,7 @@
 .fullOverlay {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 120;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -1597,13 +1632,14 @@
   position: fixed;
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
-  width: min(840px, calc(100vw - 22px));
+  width: min(760px, calc(100vw - 22px));
   transform: translateX(-50%);
 }
 
 /* ---------- customization drawer ---------- */
 
 .overlay {
+  direction: rtl;
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -1611,6 +1647,7 @@
 }
 
 .drawer {
+  direction: rtl;
   position: fixed;
   top: 0;
   right: 0;
@@ -1764,7 +1801,7 @@
 
 @media (max-width: 760px) {
   .canvas {
-    padding: 18px 15px 155px;
+    padding: 17px 13px 190px;
   }
 
   .pageHeading {
@@ -1791,13 +1828,14 @@
   }
 
   .hero {
-    min-height: 205px;
-    padding: 20px 19px;
+    min-height: 0;
+    padding: 18px 17px;
+    border-radius: 15px;
   }
 
   .hero h2 {
     margin: 8px 0;
-    font-size: 19px;
+    font-size: 18px;
   }
 
   .hero p {
@@ -1818,12 +1856,12 @@
   }
 
   .metric {
-    min-height: 128px;
-    padding: 12px;
+    min-height: 118px;
+    padding: 11px;
   }
 
   .metricNumber {
-    font-size: 21px;
+    font-size: 18px;
   }
 
   .metricTop {
@@ -1875,12 +1913,13 @@
   }
 
   .dockLayer {
-    bottom: 10px;
-    width: calc(100vw - 18px);
+    left: 50%;
+    bottom: max(9px, env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
   }
 
   .dockLayerExpanded {
-    width: calc(100vw - 18px);
+    width: calc(100vw - 20px);
   }
 
   .dockExpanded {
