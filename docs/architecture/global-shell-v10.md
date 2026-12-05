@@ -1,7 +1,8 @@
 # V10 global application shell
 
-Status: staging verification in progress. This is the architecture map for the
-V10 shell work (`feat/global-shell-v10`, PR #1646, issue #1645).
+Status: verified on staging at `sha-7283fe7` (58/58 browser checks, see
+`docs/design/dashboard-v10/`). This is the architecture map for the V10 shell
+work (`feat/global-shell-v10`, PR #1646, issue #1645).
 
 ## 1. One shell, one mount
 
@@ -89,8 +90,9 @@ other scroller. This places the page scrollbar at the main column's right edge
 
 - 264px at >=1251, 246px at 1001–1250, 224px at 768–1000, 78px collapsed,
   286px off-canvas drawer below 768.
-- Collapsed: labels are `sr-only`, icons centre, branch is the compact control,
-  footer is the avatar only, and every global/app row has a tooltip/title.
+- Collapsed: labels are `sr-only`, icons centre, the branch becomes the
+  reference's 50x44 colour-dot tile, the footer is the avatar only, and every
+  global/app row has a tooltip/title.
 - The top bar toggle is always present; on mobile it opens the off-canvas rail
   (`aria-controls="dashboard-sidebar"`, state-aware label). Backdrop, Escape and
   the drawer close button work.
@@ -99,10 +101,18 @@ other scroller. This places the page scrollbar at the main column's right edge
 ## 7. Verification / gaps
 
 - `npm run test:design` and the source contracts cover the one-shell rule, the
-  one settings entry, the dock event bridge and the no-second-chat rule.
+  one settings entry, the dock event bridge, the collapsed branch tile and the
+  no-second-chat rule.
+- The staging run (`docs/design/dashboard-v10/verification-report.json`) checks
+  one sidebar, one settings entry, one dock, collapsed width/labels/branch,
+  notification header/filters/mark-all/footer, profile identity + shift, LTR
+  outer scroller, every app route's active launcher and embedded sections, a
+  workspace-eligible tenant, 1280/1024/768/390/360 rails, the 286px drawer and
+  dark mode. 58/58 passed; no 5xx responses during the run.
 - Visual baselines were re-recorded on the pinned CI Chromium for the approved
-  redesign; the V10 reference/staging comparison set is under
-  `docs/design/dashboard-v10/` (captured after staging deploy).
+  redesign (`docs/design/visual/`). The staging verification set (desktop,
+  collapsed rail, notifications, profile, mobile drawer, dark) is under
+  `docs/design/dashboard-v10/`.
 - Remaining product follow-ups: server-side dashboard preferences; period-aware
   CRM/Growth/Workspace reads; CMS totals instead of first-page counts.
 - Linear is not connected in this environment; GitHub issue #1645 and PR #1646
