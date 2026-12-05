@@ -1125,10 +1125,10 @@ export function DashboardSidebar({
   // there rather than covering it.
   const assistantRoute = isAssistantSurface(pathname);
   const v10 = true; // V10: one global shell on every authenticated route.
-  // The V9 rail follows the reference's breakpoints: 222px on desktop, 64px
-  // between 768 and 1000. The legacy shell's tablet range is wider (to 1279);
-  // reusing it here would collapse the V9 rail at 1024, where the reference
-  // still shows labels.
+  // The V10 rail follows the reference's breakpoints: 264/246/224px expanded
+  // and 78px collapsed; below 768 it is the 286px off-canvas drawer. The
+  // legacy shell's tablet range is wider (to 1279), so the V10 branch resolves
+  // its own mode instead of borrowing that rule.
   const mode = v10
     ? resolveSidebarMode(pathname, preference)
     : tabletMode
