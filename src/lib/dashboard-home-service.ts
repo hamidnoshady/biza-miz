@@ -143,6 +143,7 @@ async function salesSeries(
   businessId: string,
   from: string,
   to: string,
+  locationId: string | null = null,
 ): Promise<{ points: DashboardChartPoint[]; salesRial: number; orders: number }> {
   const { rows } = await query<{ sale_date: string; total: string; order_count: string }>(
     `SELECT sale_date::text AS sale_date,
@@ -150,9 +151,10 @@ async function salesSeries(
             COALESCE(SUM(order_count), 0)::text AS order_count
        FROM v_sales_by_day
       WHERE business_id = $1 AND sale_date BETWEEN $2::date AND $3::date
+        AND ($4::uuid IS NULL OR location_id = $4)
       GROUP BY sale_date
       ORDER BY sale_date`,
-    [businessId, from, to],
+    [businessId, from, to, locationId],
   );
   const byDay = new Map(rows.map((row) => [row.sale_date.slice(0, 10), row]));
   const points = dashboardDateSeries(from, to).map((day) => {
@@ -190,11 +192,12 @@ async function accountingScope(
   from: string,
   to: string,
   periodLabel: string,
+  locationId: string | null,
 ): Promise<DashboardScopeData> {
   const canInventory = permissions.has(PERMISSIONS.inventoryView);
   const [overview, sales, lowStock] = await Promise.all([
     getLedgerOverview(session.businessId),
-    salesSeries(session.businessId, from, to),
+    salesSeries(session.businessId, from, to, locationId),
     canInventory ? lowStockCount(session).catch(() => 0) : Promise.resolve(null),
   ]);
   const receivables = numberFrom(overview.receivables);
@@ -258,13 +261,13 @@ async function accountingScope(
     scope: "accounting",
     available: true,
     metrics: [
-      { label: `فروش ${periodLabel}`, value: money(sales.salesRial.toString()), hint: "سفارش‌های تکمیل‌شده", icon: "wallet" },
-      { label: "سفارش‌های ثبت‌شده", value: count(sales.orders), hint: periodLabel, icon: "orders" },
-      { label: "مطالبات باز", value: money(overview.receivables), hint: "مانده حساب‌های دریافتنی", icon: "chart" },
+      { label: `فروش ${periodLabel}`, value: money(sales.salesRial.toString()), hint: locationId ? "شعبهٔ فعال · سفارش‌های تکمیل‌شده" : "همهٔ شعبه‌ها · سفارش‌های تکمیل‌شده", icon: "wallet" },
+      { label: "سفارش‌های ثبت‌شده", value: count(sales.orders), hint: locationId ? "شعبهٔ فعال" : periodLabel, icon: "orders" },
+      { label: "مطالبات باز", value: money(overview.receivables), hint: "دفتر کل · کل کسب‌وکار", icon: "chart" },
       {
         label: "موجودی کم",
         value: canInventory ? count(lowStock ?? 0) : { kind: "text", text: "بدون دسترسی" },
-        hint: "قلم در آستانهٔ سفارش",
+        hint: "شعبهٔ فعال · در آستانهٔ سفارش",
         icon: "bell",
       },
     ],
@@ -331,9 +334,9 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
     scope: "crm",
     available: true,
     metrics: [
-      { label: "مشتریان ثبت‌شده", value: count(overview.customers.total), hint: `${toPersianDigits(overview.customers.active)} فعال`, icon: "users" },
-      { label: "سرنخ‌های باز", value: count(overview.pipeline.openCount), hint: "در قیف فروش", icon: "pulse" },
-      { label: "تیکت‌های باز", value: count(overview.cases.open), hint: `${toPersianDigits(overview.cases.urgent)} فوری`, icon: "bell" },
+      { label: "مشتریان ثبت‌شده", value: count(overview.customers.total), hint: `کل کسب‌وکار · ${toPersianDigits(overview.customers.active)} فعال`, icon: "users" },
+      { label: "سرنخ‌های باز", value: count(overview.pipeline.openCount), hint: "کل کسب‌وکار · در قیف فروش", icon: "pulse" },
+      { label: "تیکت‌های باز", value: count(overview.cases.open), hint: `کل کسب‌وکار · ${toPersianDigits(overview.cases.urgent)} فوری`, icon: "bell" },
       { label: "پیگیری سررسیدشده", value: count(overview.tasks.overdue), hint: `${toPersianDigits(overview.tasks.dueToday)} موعد امروز`, icon: "calendar" },
     ],
     chart: barChart(
@@ -757,13 +760,16 @@ async function buildDashboardHomeInScope({
     return !permission || permissions.has(permission);
   };
 
+  const activeLocation = await resolveActiveLocation(session).catch(() => null);
+  const activeLocationId = activeLocation?.id ?? null;
+
   const [businessRows, sales, accounting, crm, growth, website, workspace] = await Promise.all([
     query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [session.businessId]),
     can("accounting")
-      ? salesSeries(session.businessId, window.from, window.to).catch(() => null)
+      ? salesSeries(session.businessId, window.from, window.to, activeLocationId).catch(() => null)
       : Promise.resolve(null),
     can("accounting")
-      ? accountingScope(session, permissions, window.from, window.to, window.label).catch(() => emptyScope("accounting", "error"))
+      ? accountingScope(session, permissions, window.from, window.to, window.label, activeLocationId).catch(() => emptyScope("accounting", "error"))
       : Promise.resolve(emptyScope("accounting", "permission")),
     can("crm")
       ? crmOverview(session.businessId)

@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   ArrowUpIcon,
   HistoryIcon,
@@ -32,16 +33,17 @@ import {
   type AiRuntimeMode,
 } from "@/lib/ai-runtime-modes-shared";
 import {
+  AI_ASK_EVENT,
+  AI_SCOPE_EVENT,
+  DASHBOARD_FOCUS_EVENT,
+  DASHBOARD_HISTORY_EVENT,
+} from "@/lib/dashboard-events";
+import {
   DASHBOARD_SCOPE_LABELS,
+  isDashboardScope,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
 import styles from "./dashboard-home.module.css";
-
-interface Props {
-  scope: DashboardScope;
-  /** A question raised by a card/hero button; the dock sends it once. */
-  askRequest: { id: number; text: string } | null;
-}
 
 interface ConversationSummary {
   id: string;
@@ -54,16 +56,29 @@ function nextMode(current: AiRuntimeMode): AiRuntimeMode {
   return AI_CHAT_MODES[(index + 1) % AI_CHAT_MODES.length] ?? "auto";
 }
 
-export function DashboardAiDock({ scope, askRequest }: Props) {
+function scopeForPath(pathname: string): DashboardScope {
+  if (pathname.startsWith("/accounting")) return "accounting";
+  if (pathname.startsWith("/crm")) return "crm";
+  if (pathname.startsWith("/growth")) return "growth";
+  if (pathname.startsWith("/websites")) return "website";
+  if (pathname.startsWith("/workspace")) return "workspace";
+  return "all";
+}
+
+export function GlobalAiDock() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [scope, setScope] = useState<DashboardScope>(() => scopeForPath(pathname));
   const chat = usePersistentTenantAiChat();
+  const initialHandled = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [full, setFull] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[] | null>(null);
   const [historyError, setHistoryError] = useState("");
   const greeted = useRef(false);
-  const lastAsk = useRef(0);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const dockInputRef = useRef<HTMLTextAreaElement | null>(null);
   const chatRef = useRef(chat);
   chatRef.current = chat;
 
@@ -72,6 +87,58 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
     greeted.current = true;
     chat.ensureGreeting();
   }, [chat]);
+
+  useEffect(() => {
+    if (!chat || initialHandled.current) return;
+    initialHandled.current = true;
+    const ctx = searchParams.get("ctx");
+    const conversation = searchParams.get("conversation");
+    if (ctx) {
+      chat.setInput(ctx);
+      setExpanded(true);
+      window.requestAnimationFrame(() => dockInputRef.current?.focus());
+      return;
+    }
+    if (conversation) {
+      void chat.loadConversation(conversation).then((meta) => {
+        if (meta) setExpanded(true);
+      });
+    }
+  }, [chat, searchParams]);
+
+  // Shell controls (top bar search, sidebar history) and the reference's
+  // Ctrl/Cmd+K shortcut all open THIS dock — never a second chat surface.
+  useEffect(() => {
+    const focusDock = () => {
+      setExpanded(true);
+      window.requestAnimationFrame(() => dockInputRef.current?.focus());
+    };
+    const openHistory = () => {
+      setExpanded(true);
+      setHistoryOpen(true);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.isContentEditable ||
+        (target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      focusDock();
+    };
+    window.addEventListener(DASHBOARD_FOCUS_EVENT, focusDock);
+    window.addEventListener(DASHBOARD_HISTORY_EVENT, openHistory);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener(DASHBOARD_FOCUS_EVENT, focusDock);
+      window.removeEventListener(DASHBOARD_HISTORY_EVENT, openHistory);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   // The dashboard's scope is the assistant's tool-routing hint. It is reset
   // when the page unmounts so another page does not inherit this filter.
@@ -85,12 +152,28 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!chat || !askRequest || askRequest.id === lastAsk.current) return;
-    lastAsk.current = askRequest.id;
-    chat.setRequestAppFocus(scope === "all" ? "all" : scope);
-    void chat.sendMessage(askRequest.text);
-    setExpanded(true);
-  }, [askRequest, chat, scope]);
+    setScope(scopeForPath(pathname));
+  }, [pathname]);
+
+  useEffect(() => {
+    const onScope = (event: Event) => {
+      const next = (event as CustomEvent<{ scope?: unknown }>).detail?.scope;
+      if (isDashboardScope(next)) setScope(next);
+    };
+    const onAsk = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
+      if (typeof text !== "string" || !text.trim() || !chat) return;
+      chat.setRequestAppFocus(scope === "all" ? "all" : scope);
+      void chat.sendMessage(text);
+      setExpanded(true);
+    };
+    window.addEventListener(AI_SCOPE_EVENT, onScope);
+    window.addEventListener(AI_ASK_EVENT, onAsk);
+    return () => {
+      window.removeEventListener(AI_SCOPE_EVENT, onScope);
+      window.removeEventListener(AI_ASK_EVENT, onAsk);
+    };
+  }, [chat, scope]);
 
   useEffect(() => {
     const node = transcriptRef.current;
@@ -218,6 +301,7 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
           <SparklesIcon size={15} />
         </span>
         <textarea
+          ref={dockInputRef}
           className={styles.dockTextarea}
           rows={1}
           value={chat?.input ?? ""}
@@ -317,7 +401,7 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
   ) : null;
 
   return (
-    <>
+    <div className={styles.dockRoot}>
       {!full ? (
         <div
           className={`${styles.dockLayer} ${expanded ? styles.dockLayerExpanded : ""}`}
@@ -351,7 +435,7 @@ export function DashboardAiDock({ scope, askRequest }: Props) {
           </div>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }
 

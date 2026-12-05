@@ -1,0 +1,314 @@
+{
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": "200 demo.food.owner@bizamiz.ir"
+    },
+    {
+      "name": "one sidebar",
+      "ok": true,
+      "detail": "1 aside elements"
+    },
+    {
+      "name": "expanded rail width",
+      "ok": true,
+      "detail": "{\"w\":264,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "topbar header",
+      "ok": true,
+      "detail": "global header"
+    },
+    {
+      "name": "one AI dock",
+      "ok": true,
+      "detail": "dock region"
+    },
+    {
+      "name": "no prototype version chip",
+      "ok": true,
+      "detail": "chip removed"
+    },
+    {
+      "name": "one settings entry",
+      "ok": true,
+      "detail": "1 settings links"
+    },
+    {
+      "name": "credit in header",
+      "ok": true,
+      "detail": "\"اعتبار ۰تومان\""
+    },
+    {
+      "name": "credit aria has no doubled تومان",
+      "ok": true,
+      "detail": "\"اعتبار حساب: ۰ تومان\""
+    },
+    {
+      "name": "topbar toggle has aria-controls",
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "collapsed rail width 76-80",
+      "ok": true,
+      "detail": "{\"w\":78,\"state\":\"collapsed\"}"
+    },
+    {
+      "name": "collapsed rail state",
+      "ok": true,
+      "detail": "collapsed"
+    },
+    {
+      "name": "collapsed branch is a square icon",
+      "ok": true,
+      "detail": "{\"w\":50,\"text\":\"\",\"title\":\"شعبهٔ فعال: شعبه مرکزی\"}"
+    },
+    {
+      "name": "notifications dialog",
+      "ok": true,
+      "detail": "open"
+    },
+    {
+      "name": "notifications header",
+      "ok": true,
+      "detail": "اعلان‌ها ۰ خوانده‌نشده خواندن همه همه خوانده‌نشده هنوز اعلانی ندارید. مشاهدهٔ همهٔ اعلان‌ه"
+    },
+    {
+      "name": "notifications mark-all",
+      "ok": true,
+      "detail": "mark all"
+    },
+    {
+      "name": "notifications filters",
+      "ok": true,
+      "detail": "all/unread"
+    },
+    {
+      "name": "notifications footer",
+      "ok": true,
+      "detail": "settings link"
+    },
+    {
+      "name": "shift lives in profile menu",
+      "ok": true,
+      "detail": "1 shift items"
+    },
+    {
+      "name": "profile menu names the member",
+      "ok": true,
+      "detail": "آقای بهرامی مالک شروع شیفت تنظیمات پلتفرم اتصال‌های فنی اشتراک و پرداخت‌ها کتابخ"
+    },
+    {
+      "name": "Ctrl+K reaches the assistant",
+      "ok": true,
+      "detail": "پیام به دستیار بیزامیز"
+    },
+    {
+      "name": "outer scroller is LTR beside the rail",
+      "ok": true,
+      "detail": "[{\"tag\":\"DIV\",\"cls\":\"dashboard-home_home__Tq8QG\",\"dir\":\"ltr\",\"h\":872,\"sh\":1615}]"
+    },
+    {
+      "name": "accounting route renders",
+      "ok": true,
+      "detail": "/accounting/orders · سفارش‌ها"
+    },
+    {
+      "name": "accounting launcher active",
+      "ok": true,
+      "detail": "2 active rail links"
+    },
+    {
+      "name": "accounting embedded sections",
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "accounting section active row",
+      "ok": true,
+      "detail": "1 active section rows"
+    },
+    {
+      "name": "crm route renders",
+      "ok": true,
+      "detail": "/crm/overview · ارتباط با مشتری"
+    },
+    {
+      "name": "crm launcher active",
+      "ok": true,
+      "detail": "2 active rail links"
+    },
+    {
+      "name": "crm embedded sections",
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "crm section active row",
+      "ok": true,
+      "detail": "1 active section rows"
+    },
+    {
+      "name": "growth route renders",
+      "ok": true,
+      "detail": "/growth/overview · رشد و بازاریابی"
+    },
+    {
+      "name": "growth launcher active",
+      "ok": true,
+      "detail": "2 active rail links"
+    },
+    {
+      "name": "growth embedded sections",
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "growth section active row",
+      "ok": true,
+      "detail": "1 active section rows"
+    },
+    {
+      "name": "website route renders",
+      "ok": true,
+      "detail": "/websites/overview · مدیریت وب‌سایت"
+    },
+    {
+      "name": "website launcher active",
+      "ok": true,
+      "detail": "2 active rail links"
+    },
+    {
+      "name": "website embedded sections",
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "website section active row",
+      "ok": true,
+      "detail": "1 active section rows"
+    },
+    {
+      "name": "settings route renders",
+      "ok": true,
+      "detail": "/settings/business · تنظیمات"
+    },
+    {
+      "name": "settings launcher active",
+      "ok": true,
+      "detail": "1 active rail links"
+    },
+    {
+      "name": "settings embedded sections",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "settings section active row",
+      "ok": true,
+      "detail": "0 active section rows"
+    },
+    {
+      "name": "POS route renders",
+      "ok": true,
+      "detail": "صندوق فروش"
+    },
+    {
+      "name": "POS section active",
+      "ok": true,
+      "detail": "{\"h1\":\"صندوق فروش\",\"activeSection\":1,\"sections\":true,\"dock\":1}"
+    },
+    {
+      "name": "POS has one dock",
+      "ok": true,
+      "detail": "1 docks"
+    },
+    {
+      "name": "workspace tenant login",
+      "ok": true,
+      "detail": "200 demo.aec.owner"
+    },
+    {
+      "name": "workspace route renders",
+      "ok": true,
+      "detail": "/workspace"
+    },
+    {
+      "name": "workspace embedded sections",
+      "ok": true,
+      "detail": "{\"path\":\"/workspace\",\"sections\":true,\"activeSection\":1,\"activeRail\":1,\"dock\":1}"
+    },
+    {
+      "name": "workspace launcher active",
+      "ok": true,
+      "detail": "1 active rail links"
+    },
+    {
+      "name": "workspace has one dock",
+      "ok": true,
+      "detail": "1 docks"
+    },
+    {
+      "name": "1280 rail width",
+      "ok": true,
+      "detail": "{\"w\":264,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "1024 rail width",
+      "ok": true,
+      "detail": "{\"w\":246,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "768 rail width",
+      "ok": true,
+      "detail": "{\"w\":224,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "390 rail is off-canvas",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "390 breadcrumb shows the page",
+      "ok": true,
+      "detail": "داشبورد هوشمند ۰تومان آ"
+    },
+    {
+      "name": "390 drawer width 286",
+      "ok": true,
+      "detail": "{\"w\":285,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "360 rail is off-canvas",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "360 breadcrumb shows the page",
+      "ok": true,
+      "detail": "داشبورد هوشمند ۰تومان آ"
+    },
+    {
+      "name": "360 drawer width 286",
+      "ok": true,
+      "detail": "{\"w\":285,\"state\":\"expanded\"}"
+    },
+    {
+      "name": "dark mode readable surface",
+      "ok": true,
+      "detail": "documentElement.dark"
+    },
+    {
+      "name": "no console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": [
+    "kitchen dispatch polling failed TypeError: Failed to fetch\n    at o (https://staging.bizamiz.ir/_next/static/chunks/42561.08eb65803f3e122e.js:1:834)\n    at https://staging.bizamiz.ir/_next/static/chun",
+    "kitchen dispatch polling failed TypeError: Failed to fetch\n    at o (https://staging.bizamiz.ir/_next/static/chunks/42561.08eb65803f3e122e.js:1:834)\n    at https://staging.bizamiz.ir/_next/static/chun"
+  ],
+  "badResponses": []
+}

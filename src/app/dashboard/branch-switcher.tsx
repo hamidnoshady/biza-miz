@@ -77,10 +77,17 @@ let lastKnown: { account: string; state: ActiveResponse } | null = null;
 
 export function BranchSwitcher({
   compact = false,
+  iconOnly = false,
   quietLoading = false,
   account,
 }: {
   compact?: boolean;
+  /**
+   * The 78px collapsed rail: the reference's 50x44 branch tile, carrying only
+   * the branch colour dot. The name still lives in the aria-label/title and in
+   * the menu, but the rail cannot show a 137px pill without clipping it.
+   */
+  iconOnly?: boolean;
   /** Render nothing (not a placeholder) until the first answer: for a slot above clickable rows. */
   quietLoading?: boolean;
   /** The signed-in business and member; enables the cross-remount cache above. */
@@ -134,9 +141,9 @@ export function BranchSwitcher({
         aria-live="polite"
         aria-busy="true"
         aria-label="در حال بارگذاری شعبه فعال"
-        className={compact ? "" : "mb-3"}
+        className={compact || iconOnly ? "" : "mb-3"}
       >
-        <Skeleton aria-hidden="true" className={compact ? "h-11 w-40 rounded-xl" : "h-12 w-full rounded-lg"} />
+        <Skeleton aria-hidden="true" className={iconOnly ? "size-11 rounded-xl" : compact ? "h-11 w-40 rounded-xl" : "h-12 w-full rounded-lg"} />
       </div>
     );
   }
@@ -191,7 +198,11 @@ export function BranchSwitcher({
     // headers) where the name has to yield before the neighbouring controls
     // wrap. The dot never shrinks, so the branch stays identifiable even when
     // the name is down to a few characters.
-    compact ? "w-auto max-w-32 px-2.5 sm:max-w-44 sm:px-3" : "w-full px-3",
+    iconOnly
+      ? "h-11 w-[50px] min-h-11 justify-center p-0"
+      : compact
+        ? "w-auto max-w-32 px-2.5 sm:max-w-44 sm:px-3"
+        : "w-full px-3",
   );
 
   // Which shape this control takes is a rule with its own tests — see
@@ -211,27 +222,28 @@ export function BranchSwitcher({
     // about Main. It is a status, not a control: a menu whose only item is
     // where you already are is dead.
     return (
-      <div className={compact ? "" : "mb-3"}>
-        {!compact ? (
+      <div className={compact || iconOnly ? "" : "mb-3"}>
+        {!compact && !iconOnly ? (
           <span className="mb-1 block text-xs text-muted-foreground">شعبهٔ فعال</span>
         ) : null}
-        <div className={cn(surface, "cursor-default")} role="status" aria-label={triggerLabel}>
+        <div className={cn(surface, "cursor-default")} role="status" aria-label={triggerLabel} title={iconOnly ? triggerLabel : undefined}>
           <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
-          <span className="truncate">{active.name}</span>
+          {iconOnly ? null : <span className="truncate">{active.name}</span>}
         </div>
       </div>
     );
   }
 
   return (
-    <div className={compact ? "" : "mb-3"}>
-      {!compact ? (
+    <div className={compact || iconOnly ? "" : "mb-3"}>
+      {!compact && !iconOnly ? (
         <span className="mb-1 block text-xs text-muted-foreground">شعبهٔ فعال</span>
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={busy}
           aria-label={triggerLabel}
+          title={iconOnly ? triggerLabel : undefined}
           className={cn(
             surface,
             "outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-offset-1 dark:hover:brightness-110",
@@ -240,8 +252,12 @@ export function BranchSwitcher({
           )}
         >
           <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-start">{active.name}</span>
-          <ChevronDownIcon className="size-4 shrink-0 opacity-70" aria-hidden="true" />
+          {iconOnly ? null : (
+            <>
+              <span className="min-w-0 flex-1 truncate text-start">{active.name}</span>
+              <ChevronDownIcon className="size-4 shrink-0 opacity-70" aria-hidden="true" />
+            </>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-56">
           <DropdownMenuLabel className="text-xs text-muted-foreground">تغییر شعبه</DropdownMenuLabel>

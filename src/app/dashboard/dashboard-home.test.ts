@@ -81,8 +81,10 @@ describe("the dashboard page — the unified assistant home", () => {
     expect(src).toContain('emptyScope("crm", "permission")');
   });
 
-  it("the dock sends to the one persistent chat instance rather than a new stream", () => {
-    expect(code(HOME_SOURCE)).toContain("<DashboardAiDock");
+  it("the cards drive the one global dock through events, not a second chat", () => {
+    expect(code(HOME_SOURCE)).toContain("AI_ASK_EVENT");
+    expect(code(HOME_SOURCE)).toContain("AI_SCOPE_EVENT");
+    expect(code(HOME_SOURCE)).not.toContain("<DashboardAiDock");
     expect(code(HOME_SOURCE)).toContain("/api/dashboard/home?period=");
   });
 

@@ -61,6 +61,9 @@ import { clearRememberedLoginDoor } from "@/lib/login-door";
 import { browserSignedOut, signOutDestination, useSignOut } from "@/components/auth/sign-out";
 import { announceSignOutResult, retryUnconfirmedSignOut } from "@/components/auth/sign-out-feedback";
 import { roleLabel } from "@/lib/role-labels";
+import { BiometricSettingsButton } from "./biometric-settings";
+import { LockButton } from "./lock-screen";
+import { ShiftButton } from "./shift-panel";
 
 const ITEM_CLASS =
   "min-h-10 cursor-pointer rounded-lg px-3 text-sm focus:bg-muted focus-visible:bg-muted";
@@ -70,10 +73,17 @@ export function PlatformUserMenu({
   fullName,
   /** The collapsed rail's icon-only trigger; the expanded rail shows the name. */
   compact = false,
+  /** The V10 top bar's lime initials avatar. */
+  v10 = false,
+  canRunShift = false,
+  isPinRole = false,
 }: {
   role: string;
   fullName: string;
   compact?: boolean;
+  v10?: boolean;
+  canRunShift?: boolean;
+  isPinRole?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { busy: signingOut, run: runSignOut } = useSignOut();
@@ -153,16 +163,29 @@ export function PlatformUserMenu({
             type="button"
             aria-label={`${fullName} — ${label} — منوی حساب کاربری`}
             title={`${fullName} — ${label}`}
-            className="flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-xs font-bold text-foreground transition-colors hover:border-amber-300/70 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/45 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300 dark:focus-visible:ring-amber-400/45"
+            className={
+              v10
+                ? "flex size-9 items-center justify-center rounded-full border border-emerald-200 bg-emerald-100 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/45 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-100 dark:hover:bg-emerald-500/30"
+                : "flex size-9 items-center justify-center rounded-full border border-border bg-muted/60 text-xs font-bold text-foreground transition-colors hover:border-amber-300/70 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/45 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/15 dark:hover:text-amber-300 dark:focus-visible:ring-amber-400/45"
+            }
           >
-            <UserRoundIcon aria-hidden="true" className="size-4" />
+            {v10 ? (
+              <span aria-hidden="true">{fullName.trim().charAt(0) || "؟"}</span>
+            ) : (
+              <UserRoundIcon aria-hidden="true" className="size-4" />
+            )}
           </button>
         ) : (
           <button
             type="button"
-            className="flex w-full items-center justify-between rounded-xl border border-border/80 bg-background px-3 py-2.5 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
+            className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-background px-3 py-2.5 text-start transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
           >
-            <span className="min-w-0">
+            {v10 ? (
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-100 text-sm font-black text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-100">
+                {fullName.trim().charAt(0) || "؟"}
+              </span>
+            ) : null}
+            <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-foreground">{fullName}</span>
               <span className="block text-xs text-muted-foreground">{label}</span>
             </span>
@@ -201,6 +224,19 @@ export function PlatformUserMenu({
         className="min-w-56 p-1.5 text-right"
         aria-label="منوی حساب کاربری"
       >
+        {v10 ? (
+          <div className="mb-1 border-b border-border/70 px-3 pb-2.5 pt-1.5">
+            <strong className="block truncate text-sm font-semibold text-foreground">{fullName}</strong>
+            <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
+          </div>
+        ) : null}
+        {v10 && (canRunShift || isPinRole) ? (
+          <div className="mb-1 border-b border-border/70 pb-1" onClickCapture={() => setOpen(false)}>
+            {canRunShift ? <ShiftButton menu /> : null}
+            {isPinRole ? <div className="px-1"><BiometricSettingsButton /></div> : null}
+            {isPinRole ? <div className="px-1"><LockButton /></div> : null}
+          </div>
+        ) : null}
         {items.map((item) => {
           if (item.kind === "link") {
             return (

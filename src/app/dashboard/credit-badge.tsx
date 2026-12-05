@@ -18,7 +18,7 @@ interface WalletSnapshot {
   balanceRial: number;
 }
 
-export function CreditBadge({ compact = false }: { compact?: boolean }) {
+export function CreditBadge({ compact = false, caption = false }: { compact?: boolean; caption?: boolean }) {
   const [balance, setBalance] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
@@ -47,17 +47,24 @@ export function CreditBadge({ compact = false }: { compact?: boolean }) {
 
   const label =
     balance == null ? "…" : toPersianDigits(formatToman(balance, { withUnit: false }));
+  const accessibleAmount =
+    balance == null
+      ? "نامشخص"
+      : `${toPersianDigits(formatToman(balance, { withUnit: false }))} تومان`;
 
   return (
     <Link
       href="/settings/billing"
       title="اعتبار و شارژ حساب"
-      aria-label={`اعتبار حساب: ${balance == null ? "نامشخص" : formatToman(balance ?? 0)} تومان`}
+      aria-label={`اعتبار حساب: ${accessibleAmount}`}
       className={`group inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition hover:border-amber-400 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20 ${
         compact ? "h-8 w-8 justify-center !px-0" : ""
       }`}
     >
       <WalletIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      {!compact && caption ? (
+        <span className="hidden text-[9px] font-medium opacity-80 lg:inline">اعتبار</span>
+      ) : null}
       {!compact && (
         <span className="whitespace-nowrap tabular-nums">
           {label}

@@ -44,12 +44,15 @@ interface DashboardMainProps {
   hybridSite?: boolean;
   /** Server-derived site role and backup.manage permission. */
   showBackupHealth?: boolean;
+  /** The V9 home's desktop top bar; rendered only on `/dashboard`. */
+  globalTopBar?: React.ReactNode;
 }
 
 function DashboardMainFrame({
   children,
   hybridSite = false,
   showBackupHealth = false,
+  globalTopBar,
 }: DashboardMainProps) {
   const pathname = usePathname();
   const isAssistant = isAssistantSurface(pathname);
@@ -60,6 +63,7 @@ function DashboardMainFrame({
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <NavigationPendingIndicator />
         <OfflineBanner />
+        {globalTopBar}
         {showBackupHealth ? <BackupHealthNotice /> : null}
         {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
         {pathname === "/dashboard" ? <SetupImportNotice /> : null}
@@ -72,11 +76,14 @@ function DashboardMainFrame({
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       <NavigationPendingIndicator />
       <OfflineBanner />
+      {globalTopBar}
       {showBackupHealth ? <BackupHealthNotice /> : null}
       {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
       {pathname === "/dashboard" ? <SetupImportNotice /> : null}
-      <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav)+2rem)] md:p-4 md:pb-4">
-        {children}
+      <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav,0px)+8rem)] [direction:ltr] md:p-4 md:pb-40">
+        <div dir="rtl" className="min-h-full">
+          {children}
+        </div>
       </PullToRefresh>
     </div>
   );

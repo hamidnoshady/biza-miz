@@ -46,7 +46,7 @@ import {
   type DashboardPeriod,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
-import { DashboardAiDock } from "./dashboard-ai-dock";
+import { AI_ASK_EVENT, AI_SCOPE_EVENT, DASHBOARD_CUSTOMIZE_EVENT } from "@/lib/dashboard-events";
 import styles from "./dashboard-home.module.css";
 
 const ICONS: Record<DashboardIcon, typeof WalletIcon> = {
@@ -211,8 +211,6 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   const [error, setError] = useState("");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [hiddenSections, setHiddenSections] = useState<string[]>([]);
-  const [askRequest, setAskRequest] = useState<{ id: number; text: string } | null>(null);
-  const askSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -231,13 +229,22 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setCustomizeOpen(false);
     };
+    const onCustomize = () => setCustomizeOpen(true);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener(DASHBOARD_CUSTOMIZE_EVENT, onCustomize);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener(DASHBOARD_CUSTOMIZE_EVENT, onCustomize);
+    };
   }, []);
 
   useEffect(() => {
     if (!data.availableScopes.includes(scope)) setScope("all");
   }, [data.availableScopes, scope]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(AI_SCOPE_EVENT, { detail: { scope } }));
+  }, [scope]);
 
   const refresh = useCallback(
     async (nextPeriod: DashboardPeriod) => {
@@ -289,11 +296,18 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
   }
 
   function ask(text: string) {
-    askSeq.current += 1;
-    setAskRequest({ id: askSeq.current, text });
+    window.dispatchEvent(new CustomEvent(AI_ASK_EVENT, { detail: { text } }));
   }
 
   const active = data.scopes[scope] ?? data.scopes.all;
+  const periodApplies = scope === "all" || scope === "accounting";
+  const periodLabel = DASHBOARD_PERIOD_LABELS[period];
+  const sectionNote =
+    scope === "all"
+      ? "فروش و نمودار در بازهٔ انتخابی؛ شمارنده‌های مشتری و کار، وضعیت همین لحظه‌اند."
+      : scope === "accounting"
+        ? "همهٔ اعداد این حوزه در بازهٔ انتخابی خوانده می‌شوند."
+        : "این حوزه تصویر لحظه‌ای است؛ بازهٔ گزارش فقط روی فروش و نمودار حسابداری اثر دارد.";
   const scopeOptions = useMemo(() => {
     const available = data.availableScopes.filter((item) => item !== "all");
     return ["all" as DashboardScope, ...available];
@@ -322,9 +336,6 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <p>داده‌ها و دستیار کنار یکدیگر نیستند؛ بخشی از یک تجربهٔ کاری‌اند.</p>
           </div>
           <div className={styles.pageActions}>
-            <span className={styles.updated}>
-              {businessDate} · {updatedAt ? `آخرین به‌روزرسانی ${updatedAt}` : "به‌روزرسانی تازه"}
-            </span>
             <button
               type="button"
               className={styles.button}
@@ -393,10 +404,11 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <h2>
               <ActivityIcon size={16} style={{ color: "var(--green)" }} /> نبض کسب‌وکار{" "}
               <span className={`${styles.badge} ${styles.badgeNeutral}`}>
-                {loading ? "در حال به‌روزرسانی" : DASHBOARD_PERIOD_LABELS[period]}
+                {loading ? "در حال به‌روزرسانی" : periodApplies ? periodLabel : "تصویر لحظه‌ای"}
               </span>
             </h2>
             <p>{DASHBOARD_SCOPE_LABELS[scope]} · دادهٔ واقعی برنامه‌ها</p>
+            <p className={styles.sectionNote}>{sectionNote}</p>
           </div>
           <div className={styles.sectionActions}>
             <label>
@@ -405,6 +417,8 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                 className={styles.periodSelect}
                 value={period}
                 onChange={(event) => changePeriod(event.target.value as DashboardPeriod)}
+                disabled={!periodApplies}
+                title={periodApplies ? "بازهٔ گزارش" : "این حوزه تصویر لحظه‌ای است"}
                 aria-label="بازهٔ گزارش"
               >
                 <option value="today">{DASHBOARD_PERIOD_LABELS.today}</option>
@@ -642,11 +656,12 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
 
         <div className={styles.footerNote}>
           <span>داده‌ها از APIهای مجاز هر برنامه خوانده می‌شوند؛ پس از هر تصمیم، تغییری بدون تأیید ثبت نمی‌شود.</span>
-          <span>آخرین قرائت: {businessDate}</span>
+          <span>
+            آخرین به‌روزرسانی: {businessDate}
+            {updatedAt ? ` · ${updatedAt}` : ""}
+          </span>
         </div>
       </div>
-
-      <DashboardAiDock scope={scope} askRequest={askRequest} />
 
       {customizeOpen ? (
         <>

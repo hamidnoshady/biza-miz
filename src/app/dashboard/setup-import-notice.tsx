@@ -68,13 +68,13 @@ export function SetupImportNotice() {
   if (!loaded) {
     return (
       <div
-        className={`${cardClass} mx-2 mt-2 p-4`}
+        className="mx-2 mt-2"
         role="status"
         aria-live="polite"
         aria-busy="true"
         aria-label="در حال بررسی وضعیت ورود اطلاعات"
       >
-        <Skeleton className="h-10 w-full rounded-xl" />
+        <Skeleton className="h-1.5 w-full rounded-full" />
       </div>
     );
   }
@@ -99,45 +99,37 @@ export function SetupImportNotice() {
     <section
       dir="rtl"
       aria-label="ادامهٔ ورود اطلاعات اولیه"
-      className={`${cardClass} mx-2 mt-2 p-4`}
+      className={`${cardClass} mx-2 mt-2 flex flex-wrap items-center gap-2 px-3 py-2`}
     >
-      <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
-          <FileUpIcon className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <p className="font-semibold text-foreground">
-              {needsOwner > 0
-                ? "ورود اطلاعات اولیه هنوز کامل نشده است."
-                : "ورود اطلاعات اولیه در حال اجراست."}
-            </p>
-            <button
-              type="button"
-              onClick={dismiss}
-              aria-label="بستن یادآوری ورود اطلاعات"
-              className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              <XIcon className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {toPersianDigits(unfinished.length)} جلسه در انتظار تأیید، بازبینی یا
-            تکمیل است. جلسه‌های نیمه‌کاره ذخیره شده‌اند و می‌توانید همین‌جا ادامه
-            دهید؛ داده‌ای دوباره ثبت نمی‌شود.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-            <Link
-              href="/settings/data-transfer"
-              className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              ادامهٔ ورود اطلاعات
-            </Link>
-            <span className="text-xs text-muted-foreground">
-              ورود اطلاعات اختیاری است و به فعال‌سازی برنامه‌ها ربطی ندارد.
-            </span>
-          </div>
-        </div>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+        <FileUpIcon className="size-4" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold text-foreground">
+          {needsOwner > 0
+            ? "ورود اطلاعات اولیه هنوز کامل نشده است."
+            : "ورود اطلاعات اولیه در حال اجراست."}
+        </p>
+        <p className="truncate text-[10px] leading-5 text-muted-foreground">
+          {toPersianDigits(unfinished.length)} جلسه در انتظار تأیید یا تکمیل است؛
+          ادامه از همین‌جا، بدون ثبت دوبارهٔ داده.
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Link
+          href="/settings/data-transfer"
+          className="rounded-lg bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          ادامهٔ ورود اطلاعات
+        </Link>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="بستن یادآوری ورود اطلاعات"
+          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <XIcon className="size-4" aria-hidden="true" />
+        </button>
       </div>
     </section>
   );
