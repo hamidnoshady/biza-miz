@@ -1,6 +1,6 @@
 # V10 global application shell
 
-Status: verified on staging at `sha-7283fe7` (58/58 browser checks, see
+Status: verified on staging at `sha-7283fe7` (61/61 browser checks, see
 `docs/design/dashboard-v10/`). This is the architecture map for the V10 shell
 work (`feat/global-shell-v10`, PR #1646, issue #1645).
 
@@ -106,9 +106,9 @@ other scroller. This places the page scrollbar at the main column's right edge
 - The staging run (`docs/design/dashboard-v10/verification-report.json`) checks
   one sidebar, one settings entry, one dock, collapsed width/labels/branch,
   notification header/filters/mark-all/footer, profile identity + shift, LTR
-  outer scroller, every app route's active launcher and embedded sections, a
-  workspace-eligible tenant, 1280/1024/768/390/360 rails, the 286px drawer and
-  dark mode. 58/58 passed; no 5xx responses during the run.
+  outer scroller, every app route's active launcher and embedded sections, the
+  POS screen, a workspace-eligible tenant, 1280/1024/768/390/360 rails, the
+  286px drawer and dark mode. 61/61 passed; no 5xx responses during the run.
 - Visual baselines were re-recorded on the pinned CI Chromium for the approved
   redesign (`docs/design/visual/`). The staging verification set (desktop,
   collapsed rail, notifications, profile, mobile drawer, dark) is under

@@ -211,6 +211,21 @@
       "detail": "0 active section rows"
     },
     {
+      "name": "POS route renders",
+      "ok": true,
+      "detail": "صندوق فروش"
+    },
+    {
+      "name": "POS section active",
+      "ok": true,
+      "detail": "{\"h1\":\"صندوق فروش\",\"activeSection\":1,\"sections\":true,\"dock\":1}"
+    },
+    {
+      "name": "POS has one dock",
+      "ok": true,
+      "detail": "1 docks"
+    },
+    {
       "name": "workspace tenant login",
       "ok": true,
       "detail": "200 demo.aec.owner"

@@ -14,10 +14,11 @@ Chromium (1440/1280/1024/768/390/360, light and dark).
 | `accounting-1440-light.png` | an app route: launcher active and its sections embedded in the same rail |
 | `accounting-1440-dark.png` | the same app route in dark mode |
 | `workspace-1440.png` | My Workspace on an eligible tenant (AEC demo), same shell |
+| `pos-1440.png` | the POS screen inside the same rail/top bar/dock |
 | `dashboard-390-light.png`, `dashboard-390-dark.png`, `dashboard-360-light.png` | phone layout and the drawer toggle |
 | `drawer-390.png` | the 286px off-canvas rail with backdrop |
 
-`verification-report.json` is the machine output of the run: **58/58 checks**,
+`verification-report.json` is the machine output of the run: **61/61 checks**,
 no failed console responses. It covers one sidebar, one settings entry, one AI
 dock, collapsed width/labels/branch, notification states, profile identity and
 shift, LTR scroller, every app route, the workspace tenant, responsive rail
