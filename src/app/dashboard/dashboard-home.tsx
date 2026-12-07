@@ -289,7 +289,14 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
     const date = new Date(data.generatedAt);
     return Number.isNaN(date.getTime())
       ? ""
-      : date.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+      : date.toLocaleTimeString("fa-IR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          // The server runs in UTC and the browser in the business timezone;
+          // without an explicit zone the same timestamp renders two different
+          // strings and React reports a text hydration mismatch.
+          timeZone: "Asia/Tehran",
+        });
   }, [data.generatedAt]);
   const businessDate = formatJalali(data.to, { withMonthName: true });
 
