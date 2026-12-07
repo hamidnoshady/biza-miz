@@ -57,11 +57,25 @@ export type DashboardMetricValue =
   | { kind: "percent"; percent: number }
   | { kind: "text"; text: string };
 
+export interface DashboardMetricDelta {
+  /** `up`/`down` are data directions, not good/bad by themselves. */
+  direction: "up" | "down" | "flat";
+  text: string;
+  tone: "positive" | "negative" | "warn" | "neutral";
+}
+
 export interface DashboardMetric {
   label: string;
   value: DashboardMetricValue;
   hint: string;
   icon: DashboardIcon;
+  /**
+   * The unit printed beside the figure. `"currency"` is resolved on the client
+   * to the business's chosen display unit (Toman/Rial); other units are fixed
+   * words such as «سفارش» or «نفر».
+   */
+  unit?: string;
+  delta?: DashboardMetricDelta;
 }
 
 export interface DashboardAlert {
@@ -83,6 +97,8 @@ export interface DashboardChart {
   title: string;
   subtitle: string;
   points: DashboardChartPoint[];
+  /** Aligned prior-period series; absent for charts that have no comparison. */
+  previousPoints?: DashboardChartPoint[];
   /** How to read `value` in line charts. Bars always print a count. */
   unit: "money" | "count";
   note?: string;
@@ -123,6 +139,18 @@ export interface DashboardAppLink {
   icon: DashboardIcon;
 }
 
+export interface DashboardToday {
+  /** False when this role cannot read sales or the read failed; render no numbers. */
+  available: boolean;
+  businessDate: string;
+  salesRial: string;
+  orders: number;
+  previousSalesRial: string;
+  previousOrders: number;
+  salesDelta?: DashboardMetricDelta;
+  ordersDelta?: DashboardMetricDelta;
+}
+
 export interface DashboardHomeData {
   businessName: string;
   generatedAt: string;
@@ -132,6 +160,7 @@ export interface DashboardHomeData {
   scopes: Record<DashboardScope, DashboardScopeData>;
   availableScopes: DashboardScope[];
   hero: DashboardHero;
+  today: DashboardToday;
   apps: DashboardAppLink[];
 }
 
@@ -186,6 +215,26 @@ export function dashboardPeriodWindow(
 }
 
 /** Sequential ISO dates from `from` to `to`, so a chart cannot lose a zero day. */
+/**
+ * The window immediately before the selected one, same length and inclusive
+ * endpoints. The comparison series and KPI deltas both read it, so a chart
+ * cannot compare today with a different number of days than its KPI did.
+ */
+export function dashboardPreviousPeriodWindow(
+  today: string,
+  period: DashboardPeriod,
+): DashboardPeriodWindow {
+  const current = dashboardPeriodWindow(today, period);
+  const previousTo = addDays(current.from, -1);
+  const previousFrom = addDays(previousTo, -(current.days - 1));
+  return {
+    from: previousFrom,
+    to: previousTo,
+    label: "دوره قبل",
+    days: current.days,
+  };
+}
+
 export function dashboardDateSeries(from: string, to: string): string[] {
   const days = inclusiveDays(from, to);
   if (days <= 0 || days > 62) return [];

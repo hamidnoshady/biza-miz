@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * The V10 global top bar — one header for every authenticated route.
+ * The V16 global top bar — one header for every authenticated route.
  *
  * It is deliberately the only header: route context, the sidebar toggle, the
- * AI search entry, the wallet balance, notifications, theme, and the account
- * menu all live here. Pages provide content, never their own header.
+ * AI search entry, notifications and the account menu live here. The brand,
+ * theme, branch and wallet belong to the rail, so the header stays a quiet
+ * route bar. Pages provide content, never their own header.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -16,9 +17,6 @@ import {
   SearchIcon,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/notification-bell";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { CreditBadge } from "./credit-badge";
-import { formatJalali } from "@/lib/jalali";
 import {
   DASHBOARD_FOCUS_EVENT,
   SIDEBAR_STATE_EVENT,
@@ -73,7 +71,6 @@ export function GlobalTopBar({
   isPinRole: boolean;
 }) {
   const pathname = usePathname();
-  const today = useMemo(() => formatJalali(new Date(), { withMonthName: true }), []);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobile, setMobile] = useState(false);
 
@@ -118,7 +115,7 @@ export function GlobalTopBar({
   return (
     <header
       dir="rtl"
-      className="flex h-[58px] min-h-[58px] shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card px-3 md:h-[66px] md:min-h-[66px] md:gap-3 md:px-6"
+      className="flex h-14 min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card px-3 md:h-16 md:min-h-16 md:gap-3 md:px-6"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
         <button
@@ -168,14 +165,6 @@ export function GlobalTopBar({
             </kbd>
           </button>
         ) : null}
-
-        <CreditBadge caption />
-
-        <span suppressHydrationWarning className="hidden whitespace-nowrap text-[10.3px] text-muted-foreground xl:inline">
-          {today}
-        </span>
-
-        <ThemeToggle />
 
         <NotificationBell identity={`${account}:${notificationBranch ?? ""}`} local={siteInbox} />
 

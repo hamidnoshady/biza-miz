@@ -3,6 +3,7 @@ import { isoDateToJalali, jalaliToIsoDate } from "./jalali";
 import {
   dashboardDateSeries,
   dashboardPeriodWindow,
+  dashboardPreviousPeriodWindow,
   emptyScope,
   isDashboardPeriod,
   isDashboardScope,
@@ -42,6 +43,34 @@ describe("dashboardPeriodWindow", () => {
     expect(window.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(window.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(window.days).toBe(7);
+  });
+});
+
+describe("dashboardPreviousPeriodWindow", () => {
+  it("compares today with yesterday", () => {
+    expect(dashboardPreviousPeriodWindow("2026-12-03", "today")).toEqual({
+      from: "2026-12-02",
+      to: "2026-12-02",
+      label: "دوره قبل",
+      days: 1,
+    });
+  });
+
+  it("moves the whole seven-day window back, not a single day", () => {
+    expect(dashboardPreviousPeriodWindow("2026-12-03", "week")).toEqual({
+      from: "2026-11-20",
+      to: "2026-11-26",
+      label: "دوره قبل",
+      days: 7,
+    });
+  });
+
+  it("keeps the Shamsi month window the same length", () => {
+    const current = dashboardPeriodWindow("2026-12-03", "month");
+    const previous = dashboardPreviousPeriodWindow("2026-12-03", "month");
+    expect(previous.days).toBe(current.days);
+    expect(previous.to < current.from).toBe(true);
+    expect(previous.from < previous.to).toBe(true);
   });
 });
 

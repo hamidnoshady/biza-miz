@@ -39,6 +39,18 @@ const SERVICE_SOURCE = readFileSync(
   fileURLToPath(new URL("../../lib/dashboard-home-service.ts", import.meta.url)),
   "utf8",
 );
+const SHARED_SOURCE = readFileSync(
+  fileURLToPath(new URL("../../lib/dashboard-home-shared.ts", import.meta.url)),
+  "utf8",
+);
+const SHELL_CSS = readFileSync(
+  fileURLToPath(new URL("./v10-shell.module.css", import.meta.url)),
+  "utf8",
+);
+const WALLET_SOURCE = readFileSync(
+  fileURLToPath(new URL("./sidebar-wallet.tsx", import.meta.url)),
+  "utf8",
+);
 
 /** Strip comments so assertions apply to code, not to explanations. */
 function code(source: string): string {
@@ -122,5 +134,75 @@ describe("no `features.workspace` runtime checks anywhere in the shell", () => {
       expect(src, name).not.toContain('"workspace"');
       expect(src, name).not.toContain("variant");
     }
+  });
+});
+
+
+describe("V16 dashboard hierarchy and the shared chart layer", () => {
+  it("uses the shared EvilCharts surface instead of the hand-rolled SVG", () => {
+    const home = code(HOME_SOURCE);
+    expect(home).toContain("BizamizSalesChart");
+    expect(home).not.toContain("<svg");
+    expect(home).not.toContain("dashboard-chart-fill");
+    expect(home).toContain("chartType");
+    expect(home).toContain('aria-label="نوع نمودار"');
+  });
+
+  it("reads the aligned prior-period series from the same server payload", () => {
+    expect(code(SHARED_SOURCE)).toContain("previousPoints");
+    expect(code(SERVICE_SOURCE)).toContain("dashboardPreviousPeriodWindow");
+    expect(code(SERVICE_SOURCE)).toContain("previousSales");
+    expect(code(SERVICE_SOURCE)).toContain("deltaFrom(");
+    expect(code(SERVICE_SOURCE)).toContain("todayData");
+  });
+
+  it("keeps the V13 hierarchy: today strip, KPI delta/unit, segmented period and one action list", () => {
+    const home = code(HOME_SOURCE);
+    expect(home).toContain("todayStrip");
+    expect(home).toContain("DeltaPill");
+    expect(home).toContain("metricUnit");
+    expect(home).toContain("periodControl");
+    expect(home).toContain("periodButton");
+    expect(home).toContain("اولویت‌های قابل اقدام");
+    // The old multi-list explainer (data → explanation → decision → action)
+    // and its duplicate prompt buttons are gone; the priorities list is the
+    // one action list on the page.
+    expect(home).not.toContain("از پرسش تا اجرا");
+    expect(home).not.toContain("styles.steps");
+  });
+});
+
+describe("V16 shell", () => {
+  it("has exactly the two V16 rail widths and keeps branch/wallet independent", () => {
+    const css = SHELL_CSS;
+    expect(css).toContain("width: 256px");
+    expect(css).toContain("width: 84px");
+    expect(css).not.toContain("width: 264px");
+    expect(css).not.toContain("width: 78px");
+    expect(SIDEBAR_SOURCE).toContain("expanded ? 256 : 84");
+    expect(SIDEBAR_SOURCE).toContain("SidebarWallet");
+    expect(SIDEBAR_SOURCE).toContain("BranchSwitcher iconOnly={collapsed}");
+  });
+
+  it("keeps the wallet on its real API with honest loading and zero states", () => {
+    const wallet = code(WALLET_SOURCE);
+    expect(wallet).toContain("/api/billing/wallet?ledger=0");
+    expect(wallet).toContain('status: "loading"');
+    expect(wallet).toContain('status: "unavailable"');
+    expect(wallet).toContain("Math.trunc(balance)");
+    expect(wallet).toContain("creditSkeleton");
+    // No fallback zero and no client-side wallet arithmetic.
+    expect(wallet).not.toContain("balanceRial: 0");
+    expect(wallet).not.toContain("+ ");
+  });
+
+  it("moves theme and wallet out of the header, leaving the rail to own them", () => {
+    const topbar = readFileSync(
+      fileURLToPath(new URL("./global-topbar.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(code(topbar)).not.toContain("CreditBadge");
+    expect(code(topbar)).not.toContain("ThemeToggle");
+    expect(code(SIDEBAR_SOURCE)).toContain("ThemeToggle");
   });
 });
