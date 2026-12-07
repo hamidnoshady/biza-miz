@@ -126,6 +126,8 @@ export function GlobalTopBar({
           title={toggleLabel}
           aria-controls="dashboard-sidebar"
           aria-expanded={sidebarExpanded}
+          aria-haspopup={mobile ? "dialog" : undefined}
+          data-sidebar-trigger
         >
           {sidebarExpanded ? (
             <PanelRightCloseIcon className="size-4" aria-hidden="true" />

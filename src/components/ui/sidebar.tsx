@@ -146,7 +146,10 @@ function Sidebar({
           onCloseAutoFocus={(event) => {
             if (!escapeReturnsFocusRef.current) return;
             escapeReturnsFocusRef.current = false;
-            const trigger = mobileTriggerRef.current;
+            const trigger =
+              mobileTriggerRef.current?.isConnected
+                ? mobileTriggerRef.current
+                : document.querySelector<HTMLElement>("[data-sidebar-trigger]");
             if (!trigger?.isConnected) return;
             event.preventDefault();
             trigger.focus();
