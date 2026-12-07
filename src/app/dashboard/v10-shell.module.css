@@ -129,6 +129,27 @@
   min-width: 0;
 }
 
+/* BranchSwitcher is shared with the light app headers; inside the one dark
+   rail it takes the rail's surface instead of the branch-colour light pill. */
+.branchControl :global([aria-label^="شعبهٔ فعال"]) {
+  min-height: 42px !important;
+  border-color: var(--v9-line) !important;
+  border-radius: 11px !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  color: #eaf4ec !important;
+  box-shadow: none !important;
+}
+
+.branchControl :global([aria-label^="شعبهٔ فعال"]:hover) {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
+.branchControl :global([aria-label^="شعبهٔ فعال"] .text-muted-foreground),
+.branchControl :global([aria-label^="شعبهٔ فعال"] + p) {
+  color: var(--v9-muted) !important;
+}
+
+
 .contextSplit {
   width: 68px;
   height: 40px;
