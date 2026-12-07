@@ -93,11 +93,6 @@ describe("route-level skeleton coverage", () => {
       // surfaced warnings but intentionally returns no visible layout.
       "dashboard/kitchen/kitchen-dispatch-agent.tsx",
       "dashboard/inventory/count-scan-field.tsx", // per-scan lookup with instant inline feedback
-      // Fixed-size chrome pill (a coin icon + balance) in the sidebar/mobile
-      // header; it reserves its own shape and shows an ellipsis before the
-      // first read, so there is no data region to skeleton — it is chrome, not
-      // a page manager.
-      "dashboard/credit-badge.tsx",
       // The sidebar's identity drop-up. Its only fetch is the sign-out POST —
       // an action, with the button's own "در حال خروج…" state — and the menu
       // renders a fixed list of links, so there is no data region to reserve.

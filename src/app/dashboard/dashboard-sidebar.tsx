@@ -52,7 +52,6 @@ import {
   type WorkspaceSidebarSection,
 } from "@/app/(app)/workspace/workspace-app-nav";
 import { AppStateBadge } from "./app-availability-gate";
-import { CreditBadge } from "./credit-badge";
 import { navIconFor } from "./sidebar-nav-icons";
 import styles from "./v10-shell.module.css";
 import {
@@ -97,6 +96,7 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BiometricSettingsButton } from "./biometric-settings";
 import { BranchSwitcher } from "./branch-switcher";
+import { SidebarWallet } from "./sidebar-wallet";
 import { LockButton } from "./lock-screen";
 import { PlatformUserMenu } from "./platform-user-menu";
 import { ShiftButton } from "./shift-panel";
@@ -402,25 +402,30 @@ function WorkspaceRail({
   );
 }
 
-function SidebarBrand({ title, subtitle, account, inbox, v10 = false }: {
+function SidebarBrand({ title, subtitle, account, branchIdentity, inbox, v10 = false }: {
   title: string;
   subtitle: string;
   account: string;
+  branchIdentity?: string | null;
   inbox: React.ReactNode;
   v10?: boolean;
 }) {
   const { isMobile, state } = useSidebar();
+  const collapsed = state === "collapsed" && !isMobile;
   return (
     <SidebarHeader className={v10 ? styles.header : "border-border/80 bg-card p-4 group-data-[state=collapsed]/sidebar:px-2"}>
       {v10 ? (
-        <div className="flex items-center gap-2">
-          <Link href={DASHBOARD_HOME} className={`${styles.brand} min-w-0 flex-1 group-data-[state=collapsed]/sidebar:justify-center`}>
+        <div className={styles.brandRow}>
+          <Link href={DASHBOARD_HOME} className={`${styles.brand} min-w-0 flex-1`} aria-label="بیزامیز — داشبورد">
             <span className={styles.brandmark}>ب</span>
-            <span className={`${styles.brandText} group-data-[state=collapsed]/sidebar:hidden`}>
+            <span className={`${styles.brandText} ${collapsed ? "hidden" : ""}`}>
               <strong className={styles.brandTitle}>bizamiz</strong>
               <small className={styles.brandSub}>فضای یکپارچهٔ کسب‌وکار</small>
             </span>
           </Link>
+          <span className={styles.themeButton}>
+            <ThemeToggle />
+          </span>
         </div>
       ) : (
         <div className="flex items-start justify-between gap-2 group-data-[state=collapsed]/sidebar:flex-col group-data-[state=collapsed]/sidebar:items-center group-data-[state=collapsed]/sidebar:gap-2">
@@ -433,25 +438,31 @@ function SidebarBrand({ title, subtitle, account, inbox, v10 = false }: {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1 group-data-[state=collapsed]/sidebar:flex-col">
-            <span className="hidden md:block group-data-[state=collapsed]/sidebar:hidden"><CreditBadge /></span>
-            <span className="hidden group-data-[state=collapsed]/sidebar:md:block"><CreditBadge compact /></span>
             <span className="hidden md:block"><ThemeToggle /></span>
             <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" />
           </div>
         </div>
       )}
-      <div className={`${v10 ? "mt-3" : "mt-3"} flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center`}>
-        <div className={state === "collapsed" ? "hidden shrink-0 justify-center group-data-[state=collapsed]/sidebar:flex" : "min-w-0"}>
-          <BranchSwitcher iconOnly={state === "collapsed"} quietLoading account={account} />
+      {v10 ? (
+        <div className={`${styles.context} ${collapsed ? styles.contextSplit : ""}`} role="group" aria-label="شعبه و اعتبار حساب">
+          <div className={styles.branchControl}>
+            <BranchSwitcher iconOnly={collapsed} quietLoading account={account} />
+          </div>
+          <SidebarWallet identity={`${account}:${branchIdentity ?? ""}`} compact={collapsed} />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {!v10 && !isMobile ? inbox : null}
+      ) : (
+        <div className="mt-3 flex items-center justify-between gap-2 group-data-[state=collapsed]/sidebar:justify-center">
+          <div className={state === "collapsed" ? "hidden shrink-0 justify-center group-data-[state=collapsed]/sidebar:flex" : "min-w-0"}>
+            <BranchSwitcher iconOnly={state === "collapsed"} quietLoading account={account} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {!isMobile ? inbox : null}
+          </div>
         </div>
-      </div>
+      )}
     </SidebarHeader>
   );
 }
-
 /**
  * Chooses which pages the mobile bottom bar shows.
  *
@@ -777,7 +788,6 @@ function MobileDashboardHeader({
           opened — the one place a mis-set branch does the most damage. */}
       <BranchSwitcher compact quietLoading />
       {isMobile ? inbox : null}
-      <CreditBadge />
       <div className="max-w-36"><DeploymentStatusIndicator profile={deploymentProfile} /></div>
     </header>
   );
@@ -1078,15 +1088,9 @@ function SidebarShellBridge() {
           detail: { expanded, mobile: isMobile },
         }),
       );
-      const width = isMobile
-        ? 0
-        : !expanded
-          ? 78
-          : window.innerWidth <= 1000
-            ? 224
-            : window.innerWidth <= 1250
-              ? 246
-              : 264;
+      // V16 has exactly two rail widths: the expanded 256px rail and the
+      // 84px icon rail. There are no intermediate widths to squeeze content.
+      const width = isMobile ? 0 : expanded ? 256 : 84;
       document.documentElement.style.setProperty("--app-sidebar-width", `${width}px`);
     };
     apply();
@@ -1125,10 +1129,10 @@ export function DashboardSidebar({
   // there rather than covering it.
   const assistantRoute = isAssistantSurface(pathname);
   const v10 = true; // V10: one global shell on every authenticated route.
-  // The V10 rail follows the reference's breakpoints: 264/246/224px expanded
-  // and 78px collapsed; below 768 it is the 286px off-canvas drawer. The
-  // legacy shell's tablet range is wider (to 1279), so the V10 branch resolves
-  // its own mode instead of borrowing that rule.
+  // The V16 rail is 256px expanded and 84px compact; below the design-system
+  // mobile breakpoint (768px) it becomes the off-canvas drawer. The legacy
+  // shell's tablet range is wider (to 1279), so the V16 branch resolves its
+  // own mode instead of borrowing that rule.
   const mode = v10
     ? resolveSidebarMode(pathname, preference)
     : tabletMode
@@ -1175,9 +1179,9 @@ export function DashboardSidebar({
     window.localStorage.setItem(BOTTOM_NAV_STORAGE_KEY, JSON.stringify(hrefs));
   }, []);
 
-  // Medium viewport (issue #844's «no 240px squeeze»): between the mobile
-  // Sheet (<768px) and the full desktop sidebar (≥1280px) the rail collapses
-  // to the compact icon column instead of stealing 240px from the content.
+  // Medium viewport (issue #844's «no squeeze»): between the mobile Sheet
+  // (<768px) and the full desktop sidebar (≥1280px) the rail collapses to the
+  // compact 84px icon column instead of stealing 256px from the content.
   // Expanding is a session-local, user-triggered choice — it never rewrites
   // the wide-desktop preference, so a laptop user's collapsed rail doesn't
   // follow them onto an external monitor.
@@ -1270,7 +1274,7 @@ export function DashboardSidebar({
             : undefined
         }
       >
-        <SidebarBrand title={brandTitle} subtitle={brandSubtitle} account={account} inbox={inbox} v10={v10} />
+        <SidebarBrand title={brandTitle} subtitle={brandSubtitle} account={account} branchIdentity={notificationBranch} inbox={inbox} v10={v10} />
         <WorkspaceRail
           navItems={navItems}
           pathname={pathname}

@@ -1,57 +1,66 @@
 /*
- * V9 shell skin — applied only while `/dashboard` is open.
+ * V16 shell skin — one dark rail, shared by every authenticated route.
  *
- * The application's sidebar, header and footer are shared components; this
- * module only swaps their tokens and adds the reference's brand, section
- * labels and account card. Every other route keeps the existing shell.
+ * Widths: 256px expanded, 84px compact. The phone drawer is the Sheet in
+ * `components/ui/sidebar`; its width is capped below. Brand + theme are one
+ * row; branch and wallet are independent controls; the footer is only identity.
  */
 
 .sidebar {
-  --sidebar: #142e27;
-  --sidebar-foreground: #d4e3d8;
-  --sidebar-accent: #d9eab8;
+  --sidebar: #112e25;
+  --sidebar-foreground: #c6d9cd;
+  --sidebar-accent: #dceeb9;
   --sidebar-accent-foreground: #1a4937;
-  --sidebar-border: rgba(255, 255, 255, 0.1);
-  --sidebar-ring: #d9eab8;
+  --sidebar-border: rgba(235, 247, 233, 0.1);
+  --sidebar-ring: #dceeb9;
   --v9-muted: #9cbaa7;
-  --v9-line: rgba(255, 255, 255, 0.11);
+  --v9-line: rgba(238, 252, 239, 0.11);
   border-color: var(--v9-line);
   background: var(--sidebar);
   color: var(--sidebar-foreground);
 }
 
 :global(.dark) .sidebar {
-  --sidebar: #0f2c22;
-  --sidebar-foreground: #d4e3d8;
-  --sidebar-accent: #adc98b;
+  --sidebar: #0e241d;
+  --sidebar-foreground: #c6d9cd;
+  --sidebar-accent: #cce9a5;
   --sidebar-accent-foreground: #14372c;
-  --v9-muted: #91b5a4;
+  --v9-muted: #8aab98;
 }
 
 .header {
+  flex: 0 0 auto;
   border-color: var(--v9-line);
   background: transparent;
-  padding: 18px 14px 13px;
+  padding: 14px 12px 12px;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
 }
 
 .brand {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   text-decoration: none;
 }
 
 .brandmark {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex: none;
   place-items: center;
   border-radius: 12px;
   background: #d7e9b6;
   color: #1f4535;
-  font-size: 23px;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
 }
@@ -60,59 +69,220 @@
   min-width: 0;
 }
 
-.trigger {
-  color: var(--v9-muted);
-}
-
 .brandTitle {
   display: block;
   color: #ffffff;
   font-size: 17px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+  font-weight: 900;
+  letter-spacing: -0.3px;
   line-height: 1.3;
 }
 
 .brandSub {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--v9-muted);
   font-size: 9.5px;
-  line-height: 1.4;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.themeButton {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgba(235, 247, 233, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.themeButton :global(button) {
+  width: 100%;
+  height: 100%;
+  color: #d5e9d8;
+  border: 0;
+  background: transparent;
+}
+
+.themeButton :global(button:hover) {
+  color: #ffffff;
+  background: rgba(229, 247, 221, 0.13);
+}
+
+.themeButton :global(svg) {
+  width: 17px;
+  height: 17px;
 }
 
 .context {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 13px;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.contextName {
+.branchControl {
   min-width: 0;
-  overflow: hidden;
-  color: #cfe3d5;
+}
+
+.contextSplit {
+  width: 68px;
+  height: 40px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 12px auto 0;
+  padding: 2px;
+  border: 1px solid var(--v9-line);
+  border-radius: 12px;
+  background: rgba(224, 242, 226, 0.055);
+}
+
+.contextSplit .branchControl {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 36px;
+}
+
+/* The branch tile in the compact rail. BranchSwitcher's iconOnly control is
+   the reference's 31x36 dot tile, not the wide pill. */
+.contextSplit :global([aria-label^="شعبهٔ فعال"]) {
+  width: 31px !important;
+  min-width: 31px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+}
+
+.contextSplit :global([aria-label^="شعبهٔ فعال"] span) {
+  width: 9px !important;
+  height: 9px !important;
+}
+
+.credit {
+  display: flex;
+  min-height: 58px;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(204, 227, 187, 0.22);
+  border-radius: 11px;
+  background: linear-gradient(115deg, rgba(233, 242, 196, 0.1), rgba(213, 234, 189, 0.04));
+  color: #eff9ea;
+  text-decoration: none;
+  transition: background 0.16s, border-color 0.16s;
+}
+
+.credit:hover {
+  border-color: rgba(222, 239, 193, 0.42);
+  background: rgba(233, 242, 196, 0.17);
+}
+
+.creditIcon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(217, 234, 184, 0.12);
+  color: #d9eab8;
+}
+
+.creditCopy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.creditLabel {
+  color: #b9d5c2;
   font-size: 10px;
-  font-weight: 650;
-  text-overflow: ellipsis;
+}
+
+.creditAmount {
+  overflow: hidden;
+  color: #f3dead;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.45;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.creditArrow {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: #b9d1c1;
+}
+
+.creditSkeleton {
+  display: block;
+  width: 72%;
+  height: 11px;
+  margin-top: 3px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(204, 227, 187, 0.14), rgba(204, 227, 187, 0.28), rgba(204, 227, 187, 0.14));
+  background-size: 200% 100%;
+  animation: credit-sheen 1.4s ease-in-out infinite;
+}
+
+@keyframes credit-sheen {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.creditCompact {
+  width: 31px;
+  min-width: 31px;
+  height: 36px;
+  min-height: 36px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--v9-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.creditCompact:hover {
+  background: rgba(224, 242, 226, 0.1);
+}
+
+.creditCompact .creditIcon {
+  width: 19px;
+  height: 19px;
+  background: transparent;
+  color: #f3dead;
 }
 
 .sectionLabel {
-  margin: 15px 10px 7px;
+  margin: 12px 10px 5px;
   color: var(--v9-muted);
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 9.5px;
+  font-weight: 700;
   letter-spacing: 0.1px;
+  white-space: nowrap;
 }
 
 .navButton {
-  min-height: 40px;
+  min-height: 44px;
   border-radius: 10px;
-  color: #bad2c3;
-  font-size: 11px;
-  font-weight: 700;
+  color: #bdd4c5;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .navButton:hover {
@@ -121,42 +291,54 @@
 }
 
 .navButton[data-active="true"] {
-  background: #d9eab8 !important;
-  color: #1a4937 !important;
-  font-weight: 900;
+  background: #dceeb9 !important;
+  color: #17392a !important;
+  font-weight: 800;
 }
 
 .navButton[data-active="true"]:hover {
-  background: #d9eab8 !important;
-  color: #1a4937 !important;
+  background: #dceeb9 !important;
+  color: #17392a !important;
 }
 
 .settingsGroup {
+  position: relative;
   margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--v9-line);
+  padding-top: 12px;
 }
 
 .tools {
-  margin-top: 16px;
-  padding-top: 11px;
-  border-top: 1px solid var(--v9-line);
+  position: relative;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.settingsGroup::before,
+.tools::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 10px;
+  width: 26px;
+  height: 1px;
+  background: var(--v9-line);
+  pointer-events: none;
 }
 
 .toolButton {
   display: flex;
   width: 100%;
-  min-height: 38px;
+  min-height: 44px;
   align-items: center;
   gap: 11px;
-  padding: 8px 11px;
+  padding: 9px 11px;
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #bad2c3;
+  color: #bdd4c5;
   font: inherit;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-align: start;
   cursor: pointer;
 }
@@ -167,38 +349,31 @@
 }
 
 .footer {
+  flex: 0 0 auto;
   border-color: var(--v9-line);
   background: transparent;
-  padding: 12px;
+  padding: 11px 12px;
 }
 
 .accountCard {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 9px;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.045);
-}
-
-.businessLine {
-  margin: -3px 0 8px;
-  color: var(--v9-muted);
-  font-size: 9px;
-  text-align: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .accountCard :global(button) {
   width: 100%;
-  border-color: transparent;
-  background: transparent;
+  border-color: var(--v9-line);
+  background: rgba(255, 255, 255, 0.055);
   color: #ffffff;
 }
 
 .accountCard :global(button:hover) {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .accountCard :global(span) {
@@ -212,56 +387,100 @@
 
 .footer :global(button) {
   color: #c9dccf;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.footer :global(button:hover) {
-  background: rgba(255, 255, 255, 0.07);
-  color: #ffffff;
-}
-
-.footer :global([data-slot="sidebar-menu-button"]) {
-  color: #c9dccf;
 }
 
 .resizeHandle {
   display: none;
 }
 
-@media (min-width: 1251px) {
-  .sidebar[data-state="expanded"] {
-    width: 264px;
-  }
-}
-
-@media (min-width: 1001px) and (max-width: 1250px) {
-  .sidebar[data-state="expanded"] {
-    width: 246px;
-  }
-}
-
-@media (min-width: 768px) and (max-width: 1000px) {
-  .sidebar[data-state="expanded"] {
-    width: 224px;
-  }
-}
-
 @media (min-width: 768px) {
+  .sidebar[data-state="expanded"] {
+    width: 256px;
+  }
+
   .sidebar[data-state="collapsed"] {
-    width: 78px;
+    width: 84px;
+  }
+
+  .sidebar[data-state="collapsed"] .header {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 14px 6px 12px;
+  }
+
+  .sidebar[data-state="collapsed"] .brandRow {
+    width: 68px;
+    min-height: 36px;
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .sidebar[data-state="collapsed"] .brandmark {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    font-size: 21px;
+  }
+
+  .sidebar[data-state="collapsed"] .themeButton {
+    width: 30px;
+    height: 36px;
+    flex-basis: 30px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .sidebar[data-state="collapsed"] .sectionLabel {
+    display: none;
+  }
+
+  .sidebar[data-state="collapsed"] .navButton {
+    width: 46px;
+    min-height: 44px;
+    height: 44px;
+    justify-content: center;
+    margin: 3px auto;
+    padding: 0;
+  }
+
+  .sidebar[data-state="collapsed"] .toolButton {
+    width: 46px;
+    height: 44px;
+    justify-content: center;
+    margin: 3px auto;
+    padding: 0;
+  }
+
+  .sidebar[data-state="collapsed"] .appSections :global([data-slot="sidebar-menu-button"]) {
+    width: 46px !important;
+    height: 44px !important;
+    justify-content: center !important;
+    margin: 3px auto !important;
+    padding: 0 !important;
+  }
+
+  .sidebar[data-state="collapsed"] .footer {
+    padding: 10px 8px 12px;
+  }
+
+  .sidebar[data-state="collapsed"] .accountCard :global(button) {
+    width: 46px;
+    min-height: 46px;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
   }
 }
-
-
 
 .mobileDrawer {
-  width: 286px;
-  max-width: 286px;
+  width: min(320px, calc(100vw - 48px));
+  max-width: 320px;
 }
 
-/* The current app's section menu lives inside the one global rail, not in a
-   second sidebar. Its own SidebarContent becomes a plain block so the global
-   side-scroll remains the only scroller. */
+/* App section menus were written for the light rail. Inside the one V16 rail
+   they inherit the dark surface, so their rows and labels get the same
+   light-on-dark treatment as the global nav. */
 .appSections :global([data-slot="sidebar-content"]) {
   flex: none !important;
   min-height: 0 !important;
@@ -269,22 +488,12 @@
   padding: 0 !important;
 }
 
-:global([data-slot="sidebar"][data-state="collapsed"]) .accountCard {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-/* App section menus were written for the light rail. Inside the one V10 rail
-   they inherit the dark surface, so their rows, group labels and back control
-   need the same light-on-dark treatment as the global nav. */
 .appSections :global([data-slot="sidebar-menu-button"]) {
-  min-height: 38px !important;
+  min-height: 44px !important;
   border-radius: 10px !important;
   background: transparent !important;
   color: #c1d6c9 !important;
-  font-size: 10.5px !important;
+  font-size: 11.5px !important;
 }
 
 .appSections :global([data-slot="sidebar-menu-button"]:hover) {
@@ -315,4 +524,73 @@
 
 .appSections :global(button.border:hover) {
   background: rgba(255, 255, 255, 0.12) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creditSkeleton {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .header {
+    padding: 13px 13px 12px;
+  }
+
+  .brandRow {
+    min-height: 43px;
+  }
+
+  .brandmark {
+    width: 38px;
+    height: 38px;
+    font-size: 21px;
+  }
+
+  .brandTitle {
+    font-size: 15px;
+  }
+
+  .brandSub {
+    font-size: 8.5px;
+  }
+
+  .context {
+    gap: 0;
+    margin-top: 12px;
+    padding: 4px;
+    border: 1px solid rgba(225, 243, 210, 0.17);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.045);
+  }
+
+  .branchControl {
+    width: 100%;
+  }
+
+  .credit {
+    min-height: 49px;
+    border: 1px solid rgba(204, 227, 187, 0.22);
+    border-radius: 9px;
+    background: linear-gradient(115deg, rgba(233, 242, 196, 0.1), rgba(213, 234, 189, 0.04));
+  }
+
+  .creditCompact {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .creditCompact .creditCopy,
+  .creditCompact .creditArrow {
+    display: grid;
+  }
+
+  .accountCard :global(button) {
+    min-height: 49px;
+    border-color: rgba(226, 245, 224, 0.18) !important;
+    background: rgba(255, 255, 255, 0.055);
+  }
 }

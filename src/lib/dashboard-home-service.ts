@@ -34,6 +34,7 @@ import { CAMPAIGN_STATE_LABELS } from "./growth-shared";
 import {
   dashboardDateSeries,
   dashboardPeriodWindow,
+  dashboardPreviousPeriodWindow,
   emptyScope,
   type DashboardAlert,
   type DashboardAppLink,
@@ -44,6 +45,7 @@ import {
   type DashboardPeriod,
   type DashboardScope,
   type DashboardScopeData,
+  type DashboardToday,
 } from "./dashboard-home-shared";
 
 const PERMISSION_SCOPE: Partial<Record<DashboardScope, Permission>> = {
@@ -95,9 +97,36 @@ function count(value: number): DashboardMetric["value"] {
   return { kind: "count", count: Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0 };
 }
 
+/** KPI deltas are computed once here, from the same two windows as the chart. */
+function deltaFrom(current: number, previous: number, style: "percent" | "count" = "percent") {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return undefined;
+  const change = current - previous;
+  const direction = change > 0 ? "up" as const : change < 0 ? "down" as const : "flat" as const;
+  const tone = change > 0 ? "positive" as const : change < 0 ? "negative" as const : "neutral" as const;
+  if (style === "count") {
+    return {
+      direction,
+      tone,
+      text: `${direction === "up" ? "+" : direction === "down" ? "−" : ""}${toPersianDigits(Math.abs(Math.round(change)))}`,
+    };
+  }
+  const pct = Math.round((Math.abs(change) / Math.abs(previous)) * 100);
+  return {
+    direction,
+    tone,
+    text: `${direction === "up" ? "↑" : direction === "down" ? "↓" : ""} ${toPersianDigits(pct)}٪`,
+  };
+}
+
 function numberFrom(value: unknown): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function shiftIsoDate(day: string, delta: number): string {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
 }
 
 function moneyFrom(value: unknown): string {
@@ -144,7 +173,12 @@ async function salesSeries(
   from: string,
   to: string,
   locationId: string | null = null,
-): Promise<{ points: DashboardChartPoint[]; salesRial: number; orders: number }> {
+): Promise<{
+  points: DashboardChartPoint[];
+  salesRial: number;
+  orders: number;
+  days: { date: string; salesRial: number; orders: number }[];
+}> {
   const { rows } = await query<{ sale_date: string; total: string; order_count: string }>(
     `SELECT sale_date::text AS sale_date,
             COALESCE(SUM(total), 0)::text AS total,
@@ -165,9 +199,14 @@ async function salesSeries(
       value: numberFrom(row?.total),
     };
   });
+  const days = rows.map((row) => ({
+    date: row.sale_date.slice(0, 10),
+    salesRial: numberFrom(row.total),
+    orders: numberFrom(row.order_count),
+  }));
   const salesRial = rows.reduce((sum, row) => sum + numberFrom(row.total), 0);
   const orders = rows.reduce((sum, row) => sum + numberFrom(row.order_count), 0);
-  return { points, salesRial, orders };
+  return { points, salesRial, orders, days };
 }
 
 async function lowStockCount(session: SessionPayload): Promise<number> {
@@ -189,15 +228,16 @@ async function lowStockCount(session: SessionPayload): Promise<number> {
 async function accountingScope(
   session: SessionPayload,
   permissions: ReadonlySet<Permission>,
-  from: string,
-  to: string,
+  _from: string,
+  _to: string,
   periodLabel: string,
   locationId: string | null,
+  sales: Awaited<ReturnType<typeof salesSeries>>,
+  previousSales: Awaited<ReturnType<typeof salesSeries>> | null,
 ): Promise<DashboardScopeData> {
   const canInventory = permissions.has(PERMISSIONS.inventoryView);
-  const [overview, sales, lowStock] = await Promise.all([
+  const [overview, lowStock] = await Promise.all([
     getLedgerOverview(session.businessId),
-    salesSeries(session.businessId, from, to, locationId),
     canInventory ? lowStockCount(session).catch(() => 0) : Promise.resolve(null),
   ]);
   const receivables = numberFrom(overview.receivables);
@@ -261,8 +301,22 @@ async function accountingScope(
     scope: "accounting",
     available: true,
     metrics: [
-      { label: `فروش ${periodLabel}`, value: money(sales.salesRial.toString()), hint: locationId ? "شعبهٔ فعال · سفارش‌های تکمیل‌شده" : "همهٔ شعبه‌ها · سفارش‌های تکمیل‌شده", icon: "wallet" },
-      { label: "سفارش‌های ثبت‌شده", value: count(sales.orders), hint: locationId ? "شعبهٔ فعال" : periodLabel, icon: "orders" },
+      {
+        label: `فروش ${periodLabel}`,
+        value: money(sales.salesRial.toString()),
+        hint: locationId ? "شعبهٔ فعال · سفارش‌های تکمیل‌شده" : "همهٔ شعبه‌ها · سفارش‌های تکمیل‌شده",
+        icon: "wallet",
+        unit: "تومان",
+        delta: previousSales ? deltaFrom(sales.salesRial, previousSales.salesRial) : undefined,
+      },
+      {
+        label: "سفارش‌های ثبت‌شده",
+        value: count(sales.orders),
+        hint: locationId ? "شعبهٔ فعال" : periodLabel,
+        icon: "orders",
+        unit: "سفارش",
+        delta: previousSales ? deltaFrom(sales.orders, previousSales.orders, "count") : undefined,
+      },
       { label: "مطالبات باز", value: money(overview.receivables), hint: "دفتر کل · کل کسب‌وکار", icon: "chart" },
       {
         label: "موجودی کم",
@@ -271,12 +325,15 @@ async function accountingScope(
         icon: "bell",
       },
     ],
-    chart: lineChart(
-      "روند فروش دوره",
-      "سفارش‌های تکمیل‌شده · روز کاری شعبه",
-      sales.points,
-      "هر نقطه از نمای فروش روزانه خوانده می‌شود، نه از یک محاسبهٔ موازی.",
-    ),
+    chart: {
+      ...lineChart(
+        "روند فروش دوره",
+        "سفارش‌های تکمیل‌شده · روز کاری شعبه",
+        sales.points,
+        "هر نقطه از نمای فروش روزانه خوانده می‌شود، نه از یک محاسبهٔ موازی.",
+      ),
+      previousPoints: previousSales?.points,
+    },
     insight,
     alerts,
     attention:
@@ -638,6 +695,7 @@ function workspaceScope(dashboard: Awaited<ReturnType<typeof getWorkspaceDashboa
 function buildRollup(
   scopes: Record<DashboardScope, DashboardScopeData>,
   sales: { salesRial: number; orders: number; points: DashboardChartPoint[] } | null,
+  previousSales: { salesRial: number; orders: number; points: DashboardChartPoint[] } | null,
   periodLabel: string,
 ): DashboardScopeData {
   const available = (["accounting", "crm", "growth", "website", "workspace"] as const)
@@ -662,33 +720,45 @@ function buildRollup(
         value: accountingAvailable ? money(String(sales?.salesRial ?? 0)) : { kind: "text", text: "—" },
         hint: accountingAvailable ? "سفارش‌های تکمیل‌شده" : "بدون دسترسی به حسابداری",
         icon: "wallet",
+        unit: accountingAvailable ? "تومان" : undefined,
+        delta: sales && previousSales ? deltaFrom(sales.salesRial, previousSales.salesRial) : undefined,
       },
       {
         label: "سفارش‌های ثبت‌شده",
         value: accountingAvailable ? count(sales?.orders ?? 0) : { kind: "text", text: "—" },
         hint: accountingAvailable ? periodLabel : "بدون دسترسی به حسابداری",
         icon: "orders",
+        unit: accountingAvailable ? "سفارش" : undefined,
+        delta: sales && previousSales ? deltaFrom(sales.orders, previousSales.orders, "count") : undefined,
       },
       {
         label: "مشتریان ثبت‌شده",
         value: crm ?? { kind: "text", text: "—" },
         hint: crm ? "در CRM" : "بدون دسترسی به CRM",
         icon: "users",
+        unit: crm ? "نفر" : undefined,
       },
       {
         label: "کارهای نیازمند توجه",
         value: available.length > 0 ? count(attention) : { kind: "text", text: "—" },
         hint: "از همهٔ برنامه‌ها",
         icon: "bell",
+        unit: available.length > 0 ? "کار" : undefined,
+        delta: available.length > 0 && attention > 0
+          ? { direction: "flat", tone: "warn", text: `${toPersianDigits(attention)} مورد` }
+          : undefined,
       },
     ],
     chart: sales
-      ? lineChart(
-          "روند فروش و فعالیت",
-          "سفارش‌های تکمیل‌شده · روز کاری شعبه",
-          sales.points,
-          "یک منبع برای نمودار و کارت فروش؛ اختلاف عددی ممکن نیست.",
-        )
+      ? {
+          ...lineChart(
+            "روند فروش و فعالیت",
+            "سفارش‌های تکمیل‌شده · روز کاری شعبه",
+            sales.points,
+            "یک منبع برای نمودار و کارت فروش؛ اختلاف عددی ممکن نیست.",
+          ),
+          previousPoints: previousSales?.points,
+        }
       : (available[0]?.chart ?? {
           kind: "empty",
           title: "داده‌ای برای نمایش نیست",
@@ -755,6 +825,7 @@ async function buildDashboardHomeInScope({
 }: BuildDashboardHomeInput): Promise<DashboardHomeData> {
   const today = await businessToday(session.businessId);
   const window = dashboardPeriodWindow(today, period);
+  const previousWindow = dashboardPreviousPeriodWindow(today, period);
   const can = (scope: DashboardScope) => {
     const permission = PERMISSION_SCOPE[scope];
     return !permission || permissions.has(permission);
@@ -763,13 +834,36 @@ async function buildDashboardHomeInScope({
   const activeLocation = await resolveActiveLocation(session).catch(() => null);
   const activeLocationId = activeLocation?.id ?? null;
 
-  const [businessRows, sales, accounting, crm, growth, website, workspace] = await Promise.all([
+  const salesPromise = can("accounting")
+    ? salesSeries(session.businessId, window.from, window.to, activeLocationId).catch(() => null)
+    : Promise.resolve(null);
+  const previousSalesPromise = can("accounting")
+    ? salesSeries(session.businessId, previousWindow.from, previousWindow.to, activeLocationId).catch(() => null)
+    : Promise.resolve(null);
+  const recentSalesPromise = can("accounting")
+    ? salesSeries(session.businessId, shiftIsoDate(today, -1), today, activeLocationId).catch(() => null)
+    : Promise.resolve(null);
+
+  const [businessRows, sales, previousSales, recentSales, accounting, crm, growth, website, workspace] = await Promise.all([
     query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [session.businessId]),
+    salesPromise,
+    previousSalesPromise,
+    recentSalesPromise,
     can("accounting")
-      ? salesSeries(session.businessId, window.from, window.to, activeLocationId).catch(() => null)
-      : Promise.resolve(null),
-    can("accounting")
-      ? accountingScope(session, permissions, window.from, window.to, window.label, activeLocationId).catch(() => emptyScope("accounting", "error"))
+      ? Promise.all([salesPromise, previousSalesPromise])
+          .then(([salesResult, previousResult]) => salesResult
+            ? accountingScope(
+              session,
+              permissions,
+              window.from,
+              window.to,
+              window.label,
+              activeLocationId,
+              salesResult,
+              previousResult,
+            )
+            : emptyScope("accounting", "error"))
+          .catch(() => emptyScope("accounting", "error"))
       : Promise.resolve(emptyScope("accounting", "permission")),
     can("crm")
       ? crmOverview(session.businessId)
@@ -839,7 +933,7 @@ async function buildDashboardHomeInScope({
     website,
     workspace,
   };
-  const rollup = buildRollup(scopes, sales, window.label);
+  const rollup = buildRollup(scopes, sales, previousSales, window.label);
   scopes.all = rollup;
 
   const availableScopes: DashboardScope[] = [
@@ -852,6 +946,22 @@ async function buildDashboardHomeInScope({
     .filter((scope) => can(scope))
     .map((scope) => ({ scope, ...APP_LINKS[scope] }));
   const topAlert = rollup.alerts[0];
+  const todayRow = recentSales?.days.find((day) => day.date === today);
+  const yesterdayRow = recentSales?.days.find((day) => day.date === shiftIsoDate(today, -1));
+  const todaySalesRial = todayRow?.salesRial ?? 0;
+  const yesterdaySalesRial = yesterdayRow?.salesRial ?? 0;
+  const todayOrders = todayRow?.orders ?? 0;
+  const yesterdayOrders = yesterdayRow?.orders ?? 0;
+  const todayData: DashboardToday = {
+    available: can("accounting") && recentSales !== null,
+    businessDate: today,
+    salesRial: String(todaySalesRial),
+    orders: todayOrders,
+    previousSalesRial: String(yesterdaySalesRial),
+    previousOrders: yesterdayOrders,
+    salesDelta: deltaFrom(todaySalesRial, yesterdaySalesRial),
+    ordersDelta: deltaFrom(todayOrders, yesterdayOrders, "count"),
+  };
 
   return {
     businessName: businessRows.rows[0]?.name?.trim() || "کسب‌وکار",
@@ -862,6 +972,7 @@ async function buildDashboardHomeInScope({
     scopes,
     availableScopes,
     hero: buildHero(rollup, sales, window.label, topAlert),
+    today: todayData,
     apps,
   };
 }

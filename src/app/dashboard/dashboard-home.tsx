@@ -17,6 +17,8 @@ import {
   ArrowLeftIcon,
   BellIcon,
   CalendarDaysIcon,
+  ChartAreaIcon,
+  ChartColumnIcon,
   ChartNoAxesCombinedIcon,
   CheckCircle2Icon,
   Globe2Icon,
@@ -42,11 +44,13 @@ import {
   type DashboardHomeData,
   type DashboardIcon,
   type DashboardMetric,
+  type DashboardMetricDelta,
   type DashboardMetricValue,
   type DashboardPeriod,
   type DashboardScope,
 } from "@/lib/dashboard-home-shared";
 import { AI_ASK_EVENT, AI_SCOPE_EVENT, DASHBOARD_CUSTOMIZE_EVENT } from "@/lib/dashboard-events";
+import { BizamizSalesChart, formatCompactNumber } from "@/components/charts/bizamiz-chart";
 import styles from "./dashboard-home.module.css";
 
 const ICONS: Record<DashboardIcon, typeof WalletIcon> = {
@@ -67,7 +71,6 @@ const SECTION_LABELS: Record<string, string> = {
   chart: "نمودار و تحلیل",
   priorities: "موارد نیازمند اقدام",
   apps: "دسترسی به برنامه‌ها",
-  steps: "چرخهٔ داده تا اقدام",
 };
 
 const HIDDEN_SECTIONS_KEY = "biza:dashboard:v9:hidden-sections";
@@ -90,39 +93,72 @@ function metricQuestion(metric: DashboardMetric): string {
   return `«${metric.label}» را با داده‌های همین داشبورد توضیح بده و یک اقدام پیشنهادی بنویس.`;
 }
 
-function ChartView({ chart, onAsk }: { chart: DashboardChart; onAsk: (text: string) => void }) {
+function DeltaPill({ delta }: { delta?: DashboardMetricDelta }) {
+  if (!delta) return null;
+  const tone =
+    delta.tone === "positive"
+      ? styles.deltaPositive
+      : delta.tone === "negative"
+        ? styles.deltaNegative
+        : delta.tone === "warn"
+          ? styles.deltaWarn
+          : styles.deltaNeutral;
+  return (
+    <span className={`${styles.delta} ${tone}`} title={delta.direction === "up" ? "بیشتر از دوره قبل" : delta.direction === "down" ? "کمتر از دوره قبل" : undefined}>
+      {delta.text}
+    </span>
+  );
+}
+
+/**
+ * One chart surface for every dashboard scope. Line scopes use the shared
+ * EvilCharts area chart (with the dashed prior-period series); count scopes
+ * use the shared bar chart. Both get the same typed series, RTL tooltip,
+ * reduced-motion handling and the accessible data table.
+ */
+function ChartView({
+  chart,
+  type,
+  onAsk,
+}: {
+  chart: DashboardChart;
+  type: "area" | "bar";
+  onAsk: (text: string) => void;
+}) {
   const money = useMoney();
+  const isMoney = chart.unit === "money";
   const max = chart.points.reduce((value, point) => Math.max(value, point.value), 0);
+  const status = chart.kind === "empty" || chart.points.length === 0 || max <= 0 ? "empty" : "ready";
+  const data = chart.points.map((point, index) => ({
+    label: point.label,
+    value: point.value,
+    previous: chart.previousPoints?.[index]?.value,
+  }));
+  const formatValue = (value: number) =>
+    isMoney
+      ? money.formatText(String(Math.round(value)))
+      : toPersianDigits(Math.round(value).toLocaleString("en-US"));
+  // The series is stored in Rial; the axis must be in the same display unit
+  // as the tooltip and the accessible table, so a business that chose Toman
+  // does not see a 10× axis beside a Toman tooltip.
+  const axisDivisor = isMoney && money.unit === "toman" ? 10 : 1;
 
-  if (chart.kind === "empty" || chart.points.length === 0 || max <= 0) {
-    return (
-      <div className={styles.emptyChart}>
-        <SparklesIcon size={24} aria-hidden="true" />
-        <strong>{chart.kind === "empty" ? chart.title : "هنوز داده‌ای برای این نمودار نیست"}</strong>
-        <span>{chart.emptyText ?? chart.subtitle}</span>
-      </div>
-    );
-  }
-
-  if (chart.kind === "bars") {
-    const barMax = chart.points.reduce((value, point) => Math.max(value, point.value), 0) || 1;
-    return (
-      <>
-        <div className={styles.bars} role="list" aria-label={chart.title}>
-          {chart.points.map((point) => (
-            <div className={styles.barRow} role="listitem" key={`${point.label}-${point.value}`}>
-              <span>{point.label}</span>
-              <span className={styles.barTrack}>
-                <i
-                  className={styles.barFill}
-                  style={{ width: `${Math.max(2, (point.value / barMax) * 100)}%` }}
-                />
-              </span>
-              <strong className={styles.barValue}>{toPersianDigits(point.value.toLocaleString("en-US"))}</strong>
-            </div>
-          ))}
-        </div>
-        {chart.note ? (
+  return (
+    <BizamizSalesChart
+      data={data}
+      type={chart.kind === "bars" ? "bar" : type}
+      status={status}
+      title={chart.title}
+      subtitle={chart.subtitle}
+      ariaLabel={chart.title}
+      height={292}
+      formatValue={formatValue}
+      formatAxis={(value) => formatCompactNumber(value / axisDivisor)}
+      axisNote={isMoney ? `محور: ${money.unitLabel}` : "محور: تعداد"}
+      emptyText={chart.emptyText ?? chart.subtitle}
+      className={styles.evilChart}
+      footer={
+        chart.note ? (
           <div className={styles.chartNote}>
             <SparklesIcon size={14} aria-hidden="true" />
             <span>{chart.note}</span>
@@ -130,82 +166,17 @@ function ChartView({ chart, onAsk }: { chart: DashboardChart; onAsk: (text: stri
               تحلیل <ArrowLeftIcon size={12} />
             </button>
           </div>
-        ) : null}
-      </>
-    );
-  }
-
-  const width = 520;
-  const height = 167;
-  const left = 20;
-  const right = 500;
-  const top = 24;
-  const bottom = 145;
-  const span = Math.max(1, chart.points.length - 1);
-  const points = chart.points.map((point, index) => {
-    const x = chart.points.length === 1 ? (left + right) / 2 : left + (index / span) * (right - left);
-    const ratio = max > 0 ? point.value / max : 0;
-    const y = bottom - ratio * (bottom - top);
-    return { ...point, x, y };
-  });
-  const polyline = points.map((point) => `${point.x},${point.y}`).join(" ");
-  const area = `M${points[0]!.x} ${bottom + 17} L${points.map((point) => `${point.x} ${point.y}`).join(" L")} L${points[points.length - 1]!.x} ${bottom + 17} Z`;
-  const last = points[points.length - 1];
-
-  return (
-    <>
-      <div className={styles.chartLegend}>نمودار واقعی · دادهٔ همین دوره</div>
-      <svg
-        className={styles.chartSvg}
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={chart.title}
-      >
-        <defs>
-          <linearGradient id="dashboard-chart-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop stopColor="#53ad83" stopOpacity=".25" />
-            <stop offset="1" stopColor="#53ad83" stopOpacity=".005" />
-          </linearGradient>
-        </defs>
-        <path d="M10 40H510 M10 80H510 M10 120H510 M10 160H510" fill="none" stroke="var(--line)" strokeDasharray="4 6" />
-        <path d={area} fill="url(#dashboard-chart-fill)" />
-        <polyline className={styles.chartLine} points={polyline} fill="none" strokeWidth="3.3" strokeLinecap="round" strokeLinejoin="round" />
-        {points.map((point, index) => (
-          <circle
-            className={styles.chartDot}
-            key={`${point.label}-${index}`}
-            cx={point.x}
-            cy={point.y}
-            r={index === points.length - 1 ? 5 : 3}
-            stroke="var(--paper)"
-            strokeWidth="2"
-          >
-            <title>{`${point.label}: ${chart.unit === "money" ? money.formatText(String(Math.round(point.value))) : toPersianDigits(point.value.toLocaleString("en-US"))}`}</title>
-          </circle>
-        ))}
-      </svg>
-      <div className={styles.chartFooter}>
-        <span>{points[0]?.label}</span>
-        <span>{last ? money.formatText(String(Math.round(max))) : ""}</span>
-        <span>{last?.label}</span>
-      </div>
-      {chart.note ? (
-        <div className={styles.chartNote}>
-          <SparklesIcon size={14} aria-hidden="true" />
-          <span>{chart.note}</span>
-          <button type="button" className={styles.askLink} onClick={() => onAsk("روند نمودار داشبورد را برای من تحلیل کن.")}>
-            تحلیل <ArrowLeftIcon size={12} />
-          </button>
-        </div>
-      ) : null}
-    </>
+        ) : null
+      }
+    />
   );
 }
 
 export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
+  const money = useMoney();
   const [data, setData] = useState(initial);
   const [period, setPeriod] = useState<DashboardPeriod>(initial.period);
+  const [chartType, setChartType] = useState<"area" | "bar">("area");
   const [scope, setScope] = useState<DashboardScope>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -363,6 +334,39 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
           <LoadingSkeleton rows={1} compact className="mt-2" label="در حال به‌روزرسانی داشبورد" />
         ) : null}
 
+        {data.today.available ? (
+          <section className={styles.todayStrip} aria-label="خلاصهٔ امروز">
+            <div className={styles.todayIntro}>
+              <span className={styles.todayLabel}>امروز</span>
+              <strong>{formatJalali(data.today.businessDate, { withMonthName: true })}</strong>
+              <p>مقایسه با دیروز، از همان منبع فروش روزانه</p>
+            </div>
+            <div className={styles.todayStat}>
+              <span>فروش امروز</span>
+              <strong>
+                {money.formatText(data.today.salesRial)} <small>{money.unitLabel}</small>
+              </strong>
+              <DeltaPill delta={data.today.salesDelta} />
+            </div>
+            <div className={styles.todayStat}>
+              <span>سفارش‌های امروز</span>
+              <strong>
+                {toPersianDigits(data.today.orders.toLocaleString("en-US"))} <small>سفارش</small>
+              </strong>
+              <DeltaPill delta={data.today.ordersDelta} />
+            </div>
+            <div className={styles.todayStat}>
+              <span>فروش دیروز</span>
+              <strong>
+                {money.formatText(data.today.previousSalesRial)} <small>{money.unitLabel}</small>
+              </strong>
+              <span className={styles.todayMeta}>
+                {toPersianDigits(data.today.previousOrders.toLocaleString("en-US"))} سفارش
+              </span>
+            </div>
+          </section>
+        ) : null}
+
         <section className={styles.hero} aria-label="خلاصهٔ هوشمند">
           <div className={styles.heroContent}>
             <div>
@@ -378,13 +382,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
               <p>{data.hero.summary}</p>
               <div className={styles.heroActions}>
                 <button type="button" onClick={() => ask("امروز روی چه موضوعی اولویت بگذارم؟")}>
-                  ✧ اولویت‌های امروز
-                </button>
-                <button type="button" onClick={() => ask("فروش و هزینه‌های این دوره را تحلیل کن")}>
-                  ✧ تحلیل مالی
-                </button>
-                <button type="button" onClick={() => ask("وضعیت مشتریان را بررسی کن")}>
-                  ✧ وضعیت مشتریان
+                  ✧ اولویت امروز را بپرس
                 </button>
               </div>
             </div>
@@ -411,21 +409,25 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <p className={styles.sectionNote}>{sectionNote}</p>
           </div>
           <div className={styles.sectionActions}>
-            <label>
-              <span className={styles.visuallyHidden}>بازهٔ گزارش</span>
-              <select
-                className={styles.periodSelect}
-                value={period}
-                onChange={(event) => changePeriod(event.target.value as DashboardPeriod)}
-                disabled={!periodApplies}
-                title={periodApplies ? "بازهٔ گزارش" : "این حوزه تصویر لحظه‌ای است"}
-                aria-label="بازهٔ گزارش"
-              >
-                <option value="today">{DASHBOARD_PERIOD_LABELS.today}</option>
-                <option value="week">{DASHBOARD_PERIOD_LABELS.week}</option>
-                <option value="month">{DASHBOARD_PERIOD_LABELS.month}</option>
-              </select>
-            </label>
+            <div
+              className={styles.periodControl}
+              role="group"
+              aria-label="بازهٔ گزارش"
+              title={periodApplies ? "بازهٔ گزارش" : "این حوزه تصویر لحظه‌ای است"}
+            >
+              {(["today", "week", "month"] as DashboardPeriod[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className={`${styles.periodButton} ${period === item ? styles.periodButtonActive : ""}`}
+                  aria-pressed={period === item}
+                  disabled={!periodApplies}
+                  onClick={() => changePeriod(item)}
+                >
+                  {DASHBOARD_PERIOD_LABELS[item]}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -462,8 +464,12 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                         <Icon size={16} aria-hidden="true" />
                       </span>
                     </div>
-                    <div className={styles.metricNumber}>
-                      <MetricValue value={metric.value} />
+                    <div className={styles.metricValueRow}>
+                      <div className={styles.metricNumber}>
+                        <MetricValue value={metric.value} />
+                        {metric.unit ? <span className={styles.metricUnit}>{metric.unit}</span> : null}
+                      </div>
+                      <DeltaPill delta={metric.delta} />
                     </div>
                     <div className={styles.metricFoot}>
                       <span>{metric.hint}</span>
@@ -498,16 +504,38 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                         <h3>{active.chart.title}</h3>
                         <p>{active.chart.subtitle}</p>
                       </div>
-                      <button
-                        type="button"
-                        className={`${styles.button} ${styles.buttonSoft}`}
-                        onClick={() => ask(`این نمودار «${active.chart.title}» را تحلیل کن.`)}
-                      >
-                        <SparklesIcon size={13} /> تحلیل
-                      </button>
+                      <div className={styles.chartTools}>
+                        {active.chart.kind === "line" ? (
+                          <div className={styles.chartToggle} role="group" aria-label="نوع نمودار">
+                            <button
+                              type="button"
+                              className={chartType === "area" ? styles.chartToggleActive : ""}
+                              aria-pressed={chartType === "area"}
+                              onClick={() => setChartType("area")}
+                            >
+                              <ChartAreaIcon size={13} aria-hidden="true" /> ناحیه‌ای
+                            </button>
+                            <button
+                              type="button"
+                              className={chartType === "bar" ? styles.chartToggleActive : ""}
+                              aria-pressed={chartType === "bar"}
+                              onClick={() => setChartType("bar")}
+                            >
+                              <ChartColumnIcon size={13} aria-hidden="true" /> ستونی
+                            </button>
+                          </div>
+                        ) : null}
+                        <button
+                          type="button"
+                          className={`${styles.button} ${styles.buttonSoft}`}
+                          onClick={() => ask(`این نمودار «${active.chart.title}» را تحلیل کن.`)}
+                        >
+                          <SparklesIcon size={13} /> تحلیل
+                        </button>
+                      </div>
                     </div>
                     <div className={styles.panelBody}>
-                      <ChartView chart={active.chart} onAsk={ask} />
+                      <ChartView chart={active.chart} type={chartType} onAsk={ask} />
                     </div>
                   </section>
                 ) : null}
@@ -576,10 +604,9 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
           </div>
         )}
 
-        {!hidden("apps") || !hidden("steps") ? (
+        {!hidden("apps") ? (
           <div className={styles.lowerGrid}>
-            {!hidden("apps") ? (
-              <section className={styles.panel} aria-label="برنامه‌ها">
+            <section className={styles.panel} aria-label="برنامه‌ها">
                 <div className={styles.panelHead}>
                   <div>
                     <h3>برنامه‌ها، بدون خروج از گفتگو</h3>
@@ -610,47 +637,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                     })}
                   </div>
                 </div>
-              </section>
-            ) : null}
-
-            {!hidden("steps") ? (
-              <section className={styles.panel} aria-label="از پرسش تا اجرا">
-                <div className={styles.panelHead}>
-                  <div>
-                    <h3>از پرسش تا اجرا</h3>
-                    <p>دستیار در مسیر کار می‌ماند، نه در یک پنجرهٔ جدا</p>
-                  </div>
-                  <SparklesIcon size={15} style={{ color: "var(--green)" }} />
-                </div>
-                <div className={styles.panelBody}>
-                  <div className={styles.steps}>
-                    {[
-                      ["۱", "داده", "در همین صفحه", true],
-                      ["۲", "توضیح", "پاسخ در جریان", false],
-                      ["۳", "تصمیم", "با تأیید شما", false],
-                      ["۴", "اقدام", "در برنامهٔ اصلی", false],
-                    ].map(([number, name, sub, highlight]) => (
-                      <div className={`${styles.step} ${highlight ? styles.stepHighlight : ""}`} key={String(name)}>
-                        <span className={styles.stepCircle}>{number}</span>
-                        <span className={styles.stepName}>{name}</span>
-                        <span className={styles.stepSub}>{sub}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <p className={styles.tinyNote}>
-                    با انتخاب «بپرس» در هر کارت، توضیح در جریان همین داشبورد ظاهر می‌شود و زمینهٔ سؤال همراه آن باقی می‌ماند.
-                  </p>
-                  <button
-                    type="button"
-                    className={`${styles.button} ${styles.buttonSoft}`}
-                    style={{ marginTop: 13 }}
-                    onClick={() => ask("یک برنامه کوتاه برای بهتر شدن عملکرد کسب و کار پیشنهاد بده")}
-                  >
-                    <SparklesIcon size={13} /> یک برنامه پیشنهادی بساز
-                  </button>
-                </div>
-              </section>
-            ) : null}
+            </section>
           </div>
         ) : null}
 
