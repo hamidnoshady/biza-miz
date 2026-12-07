@@ -306,7 +306,7 @@ async function accountingScope(
         value: money(sales.salesRial.toString()),
         hint: locationId ? "شعبهٔ فعال · سفارش‌های تکمیل‌شده" : "همهٔ شعبه‌ها · سفارش‌های تکمیل‌شده",
         icon: "wallet",
-        unit: "تومان",
+        unit: "currency",
         delta: previousSales ? deltaFrom(sales.salesRial, previousSales.salesRial) : undefined,
       },
       {
@@ -317,7 +317,7 @@ async function accountingScope(
         unit: "سفارش",
         delta: previousSales ? deltaFrom(sales.orders, previousSales.orders, "count") : undefined,
       },
-      { label: "مطالبات باز", value: money(overview.receivables), hint: "دفتر کل · کل کسب‌وکار", icon: "chart" },
+      { label: "مطالبات باز", value: money(overview.receivables), hint: "دفتر کل · کل کسب‌وکار", icon: "chart", unit: "currency" },
       {
         label: "موجودی کم",
         value: canInventory ? count(lowStock ?? 0) : { kind: "text", text: "بدون دسترسی" },
@@ -720,7 +720,7 @@ function buildRollup(
         value: accountingAvailable ? money(String(sales?.salesRial ?? 0)) : { kind: "text", text: "—" },
         hint: accountingAvailable ? "سفارش‌های تکمیل‌شده" : "بدون دسترسی به حسابداری",
         icon: "wallet",
-        unit: accountingAvailable ? "تومان" : undefined,
+        unit: accountingAvailable ? "currency" : undefined,
         delta: sales && previousSales ? deltaFrom(sales.salesRial, previousSales.salesRial) : undefined,
       },
       {

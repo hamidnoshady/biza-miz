@@ -79,7 +79,8 @@ function MetricValue({ value }: { value: DashboardMetricValue }) {
   const money = useMoney();
   switch (value.kind) {
     case "money":
-      return <>{money.formatText(value.rial)}</>;
+      // The unit is printed separately beside the figure.
+      return <>{money.formatText(value.rial, { withUnit: false })}</>;
     case "percent":
       return <>{toPersianDigits(value.percent.toFixed(1))}٪</>;
     case "text":
@@ -344,7 +345,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <div className={styles.todayStat}>
               <span>فروش امروز</span>
               <strong>
-                {money.formatText(data.today.salesRial)} <small>{money.unitLabel}</small>
+                {money.formatText(data.today.salesRial, { withUnit: false })} <small>{money.unitLabel}</small>
               </strong>
               <DeltaPill delta={data.today.salesDelta} />
             </div>
@@ -358,7 +359,7 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
             <div className={styles.todayStat}>
               <span>فروش دیروز</span>
               <strong>
-                {money.formatText(data.today.previousSalesRial)} <small>{money.unitLabel}</small>
+                {money.formatText(data.today.previousSalesRial, { withUnit: false })} <small>{money.unitLabel}</small>
               </strong>
               <span className={styles.todayMeta}>
                 {toPersianDigits(data.today.previousOrders.toLocaleString("en-US"))} سفارش
@@ -467,7 +468,11 @@ export function DashboardHome({ initial }: { initial: DashboardHomeData }) {
                     <div className={styles.metricValueRow}>
                       <div className={styles.metricNumber}>
                         <MetricValue value={metric.value} />
-                        {metric.unit ? <span className={styles.metricUnit}>{metric.unit}</span> : null}
+                        {metric.unit ? (
+                          <span className={styles.metricUnit}>
+                            {metric.unit === "currency" ? money.unitLabel : metric.unit}
+                          </span>
+                        ) : null}
                       </div>
                       <DeltaPill delta={metric.delta} />
                     </div>

@@ -69,7 +69,11 @@ export interface DashboardMetric {
   value: DashboardMetricValue;
   hint: string;
   icon: DashboardIcon;
-  /** The unit is printed separately from the figure, as in the V16 reference. */
+  /**
+   * The unit printed beside the figure. `"currency"` is resolved on the client
+   * to the business's chosen display unit (Toman/Rial); other units are fixed
+   * words such as «سفارش» or «نفر».
+   */
   unit?: string;
   delta?: DashboardMetricDelta;
 }
