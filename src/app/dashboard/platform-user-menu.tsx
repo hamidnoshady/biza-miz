@@ -64,6 +64,7 @@ import { roleLabel } from "@/lib/role-labels";
 import { BiometricSettingsButton } from "./biometric-settings";
 import { LockButton } from "./lock-screen";
 import { ShiftButton } from "./shift-panel";
+import { BRANCH_CHANGED_EVENT } from "./branch-switcher";
 
 const ITEM_CLASS =
   "min-h-10 cursor-pointer rounded-lg px-3 text-sm focus:bg-muted focus-visible:bg-muted";
@@ -75,6 +76,8 @@ export function PlatformUserMenu({
   compact = false,
   /** The V10 top bar's lime initials avatar. */
   v10 = false,
+  /** The V18 rail's identity row (light surface, token skin). */
+  v18 = false,
   canRunShift = false,
   isPinRole = false,
 }: {
@@ -82,6 +85,7 @@ export function PlatformUserMenu({
   fullName: string;
   compact?: boolean;
   v10?: boolean;
+  v18?: boolean;
   canRunShift?: boolean;
   isPinRole?: boolean;
 }) {
@@ -93,6 +97,30 @@ export function PlatformUserMenu({
   const { connection, request } = useNative();
   const label = roleLabel(role);
   const items = platformUserMenuItems(role);
+  const [shiftActive, setShiftActive] = useState(false);
+
+  // The V18 identity row's dot is a real shift read, not decoration. It is
+  // omitted from the other skins, which already carry the full ShiftButton.
+  useEffect(() => {
+    if (!v18 || !canRunShift) return;
+    let active = true;
+    const load = () => {
+      fetch("/api/shifts/active", { cache: "no-store" })
+        .then(async (response) => (response.ok ? ((await response.json()) as { shift?: unknown }) : null))
+        .then((data) => {
+          if (active) setShiftActive(Boolean(data?.shift));
+        })
+        .catch(() => {
+          if (active) setShiftActive(false);
+        });
+    };
+    void load();
+    window.addEventListener(BRANCH_CHANGED_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(BRANCH_CHANGED_EVENT, load);
+    };
+  }, [v18, canRunShift]);
 
   // A route change with the menu still open leaves it hanging over the new
   // page. Item clicks close it themselves; this covers the back button and any
@@ -158,7 +186,28 @@ export function PlatformUserMenu({
   return (
     <DropdownMenu dir="rtl" open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        {compact ? (
+        {v18 ? (
+          <button
+            type="button"
+            aria-label={`${fullName} — ${label} — منوی حساب کاربری`}
+            title={`${fullName} — ${label}`}
+            className="v18-profile-btn"
+          >
+            <span className="v18-avatar" aria-hidden="true">
+              {fullName.trim().charAt(0) || "؟"}
+              {canRunShift ? <span className={`v18-shift-dot ${shiftActive ? "is-on" : ""}`} /> : null}
+            </span>
+            <span className="v18-profile-copy">
+              <strong>{fullName}</strong>
+              <small>{label}</small>
+            </span>
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="v18-ctx-chevron"
+              style={{ transition: "transform 100ms", transform: open ? "rotate(180deg)" : undefined }}
+            />
+          </button>
+        ) : compact ? (
           <button
             type="button"
             aria-label={`${fullName} — ${label} — منوی حساب کاربری`}
@@ -221,26 +270,35 @@ export function PlatformUserMenu({
         sideOffset={8}
         collisionPadding={8}
         dir="rtl"
-        className="min-w-56 p-1.5 text-right"
+        className={v18 ? "v18-popover v18-menu" : "min-w-56 p-1.5 text-right"}
         aria-label="منوی حساب کاربری"
       >
-        {v10 ? (
+        {v18 ? (
+          <div className="v18-menu-head">
+            <span>{fullName}</span>
+            <span className="v18-pill is-success">{label}</span>
+          </div>
+        ) : v10 ? (
           <div className="mb-1 border-b border-border/70 px-3 pb-2.5 pt-1.5">
             <strong className="block truncate text-sm font-semibold text-foreground">{fullName}</strong>
             <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
           </div>
         ) : null}
-        {v10 && (canRunShift || isPinRole) ? (
-          <div className="mb-1 border-b border-border/70 pb-1" onClickCapture={() => setOpen(false)}>
+        {(v18 || v10) && (canRunShift || isPinRole) ? (
+          <div
+            className={v18 ? "v18-menu-section" : "mb-1 border-b border-border/70 pb-1"}
+            onClickCapture={() => setOpen(false)}
+          >
             {canRunShift ? <ShiftButton menu /> : null}
-            {isPinRole ? <div className="px-1"><BiometricSettingsButton /></div> : null}
-            {isPinRole ? <div className="px-1"><LockButton /></div> : null}
+            {isPinRole ? <div className={v18 ? "v18-menu-tools" : "px-1"}><BiometricSettingsButton /></div> : null}
+            {isPinRole ? <div className={v18 ? "v18-menu-tools" : "px-1"}><LockButton /></div> : null}
           </div>
         ) : null}
         {items.map((item) => {
+          const itemClass = v18 ? "v18-menu-item" : ITEM_CLASS;
           if (item.kind === "link") {
             return (
-              <DropdownMenuItem key={item.key} asChild className={ITEM_CLASS}>
+              <DropdownMenuItem key={item.key} asChild className={itemClass}>
                 <Link href={item.href}>{item.label}</Link>
               </DropdownMenuItem>
             );
@@ -249,7 +307,7 @@ export function PlatformUserMenu({
             return (
               <DropdownMenuItem
                 key={item.key}
-                className={ITEM_CLASS}
+                className={itemClass}
                 // A dialog, not a route: the report captures the page the
                 // member is standing on, so navigating away would lose it.
                 onSelect={() => openReport()}
@@ -262,7 +320,7 @@ export function PlatformUserMenu({
             return (
               <DropdownMenuItem
                 key={item.key}
-                className={ITEM_CLASS}
+                className={itemClass}
                 disabled={signingOut}
                 onSelect={() => void switchAccount()}
               >
@@ -272,9 +330,9 @@ export function PlatformUserMenu({
           }
           return (
             <div key={item.key}>
-              <DropdownMenuSeparator />
+              {v18 ? <div style={{ height: 1, background: "var(--v18-border)", margin: "4px 0" }} /> : <DropdownMenuSeparator />}
               <DropdownMenuItem
-                className={ITEM_CLASS}
+                className={itemClass}
                 disabled={signingOut}
                 onSelect={() => void logout(item.returnTo)}
               >

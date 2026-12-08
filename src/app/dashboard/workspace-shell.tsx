@@ -56,6 +56,10 @@ import { LocalOfflineShellGuard } from "./local-offline-shell-guard";
 import { getLocalActivationView } from "@/lib/local-activation-site-service";
 import { getLocalRemoteSupportStateForUi } from "@/lib/local-remote-support-service";
 import { SessionExpiryListener } from "@/components/auth/session-expiry-listener";
+import { V18Sidebar } from "./v18/v18-sidebar";
+import { V18Topbar } from "./v18/v18-topbar";
+import { V18CommandPalette } from "./v18/v18-command-palette";
+import { uiV18Enabled } from "@/lib/ui-v18";
 
 /**
  * The one dashboard chrome — sidebar, mobile header, bottom bar, availability
@@ -133,6 +137,11 @@ export async function WorkspaceShell({
     canManageSettings: member.permissions.has(PERMISSIONS.settingsManage),
   });
   if (firstRunTarget) redirect(firstRunTarget);
+  // V18 is a dashboard-shell rollout first: the app routes keep the V16 chrome
+  // until their own menus are ported, so a half-migrated app cannot lose a
+  // navigation row. `UI_V18` is server-only; the client receives the choice as
+  // a prop.
+  const v18 = uiV18Enabled() && requestPathname === "/dashboard";
   const [industryResult, prefs, appAvailability, appActivationStates, workspaceServiceEnabled, features, deployment, serverSyncConfig] = tenantReads;
   const runtimeRole = deploymentRole();
   // Phase 46: a Hybrid desktop shows the full menu; cloud screens open in its
@@ -291,7 +300,7 @@ export async function WorkspaceShell({
           viewport as a phone's URL bar comes and goes; `svh` would leave a gap
           once the bar retracts.
         */}
-        <div className="flex h-[100dvh] flex-col md:h-screen md:flex-row">
+        <div className={v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
         {/*
           Issue #909 §9 — one owner for "a navigation is in flight", for the
           sidebar, the Accounting section chips/quick actions and the guard's
@@ -308,37 +317,60 @@ export async function WorkspaceShell({
           worker forwarded without it (globals.css hides it under
           `html[data-cloud-embed]`). `contents` keeps it out of the layout.
         */}
-        {embedded ? null : <div data-workspace-sidebar="" className="contents"><DashboardSidebar
-          navItems={navItems}
-          role={member.role}
-          permissions={[...permissions]}
-          fullName={session.fullName}
-          brandTitle={profile.brandTitle}
-          brandSubtitle={profile.brandSubtitle}
-          industry={industry}
-          workspaceSections={workspaceSections}
-          workspaceAvailable={workspaceAvailable}
-          deploymentProfile={deployment.profile}
-          notificationBranch={session.locationId ?? null}
-          siteInbox={runtimeRole === "site"}
-          account={`${session.businessId}:${session.sub}`}
-        /></div>}
-        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite}>
+        {embedded ? null : v18 ? (
+          <V18Sidebar
+            navItems={navItems}
+            role={member.role}
+            fullName={session.fullName}
+            workspaceSections={workspaceSections}
+            workspaceAvailable={workspaceAvailable}
+            account={`${session.businessId}:${session.sub}`}
+            aiEnabled={aiEnabled}
+            canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+            isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+          />
+        ) : (
+          <div data-workspace-sidebar="" className="contents"><DashboardSidebar
+            navItems={navItems}
+            role={member.role}
+            permissions={[...permissions]}
+            fullName={session.fullName}
+            brandTitle={profile.brandTitle}
+            brandSubtitle={profile.brandSubtitle}
+            industry={industry}
+            workspaceSections={workspaceSections}
+            workspaceAvailable={workspaceAvailable}
+            deploymentProfile={deployment.profile}
+            notificationBranch={session.locationId ?? null}
+            siteInbox={runtimeRole === "site"}
+            account={`${session.businessId}:${session.sub}`}
+          /></div>
+        )}
+        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={v18 ? "v18" : "v16"}>
         <DashboardMain
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
           globalTopBar={
-            <GlobalTopBar
-              role={member.role}
-              fullName={session.fullName}
-              account={`${session.businessId}:${session.sub}`}
-              notificationBranch={session.locationId ?? null}
-              siteInbox={runtimeRole === "site"}
-              aiEnabled={aiEnabled && permissions.has(PERMISSIONS.aiUse)}
-              navItems={topBarNav}
-              canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
-              isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
-            />
+            v18 ? (
+              <V18Topbar
+                account={`${session.businessId}:${session.sub}`}
+                notificationBranch={session.locationId ?? null}
+                siteInbox={runtimeRole === "site"}
+                navItems={topBarNav}
+              />
+            ) : (
+              <GlobalTopBar
+                role={member.role}
+                fullName={session.fullName}
+                account={`${session.businessId}:${session.sub}`}
+                notificationBranch={session.locationId ?? null}
+                siteInbox={runtimeRole === "site"}
+                aiEnabled={aiEnabled && permissions.has(PERMISSIONS.aiUse)}
+                navItems={topBarNav}
+                canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+                isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+              />
+            )
           }
         >
           {session.imp && supportGrant ? (
@@ -388,6 +420,13 @@ export async function WorkspaceShell({
           )}
         </DashboardMain>
         </TenantAssistantFrame>
+        {v18 ? (
+          <V18CommandPalette
+            navItems={topBarNav}
+            workspaceAvailable={workspaceAvailable}
+            workspaceSections={workspaceSections}
+          />
+        ) : null}
         </NavigationPendingProvider>
         </div>
         </BugReportProvider>
