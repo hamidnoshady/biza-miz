@@ -1,0 +1,4067 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>بیزامیز | داشبورد هوشمند V18</title>
+  <meta name="description" content="داشبورد یکپارچه بیزامیز V18 با سیستم طراحی مینیمال و فنی (Persian Technical Precision) در زبان فارسی RTL" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       Bizamiz V18 — Persian Technical Precision (Vercel Token Spec · RTL)
+       Zero !important hacks · Strict 4px spacing · Hairline 1px architecture
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+
+      /* Core Palette (Light Default) */
+      --primary: #297a3a;
+      --primary-hover: #21652f;
+      --primary-soft: rgba(41, 122, 58, 0.08);
+      --primary-border: rgba(41, 122, 58, 0.24);
+      --on-primary: #ffffff;
+
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-elevated: #ffffff;
+      --surface-hover: #f3f3f3;
+      --surface-dark: #171717;
+      --surface-dark-2: #222222;
+      --border: #ebebeb;
+      --border-strong: #d4d4d4;
+
+      --text: #171717;
+      --text-muted: #4d4d4d;
+      --text-subtle: #666666;
+
+      /* Semantic Status (Always paired with icon + Persian label) */
+      --warn: #9a5b13;
+      --warn-soft: #fff8eb;
+      --warn-border: #f3dfb6;
+      --danger: #b42318;
+      --danger-soft: #fef3f2;
+      --danger-border: #fecdca;
+
+      /* Data Visualization */
+      --chart-ink: #297a3a;
+      --chart-fill-start: rgba(41, 122, 58, 0.16);
+      --chart-fill-end: rgba(41, 122, 58, 0.01);
+      --chart-prev: #a3a3a3;
+      --chart-grid: #ebebeb;
+
+      /* Typography */
+      --font-sans: 'Vazirmatn', -apple-system, BlinkMacSystemFont, Tahoma, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      /* Spacing Scale (Strict 4px base) */
+      --s-1: 4px;
+      --s-2: 8px;
+      --s-3: 12px;
+      --s-4: 16px;
+      --s-5: 20px;
+      --s-6: 24px;
+      --s-8: 32px;
+      --s-10: 40px;
+      --s-20: 80px;
+
+      /* Technical Border Radii */
+      --radius-sm: 1px;
+      --radius-md: 2px;
+      --radius-lg: 6px;
+      --radius-xl: 8px;
+      --radius-pill: 9999px;
+
+      /* Hairline Shadows */
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.06);
+      --shadow-overlay: 0 0 0 1px rgba(0, 0, 0, 0.10), 0 16px 40px rgba(0, 0, 0, 0.12);
+
+      /* Motion */
+      --duration-fast: 100ms;
+      --duration-base: 400ms;
+      --duration-slow: 1000ms;
+      --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+      /* Layout Dimensions */
+      --sidebar-width: 264px;
+      --sidebar-rail: 72px;
+      --topbar-height: 60px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+
+      --primary: #3ea654;
+      --primary-hover: #4dbb64;
+      --primary-soft: rgba(62, 166, 84, 0.14);
+      --primary-border: rgba(62, 166, 84, 0.34);
+      --on-primary: #ffffff;
+
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface-elevated: #171717;
+      --surface-hover: #1c1c1c;
+      --surface-dark: #171717;
+      --surface-dark-2: #222222;
+      --border: #262626;
+      --border-strong: #3b3b3b;
+
+      --text: #ededed;
+      --text-muted: #a1a1a1;
+      --text-subtle: #858585;
+
+      --warn: #f0b429;
+      --warn-soft: rgba(240, 180, 41, 0.12);
+      --warn-border: rgba(240, 180, 41, 0.28);
+      --danger: #f97066;
+      --danger-soft: rgba(249, 112, 102, 0.12);
+      --danger-border: rgba(249, 112, 102, 0.28);
+
+      --chart-ink: #3ea654;
+      --chart-fill-start: rgba(62, 166, 84, 0.22);
+      --chart-fill-end: rgba(62, 166, 84, 0.01);
+      --chart-prev: #525252;
+      --chart-grid: #222222;
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.45);
+      --shadow-overlay: 0 0 0 1px var(--border-strong), 0 20px 56px rgba(0, 0, 0, 0.65);
+    }
+
+    /* ==========================================================================
+       Base & Reset
+       ========================================================================== */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.55;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow: hidden;
+    }
+
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; background: none; border: 0; padding: 0; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+
+    svg {
+      display: block;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Accessible Focus Ring */
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    ::selection {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tnum { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--text-muted); }
+
+    /* ==========================================================================
+       App Shell & Collapsible Sidebar
+       ========================================================================== */
+    .shell {
+      display: flex;
+      height: 100dvh;
+      width: 100%;
+      direction: rtl;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .shell.collapsed {
+      --sidebar-width: var(--sidebar-rail);
+    }
+
+    .sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transition: width var(--duration-base) var(--ease), min-width var(--duration-base) var(--ease);
+      z-index: 50;
+      position: relative;
+    }
+
+    .sidebar-top {
+      padding: var(--s-4) var(--s-3) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      flex-shrink: 0;
+    }
+
+    .brandline {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      min-height: 40px;
+    }
+
+    .logo {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 17px;
+      border: 1px solid var(--border-strong);
+      position: relative;
+    }
+
+    html[data-theme="dark"] .logo {
+      background: #ededed;
+      color: #0a0a0a;
+      border-color: #ededed;
+    }
+
+    .logo-dot {
+      position: absolute;
+      bottom: -3px;
+      left: -3px;
+      width: 10px;
+      height: 10px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface);
+    }
+
+    .brand-copy { flex: 1; min-width: 0; }
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+    .brand-note {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn.mobile-close-btn { display: none; }
+
+    /* Unified Context Card: Branch + Credit */
+    .sidebar-context {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      overflow: visible;
+    }
+
+    .branch-anchor { position: relative; }
+
+    .branch-btn,
+    .credit-link {
+      width: 100%;
+      min-height: 44px;
+      padding: var(--s-2) var(--s-3);
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .branch-btn {
+      border-bottom: 1px solid var(--border);
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    }
+
+    .credit-link {
+      border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    }
+
+    .branch-btn:hover,
+    .credit-link:hover {
+      background: var(--surface-hover);
+    }
+
+    .ctx-ico {
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .ctx-copy { flex: 1; min-width: 0; }
+    .ctx-copy small {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.25;
+    }
+    .ctx-copy strong {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ctx-chevron {
+      width: 14px;
+      height: 14px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    /* Sidebar Navigation */
+    .sidebar-nav {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--s-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-4);
+    }
+
+    .nav-section {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      padding: var(--s-1) var(--s-2);
+      letter-spacing: -0.01em;
+    }
+
+    .side-btn {
+      width: 100%;
+      min-height: 40px;
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-align: right;
+      position: relative;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .side-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .side-btn.is-active {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: var(--shadow-card);
+    }
+
+    .side-btn.is-active::before {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 2.5px;
+      border-radius: var(--radius-sm);
+      background: var(--primary);
+    }
+
+    .side-btn.is-active svg {
+      color: var(--primary);
+    }
+
+    .navtxt {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sidebar Footer */
+    .sidebar-footer {
+      padding: var(--s-3);
+      border-top: 1px solid var(--border);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .profile-btn {
+      width: 100%;
+      min-height: 44px;
+      padding: var(--s-2);
+      border-radius: var(--radius-lg);
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .profile-btn:hover { background: var(--surface-hover); }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 700;
+      position: relative;
+    }
+
+    .shift-dot {
+      position: absolute;
+      bottom: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface);
+      display: none;
+    }
+
+    .shift-dot.active { display: block; }
+
+    .profile-copy { flex: 1; min-width: 0; }
+    .profile-copy strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .profile-copy small {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Collapsed Desktop Rail */
+    .shell.collapsed .sidebar-hidden,
+    .shell.collapsed .ctx-copy,
+    .shell.collapsed .ctx-chevron,
+    .shell.collapsed .nav-section-title,
+    .shell.collapsed .navtxt,
+    .shell.collapsed .profile-copy {
+      display: none;
+    }
+
+    .shell.collapsed .sidebar-top,
+    .shell.collapsed .sidebar-nav,
+    .shell.collapsed .sidebar-footer {
+      padding-left: var(--s-2);
+      padding-right: var(--s-2);
+    }
+
+    .shell.collapsed .brandline {
+      flex-direction: column;
+      gap: var(--s-2);
+    }
+
+    .shell.collapsed .branch-btn,
+    .shell.collapsed .credit-link,
+    .shell.collapsed .side-btn,
+    .shell.collapsed .profile-btn {
+      justify-content: center;
+      padding: var(--s-2);
+    }
+
+    /* ==========================================================================
+       Buttons, Icon Buttons, Pills, Segmented Controls
+       ========================================================================== */
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      position: relative;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .icon-btn.ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-muted);
+    }
+
+    .icon-btn.ghost:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .btn {
+      min-height: 40px;
+      padding: 0 var(--s-4);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s-2);
+      white-space: nowrap;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .btn.primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn.soft {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .btn.soft:hover {
+      background: rgba(41, 122, 58, 0.14);
+    }
+
+    .btn.sm {
+      min-height: 32px;
+      padding: 0 var(--s-3);
+      font-size: 12px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      line-height: 1.5;
+    }
+
+    .pill.success {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .pill.warn {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn);
+    }
+
+    .pill.danger {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      gap: 2px;
+    }
+
+    .seg button {
+      min-height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: calc(var(--radius-lg) - 2px);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
+    }
+
+    .seg button:hover { color: var(--text); }
+
+    .seg button[aria-pressed="true"] {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: var(--shadow-card);
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      direction: ltr;
+      line-height: 1.3;
+    }
+
+    /* ==========================================================================
+       Dropdowns / Popovers
+       ========================================================================== */
+    .dropdown {
+      position: absolute;
+      z-index: 120;
+      min-width: 248px;
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-elevated);
+      padding: var(--s-2);
+      display: none;
+      direction: rtl;
+    }
+
+    .dropdown.open {
+      display: block;
+      animation: popIn var(--duration-fast) var(--ease);
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    #branchDropdown { top: calc(100% + 6px); right: 0; width: 100%; min-width: 236px; }
+    #profileDropdown { bottom: calc(100% + 6px); right: var(--s-3); width: 248px; }
+    #notificationDropdown { top: calc(100% + 8px); left: 0; width: min(368px, calc(100vw - 24px)); }
+
+    .shell.collapsed #branchDropdown { right: calc(100% + 8px); top: 0; width: 248px; }
+    .shell.collapsed #profileDropdown { right: calc(100% + 8px); bottom: 0; }
+
+    .dropdown-head {
+      padding: var(--s-2) var(--s-2) var(--s-2);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: var(--s-1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .dropdown-scroll {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      min-height: 40px;
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      text-align: right;
+      font-size: 12.5px;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .dropdown-item:hover { background: var(--surface-hover); }
+    .dropdown-item.is-selected { background: var(--primary-soft); color: var(--primary); }
+    .dropdown-item strong { display: block; font-weight: 600; font-size: 12.5px; color: var(--text); }
+    .dropdown-item.is-selected strong { color: var(--primary); }
+    .dropdown-item small { display: block; font-size: 11px; color: var(--text-muted); }
+
+    /* ==========================================================================
+       Main Frame & Topbar
+       ========================================================================== */
+    .appframe {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: var(--topbar-height);
+      min-height: var(--topbar-height);
+      padding: 0 var(--s-6);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      z-index: 40;
+    }
+
+    .top-start,
+    .top-end {
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      min-width: 0;
+    }
+
+    .breadcrumbs {
+      font-size: 13px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumbs .sep { color: var(--border-strong); font-family: var(--font-mono); }
+    .breadcrumbs b { color: var(--text); font-weight: 600; }
+
+    .header-search {
+      height: 40px;
+      width: 280px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 13px;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .header-search:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+    }
+
+    .header-search .search-placeholder {
+      flex: 1;
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .notif-anchor { position: relative; }
+
+    .notif-dot {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 8px;
+      height: 8px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface-elevated);
+      display: none;
+    }
+
+    .notif-dot.visible { display: block; }
+
+    /* Main Scrollable Canvas */
+    .page-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .page-content {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: var(--s-6) var(--s-6) 132px;
+    }
+
+    /* ==========================================================================
+       Page Header
+       ========================================================================== */
+    .page-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-6);
+    }
+
+    .page-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: var(--s-1);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      display: inline-block;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text);
+    }
+
+    .page-header p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin-top: var(--s-1);
+    }
+
+    .page-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    /* ==========================================================================
+       Hero Command Center (#171717 · Architectural Grid + Crosshairs)
+       ========================================================================== */
+    .hero {
+      position: relative;
+      background-color: var(--surface-dark);
+      background-image:
+        linear-gradient(to left, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      color: #ffffff;
+      border: 1px solid #2b2b2b;
+      border-radius: var(--radius-xl);
+      padding: var(--s-8);
+      display: grid;
+      grid-template-columns: 1.45fr 0.78fr;
+      gap: var(--s-8);
+      margin-bottom: var(--s-8);
+      overflow: hidden;
+    }
+
+    /* Vercel-style micro registration crosshairs (+) at corners */
+    .crosshair {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.34);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 11px;
+      text-align: center;
+      user-select: none;
+    }
+    .crosshair.tr { top: 8px; right: 8px; }
+    .crosshair.tl { top: 8px; left: 8px; }
+    .crosshair.br { bottom: 8px; right: 8px; }
+    .crosshair.bl { bottom: 8px; left: 8px; }
+
+    .hero-main {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--s-4);
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-kicker {
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: #a1a1a1;
+    }
+
+    .hero-kicker-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.16);
+      border: 1px solid rgba(62, 166, 84, 0.36);
+      color: #6ee787;
+      font-weight: 500;
+      font-size: 11.5px;
+    }
+
+    .hero h2 {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.45;
+      color: #ffffff;
+      max-width: 560px;
+    }
+
+    .hero h2 em {
+      font-style: normal;
+      color: #6ee787;
+      border-bottom: 1px dashed rgba(110, 231, 135, 0.45);
+      padding-bottom: 1px;
+    }
+
+    .hero p {
+      font-size: 13.5px;
+      color: #b4b4b4;
+      max-width: 540px;
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+      margin-top: var(--s-1);
+    }
+
+    .hero-btn {
+      min-height: 40px;
+      padding: 0 var(--s-4);
+      border-radius: var(--radius-lg);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #ededed;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .hero-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .hero-btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .hero-btn.primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .hero-side {
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+      padding-right: var(--s-6);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--s-4);
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-stat small {
+      display: block;
+      font-size: 12px;
+      color: #a1a1a1;
+      margin-bottom: var(--s-1);
+    }
+
+    .hero-stat strong {
+      display: block;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-stat strong i {
+      font-style: normal;
+      font-size: 13px;
+      font-weight: 500;
+      color: #a1a1a1;
+      margin-right: 4px;
+    }
+
+    .hero-delta {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: var(--s-2);
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.16);
+      border: 1px solid rgba(62, 166, 84, 0.32);
+      color: #6ee787;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .hero-divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .hero-kpis {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--s-4);
+    }
+
+    .hero-kpis b {
+      display: block;
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-kpis span {
+      font-size: 11.5px;
+      color: #a1a1a1;
+    }
+
+    .hero-link {
+      min-height: 40px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: #ededed;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .hero-link:hover {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    /* ==========================================================================
+       Section Header & Unified Bento KPI Strip
+       ========================================================================== */
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-4);
+    }
+
+    .section-head h2 {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .section-head p {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--s-4);
+      margin-bottom: var(--s-6);
+    }
+
+    .kpi {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      padding: var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      min-width: 0;
+      overflow: hidden;
+      transition: box-shadow var(--duration-fast) var(--ease);
+    }
+
+    .kpi:hover {
+      box-shadow: 0 0 0 1px var(--border-strong);
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .kpi-ico {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .kpi-mid {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-2);
+      min-width: 0;
+    }
+
+    .kpi-value {
+      flex: 1;
+      min-width: 0;
+      font-size: clamp(18px, 1.45vw, 22px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    .kpi-value small {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .kpi-spark {
+      width: 54px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .kpi-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ==========================================================================
+       Panels, Workbench Grids & Attention Queue
+       ========================================================================== */
+    .panels {
+      display: grid;
+      grid-template-columns: 1.4fr 0.85fr;
+      gap: var(--s-4);
+      margin-bottom: var(--s-6);
+    }
+
+    .lower {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: var(--s-4);
+      margin-bottom: var(--s-6);
+    }
+
+    .panel {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-heading {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .panel-heading h3 {
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .panel-heading p {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .panel-body {
+      padding: var(--s-5);
+      flex: 1;
+    }
+
+    .panel-foot {
+      padding: var(--s-3) var(--s-5);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    /* ==========================================================================
+       Interactive Revenue Chart
+       ========================================================================== */
+    .chart-toolbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-3);
+    }
+
+    .chart-kicker small {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .chart-total {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-total small {
+      display: inline;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: var(--s-3);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--chart-ink);
+      display: inline-block;
+    }
+
+    .legend-dash {
+      width: 14px;
+      height: 0;
+      border-top: 2px dashed var(--chart-prev);
+      display: inline-block;
+    }
+
+    .legend-unit {
+      margin-right: auto;
+      font-size: 11px;
+      color: var(--text-subtle);
+    }
+
+    .chart-host {
+      position: relative;
+      height: 264px;
+      width: 100%;
+    }
+
+    .chart-widget {
+      width: 100%;
+      height: 100%;
+    }
+
+    .chart-widget svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .chart-grid-line {
+      stroke: var(--chart-grid);
+      stroke-width: 1;
+    }
+
+    .chart-axis-baseline {
+      stroke: var(--border-strong);
+      stroke-width: 1;
+    }
+
+    .chart-axis-label {
+      fill: var(--text-subtle);
+      stroke: none;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+
+    .chart-line-anim {
+      stroke-dasharray: 1600;
+      stroke-dashoffset: 1600;
+      animation: drawLine var(--duration-slow) var(--ease) forwards;
+    }
+
+    @keyframes drawLine {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .chart-data-point { cursor: pointer; }
+    .chart-data-point .cross-line {
+      opacity: 0;
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+    .chart-data-point.is-active .cross-line { opacity: 0.7; }
+    .chart-data-point.is-active circle {
+      r: 5;
+      fill: var(--chart-ink);
+      stroke: var(--bg);
+      stroke-width: 2.5;
+    }
+
+    .chart-float-tip {
+      position: absolute;
+      top: 8px;
+      min-width: 172px;
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      box-shadow: var(--shadow-elevated);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+      z-index: 10;
+      direction: rtl;
+    }
+
+    .chart-float-tip.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .chart-float-tip small {
+      display: block;
+      font-size: 11px;
+      color: #b4b4b4;
+    }
+
+    .chart-float-tip strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      margin: 2px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-meta-row {
+      margin-top: var(--s-3);
+      padding-top: var(--s-3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .chart-data-details[open] {
+      flex: 1 1 100%;
+    }
+
+    .chart-data-details summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+    }
+
+    .chart-data-details table {
+      margin-top: var(--s-3);
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chart-data-details th,
+    .chart-data-details td {
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+
+    .chart-data-details th {
+      color: var(--text-muted);
+      font-weight: 600;
+      background: var(--surface);
+    }
+
+    .ask-link {
+      min-height: 36px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      color: var(--primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .ask-link:hover { background: var(--primary-soft); }
+
+    /* ==========================================================================
+       Priority / Attention Queue Rows
+       ========================================================================== */
+    .priority-row {
+      padding: var(--s-3) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .priority-row:last-of-type { border-bottom: 0; }
+    .priority-row:hover { background: var(--surface); }
+
+    .p-icon {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .p-icon.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .p-icon.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .p-icon.success { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+
+    .p-info { flex: 1; min-width: 0; }
+    .p-info strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+    .p-info p { font-size: 11.5px; color: var(--text-muted); }
+
+    .p-link {
+      min-height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .p-link:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    /* ==========================================================================
+       App Tiles & Workflow Stepper
+       ========================================================================== */
+    .app-tiles {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+    }
+
+    .app-tile {
+      min-height: 64px;
+      padding: var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .app-tile:hover {
+      background: var(--surface-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .app-tile:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+
+    .tile-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+    }
+
+    .app-tile:hover .tile-icon {
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .tile-copy { flex: 1; min-width: 0; }
+    .tile-copy strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+    .tile-copy small { display: block; font-size: 11.5px; color: var(--text-muted); }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--s-2);
+      margin-bottom: var(--s-4);
+    }
+
+    .step {
+      text-align: center;
+      position: relative;
+      padding: var(--s-2) var(--s-1);
+    }
+
+    .step:not(:last-child)::after {
+      content: '';
+      position: absolute;
+      top: 22px;
+      left: -8px;
+      width: 16px;
+      height: 1px;
+      background: var(--border-strong);
+    }
+
+    .step-bubble {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      margin: 0 auto var(--s-2);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .step:first-child .step-bubble {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .step p { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .step small { display: block; font-size: 11px; color: var(--text-muted); }
+
+    /* ==========================================================================
+       Sub-App Data Tables & Switches
+       ========================================================================== */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .data-table th {
+      text-align: right;
+      padding: var(--s-3) var(--s-4);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .data-table td {
+      padding: var(--s-3) var(--s-4);
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: middle;
+    }
+
+    .data-table tr:last-child td { border-bottom: 0; }
+    .data-table tbody tr:hover td { background: var(--surface); }
+
+    .task-check {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .task-done {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .switch-btn {
+      width: 40px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background: var(--border-strong);
+      position: relative;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .switch-btn[aria-checked="true"] {
+      background: var(--primary);
+    }
+
+    .switch-btn::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: var(--radius-pill);
+      background: #ffffff;
+      transition: transform var(--duration-fast) var(--ease);
+    }
+
+    .switch-btn[aria-checked="true"]::after {
+      transform: translateX(-18px);
+    }
+
+    /* Empty & Error States */
+    .state-box {
+      padding: var(--s-8) var(--s-5);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--s-2);
+    }
+
+    .state-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-xl);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+      margin-bottom: var(--s-1);
+    }
+
+    .state-box.error .state-icon {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .state-box strong { font-size: 14px; font-weight: 600; }
+    .state-box p { font-size: 13px; color: var(--text-muted); max-width: 340px; }
+
+    /* Footer Bar */
+    .footer-note {
+      margin-top: var(--s-8);
+      padding-top: var(--s-4);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .state-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    /* ==========================================================================
+       Command Palette Modal (Ctrl/Cmd + K)
+       ========================================================================== */
+    .search-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 11vh var(--s-4) var(--s-5);
+    }
+
+    .search-overlay.open {
+      display: flex;
+      animation: fadeOverlay var(--duration-fast) var(--ease);
+    }
+
+    @keyframes fadeOverlay {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .search-modal {
+      width: min(600px, 100%);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      overflow: hidden;
+      direction: rtl;
+    }
+
+    .searchbar {
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-3) var(--s-4);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .searchbar input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      font-size: 14px;
+      color: var(--text);
+      padding-inline-start: 4px;
+    }
+
+    .searchbar input:focus-visible { outline: none; }
+
+    .search-results {
+      max-height: 52vh;
+      overflow-y: auto;
+      padding: var(--s-2);
+    }
+
+    .search-result {
+      width: 100%;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .search-result:hover,
+    .search-result.is-focused {
+      background: var(--surface-hover);
+    }
+
+    .search-result.is-focused {
+      box-shadow: inset 0 0 0 1px var(--primary-border);
+    }
+
+    .result-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .result-copy { flex: 1; min-width: 0; }
+    .result-copy strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+    .result-copy small { display: block; font-size: 11.5px; color: var(--text-muted); }
+
+    .search-foot {
+      padding: var(--s-2) var(--s-4);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    /* ==========================================================================
+       Floating Global AI Command Dock (Interruptible FLIP Morph)
+       ========================================================================== */
+    .ai-dock {
+      position: fixed;
+      bottom: var(--s-5);
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%);
+      width: min(580px, calc(100vw - var(--sidebar-width) - 32px));
+      z-index: 70;
+      background: var(--surface-elevated);
+      border-radius: 26px;
+      box-shadow: var(--shadow-overlay);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      will-change: width, height, border-radius;
+      transition:
+        left var(--duration-base) var(--ease),
+        box-shadow 240ms var(--ease);
+    }
+
+    .ai-dock.open {
+      width: min(740px, calc(100vw - var(--sidebar-width) - 32px));
+      border-radius: 12px;
+      padding: var(--s-3) var(--s-4);
+      box-shadow: 0 0 0 1px var(--border-strong), 0 22px 54px -14px rgba(0, 0, 0, 0.22);
+    }
+
+    html[data-theme="dark"] .ai-dock.open {
+      box-shadow: 0 0 0 1px var(--border-strong), 0 24px 60px rgba(0, 0, 0, 0.72);
+    }
+
+    .ai-top-wrap {
+      display: none;
+      margin-bottom: var(--s-2);
+    }
+
+    .ai-dock.open .ai-top-wrap {
+      display: block;
+    }
+
+    .ai-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .ai-top span { color: var(--text-muted); font-weight: 400; }
+
+    .ai-body {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: nowrap;
+      width: 100%;
+    }
+
+    .ai-dock.open .ai-body {
+      flex-wrap: wrap;
+      gap: var(--s-2);
+    }
+
+    .ai-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-pill);
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .ai-dock.open .ai-mark {
+      display: none;
+    }
+
+    .ai-dock textarea {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 36px;
+      min-height: 36px;
+      max-height: 150px;
+      border: 0;
+      resize: none;
+      background: transparent;
+      color: var(--text);
+      padding: 7px 0;
+      font-size: 13px;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .ai-dock textarea:focus-visible { outline: none; }
+
+    .ai-dock.open textarea {
+      flex: 1 0 100%;
+      height: 82px;
+      white-space: pre-wrap;
+      overflow-y: auto;
+      resize: vertical;
+      font-size: 13.5px;
+    }
+
+    .ai-dock textarea::placeholder { color: var(--text-muted); }
+
+    .ai-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--s-1);
+      direction: ltr;
+      flex-shrink: 0;
+    }
+
+    .ai-dock.open .ai-actions {
+      flex: 1 0 100%;
+      justify-content: flex-start;
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+    }
+
+    @keyframes aiMsgIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg { animation: aiMsgIn 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+    .ai-send {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      color: var(--on-primary);
+      display: grid;
+      place-items: center;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .ai-send:hover { background: var(--primary-hover); }
+
+    .ai-mode-btn {
+      min-height: 36px;
+      padding: 0 var(--s-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      direction: rtl;
+      transition: color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .ai-mode-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .ai-open-only { display: none; }
+    .ai-dock.open .ai-open-only { display: inline-flex; animation: popIn 200ms var(--ease); }
+
+    .ai-transcript {
+      position: fixed;
+      bottom: 88px;
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%) translateY(10px);
+      width: min(720px, calc(100vw - var(--sidebar-width) - 32px));
+      max-height: 50vh;
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 68;
+      direction: rtl;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 220ms var(--ease),
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        bottom 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 220ms var(--ease),
+        left var(--duration-base) var(--ease);
+    }
+
+    .ai-transcript.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+    .ai-transcript.dock-expanded { bottom: 208px; }
+
+    .ai-transcript header {
+      padding: var(--s-3) var(--s-4);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .ai-messages {
+      padding: var(--s-4);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+    }
+
+    .msg { max-width: 86%; }
+    .msg.user { align-self: flex-start; }
+    .msg.assistant { align-self: flex-end; }
+    .msg-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .msg-text {
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-xl);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+
+    .msg.user .msg-text {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--text);
+    }
+
+    .ai-full {
+      position: fixed;
+      top: var(--topbar-height);
+      bottom: 0;
+      right: var(--sidebar-width);
+      left: 0;
+      z-index: 65;
+      background: var(--bg);
+      padding: var(--s-6) clamp(16px, 5vw, 64px) 156px;
+      overflow-y: auto;
+      direction: rtl;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: opacity 220ms var(--ease), transform 260ms cubic-bezier(0.22, 1, 0.36, 1), visibility 220ms var(--ease);
+    }
+
+    .ai-full.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .ai-full-inner { max-width: 860px; margin: 0 auto; }
+    .ai-full-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      padding-bottom: var(--s-4);
+      margin-bottom: var(--s-5);
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* ==========================================================================
+       Overlays, Tooltips, Toasts & Skeleton
+       ========================================================================== */
+    .popover-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      display: none;
+    }
+    .popover-backdrop.open { display: block; }
+
+    .mobile-shade {
+      position: fixed;
+      inset: 0;
+      z-index: 135;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+    }
+    .mobile-shade.open { display: block; }
+
+    .rail-tooltip {
+      position: fixed;
+      z-index: 220;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+      padding: 6px 10px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      font-size: 12px;
+      white-space: nowrap;
+      box-shadow: var(--shadow-elevated);
+    }
+    .rail-tooltip.show { opacity: 1; transform: translateY(0); }
+
+    .toast {
+      position: fixed;
+      top: calc(var(--topbar-height) + 12px);
+      left: var(--s-5);
+      z-index: 200;
+      background: var(--surface-dark);
+      color: #ffffff;
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-elevated);
+      padding: var(--s-3) var(--s-4);
+      font-size: 13px;
+      max-width: 360px;
+      display: none;
+    }
+    .toast.show {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      animation: popIn var(--duration-fast) var(--ease);
+    }
+
+    .skeleton {
+      position: relative;
+      overflow: hidden;
+      background: var(--surface-hover);
+      border-radius: var(--radius-lg);
+      min-height: 16px;
+    }
+    .skeleton::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      transform: translateX(100%);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      animation: shimmer var(--duration-slow) var(--ease) infinite;
+    }
+    html[data-theme="dark"] .skeleton::after {
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+    }
+    @keyframes shimmer { to { transform: translateX(-100%); } }
+
+    /* ==========================================================================
+       Responsive Breakpoints (470, 600, 769, 960, 1200)
+       ========================================================================== */
+    @media (max-width: 1200px) {
+      .hero { grid-template-columns: 1.35fr 0.85fr; padding: var(--s-6); gap: var(--s-6); }
+      .panels { grid-template-columns: 1.25fr 0.9fr; }
+    }
+
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; }
+      .hero-side {
+        border-right: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        padding-right: 0;
+        padding-top: var(--s-4);
+      }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .panels, .lower { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 769px) {
+      .shell, .shell.collapsed { --sidebar-width: 0px; }
+
+      .sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(304px, calc(100vw - 44px));
+        min-width: 0;
+        transform: translateX(105%);
+        transition: transform var(--duration-base) var(--ease);
+        z-index: 140;
+      }
+
+      .sidebar.mobile-open {
+        transform: translateX(0);
+        box-shadow: var(--shadow-overlay);
+      }
+
+      .icon-btn.mobile-close-btn { display: grid; }
+      .icon-btn,
+      .btn,
+      .side-btn,
+      .seg button,
+      .p-link,
+      .ask-link,
+      .hero-btn,
+      .hero-link,
+      .ai-mode-btn,
+      .chart-data-details summary { min-height: 44px; }
+      .icon-btn { width: 44px; min-width: 44px; height: 44px; }
+      .ai-send { width: 44px; min-width: 44px; height: 44px; }
+      .ai-dock:not(.open) textarea { text-overflow: ellipsis; }
+
+      .topbar { padding: 0 var(--s-4); gap: var(--s-2); }
+      .header-search { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; }
+      .header-search .search-placeholder, .header-search .kbd { display: none; }
+
+      .ai-dock, .ai-dock.open {
+        left: 50%;
+        width: calc(100vw - 24px);
+        bottom: max(12px, env(safe-area-inset-bottom));
+      }
+      .ai-transcript { left: 50%; width: calc(100vw - 24px); }
+      .ai-full { right: 0; }
+    }
+
+    @media (max-width: 600px) {
+      .page-content { padding: var(--s-5) var(--s-4) 128px; }
+      .app-tiles { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .step:not(:last-child)::after { display: none; }
+    }
+
+    @media (max-width: 470px) {
+      .kpis { grid-template-columns: 1fr; }
+      .hero { padding: var(--s-5); }
+      .page-actions { width: 100%; }
+      .page-actions .btn { flex: 1; }
+      .ai-dock:not(.open) #aiFullButton { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sidebar, .ai-dock, .ai-top-wrap, .ai-mark, .ai-dock textarea, .ai-actions, .ai-transcript, .ai-full, .btn, .icon-btn, .kpi, .side-btn, .dropdown, .chart-float-tip, .rail-tooltip, .toast {
+        transition-duration: 0.01ms;
+        animation-duration: 0.01ms;
+      }
+      .chart-line-anim {
+        animation: none;
+        stroke-dashoffset: 0;
+      }
+      .skeleton::after { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Crisp Inline SVG Icon Sprite -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 9V5c0-1 1-2 2-2h13M15 13h6v5h-6a2 2 0 0 1 0-5z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 7a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 19 9 12l5 3 7-10M16 5h5v5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-7 7-7 11 0 18M12 3c7 7 7 11 0 18"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.5 3 2 1 3-1 2 4-2.4 2v2l2.4 2-2 4-3-1-2 1-.5 3h-4l-.5-3-2-1-3 1-2-4 2.4-2v-2L2.5 9l2-4 3 1 2-1z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 7-5 5 5 5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 2M4 16l2 2a8 8 0 0 0 13-2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM8 11h8m-8 4h8"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6M3 7v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h6l2 3h2l2-3h6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H4v16h5m5-4 4-4-4-4m-7 4h11"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-trend-up" viewBox="0 0 24 24"><path d="m22 7-8.5 8.5-5-5L2 17M16 7h6v6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 5v10l9 5 9-5V8m-9 5v10"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/></symbol>
+    <symbol id="i-bar" viewBox="0 0 24 24"><path d="M6 20V10M12 20V4M18 20v-7"/></symbol>
+  </svg>
+
+  <div class="shell" id="shell">
+    <!-- Sidebar (Right side in RTL) -->
+    <aside class="sidebar" id="sidebar" aria-label="ناوبری بیزامیز">
+      <div class="sidebar-top">
+        <div class="brandline">
+          <span class="logo" aria-hidden="true">ب<span class="logo-dot"></span></span>
+          <div class="brand-copy sidebar-hidden">
+            <div class="brand-name">bizamiz</div>
+            <small class="brand-note">فضای یکپارچه کسب‌وکار</small>
+          </div>
+          <button type="button" class="icon-btn ghost" id="themeButton" title="تغییر حالت روشن و تاریک" aria-label="تغییر حالت روشن و تاریک">
+            <svg width="16" height="16"><use href="#i-moon" /></svg>
+          </button>
+          <button type="button" class="icon-btn ghost mobile-close-btn" id="mobileSidebarClose" title="بستن منو" aria-label="بستن منو">
+            <svg width="16" height="16"><use href="#i-close" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-context" role="group" aria-label="شعبه و اعتبار حساب">
+          <div class="branch-anchor">
+            <button type="button" class="branch-btn" id="branchButton" aria-haspopup="menu" aria-expanded="false" aria-label="شعبه فعال: فروشگاه مرکزی">
+              <span class="ctx-ico"><svg width="15" height="15"><use href="#i-box" /></svg></span>
+              <span class="ctx-copy">
+                <small>شعبه فعال</small>
+                <strong id="activeBranchLabel">فروشگاه مرکزی</strong>
+              </span>
+              <svg class="ctx-chevron" aria-hidden="true"><use href="#i-chev" /></svg>
+            </button>
+            <div class="dropdown" id="branchDropdown" role="menu">
+              <div class="dropdown-head"><span>انتخاب شعبه فعال</span><span class="mono" style="font-size:10.5px;color:var(--text-muted)">۳ شعبه</span></div>
+              <button type="button" class="dropdown-item is-selected" data-branch="فروشگاه مرکزی" role="menuitemradio" aria-checked="true">
+                <svg width="15" height="15"><use href="#i-check" /></svg>
+                <span><strong>فروشگاه مرکزی</strong><small>تهران · شعبه اصلی</small></span>
+              </button>
+              <button type="button" class="dropdown-item" data-branch="شعبه ولیعصر" role="menuitemradio" aria-checked="false">
+                <svg width="15" height="15"><use href="#i-box" /></svg>
+                <span><strong>شعبه ولیعصر</strong><small>فروش حضوری و آنلاین</small></span>
+              </button>
+              <button type="button" class="dropdown-item" data-branch="انبار غرب" role="menuitemradio" aria-checked="false">
+                <svg width="15" height="15"><use href="#i-box" /></svg>
+                <span><strong>انبار غرب</strong><small>توزیع و موجودی کالا</small></span>
+              </button>
+            </div>
+          </div>
+
+          <a href="#/settings/billing" class="credit-link" id="walletLink" aria-label="اعتبار حساب: ۰ تومان">
+            <span class="ctx-ico"><svg width="15" height="15"><use href="#i-wallet" /></svg></span>
+            <span class="ctx-copy">
+              <small>اعتبار حساب</small>
+              <strong class="tnum">۰ تومان</strong>
+            </span>
+            <svg class="ctx-chevron" aria-hidden="true"><use href="#i-left" /></svg>
+          </a>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="منوی اصلی"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="profile-btn" id="sidebarProfile" aria-haspopup="menu" aria-expanded="false" aria-label="منوی کاربر">
+          <span class="avatar" aria-hidden="true">آ<span class="shift-dot" id="shiftDot"></span></span>
+          <span class="profile-copy">
+            <strong>آقای ابزارچی</strong>
+            <small id="shiftBadge">مالک کسب‌وکار</small>
+          </span>
+          <svg class="ctx-chevron sidebar-hidden" aria-hidden="true"><use href="#i-chev" /></svg>
+        </button>
+        <div class="dropdown" id="profileDropdown" role="menu">
+          <div class="dropdown-head">
+            <span>آقای ابزارچی</span>
+            <span class="pill success"><svg width="11" height="11"><use href="#i-check" /></svg> مالک</span>
+          </div>
+          <button type="button" class="dropdown-item" data-toast="پروفایل شخصی در نسخه محصول به سرویس احراز هویت متصل است." role="menuitem">
+            <svg width="15" height="15"><use href="#i-user" /></svg>
+            <span><strong>پروفایل من</strong><small>اطلاعات و امنیت حساب</small></span>
+          </button>
+          <button type="button" class="dropdown-item" id="shiftButton" role="menuitem">
+            <svg width="15" height="15"><use href="#i-clock" /></svg>
+            <span><strong id="shiftText">شروع شیفت</strong><small>ثبت حضور و وضعیت کاری</small></span>
+          </button>
+          <button type="button" class="dropdown-item" data-toast="خروج از حساب در این پیش‌نمایش غیرفعال است." role="menuitem">
+            <svg width="15" height="15"><use href="#i-logout" /></svg>
+            <span><strong>خروج از حساب</strong></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="mobile-shade" id="mobileShade"></div>
+
+    <!-- Main App Frame -->
+    <div class="appframe" id="appFrame">
+      <header class="topbar" aria-label="نوار بالایی">
+        <div class="top-start">
+          <button type="button" class="icon-btn" id="sidebarToggle" title="باز و بسته کردن منو" aria-label="باز و بسته کردن منو" aria-controls="sidebar">
+            <svg width="16" height="16"><use href="#i-layout" /></svg>
+          </button>
+          <nav class="breadcrumbs" id="breadcrumb" aria-label="مسیر صفحه">میز کار <span class="sep">/</span> <b>داشبورد هوشمند</b></nav>
+        </div>
+
+        <div class="top-end">
+          <button type="button" class="header-search" id="globalSearchButton" title="جستجو در صفحات، مشتریان و کالاها" aria-label="جستجوی سریع">
+            <svg width="15" height="15"><use href="#i-search" /></svg>
+            <span class="search-placeholder">جستجو در بیزامیز...</span>
+            <span class="kbd">Ctrl K</span>
+          </button>
+
+          <div class="notif-anchor">
+            <button type="button" class="icon-btn" id="notificationButton" title="اعلان‌ها" aria-label="اعلان‌ها" aria-haspopup="menu" aria-expanded="false">
+              <svg width="16" height="16"><use href="#i-bell" /></svg>
+              <span class="notif-dot visible" id="notifDot" aria-hidden="true"></span>
+            </button>
+            <div class="dropdown" id="notificationDropdown" role="menu">
+              <div class="dropdown-head">
+                <span>اعلان‌ها <small class="muted" id="notificationCount">۳ خوانده‌نشده</small></span>
+                <button type="button" class="btn sm" id="markAllRead">خواندن همه</button>
+              </div>
+              <div style="display:flex;gap:6px;padding:6px 4px 8px">
+                <button type="button" class="btn sm soft" id="notAll">همه</button>
+                <button type="button" class="btn sm" id="notUnread">خوانده‌نشده</button>
+              </div>
+              <div class="dropdown-scroll" id="notificationItems"></div>
+              <button type="button" class="dropdown-item" id="allNotifications">
+                <strong style="color:var(--primary)">مشاهده همه اعلان‌ها</strong>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-scroll" id="pageScroll">
+        <div class="page-content" id="mainContent"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Overlays & Floating Controls -->
+  <div class="popover-backdrop" id="popoverBackdrop"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Global Command Palette (Ctrl/Cmd + K) -->
+  <div class="search-overlay" id="searchOverlay" role="dialog" aria-modal="true" aria-label="جستجوی سریع بیزامیز">
+    <div class="search-modal">
+      <div class="searchbar">
+        <svg width="18" height="18" class="muted"><use href="#i-search" /></svg>
+        <input type="text" id="searchInput" autocomplete="off" placeholder="جستجوی صفحه، کالا، مشتری یا فاکتور..." aria-label="عبارت جستجو" />
+        <button type="button" class="icon-btn ghost" id="searchClose" aria-label="بستن جستجو">
+          <svg width="16" height="16"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="search-results" id="searchResults" role="listbox"></div>
+      <div class="search-foot">
+        <span>حرکت با ↑ ↓ · انتخاب با Enter</span>
+        <span class="kbd">ESC</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Width AI View -->
+  <div class="ai-full" id="aiFull" aria-label="گفتگوی تمام‌عرض">
+    <div class="ai-full-inner">
+      <div class="ai-full-header">
+        <div>
+          <strong>✦ گفتگوی یکپارچه بیزامیز</strong>
+          <p class="muted" style="font-size:12.5px">تحلیل زنده و اقدام مرحله‌به‌مرحله در تمام برنامه‌ها</p>
+        </div>
+        <button type="button" class="btn" id="aiFullBack">
+          <svg width="15" height="15"><use href="#i-arrow-right" /></svg>
+          بازگشت به صفحه
+        </button>
+      </div>
+      <div class="ai-messages" id="aiFullMessages"></div>
+    </div>
+  </div>
+
+  <!-- Floating AI Transcript Drawer -->
+  <div class="ai-transcript" id="aiTranscript" aria-label="رونوشت گفتگو">
+    <header>
+      <span>✦ گفتگوی جاری</span>
+      <button type="button" class="icon-btn ghost" id="aiTranscriptHide" aria-label="بستن رونوشت">
+        <svg width="15" height="15"><use href="#i-close" /></svg>
+      </button>
+    </header>
+    <div class="ai-messages" id="aiMessages"></div>
+  </div>
+
+  <!-- Floating Global AI Command Dock -->
+  <form class="ai-dock" id="aiDock">
+    <div class="ai-top-wrap">
+      <div class="ai-top">
+        <strong>✦ دستیار هوشمند بیزامیز <span id="aiContext">· داشبورد هوشمند</span></strong>
+        <button type="button" class="icon-btn ghost" id="aiCollapse" aria-label="جمع کردن کادر گفتگو">
+          <svg width="15" height="15"><use href="#i-close" /></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ai-body">
+      <span class="ai-mark" aria-hidden="true"><svg width="15" height="15"><use href="#i-spark" /></svg></span>
+      <textarea id="aiPrompt" rows="1" aria-label="پیام به دستیار" placeholder="از دستیار بپرسید یا اقدام بخواهید..."></textarea>
+      <div class="ai-actions">
+        <button type="submit" class="ai-send" title="ارسال" aria-label="ارسال پیام">
+          <svg width="16" height="16"><use href="#i-send" /></svg>
+        </button>
+        <button type="button" class="icon-btn ghost" id="aiFullButton" title="نمای تمام‌عرض" aria-label="نمای تمام‌عرض">
+          <svg width="15" height="15"><use href="#i-columns" /></svg>
+        </button>
+        <button type="button" class="icon-btn ghost ai-open-only" id="aiNewButton" title="گفتگوی جدید" aria-label="گفتگوی جدید">
+          <svg width="15" height="15"><use href="#i-plus" /></svg>
+        </button>
+        <button type="button" class="ai-mode-btn" id="aiModeButton" title="حالت پاسخ‌گویی" aria-label="حالت پاسخ‌گویی">
+          <svg width="13" height="13"><use href="#i-spark" /></svg>
+          <span id="aiModeText">خودکار</span>
+        </button>
+        <button type="button" class="ai-mode-btn ai-open-only" id="aiHistoryButton" title="تاریخچه گفتگو" aria-label="تاریخچه گفتگو">
+          <svg width="13" height="13"><use href="#i-history" /></svg>
+          <span>گفتگوها</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <script>
+    'use strict';
+
+    /* ========================================================================
+       Helpers, Formatting & Persistent Storage
+       ======================================================================== */
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const faNum = new Intl.NumberFormat('fa-IR');
+    const fa = n => faNum.format(n);
+    const money = n => fa(n) + ' تومان';
+    const icon = (n, sz = 16) => `<svg width="${sz}" height="${sz}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+    const storage = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function todayFa() {
+      try {
+        const parts = new Intl.DateTimeFormat('fa-IR', {
+          weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+        }).formatToParts(new Date());
+        const g = k => (parts.find(p => p.type === k) || {}).value || '';
+        return `${g('weekday')} ${g('day')} ${g('month')} ${g('year')}`.trim();
+      } catch {
+        return 'امروز';
+      }
+    }
+
+    /* ========================================================================
+       Navigation Schema (8 Integrated Apps)
+       ======================================================================== */
+    const NAV = {
+      dashboard: {
+        label: 'داشبورد هوشمند', icon: 'spark',
+        groups: [
+          ['فضای اصلی', [['داشبورد هوشمند', 'dashboard/overview', 'spark'], ['میز کار', 'workspace/overview', 'grid']]],
+          ['برنامه‌های کسب‌وکار', [['حسابداری', 'accounting/overview', 'wallet'], ['ارتباط با مشتری', 'crm/overview', 'users'], ['رشد و بازاریابی', 'growth/overview', 'chart'], ['مدیریت وب‌سایت', 'website/overview', 'globe']]],
+          ['ابزارها', [['گفتگوهای من', 'chat/history', 'history']]],
+          ['مدیریت', [['تنظیمات', 'settings/overview', 'settings']]]
+        ]
+      },
+      accounting: {
+        label: 'حسابداری', icon: 'wallet',
+        groups: [
+          ['مرور حسابداری', [['داشبورد حسابداری', 'accounting/overview', 'grid'], ['گزارش‌ها و تحلیل مالی', 'accounting/reports', 'chart']]],
+          ['فروش و درآمد', [['فروش و فاکتور', 'accounting/sales', 'clipboard'], ['حساب‌های دریافتنی', 'accounting/receivables', 'wallet']]],
+          ['کالا و موجودی', [['لیست محصولات', 'accounting/products', 'box'], ['خرید و انبار', 'accounting/inventory', 'bag']]],
+          ['امور مالی', [['اسناد حسابداری', 'accounting/journal', 'clipboard'], ['چک‌ها و بانک', 'accounting/banking', 'wallet']]]
+        ]
+      },
+      crm: {
+        label: 'ارتباط با مشتری', icon: 'users',
+        groups: [
+          ['نمای کلی', [['داشبورد CRM', 'crm/overview', 'grid'], ['فعالیت‌ها و پیگیری‌ها', 'crm/activities', 'clock']]],
+          ['مدیریت مشتریان', [['لیست مشتریان', 'crm/customers', 'users'], ['سرنخ‌ها و فرصت‌ها', 'crm/leads', 'chart'], ['بخش‌بندی مشتریان', 'crm/segments', 'sliders']]],
+          ['خدمات', [['تیکت‌ها', 'crm/tickets', 'inbox']]]
+        ]
+      },
+      growth: {
+        label: 'رشد و بازاریابی', icon: 'chart',
+        groups: [
+          ['نمای کلی', [['داشبورد رشد', 'growth/overview', 'grid']]],
+          ['کمپین‌ها', [['کمپین‌های بازاریابی', 'growth/campaigns', 'chart'], ['باشگاه مشتریان', 'growth/loyalty', 'users']]],
+          ['تحلیل', [['گزارش عملکرد', 'growth/reports', 'clipboard']]]
+        ]
+      },
+      website: {
+        label: 'مدیریت وب‌سایت', icon: 'globe',
+        groups: [
+          ['نمای کلی', [['داشبورد وب‌سایت', 'website/overview', 'grid']]],
+          ['محتوا و فروشگاه', [['صفحه‌ها و نوشته‌ها', 'website/pages', 'clipboard'], ['محصولات سایت', 'website/products', 'box'], ['سفارش‌های وب‌سایت', 'website/orders', 'bag']]],
+          ['مدیریت', [['اتصال و همگام‌سازی', 'website/integrations', 'refresh']]]
+        ]
+      },
+      workspace: {
+        label: 'میز کار', icon: 'grid',
+        groups: [
+          ['میز کار', [['داشبورد میز کار', 'workspace/overview', 'grid'], ['وظایف من', 'workspace/tasks', 'clipboard'], ['پروژه‌ها', 'workspace/projects', 'box'], ['تأییدها', 'workspace/approvals', 'check']]]
+        ]
+      },
+      settings: {
+        label: 'تنظیمات', icon: 'settings',
+        groups: [
+          ['تنظیمات پلتفرم', [['تنظیمات کسب‌وکار', 'settings/overview', 'settings'], ['اشتراک و اعتبار', 'settings/billing', 'wallet'], ['اتصال‌ها', 'settings/integrations', 'globe']]]
+        ]
+      },
+      chat: {
+        label: 'گفتگوهای من', icon: 'history',
+        groups: [
+          ['گفتگوها', [['گفتگوهای اخیر', 'chat/history', 'history']]]
+        ]
+      }
+    };
+
+    /* ========================================================================
+       Realistic Persian Datasets & Application State
+       ======================================================================== */
+    const DASH_DATA = {
+      today: [0, 0, 230000, 420000, 650000, 970000, 1380000],
+      week: [180000, 320000, 260000, 590000, 470000, 620000, 286689],
+      month: [860000, 1340000, 1180000, 2500000, 1800000, 2726689, 2170000],
+      todayLabels: ['۰۹:۰۰', '۱۰:۰۰', '۱۱:۰۰', '۱۲:۰۰', '۱۳:۰۰', '۱۴:۰۰', '۱۵:۰۰'],
+      weekLabels: ['۸ آذر', '۹ آذر', '۱۰ آذر', '۱۱ آذر', '۱۲ آذر', '۱۳ آذر', '۱۴ آذر'],
+      monthLabels: ['۱ آذر', '۵ آذر', '۹ آذر', '۱۳ آذر', '۱۷ آذر', '۲۱ آذر', '۲۵ آذر']
+    };
+
+    const SUBAPP_RECORDS = {
+      accounting: [
+        { code: 'INV-1404-812', customer: 'کارگاه صنعتی پارس‌ابزار', amount: 1240000, status: 'تسویه‌شده', tone: 'success', glyph: 'check', date: 'امروز · ۱۱:۲۰' },
+        { code: 'INV-1404-811', customer: 'شرکت ساختمانی سپهر', amount: 890000, status: 'چک در جریان', tone: 'warn', glyph: 'clock', date: 'دیروز · ۱۶:۴۵' },
+        { code: 'INV-1404-810', customer: 'مریم احمدی', amount: 465000, status: 'تسویه‌شده', tone: 'success', glyph: 'check', date: '۱۲ آذر' },
+        { code: 'INV-1404-809', customer: 'تأسیسات فنی آریا', amount: 1850000, status: 'سررسید گذشته', tone: 'danger', glyph: 'alert', date: '۱۰ آذر' }
+      ],
+      crm: [
+        { name: 'مریم احمدی', org: 'پروژه مسکونی ونک', last: '۴۶۵,۰۰۰ تومان', status: 'پیگیری امروز', tone: 'warn', glyph: 'clock' },
+        { name: 'رضا کریمی', org: 'کارگاه صنعتی پارس‌ابزار', last: '۱,۲۴۰,۰۰۰ تومان', status: 'مشتری وفادار', tone: 'success', glyph: 'check' },
+        { name: 'سارا محمدی', org: 'استودیو معماری خط', last: '۳۲۰,۰۰۰ تومان', status: 'فرصت جدید', tone: 'success', glyph: 'trend-up' },
+        { name: 'حسین رضایی', org: 'تأسیسات فنی آریا', last: '۱,۸۵۰,۰۰۰ تومان', status: 'نیازمند تماس', tone: 'danger', glyph: 'alert' }
+      ],
+      growth: [
+        { name: 'تخفیف ابزار برقی آذر', channel: 'پیامک + سایت', conv: '۶.۴٪', revenue: 3420000, status: 'فعال', tone: 'success', glyph: 'check' },
+        { name: 'بازگشت مشتریان غیرفعال', channel: 'باشگاه مشتریان', conv: '۴.۱٪', revenue: 1180000, status: 'در حال اجرا', tone: 'success', glyph: 'trend-up' },
+        { name: 'پیشنهاد ویژه خرید عمده', channel: 'واتساپ تجاری', conv: '۲.۹٪', revenue: 940000, status: 'نیازمند بررسی', tone: 'warn', glyph: 'clock' }
+      ],
+      website: [
+        { order: 'WEB-4092', customer: 'امیرحسین نادری', items: 'آچار بکس ۴۶ تکه + دریل', amount: 2450000, status: 'آماده ارسال', tone: 'warn', glyph: 'clock' },
+        { order: 'WEB-4091', customer: 'الهام شریفی', items: 'متر لیزری ۴۰ متری', amount: 1120000, status: 'ارسال‌شده', tone: 'success', glyph: 'check' },
+        { order: 'WEB-4090', customer: 'مهرداد جلالی', items: 'ست پیچ‌گوشتی دقیق', amount: 395000, status: 'تحویل‌شده', tone: 'success', glyph: 'check' }
+      ]
+    };
+
+    let state = {
+      route: 'dashboard/overview',
+      theme: storage.get('bizamiz-v18-theme') || 'light',
+      collapsed: storage.get('bizamiz-v18-sidebar') === '1',
+      period: 'week',
+      chartType: 'line',
+      branch: 'فروشگاه مرکزی',
+      previewState: (() => {
+        try { return new URLSearchParams(location.search).get('state') || 'filled'; }
+        catch { return 'filled'; }
+      })(),
+      shiftStarted: false,
+      aiModeIndex: 0,
+      onlyUnread: false,
+      loadingToken: 0,
+      searchFocusIdx: 0,
+      aiThreads: [],
+      tasks: [
+        { id: 1, title: 'تماس با مریم احمدی درباره فاکتور پروژه ونک', owner: 'تیم فروش', due: 'امروز ۱۴:۰۰', done: false, tone: 'danger', label: 'فوری' },
+        { id: 2, title: 'تأیید و ثبت ۲ چک باز در حسابداری', owner: 'مالی', due: 'امروز ۱۷:۰۰', done: false, tone: 'warn', label: 'امروز' },
+        { id: 3, title: 'به‌روزرسانی موجودی انبار غرب برای آچار بکس', owner: 'انبارداری', due: 'فردا', done: false, tone: 'success', label: 'عادی' },
+        { id: 4, title: 'بررسی گزارش نرخ تبدیل کمپین آذرماه', owner: 'بازاریابی', due: '۱۶ آذر', done: true, tone: 'success', label: 'انجام‌شده' }
+      ],
+      integrations: [
+        { id: 'zarinpal', name: 'درگاه پرداخت زرین‌پال', desc: 'تسویه خودکار سفارش‌های آنلاین', enabled: true },
+        { id: 'sms', name: 'سرویس پیامک کاوه‌نگار', desc: 'ارسال فاکتور و یادآور پیگیری مشتری', enabled: true },
+        { id: 'woo', name: 'همگام‌سازی فروشگاه وب‌سایت', desc: 'به‌روزرسانی لحظه‌ای موجودی و قیمت', enabled: true },
+        { id: 'post', name: 'اتصال حمل‌ونقل و تیپاکس', desc: 'صدور خودکار بارنامه ارسال', enabled: false }
+      ],
+      notifications: [
+        { title: 'یک پیگیری مشتری سررسید شده', subtitle: 'CRM · فعالیت‌های مشتری', unread: true },
+        { title: '۲ چک باز نیازمند بررسی', subtitle: 'حسابداری · چک‌ها و بانک', unread: true },
+        { title: 'گزارش فروش هفتگی آماده است', subtitle: 'حسابداری · گزارش‌ها', unread: true }
+      ]
+    };
+
+    const AI_MODES = ['خودکار', 'سریع', 'دقیق'];
+    const isMobile = () => window.matchMedia('(max-width: 769px)').matches;
+    const currentApp = () => (state.route.split('/')[0] in NAV ? state.route.split('/')[0] : 'dashboard');
+    const currentTitle = () =>
+      Object.values(NAV).flatMap(x => x.groups.flatMap(g => g[1])).find(x => x[1] === state.route)?.[0] || NAV[currentApp()].label;
+
+    /* ========================================================================
+       Chart Series, Micro-Sparklines & Crisp SVG Renderer
+       ======================================================================== */
+    let chartResizeObserver = null;
+
+    function getBranchMultiplier() {
+      return state.branch === 'شعبه ولیعصر' ? 0.78 : state.branch === 'انبار غرب' ? 1.18 : 1;
+    }
+
+    function getChartSeries() {
+      const mult = getBranchMultiplier();
+      const base = DASH_DATA[state.period] || DASH_DATA.week;
+      const data = base.map(v => Math.round(v * mult));
+      const labels = DASH_DATA[state.period + 'Labels'] || DASH_DATA.weekLabels;
+      const cumulative = state.period === 'today';
+      const sum = a => a.reduce((x, y) => x + y, 0);
+      const total = cumulative ? data[data.length - 1] : sum(data);
+      const prev = data.map((v, i) => Math.round(v * (0.78 + ((i * 7) % 5) * 0.028)));
+      const prevTotal = cumulative ? prev[prev.length - 1] : sum(prev);
+      const growth = prevTotal ? Math.round(((total - prevTotal) / prevTotal) * 100) : 0;
+      return { data, labels, prev, total, prevTotal, growth, cumulative };
+    }
+
+    function miniSparkline(values, colorVar = 'var(--primary)') {
+      if (!values || !values.length) return '';
+      const w = 68, h = 26, pad = 3;
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const range = max - min || 1;
+      const pts = values.map((v, i) => {
+        const x = pad + (i / Math.max(1, values.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / range) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const last = pts.split(' ').pop().split(',');
+      return `<svg class="kpi-spark" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+        <polyline points="${pts}" fill="none" stroke="${colorVar}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="${last[0]}" cy="${last[1]}" r="2.5" fill="${colorVar}" stroke="none"/>
+      </svg>`;
+    }
+
+    function drawChart() {
+      const container = $('#revenueChart');
+      if (!container) return;
+      chartResizeObserver?.disconnect();
+
+      const series = getChartSeries();
+      const points = series.data.map((value, i) => ({
+        label: series.labels[i], value, previous: series.prev[i]
+      }));
+
+      let lastW = 0;
+      const render = () => {
+        const width = Math.round(container.clientWidth);
+        if (width < 80 || width === lastW) return;
+        lastW = width;
+        renderSalesSvg(container, points, width);
+      };
+
+      chartResizeObserver = new ResizeObserver(render);
+      chartResizeObserver.observe(container);
+      render();
+    }
+
+    function renderSalesSvg(container, points, width) {
+      const height = Math.round(container.clientHeight || 264);
+      const left = 14, right = 62, top = 16, bottom = height - 30;
+      const plotW = width - left - right;
+      const maxVal = Math.max(1000, ...points.map(p => Math.max(p.value, p.previous)));
+      const mag = 10 ** Math.floor(Math.log10(maxVal / 4));
+      const step = [1, 2, 2.5, 5, 10].find(u => u * mag >= maxVal / 4) * mag;
+      const ceiling = step * 4;
+      const slot = plotW / points.length;
+      const barW = Math.min(34, slot * 0.5);
+      const toY = v => bottom - (v / ceiling) * (bottom - top);
+
+      const plotted = points.map((p, i) => ({
+        ...p,
+        x: left + (i + 0.5) * slot,
+        y: toY(p.value),
+        py: toY(p.previous)
+      }));
+
+      const smoothPath = arr => arr.slice(1).reduce((d, pt, idx) => {
+        const prev = arr[idx];
+        const midX = (prev.x + pt.x) / 2;
+        return d + ` C ${midX} ${prev.y} ${midX} ${pt.y} ${pt.x} ${pt.y}`;
+      }, `M ${arr[0].x} ${arr[0].y}`);
+
+      const mainLine = smoothPath(plotted);
+      const prevLine = smoothPath(plotted.map(p => ({ x: p.x, y: p.py })));
+      const areaPath = mainLine + ` L ${plotted[plotted.length - 1].x} ${bottom} H ${plotted[0].x} Z`;
+
+      const gridSvg = Array.from({ length: 5 }, (_, i) => {
+        const y = bottom - ((bottom - top) * i) / 4;
+        const cls = i === 0 ? 'chart-axis-baseline' : 'chart-grid-line';
+        return `<line class="${cls}" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/>
+          <text class="chart-axis-label" direction="ltr" x="${width - 6}" y="${y + 4}" text-anchor="end">${fa(Math.round((i * step) / 1000))}</text>`;
+      }).join('');
+
+      const xLabels = plotted.map((p, i) =>
+        width < 360 && i % 2 !== 0 ? '' :
+        `<text class="chart-axis-label" x="${p.x}" y="${height - 8}" text-anchor="middle">${p.label}</text>`
+      ).join('');
+
+      const lineGroup = state.chartType === 'line'
+        ? `<path d="${areaPath}" fill="url(#v18SalesGrad)" stroke="none"/>
+           <path class="chart-line-anim" d="${mainLine}" fill="none" stroke="var(--chart-ink)" stroke-width="2.2"/>`
+        : '';
+
+      const interactivePoints = plotted.map((p, i) => {
+        const shape = state.chartType === 'bar'
+          ? `<rect x="${p.x - barW / 2}" y="${p.y}" width="${barW}" height="${Math.max(2, bottom - p.y)}" rx="2" fill="var(--chart-ink)" stroke="none" opacity="0.9"/>`
+          : `<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--bg)" stroke="var(--chart-ink)" stroke-width="2"/>`;
+        return `<g class="chart-data-point" data-idx="${i}" tabindex="0" role="img" aria-label="${p.label}، ${money(p.value)}">
+          <line class="cross-line" x1="${p.x}" y1="${top}" x2="${p.x}" y2="${bottom}" stroke="var(--chart-ink)" stroke-dasharray="3 3" stroke-width="1"/>
+          ${shape}
+          <rect x="${p.x - slot / 2}" y="${top}" width="${slot}" height="${bottom - top}" fill="transparent" stroke="none"/>
+        </g>`;
+      }).join('');
+
+      container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="group" aria-label="نمودار فروش بر حسب تومان">
+        <defs>
+          <linearGradient id="v18SalesGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--chart-fill-start)"/>
+            <stop offset="100%" stop-color="var(--chart-fill-end)"/>
+          </linearGradient>
+        </defs>
+        ${gridSvg}
+        ${xLabels}
+        <path d="${prevLine}" fill="none" stroke="var(--chart-prev)" stroke-width="1.5" stroke-dasharray="4 4"/>
+        ${lineGroup}
+        ${interactivePoints}
+      </svg>`;
+
+      const tip = $('#chartTooltip');
+      const items = [...container.querySelectorAll('.chart-data-point')];
+      const hideTip = () => {
+        items.forEach(el => el.classList.remove('is-active'));
+        tip?.classList.remove('is-visible');
+      };
+      const showTip = idx => {
+        hideTip();
+        const pt = plotted[idx];
+        items[idx].classList.add('is-active');
+        if (!tip) return;
+        const diff = pt.previous ? Math.round(((pt.value - pt.previous) / pt.previous) * 100) : 0;
+        tip.innerHTML = `<small>${pt.label}</small><strong>${money(pt.value)}</strong><small>دوره قبل: ${money(pt.previous)} (${diff >= 0 ? '+' : ''}${fa(diff)}٪)</small>`;
+        const tipX = Math.max(8, Math.min(width - 186, pt.x - 86));
+        tip.style.left = tipX + 'px';
+        tip.classList.add('is-visible');
+      };
+
+      items.forEach((el, idx) => {
+        el.addEventListener('pointerenter', () => showTip(idx));
+        el.addEventListener('pointerdown', () => showTip(idx));
+        el.addEventListener('focus', () => showTip(idx));
+        el.addEventListener('blur', hideTip);
+        el.addEventListener('keydown', e => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            const dir = e.key === 'ArrowRight' ? 1 : -1;
+            items[(idx + dir + items.length) % items.length].focus();
+          }
+        });
+      });
+
+      container.addEventListener('pointerleave', () => {
+        if (!container.contains(document.activeElement)) hideTip();
+      });
+    }
+
+    /* ========================================================================
+       View Templates
+       ======================================================================== */
+    function renderNavigation() {
+      const app = currentApp();
+      const cfg = NAV[app];
+      let html = '';
+
+      if (app !== 'dashboard') {
+        html += `<div class="nav-section">
+          <button type="button" class="side-btn" data-appswitch="dashboard" aria-label="بازگشت به میز کار">
+            ${icon('arrow-right', 17)}<span class="navtxt">بازگشت به میز کار</span>
+          </button>
+        </div>`;
+      }
+
+      for (const [groupTitle, items] of cfg.groups) {
+        html += `<div class="nav-section"><div class="nav-section-title">${groupTitle}</div>`;
+        for (const [name, path, glyph] of items) {
+          const active = state.route === path;
+          html += `<button type="button" class="side-btn ${active ? 'is-active' : ''}" data-route="${path}" aria-label="${name}" ${active ? 'aria-current="page"' : ''}>
+            ${icon(glyph, 17)}<span class="navtxt">${name}</span>
+          </button>`;
+        }
+        html += '</div>';
+      }
+
+      if (app !== 'dashboard') {
+        html += `<div class="nav-section">
+          <div class="nav-section-title">میانبرهای سراسری</div>
+          <button type="button" class="side-btn" data-route="chat/history" aria-label="گفتگوهای من">${icon('history', 17)}<span class="navtxt">گفتگوهای من</span></button>
+          <button type="button" class="side-btn" data-route="settings/overview" aria-label="تنظیمات">${icon('settings', 17)}<span class="navtxt">تنظیمات</span></button>
+        </div>`;
+      }
+
+      $('#sidebarNav').innerHTML = html;
+    }
+
+    function pageHeader(title, desc, eyebrow) {
+      return `<div class="page-header">
+        <div>
+          <div class="page-eyebrow"><span class="live-dot" aria-hidden="true"></span>${eyebrow || 'فضای کاری یکپارچه بیزامیز'} · ${state.branch}</div>
+          <h1>${title}</h1>
+          <p>${desc}</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn primary" data-action="open-ai">${icon('spark', 15)} گفتگو با دستیار</button>
+          <button type="button" class="btn" data-action="refresh">${icon('refresh', 15)} تازه‌سازی</button>
+        </div>
+      </div>`;
+    }
+
+    function kpiCard({ label, value, unit = '', foot = '', delta = '', tone = 'success', deltaIcon = 'trend-up', glyph = 'chart', spark = null }) {
+      const badge = delta ? `<span class="pill ${tone}">${icon(deltaIcon, 12)} ${delta}</span>` : '';
+      const sparkColor = tone === 'warn' ? 'var(--warn)' : tone === 'danger' ? 'var(--danger)' : 'var(--primary)';
+      return `<article class="kpi">
+        <div class="kpi-top">
+          <span>${label}</span>
+          <span class="kpi-ico">${icon(glyph, 15)}</span>
+        </div>
+        <div class="kpi-mid">
+          <div class="kpi-value">${value}${unit ? `<small>${unit}</small>` : ''}</div>
+          ${spark ? miniSparkline(spark, sparkColor) : ''}
+        </div>
+        <div class="kpi-bottom">${badge}<span class="kpi-sub">${foot}</span></div>
+      </article>`;
+    }
+
+    function chartPanel(title = 'روند فروش') {
+      const s = getChartSeries();
+      const filled = state.previewState === 'filled';
+      const rows = s.data.map((v, i) => ({ label: s.labels[i], value: v, prev: s.prev[i] }));
+
+      return `<section class="panel" aria-labelledby="salesChartTitle">
+        <div class="panel-heading">
+          <div>
+            <h3 id="salesChartTitle">${title}</h3>
+            <p>مبالغ به تومان · ${state.branch}</p>
+          </div>
+          ${filled ? `<div class="seg" role="group" aria-label="نوع نمودار">
+            <button type="button" data-chart-type="line" aria-pressed="${state.chartType === 'line'}">${icon('chart', 13)} منحنی</button>
+            <button type="button" data-chart-type="bar" aria-pressed="${state.chartType === 'bar'}">${icon('bar', 13)} ستونی</button>
+          </div>` : ''}
+        </div>
+        <div class="panel-body">
+          ${filled ? `
+            <div class="chart-toolbar">
+              <div class="chart-kicker">
+                <small>${s.cumulative ? 'فروش تجمعی امروز' : 'مجموع فروش بازه'}</small>
+                <div class="chart-total">${fa(s.total)}<small>تومان</small></div>
+              </div>
+              <span class="pill success">${icon('trend-up', 12)} ${fa(Math.abs(s.growth))}٪ ${s.growth >= 0 ? 'رشد' : 'کاهش'} نسبت به دوره قبل</span>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-dot" aria-hidden="true"></i>این دوره</span>
+              <span class="legend-item"><i class="legend-dash" aria-hidden="true"></i>دوره قبل</span>
+              <span class="legend-unit">واحد محور عمودی: هزار تومان</span>
+            </div>
+            <div class="chart-host">
+              <div class="chart-widget" id="revenueChart" role="group" aria-label="نمودار روند فروش"></div>
+              <div class="chart-float-tip" id="chartTooltip" aria-hidden="true"></div>
+            </div>
+            <div class="chart-meta-row">
+              <details class="chart-data-details">
+                <summary>مشاهده جدول داده‌های نمودار</summary>
+                <table>
+                  <thead><tr><th scope="col">بازه</th><th scope="col">این دوره (تومان)</th><th scope="col">دوره قبل (تومان)</th></tr></thead>
+                  <tbody>${rows.map(r => `<tr><th scope="row">${r.label}</th><td>${fa(r.value)}</td><td>${fa(r.prev)}</td></tr>`).join('')}</tbody>
+                </table>
+              </details>
+              <button type="button" class="ask-link" data-ask="تحلیل روند فروش">${icon('spark', 14)} تحلیل روند با دستیار</button>
+            </div>
+          ` : state.previewState === 'error' ? `
+            <div class="state-box error">
+              <span class="state-icon">${icon('alert', 18)}</span>
+              <strong>دریافت داده فروش ناموفق بود</strong>
+              <p>اتصال به سرویس گزارش‌گیری برقرار نشد. می‌توانید دوباره تلاش کنید.</p>
+              <button type="button" class="btn" data-action="refresh">${icon('refresh', 14)} تلاش دوباره</button>
+            </div>
+          ` : `
+            <div class="state-box">
+              <span class="state-icon">${icon('chart', 18)}</span>
+              <strong>در این بازه فروشی ثبت نشده است</strong>
+              <p>پس از ثبت اولین فاکتور، نمودار روند فروش همین‌جا رسم می‌شود.</p>
+              <button type="button" class="btn soft" data-route="accounting/sales">${icon('clipboard', 14)} ثبت فروش جدید</button>
+            </div>
+          `}
+        </div>
+      </section>`;
+    }
+
+    function priorityPanel() {
+      const items = [
+        ['clock', 'warn', '۱ پیگیری سررسیدشده', 'CRM · فعالیت‌های مشتری', 'crm/activities'],
+        ['wallet', 'danger', 'مطالبات باز نیازمند پیگیری', 'حسابداری · حساب‌های دریافتنی', 'accounting/receivables'],
+        ['clipboard', 'warn', '۲ چک باز در انتظار بررسی', 'حسابداری · چک‌ها و بانک', 'accounting/banking'],
+        ['users', 'success', '۸ مشتری بدون خرید اخیر', 'CRM · بخش‌بندی مشتریان', 'crm/segments']
+      ];
+
+      let body = '';
+      if (state.previewState === 'empty') {
+        body = `<div class="state-box">
+          <span class="state-icon">${icon('check', 18)}</span>
+          <strong>موردی نیازمند توجه نیست</strong>
+          <p>تمامی پیگیری‌ها، چک‌ها و وظایف امروز بررسی شده‌اند.</p>
+        </div>`;
+      } else if (state.previewState === 'error') {
+        body = `<div class="state-box error">
+          <span class="state-icon">${icon('alert', 18)}</span>
+          <strong>سیگنال‌ها در دسترس نیستند</strong>
+          <p>دریافت وضعیت از CRM و حسابداری با خطا مواجه شد.</p>
+        </div>`;
+      } else {
+        body = items.map(([g, tone, title, sub, path]) => `
+          <div class="priority-row">
+            <span class="p-icon ${tone}">${icon(g, 16)}</span>
+            <div class="p-info">
+              <strong>${title}</strong>
+              <p>${sub}</p>
+            </div>
+            <button type="button" class="p-link" data-route="${path}">بررسی ←</button>
+          </div>
+        `).join('');
+      }
+
+      return `<section class="panel">
+        <div class="panel-heading">
+          <div>
+            <h3>نیازمند توجه</h3>
+            <p>اولویت‌های عملیاتی متصل به هر بخش</p>
+          </div>
+          <span class="pill ${state.previewState === 'filled' ? 'warn' : ''}">${icon(state.previewState === 'filled' ? 'alert' : 'check', 12)} ${state.previewState === 'filled' ? '۴ مورد' : state.previewState === 'empty' ? '۰ مورد' : 'نامشخص'}</span>
+        </div>
+        ${body}
+        ${state.previewState === 'filled' ? `
+          <div class="panel-foot">
+            <button type="button" class="btn soft" style="width:100%" data-ask="اولویت‌بندی کارها">
+              ${icon('spark', 15)} اولویت‌بندی این فهرست با دستیار
+            </button>
+          </div>
+        ` : ''}
+      </section>`;
+    }
+
+    function footerBar() {
+      const date = todayFa();
+      return `<footer class="footer-note">
+        <span>بیزامیز V18 · سیستم طراحی فنی و مینیمال · ${date}</span>
+        <div class="state-switcher">
+          <span>حالت پیش‌نمایش:</span>
+          <div class="seg" role="group" aria-label="تغییر حالت داده پیش‌نمایش">
+            ${[['filled', 'داده کامل'], ['empty', 'خالی'], ['error', 'خطا']].map(([k, l]) =>
+              `<button type="button" data-preview-state="${k}" aria-pressed="${state.previewState === k}">${l}</button>`
+            ).join('')}
+          </div>
+        </div>
+      </footer>`;
+    }
+
+    function dashboardView() {
+      const s = getChartSeries();
+      const mult = getBranchMultiplier();
+      const filled = state.previewState === 'filled';
+      const perLabel = state.period === 'today' ? 'امروز' : state.period === 'month' ? 'این ماه' : '۷ روز اخیر';
+      const orderCount = Math.max(1, Math.round((state.period === 'today' ? 2 : state.period === 'month' ? 34 : 6) * mult));
+      const todaySales = Math.round(1380000 * mult);
+      const openTasks = state.tasks.filter(t => !t.done).length + 9;
+      const date = todayFa();
+
+      const heroTitle = filled
+        ? '۱ پیگیری سررسیدشده و ۲ چک باز، <em>امروز</em> منتظر تصمیم شماست.'
+        : state.previewState === 'error'
+          ? 'داده‌های امروز در دسترس نیستند.'
+          : 'امروز فروش و سیگنال تازه‌ای ثبت نشده است.';
+
+      const heroCopy = filled
+        ? `${fa(orderCount)} سفارش در ${perLabel} در ${state.branch} ثبت شده است. دستیار بیزامیز این سیگنال‌ها را به یک برنامه اقدام دقیق تبدیل می‌کند.`
+        : state.previewState === 'error'
+          ? 'اتصال به منبع داده برقرار نشد. با تازه‌سازی صفحه دوباره تلاش کنید.'
+          : 'دستیار بیزامیز آماده است؛ با ثبت اولین سفارش یا پیگیری، خلاصه روز همین‌جا ساخته می‌شود.';
+
+      const heroSide = filled
+        ? `<div class="hero-stat">
+            <small>فروش امروز · ${state.branch}</small>
+            <strong>${fa(todaySales)} <i>تومان</i></strong>
+            <span class="hero-delta">${icon('trend-up', 12)} ۱۲٪ نسبت به دیروز</span>
+          </div>
+          <div class="hero-divider"></div>
+          <div class="hero-kpis">
+            <div><b>${fa(Math.max(1, Math.round(2 * mult)))}</b><span>سفارش امروز</span></div>
+            <div><b>${fa(openTasks)}</b><span>کار باز</span></div>
+          </div>
+          <button type="button" class="hero-link" data-route="accounting/reports">مشاهده گزارش روز ${icon('back', 14)}</button>`
+        : `<div class="hero-stat"><small>فروش امروز</small><strong>—</strong></div>
+          <div class="hero-divider"></div>
+          <div class="hero-kpis"><div><b>—</b><span>سفارش امروز</span></div><div><b>—</b><span>کار باز</span></div></div>
+          <button type="button" class="hero-link" data-route="accounting/reports">مشاهده گزارش روز ${icon('back', 14)}</button>`;
+
+      return pageHeader('داشبورد هوشمند', 'تصویر شفاف امروز کسب‌وکار، سیگنال‌های نیازمند اقدام و مسیر بعدی.', 'فضای کاری یکپارچه بیزامیز') +
+        `<section class="hero" aria-label="خلاصه روز">
+          <span class="crosshair tr" aria-hidden="true">+</span>
+          <span class="crosshair tl" aria-hidden="true">+</span>
+          <span class="crosshair br" aria-hidden="true">+</span>
+          <span class="crosshair bl" aria-hidden="true">+</span>
+          <div class="hero-main">
+            <div class="hero-kicker">
+              <span class="hero-kicker-badge">${icon('spark', 12)} خلاصه هوشمند</span>
+              <span>${date}</span>
+            </div>
+            <h2>${heroTitle}</h2>
+            <p>${heroCopy}</p>
+            <div class="hero-actions">
+              <button type="button" class="hero-btn primary" data-ask="اولویت‌های امروز">${icon('spark', 14)} اولویت‌های امروز</button>
+              <button type="button" class="hero-btn" data-ask="تحلیل فروش هفته">تحلیل فروش هفته</button>
+              <button type="button" class="hero-btn" data-ask="وضعیت مشتریان">وضعیت مشتریان</button>
+            </div>
+          </div>
+          <div class="hero-side">${heroSide}</div>
+        </section>` +
+        `<div class="section-head">
+          <div>
+            <h2>نبض کسب‌وکار</h2>
+            <p>شاخص‌های کلیدی در بازه انتخابی</p>
+          </div>
+          <div class="seg" role="group" aria-label="انتخاب بازه زمانی">
+            ${[['today', 'امروز'], ['week', '۷ روز'], ['month', 'این ماه']].map(([v, t]) =>
+              `<button type="button" data-period="${v}" aria-pressed="${state.period === v}">${t}</button>`
+            ).join('')}
+          </div>
+        </div>` +
+        `<div class="kpis">
+          ${kpiCard({ label: 'فروش ' + perLabel, value: filled ? fa(s.total) : '—', unit: filled ? 'تومان' : '', foot: filled ? 'نسبت به دوره قبل' : 'بدون داده', delta: filled ? fa(Math.abs(s.growth)) + '٪ رشد' : '', tone: 'success', deltaIcon: 'trend-up', glyph: 'wallet', spark: filled ? s.data : null })}
+          ${kpiCard({ label: 'سفارش‌های ثبت‌شده', value: filled ? fa(orderCount) : '—', unit: filled ? 'سفارش' : '', foot: filled ? 'نسبت به دوره قبل' : 'بدون داده', delta: filled ? '+۲ سفارش' : '', tone: 'success', deltaIcon: 'check', glyph: 'clipboard', spark: filled ? [2, 4, 3, 6, 5, 8, orderCount] : null })}
+          ${kpiCard({ label: 'مشتریان ثبت‌شده', value: filled ? fa(Math.round(10 * mult)) : '—', unit: filled ? 'نفر' : '', foot: filled ? 'مشتری تازه این ماه' : 'بدون داده', delta: filled ? '+۱ جدید' : '', tone: 'success', deltaIcon: 'trend-up', glyph: 'users', spark: filled ? [6, 7, 7, 8, 9, 9, 10] : null })}
+          ${kpiCard({ label: 'کارهای نیازمند توجه', value: filled ? fa(openTasks) : '—', unit: filled ? 'کار' : '', foot: filled ? 'نیازمند اقدام امروز' : 'بدون داده', delta: filled ? '۳ سررسید' : '', tone: 'warn', deltaIcon: 'clock', glyph: 'bell', spark: filled ? [14, 15, 13, 16, 14, 13, openTasks] : null })}
+        </div>` +
+        `<div class="panels">${chartPanel('روند فروش')}${priorityPanel()}</div>` +
+        `<div class="lower">
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>برنامه‌ها، بدون خروج از گفتگو</h3>
+                <p>ورود به هر برنامه با ناوبری اختصاصی همان حوزه</p>
+              </div>
+              <span class="pill">${icon('grid', 12)} ۵ برنامه</span>
+            </div>
+            <div class="panel-body">
+              <div class="app-tiles">
+                ${[
+                  ['حسابداری', 'مالی، فروش و موجودی', 'accounting', 'wallet'],
+                  ['ارتباط با مشتری', 'مشتری، سرنخ و پیگیری', 'crm', 'users'],
+                  ['رشد و بازاریابی', 'کمپین و باشگاه مشتریان', 'growth', 'chart'],
+                  ['مدیریت وب‌سایت', 'صفحات، محتوا و سفارش‌ها', 'website', 'globe'],
+                  ['میز کار', 'وظایف و تأییدها', 'workspace', 'grid']
+                ].map(([t, sub, appKey, g]) => `
+                  <button type="button" class="app-tile" data-appswitch="${appKey}">
+                    <span class="tile-icon">${icon(g, 16)}</span>
+                    <span class="tile-copy"><strong>${t}</strong><small>${sub}</small></span>
+                    ${icon('back', 14)}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h3>از پرسش تا اجرا</h3>
+                <p>دستیار در تمام صفحات پوسته همراه شماست</p>
+              </div>
+              <span class="pill success">${icon('spark', 12)} دستیار فعال</span>
+            </div>
+            <div class="panel-body">
+              <div class="steps">
+                ${[['۱', 'داده', 'همین صفحه'], ['۲', 'تحلیل', 'پاسخ شفاف'], ['۳', 'تصمیم', 'با تأیید شما'], ['۴', 'اقدام', 'در برنامه']].map(x => `
+                  <div class="step">
+                    <div class="step-bubble">${x[0]}</div>
+                    <p>${x[1]}</p>
+                    <small>${x[2]}</small>
+                  </div>
+                `).join('')}
+              </div>
+              <p class="muted" style="font-size:12.5px">تمام تحلیل‌ها متناسب با شعبه فعال (<b>${state.branch}</b>) و بازه انتخابی شما ساخته می‌شوند.</p>
+              <button type="button" class="btn soft" style="margin-top:16px" data-ask="یک برنامه اقدام پیشنهاد بده">
+                ${icon('spark', 15)} ساخت برنامه پیشنهادی
+              </button>
+            </div>
+          </section>
+        </div>` +
+        footerBar();
+    }
+
+    function renderSubAppTable(app) {
+      if (state.previewState === 'empty') {
+        return `<div class="state-box"><span class="state-icon">${icon('inbox', 18)}</span><strong>رکوردی ثبت نشده است</strong><p>داده‌های این بخش پس از ثبت اولین رکورد نمایش داده می‌شوند.</p></div>`;
+      }
+      if (state.previewState === 'error') {
+        return `<div class="state-box error"><span class="state-icon">${icon('alert', 18)}</span><strong>خطا در بارگذاری فهرست</strong><p>لطفاً اتصال را بررسی کرده و دوباره تلاش کنید.</p></div>`;
+      }
+
+      if (app === 'accounting') {
+        return `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>شماره فاکتور</th><th>مشتری</th><th>مبلغ (تومان)</th><th>وضعیت</th><th>تاریخ</th></tr></thead>
+          <tbody>${SUBAPP_RECORDS.accounting.map(r => `
+            <tr>
+              <td class="mono">${r.code}</td>
+              <td><strong>${r.customer}</strong></td>
+              <td>${fa(r.amount)}</td>
+              <td><span class="pill ${r.tone}">${icon(r.glyph, 12)} ${r.status}</span></td>
+              <td class="muted">${r.date}</td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+
+      if (app === 'crm') {
+        return `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>نام مشتری</th><th>کسب‌وکار / پروژه</th><th>آخرین خرید</th><th>وضعیت</th><th>اقدام</th></tr></thead>
+          <tbody>${SUBAPP_RECORDS.crm.map(r => `
+            <tr>
+              <td><strong>${r.name}</strong></td>
+              <td class="muted">${r.org}</td>
+              <td>${r.last}</td>
+              <td><span class="pill ${r.tone}">${icon(r.glyph, 12)} ${r.status}</span></td>
+              <td><button type="button" class="btn sm" data-ask="پیگیری مشتری ${r.name}">تحلیل با دستیار</button></td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+
+      if (app === 'growth') {
+        return `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>نام کمپین</th><th>کانال اجرا</th><th>نرخ تبدیل</th><th>درآمد ایجادشده</th><th>وضعیت</th></tr></thead>
+          <tbody>${SUBAPP_RECORDS.growth.map(r => `
+            <tr>
+              <td><strong>${r.name}</strong></td>
+              <td class="muted">${r.channel}</td>
+              <td>${r.conv}</td>
+              <td>${money(r.revenue)}</td>
+              <td><span class="pill ${r.tone}">${icon(r.glyph, 12)} ${r.status}</span></td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+
+      if (app === 'website') {
+        return `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>کد سفارش</th><th>خریدار</th><th>اقلام</th><th>مبلغ</th><th>وضعیت</th></tr></thead>
+          <tbody>${SUBAPP_RECORDS.website.map(r => `
+            <tr>
+              <td class="mono">${r.order}</td>
+              <td><strong>${r.customer}</strong></td>
+              <td class="muted">${r.items}</td>
+              <td>${money(r.amount)}</td>
+              <td><span class="pill ${r.tone}">${icon(r.glyph, 12)} ${r.status}</span></td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+
+      if (app === 'workspace') {
+        return `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th style="width:40px">انجام</th><th>عنوان وظیفه</th><th>واحد مسئول</th><th>سررسید</th><th>اولویت</th></tr></thead>
+          <tbody>${state.tasks.map(t => `
+            <tr>
+              <td><input type="checkbox" class="task-check" data-task-toggle="${t.id}" ${t.done ? 'checked' : ''} aria-label="تکمیل ${t.title}" /></td>
+              <td class="${t.done ? 'task-done' : ''}"><strong>${t.title}</strong></td>
+              <td class="muted">${t.owner}</td>
+              <td class="muted">${t.due}</td>
+              <td><span class="pill ${t.done ? 'success' : t.tone}">${icon(t.done ? 'check' : 'clock', 12)} ${t.done ? 'انجام‌شده' : t.label}</span></td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+      return '';
+    }
+
+    function appView() {
+      const a = currentApp();
+      const cfg = NAV[a];
+      const title = currentTitle();
+      const descriptions = {
+        accounting: 'مدیریت حسابداری، فاکتورهای فروش، اسناد و موجودی انبار',
+        crm: 'مشتریان، فرصت‌های فروش و پیگیری‌های در جریان',
+        growth: 'کمپین‌های بازاریابی، رشد و باشگاه مشتریان',
+        website: 'مدیریت صفحات، محصولات و سفارش‌های فروشگاه آنلاین',
+        workspace: 'وظایف تیمی، پروژه‌ها و تأییدهای روزانه',
+        settings: 'پیکربندی سازمان، اشتراک و اتصال سرویس‌ها',
+        chat: 'تاریخچه گفتگوهای یکپارچه با دستیار هوشمند'
+      };
+
+      const head = pageHeader(title, descriptions[a] || 'بخش اختصاصی برنامه', 'برنامه ' + cfg.label);
+      const currGrp = cfg.groups.find(g => g[1].some(it => it[1] === state.route)) || cfg.groups[0];
+      const links = currGrp[1];
+
+      if (a === 'settings') {
+        const activeCount = state.integrations.filter(i => i.enabled).length;
+        return head +
+          `<div class="kpis">
+            ${kpiCard({ label: 'اشتراک و اعتبار', value: '۰', unit: 'تومان', foot: 'مدیریت صورتحساب', delta: 'پایه', tone: 'success', deltaIcon: 'check', glyph: 'wallet' })}
+            ${kpiCard({ label: 'اتصال‌های فعال', value: fa(activeCount), unit: 'سرویس', foot: 'درگاه و همگام‌سازی', delta: 'متصل', tone: 'success', deltaIcon: 'check', glyph: 'globe' })}
+            ${kpiCard({ label: 'اعضای تیم', value: fa(5), unit: 'کاربر', foot: 'سطوح دسترسی', delta: 'فعال', tone: 'success', deltaIcon: 'users', glyph: 'users' })}
+            ${kpiCard({ label: 'وضعیت فضا', value: 'پایدار', foot: 'نسخه V18', delta: 'آنلاین', tone: 'success', deltaIcon: 'check', glyph: 'settings' })}
+          </div>
+          <div class="panels">
+            <section class="panel">
+              <div class="panel-heading"><div><h3>اتصال‌ها و سرویس‌های فعال</h3><p>مدیریت یکپارچه‌سازی‌های بیزامیز</p></div><span class="pill success">${icon('check', 12)} ${fa(activeCount)} متصل</span></div>
+              ${state.integrations.map(it => `
+                <div class="priority-row">
+                  <span class="p-icon ${it.enabled ? 'success' : ''}">${icon('globe', 15)}</span>
+                  <div class="p-info"><strong>${it.name}</strong><p>${it.desc}</p></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="${it.enabled}" aria-label="${it.name}" data-int-toggle="${it.id}"></button>
+                </div>
+              `).join('')}
+            </section>
+            <section class="panel">
+              <div class="panel-heading"><div><h3>بخش‌های تنظیمات</h3><p>جداسازی تنظیمات سازمانی و شخصی</p></div></div>
+              <div class="panel-body">
+                ${links.map(([t, p, g]) => `<button type="button" class="dropdown-item" data-route="${p}">${icon(g, 16)}<strong>${t}</strong></button>`).join('')}
+                <p class="muted" style="margin-top:16px;font-size:12.5px">تنظیمات عمومی کسب‌وکار در این مسیر قرار دارند و تنظیمات شخصی کاربر (پروفایل و شیفت) از منوی پایین سایدبار در دسترس است.</p>
+              </div>
+            </section>
+          </div>` + footerBar();
+      }
+
+      if (a === 'chat') {
+        const starters = [
+          'اولویت‌های امروز فروشگاه مرکزی چیست؟',
+          'روند فروش ۷ روز اخیر را تحلیل کن',
+          'برای مشتریان بدون خرید اخیر کمپین پیشنهاد بده'
+        ];
+        return head +
+          `<section class="panel">
+            <div class="panel-heading">
+              <div><h3>گفتگوهای من</h3><p>تمام پرسش‌ها و برنامه‌های اقدام ساخته‌شده</p></div>
+              <span class="pill">${fa(state.aiThreads.length)} پیام</span>
+            </div>
+            <div class="panel-body">
+              <p class="muted" style="margin-bottom:16px">برای شروع یا ادامه گفتگو، یکی از پرسش‌های آماده را انتخاب کنید یا از نوار دستیار هوشمند در پایین صفحه استفاده کنید.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px">
+                ${starters.map(q => `<button type="button" class="btn sm soft" data-ask="${q}">${icon('spark', 13)} ${q}</button>`).join('')}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn primary" data-action="open-ai">${icon('spark', 15)} باز کردن دستیار</button>
+                <button type="button" class="btn" id="openFullFromChat">${icon('columns', 15)} نمای تمام‌عرض</button>
+              </div>
+            </div>
+          </section>` + footerBar();
+      }
+
+      const mult = getBranchMultiplier();
+      const statsMap = {
+        accounting: [
+          ['فروش این دوره', fa(Math.round(2726689 * mult)), 'تومان', 'wallet', '۱۸٪ رشد', 'success', 'trend-up', [18, 32, 26, 59, 47, 62]],
+          ['اسناد ثبت‌شده', fa(28), 'سند', 'clipboard', 'به‌روز', 'success', 'check', [12, 16, 19, 22, 25, 28]],
+          ['کالاهای موجود', fa(84), 'قلم', 'box', 'انبار', 'success', 'check', [80, 82, 79, 85, 83, 84]],
+          ['چک‌های باز', fa(2), 'فقره', 'bell', 'سررسید نزدیک', 'warn', 'clock', [4, 3, 3, 2, 2, 2]]
+        ],
+        crm: [
+          ['مشتریان فعال', fa(Math.round(10 * mult)), 'نفر', 'users', '+۱ جدید', 'success', 'trend-up', [6, 7, 8, 8, 9, 10]],
+          ['پیگیری امروز', fa(1), 'مورد', 'clock', 'سررسید', 'warn', 'clock', [3, 2, 4, 2, 1, 1]],
+          ['فرصت‌های باز', fa(8), 'فرصت', 'chart', 'در جریان', 'success', 'trend-up', [5, 6, 5, 7, 8, 8]],
+          ['تیکت‌های باز', fa(3), 'تیکت', 'inbox', 'پاسخ‌دهی', 'warn', 'clock', [5, 4, 4, 3, 3, 3]]
+        ],
+        growth: [
+          ['کمپین‌های فعال', fa(3), 'کمپین', 'chart', 'در حال اجرا', 'success', 'trend-up', [1, 1, 2, 2, 3, 3]],
+          ['نرخ تبدیل میانگین', '۴.۸٪', '', 'trend-up', '+۰.۶٪', 'success', 'trend-up', [3.2, 3.8, 4.0, 4.2, 4.5, 4.8]],
+          ['اعضای باشگاه', fa(142), 'نفر', 'users', '+۱۴ این ماه', 'success', 'check', [110, 118, 124, 130, 136, 142]],
+          ['درآمد کمپین‌ها', fa(5540000), 'تومان', 'wallet', '۲۲٪ رشد', 'success', 'trend-up', [28, 34, 41, 46, 50, 55]]
+        ],
+        website: [
+          ['سفارش‌های آنلاین', fa(14), 'سفارش', 'bag', '+۴ امروز', 'success', 'trend-up', [6, 8, 9, 11, 12, 14]],
+          ['محصولات منتشرشده', fa(64), 'محصول', 'box', 'همگام', 'success', 'check', [58, 60, 61, 62, 63, 64]],
+          ['بازدید امروز', fa(418), 'بازدید', 'globe', '۱۵٪ رشد', 'success', 'trend-up', [290, 310, 340, 380, 395, 418]],
+          ['آماده ارسال', fa(2), 'بسته', 'clock', 'نیازمند ارسال', 'warn', 'clock', [4, 3, 2, 3, 2, 2]]
+        ],
+        workspace: [
+          ['وظایف باز', fa(state.tasks.filter(t => !t.done).length), 'کار', 'clipboard', 'جاری', 'warn', 'clock', [6, 5, 5, 4, 4, 3]],
+          ['تکمیل‌شده این هفته', fa(state.tasks.filter(t => t.done).length + 8), 'کار', 'check', '۸۲٪ انجام', 'success', 'check', [4, 5, 6, 7, 8, 9]],
+          ['پروژه‌های فعال', fa(3), 'پروژه', 'box', 'در مسیر', 'success', 'trend-up', [2, 2, 3, 3, 3, 3]],
+          ['تأییدهای منتظر', fa(2), 'مورد', 'bell', 'نیازمند بررسی', 'warn', 'clock', [3, 3, 2, 2, 2, 2]]
+        ]
+      };
+
+      const stats = statsMap[a] || statsMap.accounting;
+      const tableTitles = {
+        accounting: ['فاکتورهای اخیر', 'آخرین اسناد فروش و وضعیت تسویه'],
+        crm: ['مشتریان و پیگیری‌های فعال', 'وضعیت ارتباط و آخرین خرید مشتریان'],
+        growth: ['کمپین‌های بازاریابی', 'عملکرد و نرخ تبدیل کمپین‌های جاری'],
+        website: ['سفارش‌های اخیر وب‌سایت', 'همگام با موجودی و ارسال'],
+        workspace: ['وظایف و تأییدهای تیم', 'برای تغییر وضعیت روی تیک هر ردیف کلیک کنید']
+      };
+      const [tHead, tSub] = tableTitles[a] || ['فهرست رکوردها', 'داده‌های فعال بخش'];
+
+      return head +
+        `<div class="kpis">
+          ${stats.map(([label, value, unit, glyph, delta, tone, deltaIcon, spark]) =>
+            kpiCard({ label, value, unit, foot: cfg.label + ' · ' + state.branch, delta, tone, deltaIcon, glyph, spark })
+          ).join('')}
+        </div>
+        <div class="panels">
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h3>${tHead}</h3><p>${tSub}</p></div>
+              <button type="button" class="btn sm soft" data-ask="خلاصه وضعیت ${cfg.label}">${icon('spark', 13)} تحلیل با دستیار</button>
+            </div>
+            ${renderSubAppTable(a)}
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <div><h3>بخش‌های ${cfg.label}</h3><p>ناوبری اختصاصی همین برنامه</p></div>
+              <span class="pill">${fa(links.length)} بخش</span>
+            </div>
+            ${links.map(([t, p, g]) => `
+              <div class="priority-row">
+                <span class="p-icon">${icon(g, 15)}</span>
+                <div class="p-info"><strong>${t}</strong><p>ماژول ${cfg.label}</p></div>
+                <button type="button" class="p-link" data-route="${p}">باز کردن ←</button>
+              </div>
+            `).join('')}
+            <div class="panel-foot">
+              <button type="button" class="btn" style="width:100%" data-appswitch="dashboard">${icon('arrow-right', 14)} بازگشت به داشبورد هوشمند</button>
+            </div>
+          </section>
+        </div>` +
+        (a === 'accounting' || a === 'growth' ? `<div style="margin-bottom:24px">${chartPanel('روند درآمد ' + cfg.label)}</div>` : '') +
+        footerBar();
+    }
+
+    /* ========================================================================
+       Routing & Skeleton Transition
+       ======================================================================== */
+    function routeTo(path) {
+      if (!path) return;
+      if (location.hash !== '#/' + path) {
+        location.hash = '#/' + path;
+      } else {
+        state.route = path;
+        refreshRoute();
+      }
+    }
+
+    function refreshRoute() {
+      const raw = location.hash.replace(/^#\/?/, '');
+      state.route = raw && NAV[raw.split('/')[0]] ? raw : 'dashboard/overview';
+      renderNavigation();
+
+      const app = currentApp();
+      const title = currentTitle();
+      const crumbs = ['میز کار'];
+      if (app !== 'dashboard' && NAV[app].label !== 'میز کار') crumbs.push(NAV[app].label);
+      if (title && title !== crumbs[crumbs.length - 1]) crumbs.push(title);
+      $('#breadcrumb').innerHTML = crumbs.map((c, idx) =>
+        idx === crumbs.length - 1 ? `<b>${c}</b>` : `<span>${c}</span>`
+      ).join(' <span class="sep">/</span> ');
+
+      $('#aiContext').textContent = '· ' + currentTitle();
+      $('#pageScroll').scrollTop = 0;
+      closeAllPopovers();
+      if (isMobile()) setMobileDrawer(false);
+      renderWithSkeleton();
+    }
+
+    function renderWithSkeleton(instant = false) {
+      chartResizeObserver?.disconnect();
+      const token = ++state.loadingToken;
+      const mount = () => {
+        if (token !== state.loadingToken) return;
+        $('#mainContent').innerHTML = currentApp() === 'dashboard' ? dashboardView() : appView();
+        drawChart();
+      };
+      if (instant) { mount(); return; }
+
+      $('#mainContent').innerHTML = `
+        <div class="page-header">
+          <div style="width:100%">
+            <div class="skeleton" style="width:180px;height:14px;margin-bottom:10px"></div>
+            <div class="skeleton" style="width:260px;max-width:75vw;height:28px"></div>
+          </div>
+        </div>
+        <div class="kpis">
+          ${Array.from({ length: 4 }, () => `<div class="kpi"><div class="skeleton" style="width:55%"></div><div class="skeleton" style="height:26px;width:45%"></div><div class="skeleton" style="width:72%"></div></div>`).join('')}
+        </div>
+        <div class="panel" style="margin-top:16px;padding:24px">
+          <div class="skeleton" style="width:28%;margin-bottom:16px"></div>
+          <div class="skeleton" style="height:220px"></div>
+        </div>
+      `;
+      setTimeout(mount, 180);
+    }
+
+    /* ========================================================================
+       Theme, Popovers, Drawer, Rail Tooltip, Notifications
+       ======================================================================== */
+    function setTheme(next) {
+      state.theme = next;
+      document.documentElement.dataset.theme = next;
+      $('#themeButton').innerHTML = icon(next === 'light' ? 'moon' : 'sun', 16);
+      storage.set('bizamiz-v18-theme', next);
+    }
+
+    function notify(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function closeAllPopovers() {
+      $$('.dropdown').forEach(d => d.classList.remove('open'));
+      $('#popoverBackdrop').classList.remove('open');
+      $('#branchButton').setAttribute('aria-expanded', 'false');
+      $('#sidebarProfile').setAttribute('aria-expanded', 'false');
+      $('#notificationButton').setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleDropdown(id, triggerId) {
+      const el = $('#' + id);
+      const wasOpen = el.classList.contains('open');
+      closeAllPopovers();
+      if (!wasOpen) {
+        el.classList.add('open');
+        $('#popoverBackdrop').classList.add('open');
+        if (triggerId) $('#' + triggerId).setAttribute('aria-expanded', 'true');
+      }
+    }
+
+    let lastFocusBeforeDrawer = null;
+    function setMobileDrawer(open) {
+      const sidebar = $('#sidebar');
+      const shade = $('#mobileShade');
+      const appFrame = $('#appFrame');
+      if (!isMobile()) open = false;
+      if (open) lastFocusBeforeDrawer = document.activeElement;
+      sidebar.classList.toggle('mobile-open', open);
+      shade.classList.toggle('open', open);
+      appFrame.inert = isMobile() && open;
+      $('#sidebarToggle').setAttribute('aria-expanded', String(isMobile() ? open : !state.collapsed));
+      if (open) {
+        $('#mobileSidebarClose').focus({ preventScroll: true });
+      } else if (lastFocusBeforeDrawer && isMobile()) {
+        lastFocusBeforeDrawer.focus({ preventScroll: true });
+        lastFocusBeforeDrawer = null;
+      }
+    }
+
+    function toggleSidebar() {
+      if (isMobile()) {
+        setMobileDrawer(!$('#sidebar').classList.contains('mobile-open'));
+        return;
+      }
+      state.collapsed = !state.collapsed;
+      $('#shell').classList.toggle('collapsed', state.collapsed);
+      storage.set('bizamiz-v18-sidebar', state.collapsed ? '1' : '0');
+      $('#sidebarToggle').setAttribute('aria-expanded', String(!state.collapsed));
+      hideRailTooltip();
+      setTimeout(drawChart, 420);
+    }
+
+    const railTip = document.createElement('div');
+    railTip.className = 'rail-tooltip';
+    railTip.setAttribute('role', 'tooltip');
+    document.body.appendChild(railTip);
+
+    function hideRailTooltip() { railTip.classList.remove('show'); }
+    function showRailTooltip(el) {
+      if (isMobile() || !state.collapsed) return;
+      const text = el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector('.navtxt')?.textContent?.trim();
+      if (!text) return;
+      railTip.textContent = text;
+      railTip.classList.add('show');
+      const rect = el.getBoundingClientRect();
+      const sbRect = $('#sidebar').getBoundingClientRect();
+      const tipRect = railTip.getBoundingClientRect();
+      railTip.style.left = Math.max(8, sbRect.left - tipRect.width - 10) + 'px';
+      railTip.style.top = Math.max(8, Math.min(window.innerHeight - tipRect.height - 8, rect.top + (rect.height - tipRect.height) / 2)) + 'px';
+    }
+
+    function renderNotifications() {
+      const unreadCount = state.notifications.filter(n => n.unread).length;
+      $('#notificationCount').textContent = fa(unreadCount) + ' خوانده‌نشده';
+      $('#notifDot').classList.toggle('visible', unreadCount > 0);
+      const list = state.notifications.filter(n => !state.onlyUnread || n.unread);
+      $('#notificationItems').innerHTML = list.length
+        ? list.map(n => {
+            const idx = state.notifications.indexOf(n);
+            return `<button type="button" class="dropdown-item" data-notification="${idx}" role="menuitem">
+              ${icon('bell', 15)}
+              <span><strong>${n.title} ${n.unread ? '<span style="color:var(--primary)">●</span>' : ''}</strong><small>${n.subtitle}</small></span>
+            </button>`;
+          }).join('')
+        : '<p class="muted" style="padding:16px;text-align:center;font-size:12.5px">اعلان خوانده‌نشده‌ای وجود ندارد.</p>';
+    }
+
+    /* ========================================================================
+       Command Palette Search (Persian ی/ک Normalization + Arrow Navigation)
+       ======================================================================== */
+    const searchData = [
+      ...Object.values(NAV).flatMap(x => x.groups.flatMap(g => g[1])).map(([title, path, glyph]) => ({
+        title, description: 'صفحه · ' + (NAV[path.split('/')[0]]?.label || 'بیزامیز'), path, glyph
+      })),
+      { title: 'آچار بکس ۴۶ تکه', description: 'محصول · موجودی ۴۶ عدد · انبار', path: 'accounting/products', glyph: 'box' },
+      { title: 'مریم احمدی', description: 'مشتری · پیگیری سررسیدشده · CRM', path: 'crm/customers', glyph: 'users' },
+      { title: 'فاکتور INV-1404-809', description: 'تأسیسات فنی آریا · سررسید گذشته', path: 'accounting/receivables', glyph: 'wallet' },
+      { title: 'گزارش فروش ۷ روز اخیر', description: 'گزارش مالی · حسابداری', path: 'accounting/reports', glyph: 'chart' }
+    ];
+
+    function openSearch() {
+      closeAllPopovers();
+      $('#searchOverlay').classList.add('open');
+      $('#searchInput').value = '';
+      state.searchFocusIdx = 0;
+      renderSearchResults();
+      $('#searchInput').focus();
+    }
+
+    function closeSearch() {
+      $('#searchOverlay').classList.remove('open');
+    }
+
+    function renderSearchResults() {
+      const norm = s => s.toLocaleLowerCase('fa').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+      const term = norm($('#searchInput').value.trim());
+      const hits = searchData.filter(r => !term || norm(r.title + ' ' + r.description).includes(term)).slice(0, 10);
+      if (state.searchFocusIdx >= hits.length) state.searchFocusIdx = 0;
+
+      $('#searchResults').innerHTML = hits.length
+        ? hits.map((r, i) => `<button type="button" class="search-result ${i === state.searchFocusIdx ? 'is-focused' : ''}" data-search-route="${r.path}" role="option" aria-selected="${i === state.searchFocusIdx}">
+            <span class="result-icon">${icon(r.glyph, 15)}</span>
+            <span class="result-copy"><strong>${r.title}</strong><small>${r.description}</small></span>
+            ${icon('back', 14)}
+          </button>`).join('')
+        : '<p class="muted" style="padding:28px 12px;text-align:center">نتیجه‌ای پیدا نشد.</p>';
+    }
+
+    /* ========================================================================
+       Context-Aware Global AI Assistant
+       ======================================================================== */
+    function generateAiReply(prompt) {
+      const s = getChartSeries();
+      const mode = AI_MODES[state.aiModeIndex];
+      const p = prompt.replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+      const perName = state.period === 'today' ? 'امروز' : state.period === 'month' ? 'این ماه' : '۷ روز اخیر';
+
+      if (p.includes('فروش') || p.includes('روند')) {
+        return `تحلیل فروش «${state.branch}» در بازه ${perName} (حالت ${mode}):\n• مجموع فروش: ${money(s.total)} (${fa(Math.abs(s.growth))}٪ ${s.growth >= 0 ? 'رشد' : 'کاهش'} نسبت به دوره قبل)\n• نقطه اوج فروش در ${s.labels[s.data.indexOf(Math.max(...s.data))]} با ${money(Math.max(...s.data))} ثبت شده است.\n• پیشنهاد اقدام: موجودی کالاهای پرفروش را برای ۲ روز آینده بررسی کنید و پیگیری فاکتور سررسیدگذشته «تأسیسات فنی آریا» را اولویت دهید.`;
+      }
+      if (p.includes('اولویت') || p.includes('برنامه') || p.includes('کار')) {
+        return `برنامه اقدام پیشنهادی برای «${state.branch}» (حالت ${mode}):\n۱. تماس فوری با «مریم احمدی» برای پیگیری سررسیدشده (CRM).\n۲. بررسی و ثبت وضعیت ۲ چک باز در بخش چک‌ها و بانک (حسابداری).\n۳. ارسال پیامک یادآور برای ۸ مشتری بدون خرید اخیر جهت افزایش فروش هفته.\nبرای اجرای هر مورد می‌توانید مستقیم از پنل «نیازمند توجه» وارد بخش مربوطه شوید.`;
+      }
+      if (p.includes('مشتری') || p.includes('CRM')) {
+        return `گزارش وضعیت مشتریان در «${state.branch}» (حالت ${mode}):\n• مشتریان فعال: ${fa(Math.round(10 * getBranchMultiplier()))} نفر | فرصت‌های باز: ۸ مورد.\n• ۱ پیگیری سررسیدشده (مریم احمدی) و ۱ حساب نیازمند تماس (تأسیسات فنی آریا) شناسایی شد.\n• پیشنهاد: اجرای کمپین بازگشت برای ۸ مشتری بدون خرید اخیر با کد تخفیف ۱۰٪.`;
+      }
+      return `خلاصه هوشمند برای «${currentTitle()}» · ${state.branch} (حالت ${mode}):\n• فروش ${perName}: ${money(s.total)} (+${fa(Math.abs(s.growth))}٪)\n• وضعیت عملیاتی: ۱ پیگیری سررسیدشده، ۲ چک باز و ${fa(state.tasks.filter(t => !t.done).length)} وظیفه تیمی باز.\nمی‌توانید بپرسید: «تحلیل روند فروش»، «اولویت‌های امروز» یا «وضعیت مشتریان».`;
+    }
+
+    let aiDockAnim = null;
+    let aiContentAnim = null;
+    function setAiDockOpen(open) {
+      const dock = $('#aiDock');
+      const transcript = $('#aiTranscript');
+      if (dock.classList.contains('open') === open) return;
+
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced || typeof dock.animate !== 'function') {
+        dock.classList.toggle('open', open);
+        transcript.classList.toggle('dock-expanded', open);
+        return;
+      }
+
+      const before = dock.getBoundingClientRect();
+      const beforeStyle = getComputedStyle(dock);
+      const fromRadius = beforeStyle.borderRadius;
+      const fromPadding = beforeStyle.padding;
+
+      aiDockAnim?.cancel();
+      aiContentAnim?.cancel();
+
+      dock.classList.toggle('open', open);
+      transcript.classList.toggle('dock-expanded', open);
+
+      const after = dock.getBoundingClientRect();
+      const afterStyle = getComputedStyle(dock);
+      const toRadius = afterStyle.borderRadius;
+      const toPadding = afterStyle.padding;
+
+      dock.style.overflow = 'hidden';
+      const duration = open ? 300 : 230;
+      const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+      aiDockAnim = dock.animate(
+        [
+          { width: `${before.width}px`, height: `${before.height}px`, borderRadius: fromRadius, padding: fromPadding },
+          { width: `${after.width}px`, height: `${after.height}px`, borderRadius: toRadius, padding: toPadding }
+        ],
+        { duration, easing }
+      );
+
+      const topEl = dock.querySelector('.ai-top-wrap');
+      if (open && topEl) {
+        aiContentAnim = topEl.animate(
+          [
+            { opacity: 0, transform: 'translateY(6px)' },
+            { opacity: 1, transform: 'translateY(0)' }
+          ],
+          { duration: 200, delay: 70, easing, fill: 'both' }
+        );
+      }
+
+      const cleanup = () => {
+        dock.style.overflow = '';
+        aiDockAnim = null;
+      };
+      aiDockAnim.onfinish = cleanup;
+      aiDockAnim.oncancel = cleanup;
+    }
+
+    function sendAi(text) {
+      const q = text.trim();
+      if (!q) return;
+      state.aiThreads.push({ role: 'user', text: q });
+      state.aiThreads.push({ role: 'assistant', text: generateAiReply(q) });
+      $('#aiPrompt').value = '';
+      setAiDockOpen(false);
+      $('#aiTranscript').classList.add('show');
+      renderAiMessages();
+    }
+
+    function renderAiMessages() {
+      const html = state.aiThreads.length
+        ? state.aiThreads.map(m => `
+            <div class="msg ${m.role}">
+              <div class="msg-label">${m.role === 'user' ? 'شما' : '✦ دستیار بیزامیز'}</div>
+              <div class="msg-text">${escapeHtml(m.text)}</div>
+            </div>
+          `).join('')
+        : '<p class="muted" style="font-size:13px">هنوز پیامی ثبت نشده است. سوال خود را در کادر پایین بنویسید.</p>';
+      $('#aiMessages').innerHTML = html;
+      $('#aiFullMessages').innerHTML = html;
+      $('#aiMessages').scrollTop = $('#aiMessages').scrollHeight;
+    }
+
+    /* ========================================================================
+       Event Listeners
+       ======================================================================== */
+    document.addEventListener('click', e => {
+      const btn = e.target.closest('button, a[data-route]');
+      if (!btn) return;
+
+      if (btn.id === 'openFullFromChat') {
+        $('#aiFull').classList.add('show');
+        renderAiMessages();
+        return;
+      }
+      if (btn.dataset.searchRoute) { closeSearch(); routeTo(btn.dataset.searchRoute); return; }
+      if (btn.dataset.route) { routeTo(btn.dataset.route); return; }
+      if (btn.dataset.appswitch) { routeTo(btn.dataset.appswitch + '/overview'); return; }
+      if (btn.dataset.ask) { sendAi(btn.dataset.ask); return; }
+      if (btn.dataset.period) { state.period = btn.dataset.period; renderWithSkeleton(true); return; }
+      if (btn.dataset.chartType) {
+        state.chartType = btn.dataset.chartType;
+        $$('[data-chart-type]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.chartType === state.chartType)));
+        drawChart();
+        return;
+      }
+      if (btn.dataset.previewState) { state.previewState = btn.dataset.previewState; renderWithSkeleton(true); return; }
+      if (btn.dataset.branch) {
+        state.branch = btn.dataset.branch;
+        $('#activeBranchLabel').textContent = state.branch;
+        $('#branchButton').setAttribute('aria-label', 'شعبه فعال: ' + state.branch);
+        $$('[data-branch]').forEach(el => {
+          const sel = el.dataset.branch === state.branch;
+          el.classList.toggle('is-selected', sel);
+          el.setAttribute('aria-checked', String(sel));
+          el.querySelector('use').setAttribute('href', sel ? '#i-check' : '#i-box');
+        });
+        closeAllPopovers();
+        notify('شعبه فعال به «' + state.branch + '» تغییر کرد.');
+        renderWithSkeleton();
+        return;
+      }
+      if (btn.dataset.notification !== undefined) {
+        state.notifications[+btn.dataset.notification].unread = false;
+        renderNotifications();
+        notify('اعلان به عنوان خوانده‌شده علامت خورد.');
+        return;
+      }
+      if (btn.dataset.intToggle) {
+        const item = state.integrations.find(i => i.id === btn.dataset.intToggle);
+        if (item) {
+          item.enabled = !item.enabled;
+          renderWithSkeleton(true);
+          notify(item.name + (item.enabled ? ' فعال شد.' : ' غیرفعال شد.'));
+        }
+        return;
+      }
+      if (btn.dataset.action === 'refresh') { renderWithSkeleton(); return; }
+      if (btn.dataset.action === 'open-ai') { setAiDockOpen(true); $('#aiPrompt').focus(); return; }
+      if (btn.dataset.toast) { closeAllPopovers(); notify(btn.dataset.toast); return; }
+    });
+
+    document.addEventListener('change', e => {
+      const cb = e.target.closest('[data-task-toggle]');
+      if (!cb) return;
+      const task = state.tasks.find(t => t.id === +cb.dataset.taskToggle);
+      if (task) {
+        task.done = cb.checked;
+        renderWithSkeleton(true);
+        notify(task.done ? 'وظیفه تکمیل شد.' : 'وظیفه به حالت باز برگشت.');
+      }
+    });
+
+    $('#sidebarToggle').addEventListener('click', toggleSidebar);
+    $('#mobileSidebarClose').addEventListener('click', () => setMobileDrawer(false));
+    $('#mobileShade').addEventListener('click', () => setMobileDrawer(false));
+    $('#themeButton').addEventListener('click', () => setTheme(state.theme === 'light' ? 'dark' : 'light'));
+    $('#branchButton').addEventListener('click', () => toggleDropdown('branchDropdown', 'branchButton'));
+    $('#sidebarProfile').addEventListener('click', () => toggleDropdown('profileDropdown', 'sidebarProfile'));
+    $('#notificationButton').addEventListener('click', () => { renderNotifications(); toggleDropdown('notificationDropdown', 'notificationButton'); });
+    $('#popoverBackdrop').addEventListener('click', closeAllPopovers);
+
+    $('#markAllRead').addEventListener('click', () => { state.notifications.forEach(n => n.unread = false); renderNotifications(); });
+    $('#notAll').addEventListener('click', () => { state.onlyUnread = false; $('#notAll').classList.add('soft'); $('#notUnread').classList.remove('soft'); renderNotifications(); });
+    $('#notUnread').addEventListener('click', () => { state.onlyUnread = true; $('#notUnread').classList.add('soft'); $('#notAll').classList.remove('soft'); renderNotifications(); });
+    $('#allNotifications').addEventListener('click', () => { closeAllPopovers(); notify('فهرست کامل اعلان‌ها در نسخه محصول به API متصل است.'); });
+
+    $('#shiftButton').addEventListener('click', () => {
+      state.shiftStarted = !state.shiftStarted;
+      $('#shiftText').textContent = state.shiftStarted ? 'پایان شیفت' : 'شروع شیفت';
+      $('#shiftBadge').textContent = state.shiftStarted ? 'در حال شیفت · مالک' : 'مالک کسب‌وکار';
+      $('#shiftDot').classList.toggle('active', state.shiftStarted);
+      closeAllPopovers();
+      notify(state.shiftStarted ? 'شیفت کاری شروع شد.' : 'شیفت کاری پایان یافت.');
+    });
+
+    $('#globalSearchButton').addEventListener('click', openSearch);
+    $('#searchClose').addEventListener('click', closeSearch);
+    $('#searchOverlay').addEventListener('click', e => { if (e.target.id === 'searchOverlay') closeSearch(); });
+    $('#searchInput').addEventListener('input', () => { state.searchFocusIdx = 0; renderSearchResults(); });
+    $('#searchInput').addEventListener('keydown', e => {
+      const items = $$('#searchResults .search-result');
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.searchFocusIdx = (state.searchFocusIdx + 1) % items.length;
+        renderSearchResults();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.searchFocusIdx = (state.searchFocusIdx - 1 + items.length) % items.length;
+        renderSearchResults();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        items[state.searchFocusIdx]?.click();
+      }
+    });
+
+    $('#aiDock').addEventListener('submit', e => { e.preventDefault(); sendAi($('#aiPrompt').value); });
+    $('#aiPrompt').addEventListener('focus', () => setAiDockOpen(true));
+    $('#aiPrompt').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi($('#aiPrompt').value); }
+    });
+    $('#aiCollapse').addEventListener('click', () => { $('#aiPrompt').blur(); setAiDockOpen(false); });
+    document.addEventListener('pointerdown', e => {
+      const dock = $('#aiDock');
+      if (!dock.classList.contains('open')) return;
+      if (dock.contains(e.target) || $('#aiTranscript').contains(e.target) || e.target.closest('[data-action="open-ai"]')) return;
+      if (!$('#aiPrompt').value.trim()) setAiDockOpen(false);
+    });
+    $('#aiFullButton').addEventListener('click', () => { $('#aiFull').classList.add('show'); $('#aiTranscript').classList.remove('show'); renderAiMessages(); });
+    $('#aiFullBack').addEventListener('click', () => $('#aiFull').classList.remove('show'));
+    $('#aiTranscriptHide').addEventListener('click', () => $('#aiTranscript').classList.remove('show'));
+    $('#aiNewButton').addEventListener('click', () => { state.aiThreads = []; renderAiMessages(); notify('گفتگوی جدید ایجاد شد.'); });
+    $('#aiModeButton').addEventListener('click', () => {
+      state.aiModeIndex = (state.aiModeIndex + 1) % AI_MODES.length;
+      $('#aiModeText').textContent = AI_MODES[state.aiModeIndex];
+    });
+    $('#aiHistoryButton').addEventListener('click', () => { $('#aiTranscript').classList.add('show'); renderAiMessages(); });
+
+    $('#sidebar').addEventListener('pointerover', e => {
+      const target = e.target.closest('.side-btn, .branch-btn, .credit-link, .profile-btn, #themeButton');
+      if (target && !target.contains(e.relatedTarget)) showRailTooltip(target);
+    });
+    $('#sidebar').addEventListener('pointerout', e => {
+      const target = e.target.closest('.side-btn, .branch-btn, .credit-link, .profile-btn, #themeButton');
+      if (target && !target.contains(e.relatedTarget)) hideRailTooltip();
+    });
+    $('#sidebar').addEventListener('click', hideRailTooltip);
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openSearch();
+      } else if (e.key === 'Escape') {
+        closeSearch();
+        closeAllPopovers();
+        setMobileDrawer(false);
+        hideRailTooltip();
+        $('#aiTranscript').classList.remove('show');
+        $('#aiFull').classList.remove('show');
+        setAiDockOpen(false);
+      }
+    });
+
+    window.addEventListener('hashchange', refreshRoute);
+    window.addEventListener('resize', () => {
+      hideRailTooltip();
+      if (!isMobile() && $('#sidebar').classList.contains('mobile-open')) setMobileDrawer(false);
+    });
+
+    /* ========================================================================
+       Bootstrap
+       ======================================================================== */
+    setTheme(state.theme);
+    if (storage.get('bizamiz-v18-sidebar') === null && window.innerWidth > 769 && window.innerWidth <= 960) {
+      state.collapsed = true;
+    }
+    $('#shell').classList.toggle('collapsed', state.collapsed);
+    $('#sidebarToggle').setAttribute('aria-expanded', String(!state.collapsed));
+    renderNotifications();
+    renderAiMessages();
+    refreshRoute();
+  </script>
+</body>
+</html>
