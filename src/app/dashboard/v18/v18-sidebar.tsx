@@ -500,6 +500,7 @@ function V18ContextCard({ account }: { account: string }) {
   const branchLabel = branch?.active?.name ?? (branch ? "بدون شعبه" : "در حال خواندن");
 
   return (
+    <>
     <div className="v18-sidebar-context" role="group" aria-label="شعبه و اعتبار حساب">
       <DropdownMenu.Root dir="rtl" onOpenChange={(open) => { if (open) setBranchError(""); }}>
         <DropdownMenu.Trigger asChild>
@@ -584,5 +585,11 @@ function V18ContextCard({ account }: { account: string }) {
         />
       </Link>
     </div>
+    {branchError ? (
+      <p className="v18-ctx-error" role="alert">
+        {branchError}
+      </p>
+    ) : null}
+    </>
   );
 }
