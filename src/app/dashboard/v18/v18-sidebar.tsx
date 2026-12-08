@@ -79,6 +79,7 @@ export function V18Sidebar({
   isPinRole,
   workspaceAvailable,
   workspaceSections,
+  aiEnabled,
 }: {
   navItems: NavItem[];
   fullName: string;
@@ -88,6 +89,7 @@ export function V18Sidebar({
   isPinRole: boolean;
   workspaceAvailable: boolean;
   workspaceSections: readonly { key: string; label: string }[];
+  aiEnabled: boolean;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
@@ -293,14 +295,16 @@ export function V18Sidebar({
 
           <div className="v18-nav-section">
             <div className="v18-nav-title">ابزارها</div>
-            <button
-              type="button"
-              className="v18-side-btn"
-              onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
-            >
-              <HistoryIcon size={17} aria-hidden="true" />
-              <span className="v18-navtxt">گفتگوهای من</span>
-            </button>
+            {aiEnabled ? (
+              <button
+                type="button"
+                className="v18-side-btn"
+                onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
+              >
+                <HistoryIcon size={17} aria-hidden="true" />
+                <span className="v18-navtxt">گفتگوهای من</span>
+              </button>
+            ) : null}
             {toolLinks.map((item) => (
               <V18NavButton key={item.href} item={item} active={isActive(item.href)} />
             ))}
@@ -497,7 +501,7 @@ function V18ContextCard({ account }: { account: string }) {
 
   return (
     <div className="v18-sidebar-context" role="group" aria-label="شعبه و اعتبار حساب">
-      <DropdownMenu.Root onOpenChange={(open) => { if (open) setBranchError(""); }}>
+      <DropdownMenu.Root dir="rtl" onOpenChange={(open) => { if (open) setBranchError(""); }}>
         <DropdownMenu.Trigger asChild>
           <button
             type="button"

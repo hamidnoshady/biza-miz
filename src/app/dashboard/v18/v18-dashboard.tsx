@@ -144,6 +144,13 @@ export function V18Dashboard({ initial }: { initial: DashboardHomeData }) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // A branch switch (or a server refresh) sends a fresh `initial`; the client
+  // period fetch must not pin the previous branch's numbers.
+  useEffect(() => {
+    setData(initial);
+    setPeriod(initial.period);
+  }, [initial]);
+
   const rollup = data.scopes.all;
   const chart = rollup.chart;
   const chartData = useMemo(

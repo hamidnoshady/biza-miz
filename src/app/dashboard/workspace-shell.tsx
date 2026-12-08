@@ -325,6 +325,7 @@ export async function WorkspaceShell({
             workspaceSections={workspaceSections}
             workspaceAvailable={workspaceAvailable}
             account={`${session.businessId}:${session.sub}`}
+            aiEnabled={aiEnabled}
             canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
             isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
           />
