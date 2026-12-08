@@ -863,6 +863,7 @@
 /* ------------------------------------------------------------------ */
 
 .v18-popover {
+  z-index: 160;
   background: var(--v18-elevated);
   color: var(--v18-text);
   border-radius: var(--v18-radius-lg);

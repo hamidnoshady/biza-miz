@@ -127,12 +127,12 @@ export function V18Sidebar({
   }, [mobileOpen]);
 
   useEffect(() => {
-    const expanded = mobile || !collapsed;
+    const expanded = mobile ? mobileOpen : !collapsed;
     window.dispatchEvent(new CustomEvent(SIDEBAR_STATE_EVENT, { detail: { expanded, mobile } }));
     const width = mobile ? 0 : collapsed ? 72 : 264;
     document.documentElement.style.setProperty("--v18-sidebar-current", `${width}px`);
     document.documentElement.dataset.v18Sidebar = collapsed ? "collapsed" : "expanded";
-  }, [collapsed, mobile]);
+  }, [collapsed, mobile, mobileOpen]);
 
   useEffect(() => {
     const onToggle = () => {
