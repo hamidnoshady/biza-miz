@@ -346,7 +346,7 @@ export async function WorkspaceShell({
             account={`${session.businessId}:${session.sub}`}
           /></div>
         )}
-        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} variant={v18 ? "v18" : "v16"}>
+        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={v18 ? "v18" : "v16"}>
         <DashboardMain
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}

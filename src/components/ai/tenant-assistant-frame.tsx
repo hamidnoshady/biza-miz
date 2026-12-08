@@ -29,10 +29,10 @@ interface Props {
   aiProps: AiChatHubProps;
   hybridSite?: boolean;
   /** The V18 dock keeps the same engine and swaps only its presentation. */
-  variant?: "v16" | "v18";
+  skin?: "v16" | "v18";
 }
 
-export function TenantAssistantFrame({ children, account, enabled, aiProps, hybridSite = false, variant = "v16" }: Props) {
+export function TenantAssistantFrame({ children, account, enabled, aiProps, hybridSite = false, skin = "v16" }: Props) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const home = pathname === "/dashboard";
@@ -50,7 +50,7 @@ export function TenantAssistantFrame({ children, account, enabled, aiProps, hybr
         </div>
       ) : null}
       {showAssistant && !legacyAssistant ? (
-        variant === "v18" ? <V18AiDock /> : <GlobalAiDock />
+        skin === "v18" ? <V18AiDock /> : <GlobalAiDock />
       ) : null}
     </>
   );

@@ -17,7 +17,7 @@ describe("V18 shell contract", () => {
     expect(SHELL).toContain("uiV18Enabled()");
     expect(SHELL).toContain('requestPathname === "/dashboard"');
     expect(SHELL).toContain("<V18Sidebar");
-    expect(SHELL).toContain('variant={v18 ? "v18" : "v16"}');
+    expect(SHELL).toContain('skin={v18 ? "v18" : "v16"}');
   });
 
   it("dashboard reads the real period endpoint and never carries sample data", () => {
