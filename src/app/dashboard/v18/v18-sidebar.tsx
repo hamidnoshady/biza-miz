@@ -252,7 +252,7 @@ export function V18Sidebar({
           tabIndex={-1}
         />
       ) : null}
-      <aside id="v18-sidebar" className={sidebarClass} aria-label="ناوبری بیزامیز">
+      <aside id="v18-sidebar" data-workspace-sidebar="" className={sidebarClass} aria-label="ناوبری بیزامیز">
         <div className="v18-sidebar-top">
           <div className="v18-brandline">
             <span className="v18-logo" aria-hidden="true">
