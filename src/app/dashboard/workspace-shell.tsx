@@ -348,6 +348,7 @@ export async function WorkspaceShell({
         )}
         <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={v18 ? "v18" : "v16"}>
         <DashboardMain
+          v18={v18}
           hybridSite={hybridSite}
           showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
           globalTopBar={

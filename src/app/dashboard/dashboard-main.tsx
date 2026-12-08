@@ -40,6 +40,8 @@ export function DashboardMain(props: DashboardMainProps) {
 
 interface DashboardMainProps {
   children: React.ReactNode;
+  /** The V18 shell: same notices, V18 presentation. */
+  v18?: boolean;
   /** A Hybrid desktop, where every non-till screen is a full-height cloud pane. */
   hybridSite?: boolean;
   /** Server-derived site role and backup.manage permission. */
@@ -50,6 +52,7 @@ interface DashboardMainProps {
 
 function DashboardMainFrame({
   children,
+  v18 = false,
   hybridSite = false,
   showBackupHealth = false,
   globalTopBar,
@@ -65,8 +68,8 @@ function DashboardMainFrame({
         <OfflineBanner />
         {globalTopBar}
         {showBackupHealth ? <BackupHealthNotice /> : null}
-        {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
-        {pathname === "/dashboard" ? <SetupImportNotice /> : null}
+        {pathname === "/dashboard" ? <SetupWalletNotice v18={v18} /> : null}
+        {pathname === "/dashboard" ? <SetupImportNotice v18={v18} /> : null}
         <div className="relative min-h-0 flex-1">{children}</div>
       </div>
     );
@@ -78,8 +81,8 @@ function DashboardMainFrame({
       <OfflineBanner />
       {globalTopBar}
       {showBackupHealth ? <BackupHealthNotice /> : null}
-      {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
-      {pathname === "/dashboard" ? <SetupImportNotice /> : null}
+      {pathname === "/dashboard" ? <SetupWalletNotice v18={v18} /> : null}
+      {pathname === "/dashboard" ? <SetupImportNotice v18={v18} /> : null}
       <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav,0px)+8rem)] [direction:ltr] md:p-4 md:pb-40">
         <div dir="rtl" className="min-h-full">
           {children}

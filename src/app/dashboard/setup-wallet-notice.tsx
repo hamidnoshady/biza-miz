@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useMoney } from "@/components/money/money-context";
 import type { SetupAppCatalogData } from "@/lib/setup-apps";
 import { cardClass } from "./page-chrome";
+import { V18Skeleton } from "./v18/v18-skeleton";
 
 const DISMISS_PREFIX = "setup-wallet-notice:";
 
@@ -19,7 +20,7 @@ const DISMISS_PREFIX = "setup-wallet-notice:";
  * Dismissal is per selection, so a new app restores the reminder without
  * bringing back a popup on every render.
  */
-export function SetupWalletNotice() {
+export function SetupWalletNotice({ v18 = false }: { v18?: boolean } = {}) {
   const money = useMoney();
   const [data, setData] = useState<SetupAppCatalogData | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -54,6 +55,19 @@ export function SetupWalletNotice() {
   }, [dismissKey]);
 
   if (!data) {
+    if (v18) {
+      return (
+        <div
+          className="v18-setup-loading"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="در حال بررسی وضعیت کیف پول و برنامه‌ها"
+        >
+          <V18Skeleton style={{ height: 8, width: "100%" }} />
+        </div>
+      );
+    }
     return (
       <div
         className="mx-2 mt-2"
@@ -83,6 +97,40 @@ export function SetupWalletNotice() {
   const incomplete = pending.filter((card) => !card.setupComplete);
   const setupDue = pending.reduce((sum, card) => sum + (card.pricing?.setupRial ?? 0), 0);
   const daily = pending.reduce((sum, card) => sum + (card.pricing?.estimated24hRial ?? 0), 0);
+
+  if (v18) {
+    return (
+      <section dir="rtl" aria-label="یادآوری کیف پول و فعال‌سازی برنامه‌ها" className="v18-setup-notice">
+        <span className="v18-setup-icon" aria-hidden="true">
+          <WalletIcon size={15} />
+        </span>
+        <div className="v18-setup-copy">
+          <strong>
+            {incomplete.length > 0
+              ? "برای فعال‌سازی، ابتدا راه‌اندازی برنامه‌های انتخاب‌شده را کامل کنید."
+              : "برنامه‌های انتخاب‌شده هنوز فعال نیستند؛ کیف پول را بررسی یا شارژ کنید."}
+          </strong>
+          <p title={pending.map((card) => card.label).join("، ")}>
+            {pending.map((card) => card.label).join("، ")} — موجودی:{" "}
+            {money.format(data.walletBalanceRial)}
+            {setupDue > 0 ? `، راه‌اندازی: ${money.format(setupDue)}` : ""}
+            {daily > 0 ? `، روزانه: ${money.format(daily)}` : ""}
+          </p>
+        </div>
+        <div className="v18-setup-actions">
+          <Link href="/settings/billing" className="v18-btn is-sm is-primary">
+            شارژ کیف پول
+          </Link>
+          <Link href="/settings/services" className="v18-ask-link">
+            {incomplete.length > 0 ? "راه‌اندازی" : "فعال‌سازی"}
+          </Link>
+          <button type="button" onClick={dismiss} aria-label="بستن یادآوری" className="v18-icon-btn is-ghost">
+            <XIcon size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

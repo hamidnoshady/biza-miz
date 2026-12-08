@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { SetupImportsData } from "@/lib/setup-imports";
 import { toPersianDigits } from "@/lib/digits";
 import { cardClass } from "./page-chrome";
+import { V18Skeleton } from "./v18/v18-skeleton";
 
 const DISMISS_PREFIX = "setup-import-notice:";
 
@@ -22,7 +23,7 @@ const DISMISS_PREFIX = "setup-import-notice:";
  * Dismissal is keyed to the current unfinished set, so a genuinely new or
  * changed job restores the reminder without a permanent popup.
  */
-export function SetupImportNotice() {
+export function SetupImportNotice({ v18 = false }: { v18?: boolean } = {}) {
   const [data, setData] = useState<SetupImportsData | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -66,6 +67,19 @@ export function SetupImportNotice() {
   }, [dismissKey]);
 
   if (!loaded) {
+    if (v18) {
+      return (
+        <div
+          className="v18-setup-loading"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="در حال بررسی وضعیت ورود اطلاعات"
+        >
+          <V18Skeleton style={{ height: 8, width: "100%" }} />
+        </div>
+      );
+    }
     return (
       <div
         className="mx-2 mt-2"
@@ -94,6 +108,35 @@ export function SetupImportNotice() {
   const needsOwner = unfinished.filter(
     (session) => session.state !== "applying",
   ).length;
+
+  if (v18) {
+    return (
+      <section dir="rtl" aria-label="ادامهٔ ورود اطلاعات اولیه" className="v18-setup-notice">
+        <span className="v18-setup-icon" aria-hidden="true">
+          <FileUpIcon size={15} />
+        </span>
+        <div className="v18-setup-copy">
+          <strong>
+            {needsOwner > 0
+              ? "ورود اطلاعات اولیه هنوز کامل نشده است."
+              : "ورود اطلاعات اولیه در حال اجراست."}
+          </strong>
+          <p>
+            {toPersianDigits(unfinished.length)} جلسه در انتظار تأیید یا تکمیل است؛ ادامه از همین‌جا،
+            بدون ثبت دوبارهٔ داده.
+          </p>
+        </div>
+        <div className="v18-setup-actions">
+          <Link href="/settings/data-transfer" className="v18-btn is-sm is-primary">
+            ادامهٔ ورود اطلاعات
+          </Link>
+          <button type="button" onClick={dismiss} aria-label="بستن یادآوری" className="v18-icon-btn is-ghost">
+            <XIcon size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
