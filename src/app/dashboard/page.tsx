@@ -14,6 +14,8 @@ import { hasModule } from "@/lib/industry-profile";
 import { memberAccessFor } from "@/lib/member-access";
 import { buildDashboardHome } from "@/lib/dashboard-home-service";
 import { DashboardHome } from "./dashboard-home";
+import { V18Dashboard } from "./v18/v18-dashboard";
+import { uiV18Enabled } from "@/lib/ui-v18";
 
 /**
  * The /dashboard page owns entitlement/refusal; the single chat instance now
@@ -90,5 +92,6 @@ export default async function DashboardPage() {
     permissions: member.permissions,
     period: "week",
   });
+  if (uiV18Enabled()) return <V18Dashboard initial={home} />;
   return <DashboardHome initial={home} />;
 }

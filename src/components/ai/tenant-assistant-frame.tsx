@@ -17,6 +17,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { AiChatHub, type AiChatHubProps } from "@/app/dashboard/ai/ai-chat-hub";
 import { GlobalAiDock } from "@/app/dashboard/dashboard-ai-dock";
+import { V18AiDock } from "@/app/dashboard/v18/v18-ai-dock";
 import { isSiteLocalRoute } from "@/lib/site-routes";
 import { useTenantAiIdentityReady } from "./persistent-tenant-ai";
 import { AiGuidedTourOverlay } from "./ai-guided-tour-overlay";
@@ -27,9 +28,11 @@ interface Props {
   enabled: boolean;
   aiProps: AiChatHubProps;
   hybridSite?: boolean;
+  /** The V18 dock keeps the same engine and swaps only its presentation. */
+  variant?: "v16" | "v18";
 }
 
-export function TenantAssistantFrame({ children, account, enabled, aiProps, hybridSite = false }: Props) {
+export function TenantAssistantFrame({ children, account, enabled, aiProps, hybridSite = false, variant = "v16" }: Props) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const home = pathname === "/dashboard";
@@ -46,7 +49,9 @@ export function TenantAssistantFrame({ children, account, enabled, aiProps, hybr
           <AiChatHub {...aiProps} />
         </div>
       ) : null}
-      {showAssistant && !legacyAssistant ? <GlobalAiDock /> : null}
+      {showAssistant && !legacyAssistant ? (
+        variant === "v18" ? <V18AiDock /> : <GlobalAiDock />
+      ) : null}
     </>
   );
 }
