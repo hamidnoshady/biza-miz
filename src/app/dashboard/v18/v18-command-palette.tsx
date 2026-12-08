@@ -77,6 +77,19 @@ function normalize(value: string): string {
   return value.toLocaleLowerCase("fa").replace(/ي/g, "ی").replace(/ك/g, "ک");
 }
 
+function areaFor(href: string): string {
+  if (href.startsWith("/accounting")) return "حسابداری";
+  if (href.startsWith("/crm")) return "ارتباط با مشتری";
+  if (href.startsWith("/growth")) return "رشد و بازاریابی";
+  if (href.startsWith("/websites")) return "مدیریت وب‌سایت";
+  if (href.startsWith("/workspace")) return "میز کار";
+  if (href.startsWith("/settings")) return "تنظیمات";
+  if (href.startsWith("/media")) return "کتابخانهٔ رسانه";
+  if (href.startsWith("/knowledge")) return "پایگاه دانش";
+  if (href.startsWith("/support")) return "پشتیبانی";
+  return "داشبورد هوشمند";
+}
+
 export function V18CommandPalette({
   navItems,
   workspaceAvailable,
@@ -117,7 +130,7 @@ export function V18CommandPalette({
         key: `page:${page.href}`,
         group: "صفحه‌ها",
         title: page.label,
-        subtitle: page.href,
+        subtitle: `صفحه · ${areaFor(page.href)}`,
         href: page.href,
         icon: FileTextIcon,
       }));
