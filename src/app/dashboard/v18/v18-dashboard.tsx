@@ -408,7 +408,7 @@ export function V18Dashboard({ initial }: { initial: DashboardHomeData }) {
               </div>
             </section>
 
-            <V18Attention alerts={rollup.alerts} attention={rollup.attention} />
+            <V18Attention alerts={rollup.alerts} />
           </div>
         )}
 
@@ -563,7 +563,7 @@ function V18Metric({
   );
 }
 
-function V18Attention({ alerts, attention }: { alerts: DashboardAlert[]; attention: number }) {
+function V18Attention({ alerts }: { alerts: DashboardAlert[] }) {
   return (
     <section className="v18-panel" aria-label="نیازمند توجه">
       <div className="v18-panel-head">
@@ -571,9 +571,9 @@ function V18Attention({ alerts, attention }: { alerts: DashboardAlert[]; attenti
           <h3>نیازمند توجه</h3>
           <p>اولویت‌های عملیاتی متصل به هر بخش</p>
         </div>
-        <span className={`v18-pill ${attention > 0 ? "is-warn" : "is-success"}`}>
+        <span className={`v18-pill ${alerts.length > 0 ? "is-warn" : "is-success"}`}>
           <BellIcon size={12} aria-hidden="true" />
-          {toPersianDigits(attention)} مورد
+          {toPersianDigits(alerts.length)} مورد
         </span>
       </div>
 

@@ -53,8 +53,8 @@
   --v18-chart-grid: #ebebeb;
 
   --v18-font: var(--font-vazirmatn), "Vazirmatn", Tahoma, "Segoe UI", sans-serif;
-  --v18-mono: "Geist Mono V18", var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, monospace;
+  --v18-mono: "Geist Mono V18", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
 
   --v18-s1: 4px;
   --v18-s2: 8px;

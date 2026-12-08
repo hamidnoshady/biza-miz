@@ -18,17 +18,6 @@ const vazirmatn = localFont({
   weight: "100 900",
 });
 
-/**
- * V18's technical numerals. The V16 skin never reads this variable, so the
- * font only costs a declaration until the new shell is enabled.
- */
-const geistMono = localFont({
-  src: "./fonts/GeistMono-Variable.woff2",
-  variable: "--font-geist-mono",
-  display: "swap",
-  weight: "400 600",
-});
-
 export const metadata: Metadata = {
   // The app is Persian-first (lang="fa"), so the tab title carries the Persian name.
   title: { default: `${BRAND_NAME_FA} | ${BRAND_TAGLINE_FA}`, template: `%s | ${BRAND_NAME_FA}` },
@@ -76,7 +65,7 @@ export default async function RootLayout({
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   
   return (
-    <html lang="fa" dir="rtl" className={`${vazirmatn.variable} ${geistMono.variable}`} suppressHydrationWarning>
+    <html lang="fa" dir="rtl" className={vazirmatn.variable} suppressHydrationWarning>
       <body className="font-sans">
         {/* Phase 46: inside the desktop's cloud pane, hide this page's own sidebar before it paints. */}
         {/* Browsers hide the nonce attribute after parsing (script.nonce stays intact).
