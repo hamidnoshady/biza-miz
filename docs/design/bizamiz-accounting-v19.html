@@ -1,0 +1,3682 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>بیزامیز | داشبورد حسابداری V19</title>
+  <meta name="description" content="داشبورد و سایدبار حسابداری بیزامیز V19 — تجربه مالی ارتقایافته با سیستم طراحی مینیمال و فنی (Vercel Technical Minimalism, RTL)" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       Bizamiz Accounting V19 — Vercel Technical Minimalism (RTL)
+       Zero !important hacks · Strict 4px spacing · Hairline 1px architecture
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+
+      --primary: #297a3a;
+      --primary-hover: #21652f;
+      --primary-soft: rgba(41, 122, 58, 0.08);
+      --primary-border: rgba(41, 122, 58, 0.24);
+      --on-primary: #ffffff;
+
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-elevated: #ffffff;
+      --surface-hover: #f2f2f2;
+      --surface-dark: #171717;
+      --surface-dark-2: #242424;
+      --border: #ebebeb;
+      --border-strong: #d4d4d4;
+
+      --text: #171717;
+      --text-muted: #4d4d4d;
+      --text-subtle: #666666;
+
+      --warn: #9a5b13;
+      --warn-soft: #fff8eb;
+      --warn-border: #f3dfb6;
+      --danger: #b42318;
+      --danger-soft: #fef3f2;
+      --danger-border: #fecdca;
+
+      --font-sans: 'Vazirmatn', -apple-system, BlinkMacSystemFont, Tahoma, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --s-1: 4px;
+      --s-2: 8px;
+      --s-3: 12px;
+      --s-4: 16px;
+      --s-5: 20px;
+      --s-6: 24px;
+      --s-8: 32px;
+      --s-10: 40px;
+
+      --radius-sm: 1px;
+      --radius-md: 2px;
+      --radius-lg: 6px;
+      --radius-xl: 8px;
+      --radius-pill: 9999px;
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.06);
+      --shadow-overlay: 0 0 0 1px rgba(0, 0, 0, 0.10), 0 16px 48px rgba(0, 0, 0, 0.14);
+
+      --duration-fast: 120ms;
+      --duration-base: 300ms;
+      --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+      --sidebar-width: 268px;
+      --sidebar-rail: 72px;
+      --topbar-height: 56px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+
+      --primary: #3ea654;
+      --primary-hover: #4dbb64;
+      --primary-soft: rgba(62, 166, 84, 0.14);
+      --primary-border: rgba(62, 166, 84, 0.35);
+      --on-primary: #ffffff;
+
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface-elevated: #141414;
+      --surface-hover: #1c1c1c;
+      --surface-dark: #141414;
+      --surface-dark-2: #222222;
+      --border: #262626;
+      --border-strong: #3d3d3d;
+
+      --text: #ededed;
+      --text-muted: #a1a1a1;
+      --text-subtle: #888888;
+
+      --warn: #f0b429;
+      --warn-soft: rgba(240, 180, 41, 0.11);
+      --warn-border: rgba(240, 180, 41, 0.28);
+      --danger: #f97066;
+      --danger-soft: rgba(249, 112, 102, 0.11);
+      --danger-border: rgba(249, 112, 102, 0.28);
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.45);
+      --shadow-overlay: 0 0 0 1px var(--border-strong), 0 20px 56px rgba(0, 0, 0, 0.65);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.55;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow: hidden;
+    }
+
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 0; background: none; padding: 0; }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+
+    svg {
+      display: block;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    ::selection { background: var(--primary); color: var(--on-primary); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--text-muted); }
+    .subtle { color: var(--text-subtle); }
+
+    /* ==========================================================================
+       App Shell & Collapsible Accounting Sidebar
+       ========================================================================== */
+    .shell {
+      display: flex;
+      height: 100dvh;
+      width: 100%;
+      direction: rtl;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .shell.collapsed { --sidebar-width: var(--sidebar-rail); }
+
+    .sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transition: width var(--duration-base) var(--ease), min-width var(--duration-base) var(--ease);
+      z-index: 50;
+      position: relative;
+    }
+
+    .sidebar-top {
+      padding: var(--s-3) var(--s-3) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      flex-shrink: 0;
+    }
+
+    .brandline {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      min-height: 36px;
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 17px;
+      border: 1px solid var(--border-strong);
+      position: relative;
+    }
+
+    html[data-theme="dark"] .logo {
+      background: #ffffff;
+      color: #171717;
+      border-color: #ffffff;
+    }
+
+    .logo-dot {
+      position: absolute;
+      bottom: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface);
+    }
+
+    .brand-copy { flex: 1; min-width: 0; }
+    .brand-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+    .brand-note {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .icon-btn.ghost { border-color: transparent; background: transparent; }
+    .icon-btn.ghost:hover { background: var(--surface-hover); border-color: var(--border); }
+    .icon-btn.mobile-close-btn { display: none; }
+
+    /* Context Card: Credit + Cloud Sync */
+    .sidebar-context {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      overflow: hidden;
+    }
+
+    .ctx-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-3);
+      min-height: 40px;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .ctx-row + .ctx-row { border-top: 1px solid var(--border); }
+    .ctx-row:hover { background: var(--surface-hover); }
+
+    .ctx-ico {
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--primary-border);
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+    }
+
+    .ctx-ico.neutral {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .ctx-copy { flex: 1; min-width: 0; }
+    .ctx-copy small { display: block; font-size: 10.5px; color: var(--text-muted); line-height: 1.25; }
+    .ctx-copy strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cloud-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+
+    /* Inline Sidebar Filter */
+    .sidebar-filter {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .sidebar-filter svg {
+      position: absolute;
+      right: 10px;
+      color: var(--text-subtle);
+      pointer-events: none;
+    }
+
+    .sidebar-filter input {
+      width: 100%;
+      height: 32px;
+      padding: 0 30px 0 28px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      font-size: 12px;
+      color: var(--text);
+      transition: border-color var(--duration-fast) var(--ease);
+    }
+
+    .sidebar-filter input::placeholder { color: var(--text-subtle); }
+    .sidebar-filter input:hover { border-color: var(--border-strong); }
+
+    .sidebar-filter-clear {
+      position: absolute;
+      left: 6px;
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-md);
+      color: var(--text-subtle);
+      display: none;
+      place-items: center;
+    }
+    .sidebar-filter-clear.show { display: grid; }
+    .sidebar-filter-clear:hover { background: var(--surface-hover); color: var(--text); }
+
+    /* Sidebar Navigation (8 Groups · Collapsible Accordions) */
+    .sidebar-nav {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: var(--s-2) var(--s-3) var(--s-3);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .nav-back-wrap {
+      padding-bottom: var(--s-2);
+      margin-bottom: var(--s-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-section { margin-bottom: var(--s-2); }
+    .nav-section + .nav-section {
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+    }
+
+    .nav-section-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: 4px var(--s-2);
+      border-radius: var(--radius-lg);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      letter-spacing: -0.01em;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    button.nav-section-head:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .nav-section-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-count-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      opacity: 0;
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-count-badge { opacity: 1; }
+
+    .nav-chev {
+      width: 13px;
+      height: 13px;
+      transition: transform 200ms var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-chev { transform: rotate(90deg); }
+
+    .nav-group-items {
+      display: grid;
+      grid-template-rows: 1fr;
+      transition: grid-template-rows 220ms var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-group-items { grid-template-rows: 0fr; }
+    .nav-group-inner { overflow: hidden; padding-top: 2px; }
+
+    .side-btn {
+      width: 100%;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-2);
+      margin: 1px 0;
+      border: 1px solid transparent;
+      border-radius: var(--radius-lg);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .side-btn svg { width: 15px; height: 15px; }
+    .side-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+    .side-btn.is-active {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+
+    .side-btn.is-active svg { color: var(--primary); }
+    .side-btn .navtxt {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sidebar Footer */
+    .sidebar-footer {
+      padding: var(--s-3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .shift-quick-btn {
+      width: 100%;
+      min-height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s-2);
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .shift-quick-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .shift-quick-btn.is-active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .profile-btn {
+      width: 100%;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .profile-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      border-radius: var(--radius-lg);
+      background: var(--primary);
+      color: var(--on-primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12.5px;
+      position: relative;
+    }
+
+    .shift-dot {
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface-elevated);
+      display: none;
+    }
+
+    .shift-dot.active { display: block; }
+    .profile-copy { flex: 1; min-width: 0; }
+    .profile-copy strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.25; }
+    .profile-copy small { display: block; font-size: 11px; color: var(--text-muted); }
+
+    /* Desktop Collapsed Rail */
+    @media (min-width: 770px) {
+      .shell.collapsed .sidebar-hidden,
+      .shell.collapsed .nav-section-head,
+      .shell.collapsed .sidebar-filter,
+      .shell.collapsed .ctx-copy,
+      .shell.collapsed .profile-copy,
+      .shell.collapsed .shift-label { display: none; }
+
+      .shell.collapsed .nav-section.is-collapsed .nav-group-items { grid-template-rows: 1fr; }
+      .shell.collapsed .brandline { flex-direction: column; justify-content: center; gap: var(--s-2); }
+      .shell.collapsed .sidebar-top { padding: var(--s-3) var(--s-2); }
+      .shell.collapsed .ctx-row { justify-content: center; padding: var(--s-2) 0; }
+      .shell.collapsed .sidebar-nav { padding: var(--s-2); }
+      .shell.collapsed .side-btn { justify-content: center; padding: 0; width: 44px; height: 40px; margin: 2px auto; }
+      .shell.collapsed .side-btn .navtxt { display: none; }
+      .shell.collapsed .shift-quick-btn { width: 44px; margin: 0 auto; padding: 0; }
+      .shell.collapsed .profile-btn { justify-content: center; padding: var(--s-1); border-color: transparent; background: transparent; }
+    }
+
+    /* ==========================================================================
+       App Frame & Topbar
+       ========================================================================== */
+    .appframe {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: var(--topbar-height);
+      min-height: var(--topbar-height);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      padding: 0 var(--s-6);
+      z-index: 40;
+    }
+
+    .top-start, .top-end { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 13px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumbs .sep { color: var(--border-strong); font-family: var(--font-mono); }
+    .breadcrumbs b { color: var(--text); font-weight: 600; }
+
+    .header-search {
+      height: 34px;
+      width: min(290px, 28vw);
+      min-width: 170px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 0 var(--s-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      text-align: right;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .header-search:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .header-search .search-placeholder { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1;
+      padding: 3px 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      color: var(--text-muted);
+      direction: ltr;
+      flex-shrink: 0;
+    }
+
+    .notif-anchor { position: relative; }
+    .notif-count-badge {
+      position: absolute;
+      top: -5px;
+      left: -6px;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-dark);
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--bg);
+      font-variant-numeric: tabular-nums;
+    }
+
+    html[data-theme="dark"] .notif-count-badge {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    /* Dropdowns */
+    .dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: 120;
+      min-width: 300px;
+      max-width: min(380px, calc(100vw - 24px));
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-elevated);
+      padding: var(--s-2);
+      display: none;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .dropdown.open { display: block; animation: popIn var(--duration-fast) var(--ease); }
+    @keyframes popIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .dropdown-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: var(--s-2) var(--s-2) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2);
+      border-radius: var(--radius-lg);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .dropdown-item:hover { background: var(--surface-hover); }
+    .dropdown-item strong { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
+    .dropdown-item small { display: block; font-size: 11.5px; color: var(--text-muted); }
+
+    #profileDropdown {
+      top: auto;
+      bottom: calc(100% + 8px);
+      left: auto;
+      right: var(--s-3);
+      min-width: 240px;
+    }
+
+    /* ==========================================================================
+       Main Content — Compact 2-Row Command Header + Inline Filter Bar
+       ========================================================================== */
+    .page-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .page-content {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: var(--s-5) clamp(16px, 2.8vw, 36px) 144px;
+    }
+
+    .command-header {
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      margin-bottom: var(--s-5);
+      padding-bottom: var(--s-4);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .command-row-1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+    }
+
+    .command-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .command-title-group h1 {
+      font-size: clamp(22px, 2.2vw, 28px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .live-dot { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--primary); }
+
+    .command-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .command-row-2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .inline-filters {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      color: var(--text);
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .filter-chip:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .filter-chip .chip-label { color: var(--text-subtle); font-size: 11.5px; }
+
+    .filter-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      height: 34px;
+      padding: 0 var(--s-3) 0 var(--s-2);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      transition: border-color var(--duration-fast) var(--ease);
+    }
+
+    .filter-select-wrap:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .filter-select-wrap label { color: var(--text-subtle); font-size: 11.5px; white-space: nowrap; }
+    .filter-select-wrap select {
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-weight: 500;
+      font-size: 12.5px;
+      cursor: pointer;
+      outline: none;
+      padding-left: 4px;
+    }
+
+    .helper-toggle-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+    }
+
+    .info-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 var(--s-2);
+      border-radius: var(--radius-lg);
+      font-size: 12px;
+      color: var(--text-muted);
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .info-trigger:hover { background: var(--surface-hover); color: var(--text); }
+    .info-trigger[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }
+
+    .helper-popover {
+      display: none;
+      margin-top: var(--s-2);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    .helper-popover.open { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); animation: popIn var(--duration-fast) var(--ease); }
+
+    /* Buttons & Pills */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn.soft { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .btn.soft:hover { background: rgba(41, 122, 58, 0.14); }
+    .btn.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .btn.warn:hover { filter: brightness(0.97); }
+    .btn.sm { min-height: 30px; padding: 0 var(--s-3); font-size: 12px; }
+    .btn.ghost { border-color: transparent; background: transparent; color: var(--text-muted); }
+    .btn.ghost:hover { background: var(--surface-hover); color: var(--text); }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .pill.success { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .pill.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .pill.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+
+    /* ==========================================================================
+       Executive Dark Cockpit Hero (#171717 · 40px Grid + Crosshairs)
+       ========================================================================== */
+    .hero {
+      position: relative;
+      background-color: var(--surface-dark);
+      background-image:
+        linear-gradient(to left, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      color: #ffffff;
+      border: 1px solid #2b2b2b;
+      border-radius: var(--radius-xl);
+      padding: var(--s-6) var(--s-6);
+      margin-bottom: var(--s-5);
+      overflow: hidden;
+    }
+
+    .crosshair {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.30);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 11px;
+      text-align: center;
+      user-select: none;
+    }
+    .crosshair.tr { top: 8px; right: 8px; }
+    .crosshair.tl { top: 8px; left: 8px; }
+    .crosshair.br { bottom: 8px; right: 8px; }
+    .crosshair.bl { bottom: 8px; left: 8px; }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: var(--s-6);
+      align-items: stretch;
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-primary {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--s-4);
+    }
+
+    .hero-kicker {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.16);
+      border: 1px solid rgba(62, 166, 84, 0.36);
+      color: #6ee787;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .hero-badge.neutral {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #d4d4d4;
+    }
+
+    .hero-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      margin-top: var(--s-2);
+    }
+
+    .hero-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #a3a3a3;
+    }
+
+    .hero-amount-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .hero-amount {
+      font-size: clamp(28px, 3vw, 38px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-amount small {
+      font-size: 14px;
+      font-weight: 400;
+      color: #a1a1a1;
+      margin-right: 6px;
+    }
+
+    .hero-orders-meta {
+      font-size: 12.5px;
+      color: #b4b4b4;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+    }
+
+    /* Payment Channel Proportion Bar */
+    .channel-meter {
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+      padding-top: var(--s-3);
+      border-top: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .channel-bar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      font-size: 12px;
+      color: #b4b4b4;
+    }
+
+    .channel-bar-track {
+      height: 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.10);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .channel-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: #3ea654;
+      border-radius: var(--radius-pill);
+    }
+
+    .channel-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+
+    .channel-legend-items {
+      display: flex;
+      align-items: center;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+    }
+
+    .ch-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #9e9e9e;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ch-item.is-active { color: #ffffff; font-weight: 500; }
+    .ch-dot { width: 7px; height: 7px; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.22); }
+    .ch-item.is-active .ch-dot { background: #3ea654; }
+
+    .hero-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #6ee787;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .hero-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+    /* Integrated Ledger Health Readout (Hero Left Column) */
+    .hero-ledger {
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+      padding-right: var(--s-6);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--s-4);
+    }
+
+    .ledger-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    .ledger-ok {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      color: #6ee787;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .ledger-ok-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.2);
+      border: 1px solid rgba(62, 166, 84, 0.45);
+      display: grid;
+      place-items: center;
+    }
+
+    .ledger-counts {
+      font-size: 11.5px;
+      color: #a3a3a3;
+      padding: 2px 8px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .ledger-equation {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: var(--s-2);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .eq-side span { display: block; font-size: 11px; color: #9e9e9e; }
+    .eq-side strong {
+      display: block;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .eq-sign {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.18);
+      color: #6ee787;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+    }
+
+    .triage-jump-btn {
+      width: 100%;
+      min-height: 38px;
+      padding: 6px var(--s-3);
+      border-radius: var(--radius-lg);
+      background: rgba(240, 180, 41, 0.12);
+      border: 1px solid rgba(240, 180, 41, 0.34);
+      color: #f6c453;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .triage-jump-btn:hover {
+      background: rgba(240, 180, 41, 0.20);
+      border-color: rgba(240, 180, 41, 0.55);
+    }
+
+    .triage-jump-btn.is-clear {
+      background: rgba(62, 166, 84, 0.14);
+      border-color: rgba(62, 166, 84, 0.38);
+      color: #6ee787;
+    }
+
+    /* ==========================================================================
+       Progressive-Disclosure Action Triage Strip (2 Sleek Cards)
+       ========================================================================== */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-3);
+    }
+
+    .section-head-copy {
+      display: flex;
+      align-items: baseline;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .section-head h2 {
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .section-head p { font-size: 12.5px; color: var(--text-muted); }
+
+    .triage-section {
+      margin-bottom: var(--s-6);
+      scroll-margin-top: 20px;
+    }
+
+    .triage-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-4);
+      align-items: start;
+    }
+
+    .triage-card {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      border-right: 3px solid var(--warn);
+      overflow: hidden;
+      transition: box-shadow var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .triage-card.is-resolved {
+      border-right-color: var(--primary);
+    }
+
+    .triage-card.pulse {
+      box-shadow: 0 0 0 2px var(--warn);
+    }
+
+    .triage-main {
+      padding: var(--s-4) var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+    }
+
+    .triage-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .triage-title {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .triage-title svg { color: var(--warn); }
+    .triage-card.is-resolved .triage-title svg { color: var(--primary); }
+
+    .triage-summary {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    .triage-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+      padding-top: var(--s-1);
+    }
+
+    .triage-actions-start {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    /* Progressive Disclosure Drawer inside Triage Card */
+    .disclosure-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 240ms var(--ease);
+      background: var(--surface);
+    }
+
+    .disclosure-panel.open {
+      grid-template-rows: 1fr;
+      border-top: 1px solid var(--border);
+    }
+
+    .disclosure-inner { overflow: hidden; }
+    .disclosure-content {
+      padding: var(--s-3) var(--s-5) var(--s-4);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+    }
+
+    .cogs-list {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: var(--surface-elevated);
+    }
+
+    .cogs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: 8px var(--s-3);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+
+    .cogs-row:last-child { border-bottom: 0; }
+    .cogs-row strong { color: var(--text); font-weight: 600; }
+
+    /* ==========================================================================
+       Smart Visual Weight — Financial Position (4-col) & P&L (3-col)
+       ========================================================================== */
+    .financial-block { margin-bottom: var(--s-6); }
+
+    .kpi-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--s-4);
+      margin-bottom: var(--s-5);
+    }
+
+    .kpi-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s-4);
+      margin-bottom: var(--s-3);
+    }
+
+    .kpi {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      padding: var(--s-4) var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      min-width: 0;
+      transition: box-shadow var(--duration-fast) var(--ease);
+    }
+
+    .kpi:hover { box-shadow: 0 0 0 1px var(--border-strong); }
+
+    /* Calm Zero-Balance Recession */
+    .kpi.is-zero {
+      background: var(--surface);
+    }
+
+    .kpi.is-zero .kpi-value {
+      color: var(--text-subtle);
+      font-weight: 600;
+    }
+
+    /* Active Non-Zero Emphasis */
+    .kpi.is-active-balance {
+      background: var(--surface-elevated);
+      box-shadow: 0 0 0 1px var(--border-strong);
+      border-top: 2px solid var(--warn);
+    }
+
+    .kpi.is-active-revenue {
+      background: var(--surface-elevated);
+      box-shadow: 0 0 0 1px var(--border-strong);
+      border-top: 2px solid var(--primary);
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .kpi-ico {
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .kpi.is-active-balance .kpi-ico {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn);
+    }
+
+    .kpi.is-active-revenue .kpi-ico {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .kpi-value {
+      font-size: clamp(20px, 1.75vw, 25px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-value small { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-right: 4px; }
+    .kpi-desc { font-size: 12px; color: var(--text-muted); line-height: 1.5; flex: 1; }
+
+    /* Liquid vs In-Transit Mini Split Indicator */
+    .split-meter {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .split-meter-labels {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .split-meter-bar {
+      height: 5px;
+      border-radius: var(--radius-pill);
+      background: var(--border);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .split-seg-transit { width: 100%; background: var(--warn); }
+
+    .kpi-foot {
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    .kpi-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .kpi-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+    /* Compact P&L Margin Clarity Bar */
+    .margin-bar-card {
+      background: var(--surface);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      padding: var(--s-3) var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+    }
+
+    .margin-bar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .margin-bar-track {
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--border);
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+    }
+
+    .margin-seg-known {
+      width: 35.8%;
+      background: var(--primary);
+    }
+
+    .margin-seg-unknown {
+      width: 64.2%;
+      background: repeating-linear-gradient(
+        -45deg,
+        var(--warn),
+        var(--warn) 4px,
+        var(--warn-border) 4px,
+        var(--warn-border) 8px
+      );
+    }
+
+    /* ==========================================================================
+       Lower Workbench: Interactive Journal Entries + Quick Actions (2x4)
+       ========================================================================== */
+    .workbench {
+      display: grid;
+      grid-template-columns: 1.3fr 0.85fr;
+      gap: var(--s-4);
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .panel-heading {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .panel-heading h3 { font-size: 14.5px; font-weight: 600; color: var(--text); }
+    .panel-heading p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .panel-body { padding: var(--s-4) var(--s-5); }
+
+    .chip-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: var(--radius-lg);
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .chip-tab {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .chip-tab:hover { color: var(--text); }
+    .chip-tab.is-active {
+      background: var(--surface-dark);
+      color: #ffffff;
+    }
+
+    html[data-theme="dark"] .chip-tab.is-active {
+      background: #ededed;
+      color: #0a0a0a;
+    }
+
+    .data-table-wrap { width: 100%; overflow-x: auto; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th, .data-table td {
+      padding: 11px var(--s-4);
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .data-table th {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+    }
+    .data-table tbody tr {
+      cursor: pointer;
+      transition: background var(--duration-fast) var(--ease);
+    }
+    .data-table tbody tr:hover { background: var(--surface-hover); }
+    .data-table tbody tr.is-selected { background: var(--primary-soft); }
+    .data-table tbody tr:last-child td { border-bottom: 0; }
+
+    .row-inspect-hint {
+      color: var(--text-subtle);
+      display: inline-flex;
+      align-items: center;
+      transition: transform var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .data-table tbody tr:hover .row-inspect-hint {
+      color: var(--primary);
+      transform: translateX(-3px);
+    }
+
+    .empty-state {
+      padding: var(--s-8) var(--s-5);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--s-3);
+      color: var(--text-muted);
+    }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-2);
+    }
+
+    .quick-tile {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: var(--s-3);
+      min-height: 50px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface-elevated);
+      text-align: right;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .quick-tile:hover { border-color: var(--text); background: var(--surface); }
+
+    .quick-ico {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .quick-tile:hover .quick-ico {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .quick-tile strong { font-size: 12.5px; font-weight: 600; color: var(--text); flex: 1; }
+
+    /* Footer */
+    .footer-note {
+      margin-top: var(--s-8);
+      padding-top: var(--s-4);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       RTL Slide-Over Journal Entry Inspector Drawer (Left Edge)
+       ========================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 155;
+      background: rgba(23, 23, 23, 0.45);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease), visibility 220ms var(--ease);
+    }
+
+    .drawer-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; }
+
+    .entry-drawer {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(460px, 100vw);
+      z-index: 160;
+      background: var(--surface-elevated);
+      border-right: 1px solid var(--border);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      transform: translateX(-102%);
+      transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .entry-drawer.open { transform: translateX(0); }
+
+    .drawer-head {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .drawer-head h3 { font-size: 15px; font-weight: 700; color: var(--text); }
+    .drawer-head p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-5);
+    }
+
+    .drawer-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .drawer-meta-item small { display: block; font-size: 11px; color: var(--text-subtle); }
+    .drawer-meta-item strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-top: 2px; }
+
+    .ledger-lines {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .ledger-lines table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .ledger-lines th, .ledger-lines td {
+      padding: 10px var(--s-3);
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+    .ledger-lines th { background: var(--surface); font-size: 11px; font-weight: 600; color: var(--text-muted); }
+    .ledger-lines tfoot td {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+      border-bottom: 0;
+    }
+
+    .drawer-foot {
+      padding: var(--s-4) var(--s-5);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    /* ==========================================================================
+       Fiscal Year 1405 Interactive Modal
+       ========================================================================== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 165;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: var(--s-4);
+    }
+
+    .modal-overlay.open { display: flex; }
+
+    .modal-card {
+      width: min(480px, 100%);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      overflow: hidden;
+      animation: popIn 160ms var(--ease);
+    }
+
+    .modal-head {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .modal-head h3 { font-size: 15px; font-weight: 700; }
+
+    .modal-body {
+      padding: var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-4);
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+    }
+
+    .form-field { display: flex; flex-direction: column; gap: 6px; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .form-field input[type="text"] {
+      height: 38px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .form-check {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--s-2);
+      padding: var(--s-3);
+      border-radius: var(--radius-lg);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      font-size: 12.5px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .form-check input { margin-top: 3px; accent-color: var(--primary); }
+
+    .modal-foot {
+      padding: var(--s-3) var(--s-5);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: var(--s-2);
+    }
+
+    /* ==========================================================================
+       Command Palette & Floating Global AI Dock (Interruptible FLIP Morph)
+       ========================================================================== */
+    .search-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 11vh var(--s-4) var(--s-5);
+    }
+    .search-overlay.open { display: flex; }
+    .search-modal {
+      width: min(580px, 100%);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      overflow: hidden;
+    }
+    .searchbar { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); }
+    .searchbar input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 14px; color: var(--text); outline: none; }
+    .search-results { max-height: 48vh; overflow-y: auto; padding: var(--s-2); }
+    .search-result {
+      width: 100%;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      text-align: right;
+    }
+    .search-result:hover { background: var(--surface-hover); }
+
+    .ai-dock {
+      position: fixed;
+      bottom: var(--s-5);
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%);
+      width: min(580px, calc(100vw - var(--sidebar-width) - 32px));
+      z-index: 70;
+      background: var(--surface-elevated);
+      border-radius: 26px;
+      box-shadow: var(--shadow-overlay);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      will-change: width, height, border-radius;
+      transition: left var(--duration-base) var(--ease), box-shadow 240ms var(--ease);
+    }
+
+    .ai-dock.open {
+      width: min(740px, calc(100vw - var(--sidebar-width) - 32px));
+      border-radius: 12px;
+      padding: var(--s-3) var(--s-4);
+      box-shadow: 0 0 0 1px var(--border-strong), 0 22px 54px -14px rgba(0, 0, 0, 0.22);
+    }
+
+    .ai-top-wrap { display: none; margin-bottom: var(--s-2); }
+    .ai-dock.open .ai-top-wrap { display: block; }
+    .ai-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
+    .ai-top span { color: var(--text-muted); font-weight: 400; }
+    .ai-body { display: flex; align-items: center; gap: var(--s-2); flex-wrap: nowrap; width: 100%; }
+    .ai-dock.open .ai-body { flex-wrap: wrap; }
+    .ai-mark {
+      width: 34px; height: 34px; border-radius: var(--radius-pill);
+      background: var(--primary-soft); color: var(--primary);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .ai-dock.open .ai-mark { display: none; }
+    .ai-dock textarea {
+      flex: 1 1 auto; min-width: 0; height: 36px; min-height: 36px; max-height: 150px;
+      border: 0; resize: none; background: transparent; color: var(--text);
+      padding: 7px 0; font-size: 13px; white-space: nowrap; overflow: hidden; outline: none;
+    }
+    .ai-dock.open textarea { flex: 1 0 100%; height: 80px; white-space: pre-wrap; overflow-y: auto; resize: vertical; font-size: 13.5px; }
+    .ai-actions { display: flex; align-items: center; gap: var(--s-1); direction: ltr; flex-shrink: 0; }
+    .ai-dock.open .ai-actions { flex: 1 0 100%; justify-content: flex-start; padding-top: var(--s-2); border-top: 1px solid var(--border); }
+    .ai-send {
+      width: 40px; height: 40px; min-width: 40px; border-radius: var(--radius-pill);
+      background: var(--primary); color: var(--on-primary); display: grid; place-items: center;
+    }
+    .ai-send:hover { background: var(--primary-hover); }
+    .ai-mode-btn {
+      min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: var(--surface); color: var(--text-muted); font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 4px; direction: rtl;
+    }
+    .ai-open-only { display: none; }
+    .ai-dock.open .ai-open-only { display: inline-flex; }
+
+    .ai-transcript {
+      position: fixed;
+      bottom: 88px;
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%) translateY(10px);
+      width: min(720px, calc(100vw - var(--sidebar-width) - 32px));
+      max-height: 50vh;
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 68;
+      direction: rtl;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease), transform 260ms cubic-bezier(0.16, 1, 0.3, 1), bottom 280ms cubic-bezier(0.16, 1, 0.3, 1), visibility 220ms var(--ease);
+    }
+
+    .ai-transcript.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+    .ai-transcript.dock-expanded { bottom: 208px; }
+    .ai-transcript header {
+      padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600;
+    }
+    .ai-messages { padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); }
+    .msg { max-width: 86%; }
+    .msg.user { align-self: flex-start; }
+    .msg.assistant { align-self: flex-end; }
+    .msg-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .msg-text {
+      padding: var(--s-3) var(--s-4); border-radius: var(--radius-xl); border: 1px solid var(--border);
+      background: var(--surface); font-size: 13px; line-height: 1.65; white-space: pre-wrap;
+    }
+    .msg.user .msg-text { background: var(--primary-soft); border-color: var(--primary-border); }
+
+    .popover-backdrop, .mobile-shade { position: fixed; inset: 0; display: none; }
+    .popover-backdrop { z-index: 45; }
+    .popover-backdrop.open, .mobile-shade.open { display: block; }
+    .mobile-shade { z-index: 135; background: rgba(23, 23, 23, 0.55); }
+
+    .rail-tooltip {
+      position: fixed; z-index: 220; pointer-events: none; opacity: 0;
+      padding: 6px 10px; border-radius: var(--radius-lg); background: var(--surface-dark);
+      color: #ffffff; font-size: 12px; white-space: nowrap; box-shadow: var(--shadow-elevated);
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+    .rail-tooltip.show { opacity: 1; }
+
+    .toast {
+      position: fixed; top: calc(var(--topbar-height) + 12px); left: var(--s-5); z-index: 200;
+      background: var(--surface-dark); color: #ffffff; border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-elevated); padding: var(--s-3) var(--s-4); font-size: 13px;
+      max-width: 380px; display: none;
+    }
+    .toast.show { display: flex; align-items: center; gap: var(--s-2); animation: popIn var(--duration-fast) var(--ease); }
+
+    /* ==========================================================================
+       Responsive Breakpoints & Reduced Motion
+       ========================================================================== */
+    @media (max-width: 1200px) {
+      .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .triage-grid, .workbench { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; gap: var(--s-5); }
+      .hero-ledger { border-right: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-right: 0; padding-top: var(--s-4); }
+      .kpi-grid-3 { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 769px) {
+      .shell, .shell.collapsed { --sidebar-width: 0px; }
+      .sidebar {
+        position: fixed; top: 0; right: 0; bottom: 0;
+        width: min(304px, calc(100vw - 44px)); min-width: 0;
+        transform: translateX(105%); transition: transform var(--duration-base) var(--ease); z-index: 140;
+      }
+      .sidebar.mobile-open { transform: translateX(0); box-shadow: var(--shadow-overlay); }
+      .icon-btn.mobile-close-btn { display: grid; }
+      .icon-btn, .btn, .side-btn, .quick-tile, .filter-chip, .filter-select-wrap { min-height: 44px; }
+      .icon-btn { width: 44px; min-width: 44px; height: 44px; }
+      .topbar { padding: 0 var(--s-4); }
+      .header-search { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; }
+      .header-search .search-placeholder, .header-search .kbd { display: none; }
+      .ai-dock, .ai-dock.open, .ai-transcript { left: 50%; width: calc(100vw - 24px); }
+    }
+
+    @media (max-width: 600px) {
+      .page-content { padding: var(--s-4) var(--s-4) 132px; }
+      .hero { padding: var(--s-5) var(--s-4); }
+      .kpi-grid-4, .quick-grid, .form-grid-2, .drawer-meta-grid { grid-template-columns: 1fr; }
+      .ledger-equation { grid-template-columns: 1fr; }
+      .eq-sign { margin: 0 auto; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms;
+        animation-iteration-count: 1;
+        transition-duration: 0.01ms;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Inline SVG Sprite -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 9V5c0-1 1-2 2-2h13M15 13h6v5h-6a2 2 0 0 1 0-5z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 7a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 19 9 12l5 3 7-10M16 5h5v5"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 5v10l9 5 9-5V8m-9 5v10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M17 6v12M20 6v12"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM8 11h8m-8 4h8"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3 2 9h20z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.5 3 2 1 3-1 2 4-2.4 2v2l2.4 2-2 4-3-1-2 1-.5 3h-4l-.5-3-2-1-3 1-2-4 2.4-2v-2L2.5 9l2-4 3 1 2-1z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 10.5z"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m-7-7 7 7 7-7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 2M4 16l2 2a8 8 0 0 0 13-2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.8 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5zM4 18.5A2.5 2.5 0 0 1 6.5 16H20"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6M3 7v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H4v16h5m5-4 4-4-4-4m-7 4h11"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/></symbol>
+  </svg>
+
+  <div class="shell" id="shell">
+    <!-- Refined Collapsible Accounting Sidebar (8 Groups · 18 Real Items) -->
+    <aside class="sidebar" id="sidebar" aria-label="منوی حسابداری بیزامیز">
+      <div class="sidebar-top">
+        <div class="brandline">
+          <span class="logo" aria-hidden="true">ب<span class="logo-dot"></span></span>
+          <div class="brand-copy sidebar-hidden">
+            <div class="brand-name">bizamiz</div>
+            <small class="brand-note">ماژول حسابداری</small>
+          </div>
+          <button type="button" class="icon-btn ghost" id="themeButton" title="تغییر حالت روشن/تاریک" aria-label="تغییر حالت روشن/تاریک">
+            <svg width="16" height="16"><use href="#i-moon" /></svg>
+          </button>
+          <button type="button" class="icon-btn ghost mobile-close-btn" id="mobileSidebarClose" title="بستن منو" aria-label="بستن منو">
+            <svg width="16" height="16"><use href="#i-close" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-context" role="group" aria-label="اعتبار حساب و همگام‌سازی">
+          <a href="#/settings/billing" class="ctx-row" data-toast="مسیر اعتبار حساب: /settings/billing" aria-label="اعتبار حساب: ۹۹۹٬۱۵۰ تومان">
+            <span class="ctx-ico"><svg width="14" height="14"><use href="#i-wallet" /></svg></span>
+            <span class="ctx-copy">
+              <small>اعتبار حساب</small>
+              <strong class="num">۹۹۹٬۱۵۰ تومان</strong>
+            </span>
+          </a>
+          <a href="#/settings/cloud-sync" class="ctx-row" data-toast="وضعیت همگام‌سازی ابری متصل و فعال است (/settings/cloud-sync)" aria-label="ابر · متصل">
+            <span class="ctx-ico neutral"><svg width="14" height="14"><use href="#i-cloud" /></svg></span>
+            <span class="ctx-copy">
+              <small>همگام‌سازی</small>
+              <strong>ابر · متصل</strong>
+            </span>
+            <span class="cloud-dot sidebar-hidden" aria-hidden="true"></span>
+          </a>
+        </div>
+
+        <div class="sidebar-filter">
+          <svg width="13" height="13" aria-hidden="true"><use href="#i-search" /></svg>
+          <input type="text" id="sidebarFilterInput" placeholder="فیلتر ۱۸ بخش منو..." aria-label="فیلتر منوی حسابداری" autocomplete="off" />
+          <button type="button" class="sidebar-filter-clear" id="sidebarFilterClear" aria-label="پاک کردن فیلتر">
+            <svg width="12" height="12"><use href="#i-close" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="منوی حسابداری"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="shift-quick-btn" id="shiftQuickBtn" aria-label="شروع شیفت">
+          <svg width="14" height="14"><use href="#i-clock" /></svg>
+          <span class="shift-label" id="shiftQuickText">شروع شیفت</span>
+        </button>
+
+        <button type="button" class="profile-btn" id="sidebarProfile" aria-haspopup="menu" aria-expanded="false" aria-label="میلاد دهقانی — مالک">
+          <span class="avatar" aria-hidden="true">م<span class="shift-dot" id="shiftDot"></span></span>
+          <span class="profile-copy">
+            <strong>میلاد دهقانی</strong>
+            <small id="shiftRole">مالک</small>
+          </span>
+          <svg width="14" height="14" class="muted sidebar-hidden"><use href="#i-chev" /></svg>
+        </button>
+
+        <div class="dropdown" id="profileDropdown" role="menu">
+          <div class="dropdown-head">
+            <span>میلاد دهقانی</span>
+            <span class="pill">مالک</span>
+          </div>
+          <button type="button" class="dropdown-item" data-toast="باز کردن پروفایل حساب کاربری">
+            <svg width="16" height="16"><use href="#i-user" /></svg>
+            <span><strong>پروفایل من</strong><small>اطلاعات و امنیت حساب</small></span>
+          </button>
+          <button type="button" class="dropdown-item" id="profileShiftToggle">
+            <svg width="16" height="16"><use href="#i-clock" /></svg>
+            <span><strong id="profileShiftText">شروع شیفت</strong><small>ثبت وضعیت شیفت کاری</small></span>
+          </button>
+          <button type="button" class="dropdown-item" data-toast="خروج از حساب در پیش‌نمایش غیرفعال است.">
+            <svg width="16" height="16"><use href="#i-logout" /></svg>
+            <span><strong>خروج از حساب</strong></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="mobile-shade" id="mobileShade"></div>
+
+    <!-- Main Frame -->
+    <div class="appframe" id="appFrame">
+      <header class="topbar" aria-label="نوار بالایی حسابداری">
+        <div class="top-start">
+          <button type="button" class="icon-btn" id="sidebarToggle" title="باز و بسته کردن نوار کناری" aria-label="باز و بسته کردن نوار کناری">
+            <svg width="16" height="16"><use href="#i-layout" /></svg>
+          </button>
+          <div class="breadcrumbs" id="breadcrumb">
+            <span>میز کار</span>
+            <span class="sep">/</span>
+            <span>حسابداری</span>
+            <span class="sep">/</span>
+            <b>داشبورد حسابداری</b>
+          </div>
+        </div>
+
+        <div class="top-end">
+          <button type="button" class="header-search" id="globalSearchButton" aria-label="جستجو در حسابداری">
+            <svg width="14" height="14"><use href="#i-search" /></svg>
+            <span class="search-placeholder">جستجو در اسناد، بخش‌ها و اشخاص...</span>
+            <span class="kbd">Ctrl K</span>
+          </button>
+
+          <div class="notif-anchor">
+            <button type="button" class="icon-btn" id="notificationButton" aria-label="اعلان‌ها، ۷۴ خوانده‌نشده">
+              <svg width="15" height="15"><use href="#i-bell" /></svg>
+              <span class="notif-count-badge" id="notifBadge">۷۴</span>
+            </button>
+            <div class="dropdown" id="notificationDropdown" style="width:350px">
+              <div class="dropdown-head">
+                <span>اعلان‌ها <small class="muted" id="notifSub">۷۴ خوانده‌نشده</small></span>
+                <button type="button" class="btn sm" id="markAllRead">خواندن همه</button>
+              </div>
+              <div style="padding:6px 0">
+                <button type="button" class="dropdown-item" data-inspect-entry="15557">
+                  <svg width="15" height="15" style="color:var(--primary)"><use href="#i-check" /></svg>
+                  <span><strong>سند فروش آنلاین #۱۵۵۵۷ ثبت شد</strong><small>۱۸٬۱۰۰٬۰۰۰ تومان · ۱۴۰۵/۰۹/۱۷</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-jump-triage="true">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-alert" /></svg>
+                  <span><strong>۳ سفارش بدون بهای تمام‌شده</strong><small>سود نمایش‌داده‌شده موقت است</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-open-fy-modal="true">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-calendar" /></svg>
+                  <span><strong>سال مالی ۱۴۰۵ تعریف نشده است</strong><small>۷ سند خارج از دورهٔ مالی تعریف‌شده</small></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Accounting Overview Scroll Area -->
+      <main class="page-scroll" id="pageScroll">
+        <div class="page-content" id="mainContent">
+
+          <!-- 1. Compact 2-Row Command Header + Inline Filter Bar -->
+          <header class="command-header">
+            <div class="command-row-1">
+              <div class="command-title-group">
+                <h1>حسابداری</h1>
+                <span class="sync-pill num" id="lastSyncText">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۱۷ ۲۰:۴۳
+                </span>
+              </div>
+              <div class="command-actions">
+                <button type="button" class="btn primary" data-action="open-ai">
+                  <svg width="14" height="14"><use href="#i-spark" /></svg>
+                  از دستیار بپرس
+                </button>
+                <button type="button" class="btn" id="refreshBtn">
+                  <svg width="14" height="14"><use href="#i-refresh" /></svg>
+                  به‌روزرسانی
+                </button>
+                <button type="button" class="btn" data-toast="راهنمای تعاملی داشبورد حسابداری باز می‌شود.">
+                  <svg width="14" height="14"><use href="#i-book" /></svg>
+                  آموزش
+                </button>
+              </div>
+            </div>
+
+            <div class="command-row-2">
+              <div class="inline-filters">
+                <button type="button" class="filter-chip" id="baseDateBtn" data-toast="تاریخ مبنای مانده‌ها: امروز کسب‌وکار (۱۴۰۵/۰۹/۱۷)">
+                  <svg width="14" height="14" class="muted"><use href="#i-calendar" /></svg>
+                  <span class="chip-label">تاریخ مبنا:</span>
+                  <strong class="num">امروز کسب‌وکار · ۱۴۰۵/۰۹/۱۷</strong>
+                </button>
+
+                <div class="filter-select-wrap">
+                  <label for="fiscalPeriodSelect">دورهٔ مالی:</label>
+                  <select id="fiscalPeriodSelect">
+                    <option value="auto" selected>خودکار — سال مالیِ تاریخ مبنا</option>
+                    <option value="all">همهٔ دوره‌ها</option>
+                  </select>
+                </div>
+
+                <span class="pill">واحد: تومان</span>
+              </div>
+
+              <div class="helper-toggle-wrap">
+                <button type="button" class="info-trigger" id="helperNoteBtn" aria-expanded="false" aria-controls="helperNoteBox">
+                  <svg width="14" height="14"><use href="#i-info" /></svg>
+                  <span>توضیح نحوه محاسبه مانده‌ها</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="helper-popover" id="helperNoteBox" role="region" aria-label="توضیح نحوه محاسبه مانده‌ها">
+              <span>مانده‌های ترازنامه‌ای در تاریخ مبنا (<strong class="num">۱۴۰۵/۰۹/۱۷</strong>) و برای همهٔ شعب خوانده می‌شوند (دسترسی دفتر، کسب‌وکارگسترده است)؛ درآمد و هزینه برای دورهٔ مالی انتخاب‌شده و بدون اسناد بستن سال محاسبه می‌شود.</span>
+              <button type="button" class="icon-btn ghost" id="helperNoteClose" aria-label="بستن توضیح">
+                <svg width="14" height="14"><use href="#i-close" /></svg>
+              </button>
+            </div>
+          </header>
+
+          <!-- 2. Executive Dark Cockpit Hero (#171717 · 40px Grid + Crosshairs) -->
+          <section class="hero" aria-label="گزارش سریع فروش امروز و سلامت دفتر">
+            <span class="crosshair tr" aria-hidden="true">+</span>
+            <span class="crosshair tl" aria-hidden="true">+</span>
+            <span class="crosshair br" aria-hidden="true">+</span>
+            <span class="crosshair bl" aria-hidden="true">+</span>
+
+            <div class="hero-grid">
+              <!-- Primary Side: Today's Sales + Channel Proportion Bar -->
+              <div class="hero-primary">
+                <div>
+                  <div class="hero-kicker">
+                    <span class="hero-badge"><svg width="12" height="12"><use href="#i-spark" /></svg> گزارش سریع</span>
+                    <span class="hero-badge neutral" id="heroShiftBadge">بدون شیفت</span>
+                    <span class="num" style="font-size:12px;color:#9e9e9e">از ۱۴۰۵/۰۹/۱۷ ۰۰:۰۰</span>
+                  </div>
+                  <div class="hero-title-row">
+                    <span class="hero-title">فروش روز کاری جاری</span>
+                  </div>
+                  <div class="hero-amount-wrap">
+                    <div class="hero-amount">۱۸٬۱۰۰٬۰۰۰<small>تومان</small></div>
+                    <span class="hero-orders-meta">
+                      <strong style="color:#fff">۱ سفارش تکمیل‌شده</strong>
+                      <span>·</span>
+                      <span>همهٔ کانال‌ها</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="channel-meter" aria-label="تناسب روش‌های پرداخت امروز">
+                  <div class="channel-bar-head">
+                    <span>تفکیک کانال‌های پرداخت امروز</span>
+                    <span class="num" style="color:#6ee787;font-weight:600">آنلاین ۱۰۰٪ · ۱۸٬۱۰۰٬۰۰۰ تومان</span>
+                  </div>
+                  <div class="channel-bar-track" role="img" aria-label="۱۰۰ درصد فروش آنلاین، ۰ درصد نقدی، کارتخوان و نسیه">
+                    <div class="channel-bar-fill"></div>
+                  </div>
+                  <div class="channel-legend">
+                    <div class="channel-legend-items">
+                      <span class="ch-item is-active"><span class="ch-dot"></span>آنلاین ۱۸٬۱۰۰٬۰۰۰</span>
+                      <span class="ch-item"><span class="ch-dot"></span>نقدی ۰</span>
+                      <span class="ch-item"><span class="ch-dot"></span>کارتخوان ۰</span>
+                      <span class="ch-item"><span class="ch-dot"></span>نسیه ۰</span>
+                    </div>
+                    <button type="button" class="hero-link" data-toast="انتقال به گزارش سفارش‌های روز کاری (/accounting/reports?tab=shift-orders)">
+                      دیدن سفارش‌ها
+                      <svg width="14" height="14"><use href="#i-arrow-left" /></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Secondary Side: Integrated Ledger Health Readout -->
+              <div class="hero-ledger" aria-label="وضعیت تراز و سلامت دفتر">
+                <div class="ledger-status-row">
+                  <div class="ledger-ok">
+                    <span class="ledger-ok-ico"><svg width="13" height="13"><use href="#i-check" /></svg></span>
+                    <span>دفتر متوازن است</span>
+                  </div>
+                  <span class="ledger-counts num">۷ سند · ۱۴ ردیف</span>
+                </div>
+
+                <div class="ledger-equation">
+                  <div class="eq-side">
+                    <span>جمع بدهکار</span>
+                    <strong>۱۹۴٬۹۰۰٬۰۰۰ <small style="font-size:11px;font-weight:400;color:#9e9e9e">تومان</small></strong>
+                  </div>
+                  <span class="eq-sign" aria-label="برابر با">=</span>
+                  <div class="eq-side">
+                    <span>جمع بستانکار</span>
+                    <strong>۱۹۴٬۹۰۰٬۰۰۰ <small style="font-size:11px;font-weight:400;color:#9e9e9e">تومان</small></strong>
+                  </div>
+                </div>
+
+                <button type="button" class="triage-jump-btn" id="heroTriageJump" data-jump-triage="true">
+                  <span style="display:inline-flex;align-items:center;gap:6px">
+                    <svg width="14" height="14"><use href="#i-alert" /></svg>
+                    <span id="heroTriageLabel">۲ اقدام باز پیش از بستن حساب</span>
+                  </span>
+                  <svg width="14" height="14"><use href="#i-arrow-down" /></svg>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Progressive-Disclosure Action Triage Strip (2 Sleek Cards) -->
+          <section class="triage-section" id="triageStrip" aria-label="اقدام‌های ضروری پیش از بستن حساب">
+            <div class="section-head">
+              <div class="section-head-copy">
+                <h2>اقدام‌های ضروری</h2>
+                <span class="pill warn num" id="triageCountBadge">۲ مورد</span>
+              </div>
+              <button type="button" class="kpi-link" data-ask="چطور این ۲ اقدام باز حسابداری را سریع‌تر حل کنم؟">
+                بررسی یکجا با دستیار ←
+              </button>
+            </div>
+
+            <div class="triage-grid">
+              <!-- Card 1: Fiscal Year 1405 -->
+              <article class="triage-card" id="fyTriageCard">
+                <div class="triage-main">
+                  <div class="triage-top">
+                    <div class="triage-title">
+                      <svg width="16" height="16" id="fyCardIcon"><use href="#i-alert" /></svg>
+                      <span id="fyCardTitle">سال مالی ۱۴۰۵ تعریف نشده</span>
+                    </div>
+                    <span class="pill warn num" id="fyCardBadge">۷ سند خارج از دوره</span>
+                  </div>
+                  <p class="triage-summary" id="fyCardSummary">
+                    ۷ سند از <strong class="num" style="color:var(--text)">۱۴۰۵/۰۹/۰۴</strong> تا <strong class="num" style="color:var(--text)">۱۴۰۵/۰۹/۱۷</strong> خارج از دورهٔ مالی هستند؛ بدون تعریف سال مالی، بستن یا قفل دوره‌ها ممکن نیست.
+                  </p>
+                  <div class="triage-actions">
+                    <div class="triage-actions-start">
+                      <button type="button" class="btn warn sm" id="openFyModalBtn" data-open-fy-modal="true">
+                        تعریف سال مالی ۱۴۰۵
+                      </button>
+                      <button type="button" class="btn ghost sm" data-disclosure="fyDetails" aria-expanded="false">
+                        جزئیات
+                        <svg width="13" height="13"><use href="#i-chev" /></svg>
+                      </button>
+                    </div>
+                    <button type="button" class="kpi-link" data-ask="چطور سال مالی ۱۴۰۵ را تعریف کنم و اسناد زیر پوشش بروند؟">
+                      راهنمایی دستیار ←
+                    </button>
+                  </div>
+                </div>
+                <div class="disclosure-panel" id="fyDetails">
+                  <div class="disclosure-inner">
+                    <div class="disclosure-content">
+                      <p>این ۷ سند رد یا جابه‌جا نمی‌شوند. به محض تعریف سال مالی <strong style="color:var(--text)">۱۴۰۵</strong> (از ۱۴۰۵/۰۱/۰۱ تا ۱۴۰۵/۱۲/۲۹)، تمام اسناد این بازه به‌صورت خودکار زیر پوشش دوره قرار می‌گیرند و گزارش سود و زیان دوره‌ای دقیق خواهد شد.</p>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 2: Provisional Profit (Missing COGS) -->
+              <article class="triage-card" id="cogsTriageCard">
+                <div class="triage-main">
+                  <div class="triage-top">
+                    <div class="triage-title">
+                      <svg width="16" height="16"><use href="#i-alert" /></svg>
+                      <span>سود خالص موقت است</span>
+                    </div>
+                    <span class="pill warn num">۳ سفارش · ۱۲۵٬۱۰۰٬۰۰۰ تومان</span>
+                  </div>
+                  <p class="triage-summary">
+                    درآمد ۳ سفارش آنلاین ثبت شده اما بهای تمام‌شدهٔ کالای فروش‌رفته (COGS) آن‌ها نامشخص است؛ سود فعلی بیشتر از مقدار واقعی نمایش داده می‌شود.
+                  </p>
+                  <div class="triage-actions">
+                    <div class="triage-actions-start">
+                      <button type="button" class="btn primary sm" data-toast="انتقال به صفحه ثبت بهای خرید کالاها (/accounting/products/prices)">
+                        ثبت بهای خرید کالاها
+                      </button>
+                      <button type="button" class="btn ghost sm" data-disclosure="cogsDrawer" aria-expanded="false">
+                        مشاهده ۳ سفارش
+                        <svg width="13" height="13"><use href="#i-chev" /></svg>
+                      </button>
+                    </div>
+                    <button type="button" class="kpi-link" data-ask="چرا سود نمایش‌داده‌شده موقت است و چطور اصلاحش کنم؟">
+                      توضیح دستیار ←
+                    </button>
+                  </div>
+                </div>
+                <div class="disclosure-panel" id="cogsDrawer">
+                  <div class="disclosure-inner">
+                    <div class="disclosure-content">
+                      <div class="cogs-list">
+                        <div class="cogs-row">
+                          <div><strong>سفارش #۱٬۰۱۳٬۱۷۰</strong> <span class="muted" style="font-size:11px">سفارش ووکامرس</span></div>
+                          <div style="display:flex;align-items:center;gap:8px">
+                            <span class="pill danger" style="font-size:11px">ثبت‌نشده</span>
+                            <strong class="num">۱۸٬۱۰۰٬۰۰۰ تومان</strong>
+                            <button type="button" class="kpi-link" data-inspect-entry="15557">دیدن سفارش</button>
+                          </div>
+                        </div>
+                        <div class="cogs-row">
+                          <div><strong>سفارش #۱٬۰۱۳٬۱۶۹</strong> <span class="muted" style="font-size:11px">سفارش ووکامرس</span></div>
+                          <div style="display:flex;align-items:center;gap:8px">
+                            <span class="pill danger" style="font-size:11px">ثبت‌نشده</span>
+                            <strong class="num">۳۸٬۰۰۰٬۰۰۰ تومان</strong>
+                            <button type="button" class="kpi-link" data-inspect-entry="15502">دیدن سفارش</button>
+                          </div>
+                        </div>
+                        <div class="cogs-row">
+                          <div><strong>سفارش #۱٬۰۱۳٬۱۶۷</strong> <span class="muted" style="font-size:11px">سفارش ووکامرس</span></div>
+                          <div style="display:flex;align-items:center;gap:8px">
+                            <span class="pill danger" style="font-size:11px">ثبت‌نشده</span>
+                            <strong class="num">۶۹٬۰۰۰٬۰۰۰ تومان</strong>
+                            <button type="button" class="kpi-link" data-inspect-entry="15466">دیدن سفارش</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- 4. Smart Visual Weight: Financial Position & P&L -->
+          <section class="financial-block" aria-label="نمای مالی و تراز">
+            <div class="section-head">
+              <div class="section-head-copy">
+                <h2>نمای مالی و تراز</h2>
+                <p>مانده‌های ترازنامه‌ای همهٔ شعب تا تاریخ مبنا <span class="num">۱۴۰۵/۰۹/۱۷</span></p>
+              </div>
+              <button type="button" class="btn sm" data-toast="باز کردن گزارش کامل تراز آزمایشی (/accounting/trial-balance)">
+                مشاهده تراز آزمایشی
+              </button>
+            </div>
+
+            <!-- Balance Sheet 4-Col Bento (Visual weight on active non-zero balance) -->
+            <div class="kpi-grid-4">
+              <article class="kpi is-active-balance">
+                <div class="kpi-top">
+                  <span>وجوه در راه (تسویه‌نشده)</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-bank" /></svg></span>
+                </div>
+                <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+                <div class="split-meter" aria-label="نسبت نقدینگی قابل خرج به وجوه در راه">
+                  <div class="split-meter-labels">
+                    <span>قابل خرج: ۰٪</span>
+                    <strong style="color:var(--warn)">در راه تسویه: ۱۰۰٪</strong>
+                  </div>
+                  <div class="split-meter-bar">
+                    <div class="split-seg-transit"></div>
+                  </div>
+                </div>
+                <div class="kpi-foot">
+                  <span class="pill warn">در انتظار واریز بانک</span>
+                  <button type="button" class="kpi-link" data-toast="ریز وجوه در راه در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+
+              <article class="kpi is-zero">
+                <div class="kpi-top">
+                  <span>نقدینگی قابل استفاده</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-wallet" /></svg></span>
+                </div>
+                <div class="kpi-value">۰<small>تومان</small></div>
+                <p class="kpi-desc">صندوق ۰ · بانک ۰ · تنخواه ۰ تومان</p>
+                <div class="kpi-foot">
+                  <span class="pill">نقد و بانک</span>
+                  <button type="button" class="kpi-link" data-toast="ریز نقدینگی در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+
+              <article class="kpi is-zero">
+                <div class="kpi-top">
+                  <span>دریافتنی از مشتریان</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-users" /></svg></span>
+                </div>
+                <div class="kpi-value">۰<small>تومان</small></div>
+                <p class="kpi-desc">۰ چک دریافتی باز · بدون طلب معوق</p>
+                <div class="kpi-foot">
+                  <span class="pill success">تسویه‌شده</span>
+                  <button type="button" class="kpi-link" data-toast="ریز دریافتنی‌ها در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+
+              <article class="kpi is-zero">
+                <div class="kpi-top">
+                  <span>پرداختنی به تأمین‌کنندگان</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-bag" /></svg></span>
+                </div>
+                <div class="kpi-value">۰<small>تومان</small></div>
+                <p class="kpi-desc">۰ چک صادرشدهٔ باز · بدون بدهی تجاری</p>
+                <div class="kpi-foot">
+                  <span class="pill success">بدون بدهی</span>
+                  <button type="button" class="kpi-link" data-toast="ریز پرداختنی‌ها در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+            </div>
+
+            <!-- Income Statement 3-Col Strip -->
+            <div class="kpi-grid-3">
+              <article class="kpi is-active-revenue">
+                <div class="kpi-top">
+                  <span>درآمد (همهٔ دوره‌ها)</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-chart" /></svg></span>
+                </div>
+                <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+                <p class="kpi-desc">مجموع درآمد عملیاتی ثبت‌شده از کانال‌های فروش (بدون اسناد بستن).</p>
+                <div class="kpi-foot">
+                  <span class="pill success">درآمد کل</span>
+                  <button type="button" class="kpi-link" data-toast="ریز درآمد در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+
+              <article class="kpi is-zero">
+                <div class="kpi-top">
+                  <span>هزینه‌ها (همهٔ دوره‌ها)</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-clipboard" /></svg></span>
+                </div>
+                <div class="kpi-value">۰<small>تومان</small></div>
+                <p class="kpi-desc">هنوز سند هزینه‌ای در این بازه ثبت نشده است.</p>
+                <div class="kpi-foot">
+                  <span class="pill">هزینه کل</span>
+                  <button type="button" class="kpi-link" data-toast="ریز هزینه‌ها در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+
+              <article class="kpi is-active-balance">
+                <div class="kpi-top">
+                  <span>سود (زیان) خالص — موقت</span>
+                  <span class="kpi-ico"><svg width="14" height="14"><use href="#i-spark" /></svg></span>
+                </div>
+                <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+                <p class="kpi-desc">بهای تمام‌شدهٔ ۳ سفارش ثبت نشده؛ پس از تکمیل قیمت خرید دقیق می‌شود.</p>
+                <div class="kpi-foot">
+                  <span class="pill warn">موقت</span>
+                  <button type="button" class="kpi-link" data-toast="ریز سود و زیان در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+                </div>
+              </article>
+            </div>
+
+            <!-- Compact Horizontal Margin & COGS Clarity Bar -->
+            <div class="margin-bar-card" aria-label="نسبت درآمد با بهای تمام‌شده ثبت‌شده در برابر نامشخص">
+              <div class="margin-bar-head">
+                <span>درآمد در برابر هزینه و بهای تمام‌شدهٔ نامشخص</span>
+                <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap" class="num">
+                  <span style="color:var(--primary);font-weight:600">● ۶۹٬۸۰۰٬۰۰۰ تومان با بهای ثبت‌شده (۳۶٪)</span>
+                  <span style="color:var(--warn);font-weight:600">▤ ۱۲۵٬۱۰۰٬۰۰۰ تومان بهای نامشخص (۶۴٪)</span>
+                  <span>هزینه ثبت‌شده: ۰</span>
+                </div>
+              </div>
+              <div class="margin-bar-track">
+                <div class="margin-seg-known" title="فروش با بهای تمام‌شده ثبت‌شده: ۶۹٬۸۰۰٬۰۰۰ تومان"></div>
+                <div class="margin-seg-unknown" title="فروش بدون بهای تمام‌شده: ۱۲۵٬۱۰۰٬۰۰۰ تومان"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. Lower Workbench: Interactive Journal Entries + Quick Actions (2x4) -->
+          <div class="workbench">
+            <section class="panel" aria-labelledby="recentEntriesTitle">
+              <div class="panel-heading">
+                <div>
+                  <h3 id="recentEntriesTitle">اسناد اخیر</h3>
+                  <p>برای بررسی ردیف‌های بدهکار و بستانکار روی هر سند کلیک کنید</p>
+                </div>
+                <div class="chip-group" role="tablist" aria-label="فیلتر نوع سند">
+                  <button type="button" class="chip-tab is-active" role="tab" aria-selected="true" data-entry-filter="all">همه (۵)</button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-entry-filter="woocommerce_order">سفارش ووکامرس (۵)</button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-entry-filter="manual">سند دستی (۰)</button>
+                </div>
+              </div>
+              <div class="data-table-wrap" id="entriesTableWrap"></div>
+            </section>
+
+            <section class="panel" aria-labelledby="quickActionsTitle">
+              <div class="panel-heading">
+                <div>
+                  <h3 id="quickActionsTitle">دسترسی سریع · کارهای رایج</h3>
+                  <p>ورود مستقیم به عملیات پرکاربرد حسابداری</p>
+                </div>
+                <span class="pill num">۸ ابزار</span>
+              </div>
+              <div class="panel-body">
+                <div class="quick-grid">
+                  <button type="button" class="quick-tile" data-toast="انتقال به اشخاص (/accounting/directory)">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-users" /></svg></span>
+                    <strong>اشخاص</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به حساب‌های دریافتنی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-wallet" /></svg></span>
+                    <strong>حساب‌های دریافتنی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به حساب‌های پرداختنی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-bag" /></svg></span>
+                    <strong>حساب‌های پرداختنی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="باز کردن فرم ثبت سند دستی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-plus" /></svg></span>
+                    <strong>ثبت سند دستی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به دفتر روزنامه">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-clipboard" /></svg></span>
+                    <strong>دفتر روزنامه</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به مدیریت چک‌ها">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-calendar" /></svg></span>
+                    <strong>چک‌ها</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به تطبیق بانکی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-bank" /></svg></span>
+                    <strong>تطبیق بانکی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به گزارش‌های مالی (/accounting/financial-reports)">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-chart" /></svg></span>
+                    <strong>گزارش‌های مالی</strong>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <footer class="footer-note">
+            <span>بیزامیز · داشبورد حسابداری نسخه ۱۹</span>
+            <span class="num">۷ سند کنترل‌شده · تراز متوازن · ۱۴۰۵/۰۹/۱۷</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Overlays & Slide-Over Entry Inspector Drawer -->
+  <div class="popover-backdrop" id="popoverBackdrop"></div>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <aside class="entry-drawer" id="entryDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div>
+        <h3 id="drawerTitle">سند حسابداری</h3>
+        <p id="drawerSubtitle" class="num"></p>
+      </div>
+      <button type="button" class="icon-btn ghost" id="drawerCloseBtn" aria-label="بستن جزئیات سند">
+        <svg width="16" height="16"><use href="#i-close" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot">
+      <button type="button" class="btn" id="drawerPrintBtn">
+        <svg width="14" height="14"><use href="#i-printer" /></svg>
+        چاپ سند
+      </button>
+      <button type="button" class="btn primary" id="drawerAiBtn">
+        <svg width="14" height="14"><use href="#i-spark" /></svg>
+        تحلیل این سند با دستیار
+      </button>
+    </div>
+  </aside>
+
+  <!-- Interactive Fiscal Year 1405 Modal -->
+  <div class="modal-overlay" id="fyModal" role="dialog" aria-modal="true" aria-labelledby="fyModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="fyModalTitle">تعریف سال مالی ۱۴۰۵</h3>
+        <button type="button" class="icon-btn ghost" id="fyModalClose" aria-label="بستن پنجره">
+          <svg width="16" height="16"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <form id="fyModalForm">
+        <div class="modal-body">
+          <p style="font-size:13px;color:var(--text-muted)">
+            با تعریف سال مالی جدید، امکان قفل کردن دوره‌ها و بستن حساب‌های پایان سال فعال می‌شود.
+          </p>
+          <div class="form-field">
+            <label for="fyNameInput">عنوان سال مالی</label>
+            <input type="text" id="fyNameInput" value="سال مالی ۱۴۰۵" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="fyStartInput">تاریخ شروع</label>
+              <input type="text" id="fyStartInput" class="num" value="۱۴۰۵/۰۱/۰۱" required />
+            </div>
+            <div class="form-field">
+              <label for="fyEndInput">تاریخ پایان</label>
+              <input type="text" id="fyEndInput" class="num" value="۱۴۰۵/۱۲/۲۹" required />
+            </div>
+          </div>
+          <label class="form-check">
+            <input type="checkbox" id="fyAttachCheck" checked />
+            <span>پوشش خودکار <strong class="num">۷ سند ثبت‌شده</strong> (۱۴۰۵/۰۹/۰۴ تا ۱۴۰۵/۰۹/۱۷) زیر این سال مالی بدون جابه‌جایی تاریخ سند.</span>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn" id="fyModalCancel">انصراف</button>
+          <button type="submit" class="btn primary">ثبت سال مالی ۱۴۰۵</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Command Palette Search -->
+  <div class="search-overlay" id="searchOverlay" role="dialog" aria-modal="true" aria-label="جستجو در حسابداری">
+    <div class="search-modal">
+      <div class="searchbar">
+        <svg width="18" height="18" class="muted"><use href="#i-search" /></svg>
+        <input type="text" id="searchInput" autocomplete="off" placeholder="جستجو در بخش‌های حسابداری، اسناد و عملیات..." />
+        <button type="button" class="icon-btn ghost" id="searchClose" aria-label="بستن">
+          <svg width="16" height="16"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Floating AI Transcript -->
+  <div class="ai-transcript" id="aiTranscript" aria-label="رونوشت گفتگوی حسابداری">
+    <header>
+      <span>✦ دستیار هوشمند حسابداری</span>
+      <button type="button" class="icon-btn ghost" id="aiTranscriptHide" aria-label="بستن رونوشت">
+        <svg width="15" height="15"><use href="#i-close" /></svg>
+      </button>
+    </header>
+    <div class="ai-messages" id="aiMessages"></div>
+  </div>
+
+  <!-- Floating Global AI Dock (Interruptible WAAPI FLIP Morph) -->
+  <form class="ai-dock" id="aiDock">
+    <div class="ai-top-wrap">
+      <div class="ai-top">
+        <strong>✦ دستیار هوشمند بیزامیز <span>· داشبورد حسابداری</span></strong>
+        <button type="button" class="icon-btn ghost" id="aiCollapse" aria-label="جمع کردن کادر گفتگو">
+          <svg width="15" height="15"><use href="#i-close" /></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ai-body">
+      <span class="ai-mark" aria-hidden="true"><svg width="15" height="15"><use href="#i-spark" /></svg></span>
+      <textarea id="aiPrompt" rows="1" aria-label="پیام به دستیار حسابداری" placeholder="درباره تراز، وجوه در راه، اسناد یا سود موقت بپرسید..."></textarea>
+      <div class="ai-actions">
+        <button type="submit" class="ai-send" title="ارسال" aria-label="ارسال پیام">
+          <svg width="16" height="16"><use href="#i-send" /></svg>
+        </button>
+        <button type="button" class="ai-mode-btn" id="aiModeButton">
+          <svg width="13" height="13"><use href="#i-spark" /></svg>
+          <span id="aiModeText">خودکار</span>
+        </button>
+        <button type="button" class="ai-mode-btn ai-open-only" id="aiHistoryButton">
+          <svg width="13" height="13"><use href="#i-history" /></svg>
+          <span>گفتگوها</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <script>
+    'use strict';
+
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const icon = (n, sz = 15) => `<svg width="${sz}" height="${sz}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+    const storage = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+    };
+    const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toFaDigits = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+
+    /* Exact 8-Group, 18-Item Accounting Sidebar */
+    const ACCOUNTING_NAV = [
+      { id: 'desk', title: 'میز کار', items: [['داشبورد حسابداری', '/accounting/overview', 'grid']] },
+      { id: 'sales', title: 'فروش و درآمد', items: [['فروش و فاکتور', '/accounting/pos', 'clipboard']] },
+      {
+        id: 'inventory',
+        title: 'خرید و انبار',
+        items: [
+          ['خرید و انبار', '/accounting/inventory', 'bag'],
+          ['لیست محصولات', '/accounting/products', 'box'],
+          ['افزودن محصول', '/accounting/products/new', 'plus'],
+          ['ویژگی محصول', '/accounting/products/attributes', 'sliders'],
+          ['بارکد و برچسب محصولات', '/accounting/products/barcode-templates', 'barcode'],
+          ['گزارش‌ها', '/accounting/products/reports', 'chart']
+        ]
+      },
+      { id: 'ops', title: 'عملیات', items: [['ساعت', '/accounting/watch', 'clock']] },
+      {
+        id: 'people',
+        title: 'اشخاص',
+        items: [
+          ['اشخاص', '/accounting/directory', 'users'],
+          ['مشتریان', '/accounting/directory?view=customers', 'users'],
+          ['تأمین‌کنندگان', '/accounting/directory?view=suppliers', 'bag']
+        ]
+      },
+      {
+        id: 'acc_ops',
+        title: 'عملیات حسابداری',
+        items: [
+          ['فضای کار حسابداری', '/accounting/ledger', 'clipboard'],
+          ['حساب بانکی', '/accounting/financial-accounts?kind=bank', 'bank']
+        ]
+      },
+      {
+        id: 'reports',
+        title: 'گزارش و تحلیل',
+        items: [
+          ['گزارش‌های مالی', '/accounting/financial-reports', 'chart'],
+          ['گزارش‌های کسب‌وکار', '/accounting/reports', 'chart'],
+          ['رشد و بازاریابی', '/accounting/growth', 'spark']
+        ]
+      },
+      { id: 'settings', title: 'تنظیمات', items: [['تنظیمات حسابداری', '/accounting/settings', 'settings']] }
+    ];
+
+    /* Real Recent Journal Entries Data */
+    const JOURNAL_ENTRIES = [
+      {
+        id: '15557',
+        orderRef: '#۱٬۰۱۳٬۱۷۰',
+        title: 'فروش آنلاین ووکامرس #۱۵۵۵۷',
+        source: 'woocommerce_order',
+        sourceLabel: 'سفارش ووکامرس',
+        date: '۱۴۰۵/۰۹/۱۷',
+        amount: '۱۸٬۱۰۰٬۰۰۰',
+        cogsStatus: 'missing',
+        debitAccount: 'وجوه در راه - درگاه آنلاین (۱۱۰۳)',
+        creditAccount: 'درآمد فروش آنلاین (۴۱۰۱)',
+        note: 'ثبت خودکار از درگاه پرداخت وب‌سایت؛ در انتظار تسویه شاپرک به حساب بانکی.'
+      },
+      {
+        id: '15502',
+        orderRef: '#۱٬۰۱۳٬۱۶۹',
+        title: 'فروش آنلاین ووکامرس #۱۵۵۰۲',
+        source: 'woocommerce_order',
+        sourceLabel: 'سفارش ووکامرس',
+        date: '۱۴۰۵/۰۹/۱۳',
+        amount: '۳۸٬۰۰۰٬۰۰۰',
+        cogsStatus: 'missing',
+        debitAccount: 'وجوه در راه - درگاه آنلاین (۱۱۰۳)',
+        creditAccount: 'درآمد فروش آنلاین (۴۱۰۱)',
+        note: 'درآمد کامل ثبت شده است؛ بهای خرید کالای سفارش برای محاسبه سود واقعی ثبت نشده.'
+      },
+      {
+        id: '15469',
+        orderRef: '#۱٬۰۱۳٬۱۶۸',
+        title: 'فروش آنلاین ووکامرس #۱۵۴۶۹',
+        source: 'woocommerce_order',
+        sourceLabel: 'سفارش ووکامرس',
+        date: '۱۴۰۵/۰۹/۱۲',
+        amount: '۳۶٬۱۰۰٬۰۰۰',
+        cogsStatus: 'ok',
+        debitAccount: 'وجوه در راه - درگاه آنلاین (۱۱۰۳)',
+        creditAccount: 'درآمد فروش آنلاین (۴۱۰۱)',
+        note: 'سند فروش آنلاین ثبت و تراز شده است.'
+      },
+      {
+        id: '15466',
+        orderRef: '#۱٬۰۱۳٬۱۶۷',
+        title: 'فروش آنلاین ووکامرس #۱۵۴۶۶',
+        source: 'woocommerce_order',
+        sourceLabel: 'سفارش ووکامرس',
+        date: '۱۴۰۵/۰۹/۱۱',
+        amount: '۶۹٬۰۰۰٬۰۰۰',
+        cogsStatus: 'missing',
+        debitAccount: 'وجوه در راه - درگاه آنلاین (۱۱۰۳)',
+        creditAccount: 'درآمد فروش آنلاین (۴۱۰۱)',
+        note: 'سفارش عمده آنلاین بدون قیمت خرید ثبت‌شده؛ بیشترین اثر روی سود موقت.'
+      },
+      {
+        id: '15394',
+        orderRef: '#۱٬۰۱۳٬۱۶۵',
+        title: 'فروش آنلاین ووکامرس #۱۵۳۹۴',
+        source: 'woocommerce_order',
+        sourceLabel: 'سفارش ووکامرس',
+        date: '۱۴۰۵/۰۹/۰۹',
+        amount: '۱۰٬۱۰۰٬۰۰۰',
+        cogsStatus: 'ok',
+        debitAccount: 'وجوه در راه - درگاه آنلاین (۱۱۰۳)',
+        creditAccount: 'درآمد فروش آنلاین (۴۱۰۱)',
+        note: 'سند فروش آنلاین ثبت و تراز شده است.'
+      }
+    ];
+
+    const state = {
+      activePath: '/accounting/overview',
+      theme: storage.get('bizamiz-acc-theme') || 'light',
+      collapsed: storage.get('bizamiz-acc-sidebar') === '1',
+      collapsedGroups: new Set(['inventory']),
+      sidebarFilter: '',
+      entryFilter: 'all',
+      selectedEntryId: null,
+      fyDefined: false,
+      shiftStarted: false,
+      aiModeIndex: 0,
+      aiThreads: []
+    };
+
+    const AI_MODES = ['خودکار', 'سریع', 'دقیق'];
+    const isMobile = () => window.matchMedia('(max-width: 769px)').matches;
+    const normFa = s => s.toLocaleLowerCase('fa').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+
+    /* Render Collapsible Sidebar with Filter & Multi-Item Accordions */
+    function renderSidebar() {
+      const q = normFa(state.sidebarFilter.trim());
+      let html = `<div class="nav-back-wrap">
+        <button type="button" class="side-btn" data-toast="بازگشت به میز کار اصلی (/dashboard)" aria-label="بازگشت به میز کار">
+          ${icon('arrow-right', 15)}<span class="navtxt">بازگشت به میز کار</span>
+        </button>
+      </div>`;
+
+      let totalMatches = 0;
+      for (const group of ACCOUNTING_NAV) {
+        const items = q
+          ? group.items.filter(([label]) => normFa(label + ' ' + group.title).includes(q))
+          : group.items;
+        if (!items.length) continue;
+        totalMatches += items.length;
+
+        const isMulti = group.items.length > 1;
+        const isGroupCollapsed = isMulti && !q && state.collapsedGroups.has(group.id);
+
+        html += `<div class="nav-section ${isGroupCollapsed ? 'is-collapsed' : ''}" data-group-id="${group.id}">`;
+        if (isMulti) {
+          html += `<button type="button" class="nav-section-head" data-toggle-group="${group.id}" aria-expanded="${!isGroupCollapsed}">
+            <span>${group.title}</span>
+            <span class="nav-section-meta">
+              <span class="nav-count-badge">${toFaDigits(group.items.length)}</span>
+              <svg class="nav-chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg>
+            </span>
+          </button>`;
+        } else {
+          html += `<div class="nav-section-head"><span>${group.title}</span></div>`;
+        }
+
+        html += `<div class="nav-group-items"><div class="nav-group-inner">`;
+        for (const [label, path, glyph] of items) {
+          const active = state.activePath === path;
+          html += `<button type="button" class="side-btn ${active ? 'is-active' : ''}" data-nav-path="${path}" data-nav-label="${label}" aria-label="${label}" ${active ? 'aria-current="page"' : ''}>
+            ${icon(glyph, 15)}<span class="navtxt">${label}</span>
+          </button>`;
+        }
+        html += `</div></div></div>`;
+      }
+
+      if (!totalMatches) {
+        html += `<p class="muted" style="padding:20px 8px;text-align:center;font-size:12px">بخشی با این نام پیدا نشد.</p>`;
+      }
+
+      $('#sidebarNav').innerHTML = html;
+    }
+
+    /* Render Recent Journal Entries Table */
+    function renderEntries() {
+      const list = JOURNAL_ENTRIES.filter(e => state.entryFilter === 'all' || e.source === state.entryFilter);
+      const wrap = $('#entriesTableWrap');
+      if (!list.length) {
+        wrap.innerHTML = `<div class="empty-state">
+          <svg width="26" height="26" class="subtle"><use href="#i-clipboard"/></svg>
+          <div>
+            <strong style="display:block;color:var(--text);font-size:13.5px">سند دستی ثبت نشده است</strong>
+            <span style="font-size:12px">تمام ۵ سند اخیر به‌صورت خودکار از سفارش‌های ووکامرس ثبت شده‌اند.</span>
+          </div>
+          <button type="button" class="btn primary sm" data-toast="باز کردن فرم ثبت سند دستی">
+            ${icon('plus', 14)} ثبت سند دستی جدید
+          </button>
+        </div>`;
+        return;
+      }
+
+      wrap.innerHTML = `<table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">شرح سند</th>
+            <th scope="col">وضعیت بها</th>
+            <th scope="col">تاریخ</th>
+            <th scope="col">مبلغ (تومان)</th>
+            <th scope="col" aria-label="مشاهده"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(e => `
+            <tr tabindex="0" class="${state.selectedEntryId === e.id ? 'is-selected' : ''}" data-inspect-entry="${e.id}">
+              <td>
+                <strong>${e.title}</strong>
+                <span class="muted" style="display:block;font-size:11px">${e.sourceLabel} · ${e.orderRef}</span>
+              </td>
+              <td>
+                ${e.cogsStatus === 'missing'
+                  ? '<span class="pill danger" style="font-size:11px">ثبت‌نشده</span>'
+                  : '<span class="pill success" style="font-size:11px">ثبت‌شده</span>'}
+              </td>
+              <td class="num muted">${e.date}</td>
+              <td class="num"><strong>${e.amount}</strong></td>
+              <td><span class="row-inspect-hint" aria-hidden="true">${icon('arrow-left', 14)}</span></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+    }
+
+    /* Slide-Over Journal Entry Inspector Drawer */
+    function openEntryDrawer(entryId) {
+      const entry = JOURNAL_ENTRIES.find(x => x.id === String(entryId));
+      if (!entry) return;
+      state.selectedEntryId = entry.id;
+      renderEntries();
+
+      $('#drawerTitle').textContent = entry.title;
+      $('#drawerSubtitle').textContent = `شماره سند #${entry.id} · ثبت در ${entry.date}`;
+      $('#drawerBody').innerHTML = `
+        <div class="drawer-meta-grid">
+          <div class="drawer-meta-item">
+            <small>منبع سند</small>
+            <strong style="font-size:12.5px">${entry.sourceLabel}</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>مرجع سفارش</small>
+            <strong class="num">${entry.orderRef}</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>تاریخ سند</small>
+            <strong class="num">${entry.date}</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>بهای تمام‌شده</small>
+            <div style="margin-top:3px">
+              ${entry.cogsStatus === 'missing'
+                ? '<span class="pill danger" style="font-size:11px">ثبت‌نشده · نیازمند تکمیل</span>'
+                : '<span class="pill success" style="font-size:11px">ثبت‌شده ✓</span>'}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h4 style="font-size:13px;font-weight:600;margin-bottom:8px">تفکیک ردیف‌های سند (دوطرفه)</h4>
+          <div class="ledger-lines">
+            <table>
+              <thead>
+                <tr>
+                  <th>سرفصل حساب</th>
+                  <th>بدهکار</th>
+                  <th>بستانکار</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>${entry.debitAccount}</strong></td>
+                  <td class="num"><strong>${entry.amount}</strong></td>
+                  <td class="num subtle">۰</td>
+                </tr>
+                <tr>
+                  <td><strong>${entry.creditAccount}</strong></td>
+                  <td class="num subtle">۰</td>
+                  <td class="num"><strong>${entry.amount}</strong></td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>جمع تراز (متوازن ✓)</td>
+                  <td class="num">${entry.amount}</td>
+                  <td class="num">${entry.amount}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text-muted)">
+          <strong style="display:block;color:var(--text);margin-bottom:4px;font-size:12px">توضیحات سیستمی سند</strong>
+          ${entry.note}
+        </div>
+      `;
+
+      $('#drawerPrintBtn').onclick = () => notify(`نسخه چاپی سند #${entry.id} آماده شد.`);
+      $('#drawerAiBtn').onclick = () => {
+        closeEntryDrawer();
+        sendAi(`سند ${entry.title} به مبلغ ${entry.amount} تومان را بررسی و تحلیل کن.`);
+      };
+
+      $('#drawerBackdrop').classList.add('open');
+      $('#entryDrawer').classList.add('open');
+      $('#drawerCloseBtn').focus();
+    }
+
+    function closeEntryDrawer() {
+      $('#drawerBackdrop').classList.remove('open');
+      $('#entryDrawer').classList.remove('open');
+      if (state.selectedEntryId) {
+        state.selectedEntryId = null;
+        renderEntries();
+      }
+    }
+
+    /* Fiscal Year 1405 Modal */
+    function openFyModal() {
+      closeAllPopovers();
+      $('#fyModal').classList.add('open');
+      $('#fyNameInput').focus();
+    }
+
+    function closeFyModal() {
+      $('#fyModal').classList.remove('open');
+    }
+
+    function applyFiscalYearDefined() {
+      state.fyDefined = true;
+      closeFyModal();
+      const card = $('#fyTriageCard');
+      card.classList.add('is-resolved');
+      $('#fyCardIcon').innerHTML = '<use href="#i-check"/>';
+      $('#fyCardTitle').textContent = 'سال مالی ۱۴۰۵ تعریف شد';
+      $('#fyCardBadge').className = 'pill success num';
+      $('#fyCardBadge').textContent = '۷ سند زیر پوشش ✓';
+      $('#fyCardSummary').textContent = 'سال مالی ۱۴۰۵ (۱۴۰۵/۰۱/۰۱ تا ۱۴۰۵/۱۲/۲۹) فعال شد و هر ۷ سند ثبت‌شده به‌صورت خودکار زیر پوشش این دوره قرار گرفتند.';
+      $('#openFyModalBtn').textContent = 'مشاهده دورهٔ ۱۴۰۵';
+      $('#openFyModalBtn').className = 'btn soft sm';
+      $('#triageCountBadge').textContent = '۱ مورد';
+      $('#heroTriageLabel').textContent = '۱ اقدام باز پیش از بستن حساب (بهای تمام‌شده)';
+      notify('سال مالی ۱۴۰۵ با موفقیت تعریف شد و ۷ سند زیر پوشش قرار گرفتند.');
+    }
+
+    /* Theme, Toast, Popovers, Mobile Drawer */
+    function setTheme(next) {
+      state.theme = next;
+      document.documentElement.dataset.theme = next;
+      $('#themeButton').innerHTML = icon(next === 'light' ? 'moon' : 'sun', 16);
+      storage.set('bizamiz-acc-theme', next);
+    }
+
+    function notify(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function closeAllPopovers() {
+      $$('.dropdown').forEach(d => d.classList.remove('open'));
+      $('#popoverBackdrop').classList.remove('open');
+    }
+
+    function toggleDropdown(id) {
+      const el = $('#' + id);
+      const was = el.classList.contains('open');
+      closeAllPopovers();
+      if (!was) {
+        el.classList.add('open');
+        $('#popoverBackdrop').classList.add('open');
+      }
+    }
+
+    function setMobileDrawer(open) {
+      if (!isMobile()) open = false;
+      $('#sidebar').classList.toggle('mobile-open', open);
+      $('#mobileShade').classList.toggle('open', open);
+      $('#appFrame').inert = isMobile() && open;
+    }
+
+    function toggleSidebar() {
+      if (isMobile()) {
+        setMobileDrawer(!$('#sidebar').classList.contains('mobile-open'));
+        return;
+      }
+      state.collapsed = !state.collapsed;
+      $('#shell').classList.toggle('collapsed', state.collapsed);
+      storage.set('bizamiz-acc-sidebar', state.collapsed ? '1' : '0');
+      hideRailTooltip();
+    }
+
+    function toggleShift() {
+      state.shiftStarted = !state.shiftStarted;
+      const text = state.shiftStarted ? 'پایان شیفت' : 'شروع شیفت';
+      $('#shiftQuickText').textContent = text;
+      $('#profileShiftText').textContent = text;
+      $('#shiftQuickBtn').classList.toggle('is-active', state.shiftStarted);
+      $('#shiftDot').classList.toggle('active', state.shiftStarted);
+      $('#shiftRole').textContent = state.shiftStarted ? 'مالک · در حال شیفت' : 'مالک';
+      $('#heroShiftBadge').textContent = state.shiftStarted ? 'شیفت فعال' : 'بدون شیفت';
+      closeAllPopovers();
+      notify(state.shiftStarted ? 'شیفت کاری شروع شد.' : 'شیفت کاری پایان یافت.');
+    }
+
+    /* Collapsed Rail Tooltips */
+    const railTip = document.createElement('div');
+    railTip.className = 'rail-tooltip';
+    document.body.appendChild(railTip);
+    const hideRailTooltip = () => railTip.classList.remove('show');
+    function showRailTooltip(el) {
+      if (isMobile() || !state.collapsed) return;
+      const text = el.getAttribute('aria-label') || el.getAttribute('title');
+      if (!text) return;
+      railTip.textContent = text;
+      railTip.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const sb = $('#sidebar').getBoundingClientRect();
+      const tr = railTip.getBoundingClientRect();
+      railTip.style.left = Math.max(8, sb.left - tr.width - 10) + 'px';
+      railTip.style.top = Math.max(8, Math.min(window.innerHeight - tr.height - 8, r.top + (r.height - tr.height) / 2)) + 'px';
+    }
+
+    /* Command Palette Search */
+    const searchItems = [
+      ...ACCOUNTING_NAV.flatMap(g => g.items.map(([label, path, glyph]) => ({ label, sub: g.title + ' · ' + path, path, glyph }))),
+      ...JOURNAL_ENTRIES.map(e => ({ label: e.title, sub: `${e.amount} تومان · ${e.date}`, entryId: e.id, glyph: 'clipboard' })),
+      { label: 'تعریف سال مالی ۱۴۰۵', sub: 'پوشش ۷ سند خارج از دوره', action: 'fy', glyph: 'calendar' }
+    ];
+
+    function renderSearch() {
+      const q = normFa($('#searchInput').value.trim());
+      const hits = searchItems.filter(x => !q || normFa(x.label + ' ' + x.sub).includes(q)).slice(0, 10);
+      $('#searchResults').innerHTML = hits.length
+        ? hits.map((x, idx) => `<button type="button" class="search-result" data-search-idx="${idx}">
+            ${icon(x.glyph, 16)}
+            <div><strong style="display:block;font-size:13px">${x.label}</strong><small class="muted" style="font-size:11.5px">${x.sub}</small></div>
+          </button>`).join('')
+        : '<p class="muted" style="padding:24px;text-align:center">نتیجه‌ای پیدا نشد.</p>';
+      $('#searchResults')._hits = hits;
+    }
+
+    /* Interruptible WAAPI FLIP Morph for Global AI Dock */
+    let aiDockAnim = null;
+    let aiContentAnim = null;
+    function setAiDockOpen(open) {
+      const dock = $('#aiDock');
+      const transcript = $('#aiTranscript');
+      if (dock.classList.contains('open') === open) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof dock.animate !== 'function') {
+        dock.classList.toggle('open', open);
+        transcript.classList.toggle('dock-expanded', open);
+        return;
+      }
+      const before = dock.getBoundingClientRect();
+      const bs = getComputedStyle(dock);
+      const fromRadius = bs.borderRadius, fromPadding = bs.padding;
+      aiDockAnim?.cancel();
+      aiContentAnim?.cancel();
+
+      dock.classList.toggle('open', open);
+      transcript.classList.toggle('dock-expanded', open);
+
+      const after = dock.getBoundingClientRect();
+      const as = getComputedStyle(dock);
+      dock.style.overflow = 'hidden';
+      const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+      aiDockAnim = dock.animate(
+        [
+          { width: `${before.width}px`, height: `${before.height}px`, borderRadius: fromRadius, padding: fromPadding },
+          { width: `${after.width}px`, height: `${after.height}px`, borderRadius: as.borderRadius, padding: as.padding }
+        ],
+        { duration: open ? 300 : 230, easing }
+      );
+      const topEl = dock.querySelector('.ai-top-wrap');
+      if (open && topEl) {
+        aiContentAnim = topEl.animate(
+          [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 200, delay: 70, easing, fill: 'both' }
+        );
+      }
+      const done = () => { dock.style.overflow = ''; aiDockAnim = null; };
+      aiDockAnim.onfinish = done;
+      aiDockAnim.oncancel = done;
+    }
+
+    function accountingAiReply(prompt) {
+      const p = normFa(prompt);
+      if (p.includes('#۱۵۵۵۷') || p.includes('#۱۵۵۰۲') || p.includes('#۱۵۴۶۶') || p.includes('#۱۵۴۶۹') || p.includes('#۱۵۳۹۴')) {
+        return 'تحلیل سند انتخاب‌شده:\n• ثبت دوطرفه متوازن است (بدهکار: وجوه در راه - درگاه آنلاین، بستانکار: درآمد فروش آنلاین).\n• مبلغ تا واریز تسویه شاپرک در حساب «وجوه در راه» باقی می‌ماند و پس از تطبیق بانکی به نقدینگی قابل خرج منتقل می‌شود.\n• اگر وضعیت بهای تمام‌شده این سفارش ثبت‌نشده است، ثبت قیمت خرید کالا سود خالص را دقیق می‌کند.';
+      }
+      if (p.includes('سود') || p.includes('موقت') || p.includes('بها')) {
+        return 'دلیل موقت بودن سود خالص (۱۹۴٬۹۰۰٬۰۰۰ تومان):\n• ۳ سفارش آنلاین ووکامرس (#۱٬۰۱۳٬۱۷۰، #۱٬۰۱۳٬۱۶۹ و #۱٬۰۱۳٬۱۶۷) به مجموع ۱۲۵٬۱۰۰٬۰۰۰ تومان (۶۴٪ کل درآمد) بدون بهای تمام‌شده ثبت شده‌اند.\n• اقدام پیشنهادی: از بخش «ثبت بهای خرید کالاها» قیمت خرید این اقلام را تکمیل کنید.';
+      }
+      if (p.includes('سال مالی') || p.includes('بستن') || p.includes('دوره')) {
+        return state.fyDefined
+          ? 'سال مالی ۱۴۰۵ هم‌اکنون تعریف شده و هر ۷ سند ثبت‌شده زیر پوشش آن قرار دارند. تنها اقدام باقی‌مانده تکمیل بهای خرید ۳ سفارش ووکامرس است.'
+          : 'وضعیت سال مالی:\n• سال مالی ۱۴۰۵ هنوز تعریف نشده و ۷ سند بین ۱۴۰۵/۰۹/۰۴ تا ۱۴۰۵/۰۹/۱۷ بیرون از دوره هستند.\n• روی دکمه «تعریف سال مالی ۱۴۰۵» کلیک کنید تا هر ۷ سند به‌صورت خودکار زیر پوشش قرار گیرند.';
+      }
+      return 'خلاصه وضعیت حسابداری (۱۴۰۵/۰۹/۱۷):\n• تراز دفتر: متوازن (۷ سند، ۱۴ ردیف، ۱۹۴٬۹۰۰٬۰۰۰ تومان).\n• فروش روز کاری جاری: ۱۸٬۱۰۰٬۰۰۰ تومان (۱۰۰٪ آنلاین).\n• نقدینگی قابل خرج: ۰ تومان در برابر ۱۹۴٬۹۰۰٬۰۰۰ تومان وجوه در راه تسویه‌نشده.\n• اولویت بعدی: تعریف سال مالی ۱۴۰۵ و ثبت بهای تمام‌شده ۳ سفارش آنلاین.';
+    }
+
+    function sendAi(text) {
+      const q = text.trim();
+      if (!q) return;
+      state.aiThreads.push({ role: 'user', text: q }, { role: 'assistant', text: accountingAiReply(q) });
+      $('#aiPrompt').value = '';
+      setAiDockOpen(false);
+      $('#aiTranscript').classList.add('show');
+      $('#aiMessages').innerHTML = state.aiThreads.map(m =>
+        `<div class="msg ${m.role}"><div class="msg-label">${m.role === 'user' ? 'شما' : '✦ دستیار حسابداری'}</div><div class="msg-text">${escapeHtml(m.text)}</div></div>`
+      ).join('');
+      $('#aiMessages').scrollTop = $('#aiMessages').scrollHeight;
+    }
+
+    /* Event Wiring */
+    document.addEventListener('click', e => {
+      const el = e.target.closest('button, a, tr[data-inspect-entry]');
+      if (!el) return;
+
+      if (el.dataset.toggleGroup) {
+        const gid = el.dataset.toggleGroup;
+        if (state.collapsedGroups.has(gid)) state.collapsedGroups.delete(gid);
+        else state.collapsedGroups.add(gid);
+        renderSidebar();
+        return;
+      }
+
+      if (el.dataset.navPath) {
+        state.activePath = el.dataset.navPath;
+        renderSidebar();
+        $('#breadcrumb').innerHTML = `<span>میز کار</span><span class="sep">/</span><span>حسابداری</span><span class="sep">/</span><b>${el.dataset.navLabel}</b>`;
+        if (isMobile()) setMobileDrawer(false);
+        if (el.dataset.navPath !== '/accounting/overview') {
+          notify(`مسیر فعال: ${el.dataset.navLabel} (${el.dataset.navPath})`);
+        }
+        return;
+      }
+
+      if (el.dataset.disclosure) {
+        const panel = $('#' + el.dataset.disclosure);
+        const open = !panel.classList.contains('open');
+        panel.classList.toggle('open', open);
+        el.setAttribute('aria-expanded', String(open));
+        return;
+      }
+
+      if (el.dataset.entryFilter) {
+        state.entryFilter = el.dataset.entryFilter;
+        $$('.chip-tab').forEach(t => {
+          const active = t.dataset.entryFilter === state.entryFilter;
+          t.classList.toggle('is-active', active);
+          t.setAttribute('aria-selected', String(active));
+        });
+        renderEntries();
+        return;
+      }
+
+      if (el.dataset.inspectEntry) {
+        closeAllPopovers();
+        openEntryDrawer(el.dataset.inspectEntry);
+        return;
+      }
+
+      if (el.dataset.openFyModal) {
+        openFyModal();
+        return;
+      }
+
+      if (el.dataset.jumpTriage) {
+        closeAllPopovers();
+        const target = $('#triageStrip');
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $$('.triage-card:not(.is-resolved)').forEach(c => {
+          c.classList.add('pulse');
+          setTimeout(() => c.classList.remove('pulse'), 900);
+        });
+        return;
+      }
+
+      if (el.dataset.searchIdx !== undefined) {
+        const hit = ($('#searchResults')._hits || [])[Number(el.dataset.searchIdx)];
+        $('#searchOverlay').classList.remove('open');
+        if (!hit) return;
+        if (hit.entryId) openEntryDrawer(hit.entryId);
+        else if (hit.action === 'fy') openFyModal();
+        else notify('انتخاب شد: ' + hit.label);
+        return;
+      }
+
+      if (el.dataset.ask) { sendAi(el.dataset.ask); return; }
+      if (el.dataset.action === 'open-ai') { setAiDockOpen(true); $('#aiPrompt').focus(); return; }
+      if (el.dataset.toast) { closeAllPopovers(); notify(el.dataset.toast); return; }
+    });
+
+    /* Keyboard activation for journal entry rows */
+    $('#entriesTableWrap').addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const row = e.target.closest('tr[data-inspect-entry]');
+        if (row) {
+          e.preventDefault();
+          openEntryDrawer(row.dataset.inspectEntry);
+        }
+      }
+    });
+
+    /* Sidebar Inline Filter */
+    $('#sidebarFilterInput').addEventListener('input', e => {
+      state.sidebarFilter = e.target.value;
+      $('#sidebarFilterClear').classList.toggle('show', Boolean(state.sidebarFilter.trim()));
+      renderSidebar();
+    });
+
+    $('#sidebarFilterClear').addEventListener('click', () => {
+      state.sidebarFilter = '';
+      $('#sidebarFilterInput').value = '';
+      $('#sidebarFilterClear').classList.remove('show');
+      renderSidebar();
+      $('#sidebarFilterInput').focus();
+    });
+
+    /* Helper Note Popover */
+    $('#helperNoteBtn').addEventListener('click', () => {
+      const box = $('#helperNoteBox');
+      const open = !box.classList.contains('open');
+      box.classList.toggle('open', open);
+      $('#helperNoteBtn').setAttribute('aria-expanded', String(open));
+    });
+    $('#helperNoteClose').addEventListener('click', () => {
+      $('#helperNoteBox').classList.remove('open');
+      $('#helperNoteBtn').setAttribute('aria-expanded', 'false');
+    });
+
+    /* Drawer & Modal Controls */
+    $('#drawerCloseBtn').addEventListener('click', closeEntryDrawer);
+    $('#drawerBackdrop').addEventListener('click', closeEntryDrawer);
+    $('#fyModalClose').addEventListener('click', closeFyModal);
+    $('#fyModalCancel').addEventListener('click', closeFyModal);
+    $('#fyModal').addEventListener('click', e => { if (e.target.id === 'fyModal') closeFyModal(); });
+    $('#fyModalForm').addEventListener('submit', e => { e.preventDefault(); applyFiscalYearDefined(); });
+
+    /* Shell Controls */
+    $('#sidebarToggle').addEventListener('click', toggleSidebar);
+    $('#mobileSidebarClose').addEventListener('click', () => setMobileDrawer(false));
+    $('#mobileShade').addEventListener('click', () => setMobileDrawer(false));
+    $('#themeButton').addEventListener('click', () => setTheme(state.theme === 'light' ? 'dark' : 'light'));
+    $('#shiftQuickBtn').addEventListener('click', toggleShift);
+    $('#profileShiftToggle').addEventListener('click', toggleShift);
+    $('#sidebarProfile').addEventListener('click', () => toggleDropdown('profileDropdown'));
+    $('#notificationButton').addEventListener('click', () => toggleDropdown('notificationDropdown'));
+    $('#popoverBackdrop').addEventListener('click', closeAllPopovers);
+
+    $('#markAllRead').addEventListener('click', () => {
+      $('#notifBadge').style.display = 'none';
+      $('#notifSub').textContent = '۰ خوانده‌نشده';
+      closeAllPopovers();
+      notify('همه اعلان‌ها خوانده شدند.');
+    });
+
+    $('#refreshBtn').addEventListener('click', () => {
+      notify('اطلاعات دفتر حسابداری با موفقیت به‌روزرسانی شد.');
+    });
+
+    $('#fiscalPeriodSelect').addEventListener('change', e => {
+      notify('دورهٔ مالی تغییر کرد: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    $('#globalSearchButton').addEventListener('click', () => {
+      closeAllPopovers();
+      $('#searchOverlay').classList.add('open');
+      $('#searchInput').value = '';
+      renderSearch();
+      $('#searchInput').focus();
+    });
+    $('#searchClose').addEventListener('click', () => $('#searchOverlay').classList.remove('open'));
+    $('#searchOverlay').addEventListener('click', e => { if (e.target.id === 'searchOverlay') $('#searchOverlay').classList.remove('open'); });
+    $('#searchInput').addEventListener('input', renderSearch);
+
+    /* AI Dock Controls */
+    $('#aiDock').addEventListener('submit', e => { e.preventDefault(); sendAi($('#aiPrompt').value); });
+    $('#aiPrompt').addEventListener('focus', () => setAiDockOpen(true));
+    $('#aiPrompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi($('#aiPrompt').value); } });
+    $('#aiCollapse').addEventListener('click', () => { $('#aiPrompt').blur(); setAiDockOpen(false); });
+    $('#aiTranscriptHide').addEventListener('click', () => $('#aiTranscript').classList.remove('show'));
+    $('#aiModeButton').addEventListener('click', () => {
+      state.aiModeIndex = (state.aiModeIndex + 1) % AI_MODES.length;
+      $('#aiModeText').textContent = AI_MODES[state.aiModeIndex];
+    });
+    $('#aiHistoryButton').addEventListener('click', () => $('#aiTranscript').classList.add('show'));
+
+    document.addEventListener('pointerdown', e => {
+      const dock = $('#aiDock');
+      if (!dock.classList.contains('open')) return;
+      if (dock.contains(e.target) || $('#aiTranscript').contains(e.target) || e.target.closest('[data-action="open-ai"]')) return;
+      if (!$('#aiPrompt').value.trim()) setAiDockOpen(false);
+    });
+
+    $('#sidebar').addEventListener('pointerover', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) showRailTooltip(t);
+    });
+    $('#sidebar').addEventListener('pointerout', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) hideRailTooltip();
+    });
+    $('#sidebar').addEventListener('click', hideRailTooltip);
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        $('#globalSearchButton').click();
+      } else if (e.key === 'Escape') {
+        $('#searchOverlay').classList.remove('open');
+        closeEntryDrawer();
+        closeFyModal();
+        closeAllPopovers();
+        setMobileDrawer(false);
+        $('#aiTranscript').classList.remove('show');
+        setAiDockOpen(false);
+      }
+    });
+
+    /* Init */
+    setTheme(state.theme);
+    $('#shell').classList.toggle('collapsed', state.collapsed);
+    renderSidebar();
+    renderEntries();
+  </script>
+</body>
+</html>
