@@ -286,10 +286,22 @@ export function OrdersV19({
   useEffect(() => {
     if (!newOrderOpen || !isCafe) return;
     let active = true;
-    api<{ items?: { id: string; name: string; price: number; isActive: boolean }[] }>("/api/menu").then(({ ok, data }) => {
+    api<{
+      items?: {
+        id: string;
+        name: string;
+        price: number | string;
+        isActive?: boolean;
+        is_active?: boolean;
+      }[];
+    }>("/api/menu").then(({ ok, data }) => {
       if (!active) return;
       if (ok) {
-        const items = (data.items ?? []).filter((item) => item.isActive);
+        // `/api/menu` is the raw menu tree: booleans and money arrive in the
+        // database's snake_case/bigint shape. Normalise at this boundary.
+        const items = (data.items ?? [])
+          .filter((item) => item.isActive !== false && item.is_active !== false)
+          .map((item) => ({ id: item.id, name: item.name, price: Number(item.price), isActive: true }));
         setMenuItems(items);
         if (items.length > 0) setNewMenuItemId((current) => current || items[0].id);
       }
