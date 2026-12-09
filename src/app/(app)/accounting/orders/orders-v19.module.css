@@ -42,6 +42,8 @@
 
 .syncPill {
   display: inline-flex;
+  max-width: 100%;
+  line-height: 1.6;
   align-items: center;
   gap: 6px;
   min-height: 26px;
@@ -128,8 +130,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 190px;
+  flex: 0 0 220px;
   min-width: 0;
+}
+
+.dateWrap > span {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .filterDate {
@@ -1228,6 +1235,12 @@ button.serviceMetric:hover {
 
 @media (max-width: 1180px) {
   .serviceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .syncUpdate {
+    display: none;
+  }
 }
 
 @media (max-width: 769px) {

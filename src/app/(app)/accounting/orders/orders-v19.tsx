@@ -486,7 +486,8 @@ export function OrdersV19({
               </h1>
               <span className={styles.syncPill} aria-live="polite">
                 <span className={styles.liveDot} aria-hidden="true" />
-                روز کاری {todayDisplay} · آخرین به‌روزرسانی: {updateLabel(lastUpdated, timeZone)}
+                روز کاری {todayDisplay}
+                <span className={styles.syncUpdate}> · آخرین به‌روزرسانی: {updateLabel(lastUpdated, timeZone)}</span>
               </span>
             </div>
             <div className={styles.commandActions}>

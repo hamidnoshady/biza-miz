@@ -99,6 +99,7 @@ function historyWhere(filters: OrderHistoryFilters, includeStatus: boolean): { s
   ];
   return {
     sql: `o.location_id=$1
+      AND o.status IN ('completed', 'voided')
       AND ($4::date IS NULL OR (o.opened_at AT TIME ZONE $3)::date >= $4::date)
       AND ($5::date IS NULL OR (o.opened_at AT TIME ZONE $3)::date <= $5::date)
       AND ($6::text IS NULL OR (

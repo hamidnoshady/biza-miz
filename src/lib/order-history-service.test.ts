@@ -39,6 +39,8 @@ describe("order history query service", () => {
     expect(ordersSql).toContain("WHERE o.location_id=$1");
     expect(ordersSql).toContain("ORDER BY o.opened_at DESC, o.id DESC");
     expect(ordersSql).toContain("(o.opened_at AT TIME ZONE $3)::date");
+    // The archive is closed orders only: open/held bills belong to the queue.
+    expect(ordersSql).toContain("o.status IN ('completed', 'voided')");
     expect(ordersSql).toContain("LIMIT $12 OFFSET $13");
     expect(ordersParams.slice(0, 5)).toEqual([
       LOCATION_ID,

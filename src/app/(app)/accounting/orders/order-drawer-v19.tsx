@@ -471,11 +471,6 @@ export function OrderDrawerV19({
               چاپ فاکتور
             </V18Button>
           ) : null}
-          {canPay ? (
-            <V18Button variant="primary" size="sm" icon={WalletIcon} onClick={() => setPanel(panel === "pay" ? null : "pay")}>
-              تسویه و پرداخت
-            </V18Button>
-          ) : null}
         </div>
       }
     >
