@@ -24,7 +24,6 @@ import {
   SearchIcon,
   ShoppingBagIcon,
   SparklesIcon,
-  BookOpenIcon,
   XIcon,
 } from "lucide-react";
 import { useMoney } from "@/components/money/money-context";
@@ -32,6 +31,7 @@ import { api, errorMessage } from "@/app/dashboard/ui";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import { V18Button, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import {
   DataTable,
   DataTableBody,
@@ -204,7 +204,6 @@ export function OrdersV19({
   const [sortKey, setSortKey] = useState<SortKey>("time");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [infoOpen, setInfoOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [approvalJump, setApprovalJump] = useState(false);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -479,7 +478,7 @@ export function OrdersV19({
   return (
     <div className="v18-surface-root">
       <div className={`v18-page-content ${styles.page}`}>
-        <header className={styles.command}>
+        <header className={styles.command} data-tour-id="page.header">
           <div className={styles.commandTop}>
             <div className={styles.commandTitle}>
               <h1 id={PAGE_HEADING_ID} tabIndex={-1}>
@@ -503,15 +502,7 @@ export function OrdersV19({
               <V18Button size="sm" icon={RefreshCwIcon} busy={refreshing} onClick={() => void load(true)}>
                 به‌روزرسانی
               </V18Button>
-              <V18Button
-                size="sm"
-                icon={BookOpenIcon}
-                aria-expanded={guideOpen}
-                aria-controls="orders-guide"
-                onClick={() => setGuideOpen((open) => !open)}
-              >
-                آموزش
-              </V18Button>
+              <KnowledgeHelpButton section="orders" showLabel className="v18-btn is-sm" />
             </div>
           </div>
 
@@ -578,12 +569,6 @@ export function OrdersV19({
                 تاریخچهٔ سفارش‌ها
               </Link>{" "}
               استفاده کنید.
-            </div>
-          ) : null}
-          {guideOpen ? (
-            <div className={styles.helperBody} id="orders-guide" role="region" aria-label="راهنمای مدیریت سفارش‌ها">
-              برای مشاهدهٔ اقلام، حذف ردیف، چاپ فیش آشپزخانه یا تسویه، روی هر سطر جدول کلیک کنید. همهٔ فرم‌ها و جزئیات در پنل
-              کشویی سمت چپ باز می‌شوند تا صف زنده همیشه در دید شما بماند.
             </div>
           ) : null}
         </header>

@@ -323,7 +323,7 @@ export function OrdersHistoryV19({
   return (
     <div className="v18-surface-root">
       <div className={`v18-page-content ${styles.page}`}>
-      <header className={styles.command}>
+      <header className={styles.command} data-tour-id="page.header">
         <div className={styles.commandTop}>
           <div className={styles.commandTitle}>
             <h1 id={PAGE_HEADING_ID} tabIndex={-1}>
