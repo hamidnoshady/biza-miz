@@ -477,7 +477,8 @@ export function OrdersV19({
   }
 
   return (
-    <div className={`v18-page-content ${styles.page}`}>
+    <div className="v18-surface-root">
+      <div className={`v18-page-content ${styles.page}`}>
         <header className={styles.command}>
           <div className={styles.commandTop}>
             <div className={styles.commandTitle}>
@@ -1099,7 +1100,8 @@ export function OrdersV19({
             شمارهٔ سفارش پس از ثبت به‌صورت خودکار صادر می‌شود و در صف همین صفحه دیده می‌شود.
           </p>
         </div>
-      </V18SlideOver>
+        </V18SlideOver>
+      </div>
     </div>
   );
 }

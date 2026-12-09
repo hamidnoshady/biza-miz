@@ -321,7 +321,8 @@ export function OrdersHistoryV19({
   }
 
   return (
-    <div className={`v18-page-content ${styles.page}`}>
+    <div className="v18-surface-root">
+      <div className={`v18-page-content ${styles.page}`}>
       <header className={styles.command}>
         <div className={styles.commandTop}>
           <div className={styles.commandTitle}>
@@ -731,7 +732,8 @@ export function OrdersHistoryV19({
         permissions={permissions}
         timeZone={timeZone}
         onChanged={() => void load()}
-      />
+        />
+      </div>
     </div>
   );
 }
