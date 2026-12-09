@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { effectiveFeatures } from "@/lib/features";
@@ -75,7 +76,17 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
   // the entitlement, app-availability, ledger-feature and section gates above
   // are unchanged and run for both skins.
   if (section === "dashboard" && uiV18Enabled()) {
-    return <AccountingOverviewV19 canManageFiscal={permissions.has(PERMISSIONS.ledgerClosePeriod)} />;
+    return (
+      <Suspense
+        fallback={
+          <div className="v18-page-content" aria-busy="true" aria-label="در حال آماده‌سازی نمای حسابداری">
+            <div className="v18-skeleton" style={{ height: 320 }} />
+          </div>
+        }
+      >
+        <AccountingOverviewV19 canManageFiscal={permissions.has(PERMISSIONS.ledgerClosePeriod)} />
+      </Suspense>
+    );
   }
 
   return (
