@@ -48,10 +48,18 @@ export function parseLedgerOverviewFilters(
   }
 
   const rawPeriod = params.get("period");
+  // The API query helper (`ledgerOverviewApiQuery`) has always spelled the
+  // fiscal-year scope `fiscalYear` — that is the wire name documented for the
+  // overview endpoint and asserted by its tests — while the address bar uses
+  // `period`. Accept both at the one parser, so a period change made by the
+  // screen actually reaches `getLedgerOverview` instead of silently falling
+  // back to `auto`.
+  const rawFiscalYear = params.get("fiscalYear");
+  const periodSelection = rawPeriod ?? rawFiscalYear;
   let period = "auto";
-  if (rawPeriod) {
-    if (rawPeriod === "auto" || rawPeriod === "all" || isUuid(rawPeriod)) {
-      period = rawPeriod;
+  if (periodSelection) {
+    if (periodSelection === "auto" || periodSelection === "all" || isUuid(periodSelection)) {
+      period = periodSelection;
     } else {
       droppedInvalid = true;
     }

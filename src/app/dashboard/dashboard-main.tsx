@@ -68,8 +68,17 @@ function DashboardMainFrame({
         <OfflineBanner />
         {globalTopBar}
         {showBackupHealth ? <BackupHealthNotice /> : null}
-        {pathname === "/dashboard" ? <SetupWalletNotice v18={v18} /> : null}
-        {pathname === "/dashboard" ? <SetupImportNotice v18={v18} /> : null}
+        {v18 ? (
+          <div className="v18-shell-notices">
+            {pathname === "/dashboard" ? <SetupWalletNotice v18 /> : null}
+            {pathname === "/dashboard" ? <SetupImportNotice v18 /> : null}
+          </div>
+        ) : (
+          <>
+            {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
+            {pathname === "/dashboard" ? <SetupImportNotice /> : null}
+          </>
+        )}
         <div className="relative min-h-0 flex-1">{children}</div>
       </div>
     );
@@ -81,13 +90,32 @@ function DashboardMainFrame({
       <OfflineBanner />
       {globalTopBar}
       {showBackupHealth ? <BackupHealthNotice /> : null}
-      {pathname === "/dashboard" ? <SetupWalletNotice v18={v18} /> : null}
-      {pathname === "/dashboard" ? <SetupImportNotice v18={v18} /> : null}
-      <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav,0px)+8rem)] [direction:ltr] md:p-4 md:pb-40">
-        <div dir="rtl" className="min-h-full">
-          {children}
+      {v18 ? (
+        <div className="v18-shell-notices">
+          {pathname === "/dashboard" ? <SetupWalletNotice v18 /> : null}
+          {pathname === "/dashboard" ? <SetupImportNotice v18 /> : null}
         </div>
-      </PullToRefresh>
+      ) : (
+        <>
+          {pathname === "/dashboard" ? <SetupWalletNotice /> : null}
+          {pathname === "/dashboard" ? <SetupImportNotice /> : null}
+        </>
+      )}
+      {v18 ? (
+        // The V18/V19 pages own their vertical rhythm (`.v18-page-content`),
+        // so the shared canvas is a bare scroll container rather than the
+        // padded V16 pull-to-refresh frame. The AI dock's clearance lives in
+        // the page content, not here.
+        <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain [direction:rtl]">
+          <div className="min-h-full pb-[calc(var(--app-bottom-nav,0px)+7rem)]">{children}</div>
+        </div>
+      ) : (
+        <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav,0px)+8rem)] [direction:ltr] md:p-4 md:pb-40">
+          <div dir="rtl" className="min-h-full">
+            {children}
+          </div>
+        </PullToRefresh>
+      )}
     </div>
   );
 }

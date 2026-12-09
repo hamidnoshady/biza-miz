@@ -308,6 +308,18 @@ export function V18Notifications({ local = false }: { local?: boolean }) {
                         <span>{meta ? NOTIFICATION_GROUP_LABELS[meta.group] : "سامانه"}</span>
                       </div>
                     </div>
+                    {!entry.readAt ? (
+                      <button
+                        type="button"
+                        className="v18-icon-btn is-ghost v18-notif-read"
+                        onClick={() => void mark(entry.id)}
+                        disabled={busy}
+                        aria-label="علامت‌گذاری به‌عنوان خوانده‌شده"
+                        title="خوانده شد"
+                      >
+                        <CheckCheckIcon size={13} aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </article>
                 );
               })

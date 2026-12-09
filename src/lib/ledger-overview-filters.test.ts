@@ -32,6 +32,15 @@ describe("ledger overview filters (#912 item 13)", () => {
     expect(ledgerOverviewUrlParams(filters).toString()).toBe("period=all");
   });
 
+  it("accepts the API wire name fiscalYear as an alias for period", () => {
+    for (const raw of [`fiscalYear=${YEAR}`, "fiscalYear=all"]) {
+      const { filters, droppedInvalid } = parseLedgerOverviewFilters(new URLSearchParams(raw));
+      expect(droppedInvalid, raw).toBe(false);
+      expect(filters.asOf).toBeNull();
+      expect(filters.period).toBe(raw.endsWith("all") ? "all" : YEAR);
+    }
+  });
+
   it("drops invalid dates and period ids instead of forwarding them", () => {
     for (const raw of ["asOf=2025-02-31", "asOf=banana", "period=not-a-year", "period=123"]) {
       const { filters, droppedInvalid } = parseLedgerOverviewFilters(new URLSearchParams(raw));

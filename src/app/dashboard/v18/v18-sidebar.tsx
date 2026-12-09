@@ -1,20 +1,26 @@
 "use client";
 
 /**
- * V18 sidebar — the one navigation rail for the V18 dashboard shell.
+ * V18/V19 sidebar — the one navigation rail for the authenticated shell.
  *
  * The entries are the server-built `navItems` (already filtered for trade,
  * role, feature and permission), plus the app doors and shared tools the
- * reference lays out. The branch/credit card and the identity menu are real:
+ * reference lays out. Inside an app the server also hands over that app's own
+ * section menu (`appNav`), so the rail keeps the app's navigation instead of
+ * flattening it into the global launcher: collapsible groups, a Persian
+ * inline filter, per-group item counts and the «بازگشت به میز کار» row.
+ *
+ * The branch/credit card and the identity menu are real:
  * `/api/locations/active`, `/api/auth/switch-location`, `/api/billing/wallet`
  * and `/api/shifts/*`.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import {
+  ArrowRightIcon,
   BookOpenIcon,
   ChartNoAxesCombinedIcon,
   CheckIcon,
@@ -25,6 +31,7 @@ import {
   ImageIcon,
   LayoutGridIcon,
   LifeBuoyIcon,
+  SearchIcon,
   SettingsIcon,
   SparklesIcon,
   UsersIcon,
@@ -35,13 +42,34 @@ import { useMoney } from "@/components/money/money-context";
 import { useTheme } from "next-themes";
 import { flattenNav } from "@/lib/nav-tree";
 import { BRAND_NAME_FA } from "@/lib/brand";
+import { toPersianDigits } from "@/lib/digits";
 import { BRANCH_CHANGED_EVENT } from "../branch-switcher";
+import { navIconFor } from "../sidebar-nav-icons";
 import { SIDEBAR_STATE_EVENT, SIDEBAR_TOGGLE_EVENT, DASHBOARD_HISTORY_EVENT } from "@/lib/dashboard-events";
 import type { NavItem } from "../dashboard-sidebar";
 import { PlatformUserMenu } from "../platform-user-menu";
 import { V18Skeleton } from "./v18-skeleton";
 
 const COLLAPSE_KEY = "biza:v18:sidebar";
+const GROUPS_KEY = "biza:v18:nav-groups";
+
+/** Serializable in-app menu handed over by the server shell. */
+export interface V18AppNavEntry {
+  label: string;
+  href: string;
+  iconKey?: string;
+  section?: string;
+}
+export interface V18AppNavGroup {
+  key: string;
+  label?: string;
+  entries: readonly V18AppNavEntry[];
+}
+export interface V18AppNav {
+  app: string;
+  label: string;
+  groups: readonly V18AppNavGroup[];
+}
 
 interface Branch {
   id: string;
@@ -80,6 +108,7 @@ export function V18Sidebar({
   workspaceAvailable,
   workspaceSections,
   aiEnabled,
+  appNav = null,
 }: {
   navItems: NavItem[];
   fullName: string;
@@ -90,11 +119,15 @@ export function V18Sidebar({
   workspaceAvailable: boolean;
   workspaceSections: readonly { key: string; label: string }[];
   aiEnabled: boolean;
+  appNav?: V18AppNav | null;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set());
   const drawerTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -102,6 +135,26 @@ export function V18Sidebar({
     if (stored === "1") setCollapsed(true);
     else if (stored === "0") setCollapsed(false);
     else if (window.innerWidth > 767 && window.innerWidth <= 960) setCollapsed(true);
+    try {
+      const groups = JSON.parse(window.localStorage.getItem(GROUPS_KEY) ?? "[]");
+      if (Array.isArray(groups)) setClosedGroups(new Set(groups.filter((key) => typeof key === "string")));
+    } catch {
+      setClosedGroups(new Set());
+    }
+  }, []);
+
+  const toggleGroup = useCallback((key: string) => {
+    setClosedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        window.localStorage.setItem(GROUPS_KEY, JSON.stringify([...next]));
+      } catch {
+        // A blocked storage area only loses the preference.
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -228,10 +281,75 @@ export function V18Sidebar({
   ];
 
   function isActive(href: string): boolean {
-    if (href === "/dashboard") return pathname === "/dashboard";
-    if (href === "/workspace") return pathname === "/workspace" || pathname.startsWith("/workspace/");
-    return pathname === href || pathname.startsWith(`${href}/`);
+    const [target, query] = href.split("?");
+    if (target === "/dashboard") return pathname === "/dashboard";
+    if (target === "/workspace") {
+      if (pathname !== "/workspace" && !pathname.startsWith("/workspace/")) return false;
+    } else if (target === "/settings") {
+      // «تنظیمات» owns the settings home, not the billing sub-page beside it.
+      if (pathname !== "/settings" && (!pathname.startsWith("/settings/") || pathname === "/settings/billing")) {
+        return false;
+      }
+    } else if (pathname !== target && !pathname.startsWith(`${target}/`)) {
+      return false;
+    }
+    // A menu entry that names a view (`?view=suppliers`) is active only on
+    // that view. The bare section entry owns the default list only, so the
+    // parent and a filtered sibling are never lit together.
+    if (!query) {
+      if (target === "/accounting/directory") {
+        const current = searchParams.get("view");
+        return !current || current === "all";
+      }
+      return true;
+    }
+    const expected = new URLSearchParams(query);
+    for (const [key, value] of expected) {
+      if (searchParams.get(key) !== value) return false;
+    }
+    return true;
   }
+
+  const normalizedFilter = filter.trim().toLocaleLowerCase("fa").replace(/ي/g, "ی").replace(/ك/g, "ک");
+  const matchesFilter = (label: string, href: string) =>
+    !normalizedFilter ||
+    label.toLocaleLowerCase("fa").replace(/ي/g, "ی").replace(/ك/g, "ک").includes(normalizedFilter) ||
+    href.toLocaleLowerCase("fa").includes(normalizedFilter);
+
+  const appGroups: { key: string; label?: string; entries: { label: string; href: string; icon: LucideIcon }[] }[] =
+    appNav
+      ? appNav.groups
+          .map((group) => ({
+            key: group.key,
+            label: group.label,
+            entries: group.entries
+              .filter((entry) => matchesFilter(entry.label, entry.href))
+              .map((entry) => ({
+                label: entry.label,
+                href: entry.href,
+                icon: navIconFor(entry.href, entry.iconKey),
+              })),
+          }))
+          .filter((group) => group.entries.length > 0)
+      : [];
+
+  const globalGroups: { key: string; label: string; entries: { label: string; href: string; icon: LucideIcon }[] }[] = [
+    {
+      key: "apps",
+      label: "برنامه‌های کسب‌وکار",
+      entries: appLinks.map((item) => ({ label: item.label, href: item.href, icon: item.icon })),
+    },
+    {
+      key: "tools",
+      label: "ابزارها",
+      entries: toolLinks.map((item) => ({ label: item.label, href: item.href, icon: item.icon })),
+    },
+    {
+      key: "manage",
+      label: "مدیریت",
+      entries: manageLinks.map((item) => ({ label: item.label, href: item.href, icon: item.icon })),
+    },
+  ];
 
   const sidebarClass = [
     "v18-sidebar",
@@ -286,49 +404,117 @@ export function V18Sidebar({
             <V18NavButton item={home} active={isActive(home.href)} />
           </div>
 
-          <div className="v18-nav-section">
-            <div className="v18-nav-title">برنامه‌های کسب‌وکار</div>
-            {appLinks.map((item) => (
-              <V18NavButton key={item.key} item={item} active={isActive(item.href)} />
-            ))}
-          </div>
+          {appNav ? (
+            <>
+              <div className="v18-nav-section">
+                <Link href="/dashboard" className="v18-back-link">
+                  <ArrowRightIcon size={15} aria-hidden="true" />
+                  بازگشت به میز کار
+                </Link>
+                <label className="v18-nav-filter">
+                  <SearchIcon size={14} aria-hidden="true" />
+                  <input
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                    placeholder={`فیلتر منوی ${appNav.label}`}
+                    aria-label={`فیلتر منوی ${appNav.label}`}
+                  />
+                </label>
+              </div>
 
-          <div className="v18-nav-section">
-            <div className="v18-nav-title">ابزارها</div>
-            {aiEnabled ? (
-              <button
-                type="button"
-                className="v18-side-btn"
-                onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
-              >
-                <HistoryIcon size={17} aria-hidden="true" />
-                <span className="v18-navtxt">گفتگوهای من</span>
-              </button>
-            ) : null}
-            {toolLinks.map((item) => (
-              <V18NavButton key={item.href} item={item} active={isActive(item.href)} />
-            ))}
-          </div>
+              {appGroups.length === 0 ? (
+                <p className="v18-nav-empty">بخشی با این نام پیدا نشد.</p>
+              ) : (
+                appGroups.map((group) => (
+                  <V18NavGroup
+                    key={group.key}
+                    group={group}
+                    closed={closedGroups.has(group.key)}
+                    onToggle={() => toggleGroup(group.key)}
+                    isActive={isActive}
+                    showHeading={Boolean(group.label)}
+                  />
+                ))
+              )}
 
-          <div className="v18-nav-section">
-            <div className="v18-nav-title">مدیریت</div>
-            {manageLinks.map((item) => (
-              <V18NavButton key={item.href} item={item} active={isActive(item.href)} />
-            ))}
-          </div>
-
-          {workspaceAvailable && workspaceSections.length > 0 && isActive("/workspace") ? (
-            <div className="v18-nav-section">
-              <div className="v18-nav-title">میز کار</div>
-              {workspaceSections.map((section) => (
+              <div className="v18-nav-section">
+                <div className="v18-nav-title">ابزارها</div>
+                {aiEnabled ? (
+                  <button
+                    type="button"
+                    className="v18-side-btn"
+                    onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
+                  >
+                    <HistoryIcon size={17} aria-hidden="true" />
+                    <span className="v18-navtxt">گفتگوهای من</span>
+                  </button>
+                ) : null}
                 <V18NavButton
-                  key={section.key}
-                  item={{ label: section.label, href: `/workspace/${section.key}`, icon: LayoutGridIcon }}
-                  active={pathname === `/workspace/${section.key}`}
+                  item={{ label: "کتابخانهٔ رسانه", href: "/media", icon: ImageIcon }}
+                  active={isActive("/media")}
                 />
+                <V18NavButton
+                  item={{ label: "پایگاه دانش", href: "/knowledge", icon: BookOpenIcon }}
+                  active={isActive("/knowledge")}
+                />
+                <V18NavButton
+                  item={{ label: "پشتیبانی", href: "/support", icon: LifeBuoyIcon }}
+                  active={isActive("/support")}
+                />
+                <V18NavButton
+                  item={{ label: "تنظیمات", href: "/settings", icon: SettingsIcon }}
+                  active={isActive("/settings")}
+                />
+                <V18NavButton
+                  item={{ label: "اشتراک و اعتبار", href: "/settings/billing", icon: CreditCardIcon }}
+                  active={isActive("/settings/billing")}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              {globalGroups.map((group) => (
+                <V18NavGroup
+                  key={group.key}
+                  group={group}
+                  closed={closedGroups.has(group.key)}
+                  onToggle={() => toggleGroup(group.key)}
+                  isActive={isActive}
+                  showHeading
+                >
+                  {group.key === "tools" && aiEnabled ? (
+                    <button
+                      type="button"
+                      className="v18-side-btn"
+                      onClick={() => window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT))}
+                    >
+                      <HistoryIcon size={17} aria-hidden="true" />
+                      <span className="v18-navtxt">گفتگوهای من</span>
+                    </button>
+                  ) : null}
+                </V18NavGroup>
               ))}
-            </div>
-          ) : null}
+
+              {workspaceAvailable && workspaceSections.length > 0 && isActive("/workspace") ? (
+                <V18NavGroup
+                  key="workspace"
+                  group={{
+                    key: "workspace",
+                    label: "میز کار",
+                    entries: workspaceSections.map((section) => ({
+                      label: section.label,
+                      href: `/workspace/${section.key}`,
+                      icon: LayoutGridIcon,
+                    })),
+                  }}
+                  closed={closedGroups.has("workspace")}
+                  onToggle={() => toggleGroup("workspace")}
+                  isActive={isActive}
+                  showHeading
+                />
+              ) : null}
+            </>
+          )}
         </nav>
 
         <div className="v18-sidebar-footer">
@@ -343,6 +529,46 @@ export function V18Sidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+function V18NavGroup({
+  group,
+  closed,
+  onToggle,
+  isActive,
+  showHeading,
+  children,
+}: {
+  group: { key: string; label?: string; entries: { label: string; href: string; icon: LucideIcon }[] };
+  closed: boolean;
+  onToggle: () => void;
+  isActive: (href: string) => boolean;
+  showHeading: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={`v18-nav-group ${closed ? "is-closed" : ""}`} data-v18-group={group.key}>
+      {showHeading && group.label ? (
+        <button
+          type="button"
+          className="v18-nav-group-toggle"
+          onClick={onToggle}
+          aria-expanded={!closed}
+          aria-controls={`v18-group-${group.key}`}
+        >
+          <span>{group.label}</span>
+          <span className="v18-nav-count">{toPersianDigits(group.entries.length)}</span>
+          <ChevronDownIcon size={14} className="v18-nav-chevron" aria-hidden="true" />
+        </button>
+      ) : null}
+      <div id={`v18-group-${group.key}`} className="v18-nav-group-body">
+        {group.entries.map((item) => (
+          <V18NavButton key={`${group.key}:${item.href}:${item.label}`} item={item} active={isActive(item.href)} />
+        ))}
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -524,8 +750,8 @@ function V18ContextCard({ account }: { account: string }) {
           <DropdownMenu.Content className="v18-popover v18-menu" side="bottom" align="start" sideOffset={6}>
             <div className="v18-menu-head">
               <span>انتخاب شعبه فعال</span>
-              <span className="v18-mono" style={{ fontSize: 10.5, color: "var(--v18-muted)" }}>
-                {branch?.businessLocationCount ?? branch?.locations.length ?? 0} شعبه
+              <span className="v18-tnum" style={{ fontSize: 10.5, color: "var(--v18-muted)" }}>
+                {toPersianDigits(branch?.businessLocationCount ?? branch?.locations.length ?? 0)} شعبه
               </span>
             </div>
             {(branch?.locations ?? []).map((location) => {
