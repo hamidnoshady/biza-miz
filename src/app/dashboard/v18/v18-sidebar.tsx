@@ -548,6 +548,9 @@ function V18NavGroup({
   showHeading: boolean;
   children?: ReactNode;
 }) {
+  // Persian group headings are labels, not DOM ids. Keep the id valid and let
+  // `aria-controls` point at the same element the toggle opens.
+  const bodyId = `v18-group-${group.key.replace(/[^\p{L}\p{N}_-]+/gu, "-")}`;
   return (
     <div className={`v18-nav-group ${closed ? "is-closed" : ""}`} data-v18-group={group.key}>
       {showHeading && group.label ? (
@@ -556,14 +559,14 @@ function V18NavGroup({
           className="v18-nav-group-toggle"
           onClick={onToggle}
           aria-expanded={!closed}
-          aria-controls={`v18-group-${group.key}`}
+          aria-controls={bodyId}
         >
           <span>{group.label}</span>
           <span className="v18-nav-count">{toPersianDigits(group.entries.length)}</span>
           <ChevronDownIcon size={14} className="v18-nav-chevron" aria-hidden="true" />
         </button>
       ) : null}
-      <div id={`v18-group-${group.key}`} className="v18-nav-group-body">
+      <div id={bodyId} className="v18-nav-group-body">
         {group.entries.map((item) => (
           <V18NavButton key={`${group.key}:${item.href}:${item.label}`} item={item} active={isActive(item.href)} />
         ))}
