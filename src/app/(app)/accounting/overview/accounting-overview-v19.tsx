@@ -1348,36 +1348,38 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
               </div>
             </div>
 
-            <table className="v19-entry-lines">
-              <caption className="sr-only">ردیف‌های بدهکار و بستانکار سند</caption>
-              <thead>
-                <tr>
-                  <th scope="col">کد حساب</th>
-                  <th scope="col">نام حساب</th>
-                  <th scope="col">تفصیلی</th>
-                  <th scope="col" style={{ textAlign: "end" }}>بدهکار</th>
-                  <th scope="col" style={{ textAlign: "end" }}>بستانکار</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entryDetail.lines.map((line) => (
-                  <tr key={line.id}>
-                    <td>{toPersianDigits(line.accountCode)}</td>
-                    <td>{line.accountName}</td>
-                    <td>{line.financialAccount ? `${line.financialAccount.name}${line.financialAccount.bankName ? ` · ${line.financialAccount.bankName}` : ""}` : "—"}</td>
-                    <td className="is-num">{line.debit ? moneyText(money, String(line.debit)) : "—"}</td>
-                    <td className="is-num">{line.credit ? moneyText(money, String(line.credit)) : "—"}</td>
+            <div className="v19-entry-table-wrap">
+              <table className="v19-entry-lines">
+                <caption className="sr-only">ردیف‌های بدهکار و بستانکار سند</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">کد حساب</th>
+                    <th scope="col">نام حساب</th>
+                    <th scope="col">تفصیلی</th>
+                    <th scope="col" style={{ textAlign: "end" }}>بدهکار</th>
+                    <th scope="col" style={{ textAlign: "end" }}>بستانکار</th>
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={3}>جمع</td>
-                  <td className="is-num">{moneyText(money, entryLinesTotal.debit.toString())}</td>
-                  <td className="is-num">{moneyText(money, entryLinesTotal.credit.toString())}</td>
-                </tr>
-              </tfoot>
-            </table>
+                </thead>
+                <tbody>
+                  {entryDetail.lines.map((line) => (
+                    <tr key={line.id}>
+                      <td>{toPersianDigits(line.accountCode)}</td>
+                      <td>{line.accountName}</td>
+                      <td>{line.financialAccount ? `${line.financialAccount.name}${line.financialAccount.bankName ? ` · ${line.financialAccount.bankName}` : ""}` : "—"}</td>
+                      <td className="is-num">{line.debit ? moneyText(money, String(line.debit)) : "—"}</td>
+                      <td className="is-num">{line.credit ? moneyText(money, String(line.credit)) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={3}>جمع</td>
+                    <td className="is-num">{moneyText(money, entryLinesTotal.debit.toString())}</td>
+                    <td className="is-num">{moneyText(money, entryLinesTotal.credit.toString())}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
 
             {entryDetail.reversesEntryId ? (
               <p className="v18-muted" style={{ fontSize: 11, marginTop: 12 }}>

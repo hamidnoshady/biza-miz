@@ -362,7 +362,7 @@ export async function WorkspaceShell({
   // cannot disagree about a section, a gate or a label. Only serializable
   // fields cross to the client component.
   const appShell = appShellForPathname(requestPathname);
-  const v18AppNav = buildV18AppNav(appShell, permissions, navItems);
+  const v18AppNav = v18 ? buildV18AppNav(appShell, permissions, navItems) : null;
   // The topbar and the command palette search the same pages the rail shows,
   // in-app sections included. Query-specific aliases (`?view=suppliers`) are
   // left out: a breadcrumb matches a pathname, not a filter.

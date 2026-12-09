@@ -3750,8 +3750,14 @@
   font-weight: 600;
 }
 
+.v19-entry-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .v19-entry-lines {
   width: 100%;
+  min-width: 520px;
   border-collapse: collapse;
   font-size: 11.5px;
 }
