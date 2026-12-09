@@ -24,12 +24,18 @@ export function KitchenDispatchAgent({ enabled }: { enabled: boolean }) {
     if (!enabled) return;
     let stopped = false;
     let active = false;
+    // A navigation aborts the in-flight poll. That is not a failed queue read
+    // and must not print a console error on every route change.
+    const controller = new AbortController();
 
     const poll = async () => {
       if (stopped || active || document.visibilityState === "hidden") return;
       active = true;
       try {
-        const response = await fetch("/api/printing/kitchen-dispatch", { credentials: "same-origin" });
+        const response = await fetch("/api/printing/kitchen-dispatch", {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
         if (!response.ok) return;
         const payload = await response.json() as { jobs?: KitchenDispatchJob[] };
         for (const job of payload.jobs ?? []) {
@@ -68,7 +74,7 @@ export function KitchenDispatchAgent({ enabled }: { enabled: boolean }) {
           if (!ack.ok) console.error("kitchen dispatch acknowledgement failed", job.dispatchId);
         }
       } catch (cause) {
-        console.error("kitchen dispatch polling failed", cause);
+        if (!stopped) console.error("kitchen dispatch polling failed", cause);
       } finally {
         active = false;
       }
@@ -80,6 +86,7 @@ export function KitchenDispatchAgent({ enabled }: { enabled: boolean }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
+      controller.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };

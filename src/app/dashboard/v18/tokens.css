@@ -585,6 +585,21 @@
   text-overflow: ellipsis;
 }
 
+.v18-cloud-dot {
+  width: 8px;
+  height: 8px;
+  min-width: 8px;
+  border-radius: var(--v18-radius-pill);
+  background: var(--v18-border-strong);
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.v18-cloud-dot.is-on {
+  background: var(--v18-primary);
+  box-shadow: 0 0 0 3px var(--v18-primary-soft);
+}
+
 .v18-ctx-chevron {
   width: 14px;
   height: 14px;
@@ -889,6 +904,7 @@
 
 .v18-sidebar.is-collapsed .v18-sidebar-hidden,
 .v18-sidebar.is-collapsed .v18-ctx-copy,
+.v18-sidebar.is-collapsed .v18-cloud-dot,
 .v18-sidebar.is-collapsed .v18-ctx-chevron,
 .v18-sidebar.is-collapsed .v18-nav-title,
 .v18-sidebar.is-collapsed .v18-navtxt,
@@ -3045,7 +3061,7 @@
 
 .v19-command-top {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--v18-s4);
   flex-wrap: wrap;
@@ -3150,7 +3166,7 @@
 
 .v19-command-bottom {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--v18-s3);
   padding-top: var(--v18-s3);
@@ -3578,42 +3594,60 @@
   margin-top: var(--v18-s3);
   border: 1px solid var(--v18-border);
   border-radius: var(--v18-radius);
-  padding: var(--v18-s3);
+  padding: var(--v18-s3) var(--v18-s4);
   background: var(--v18-surface);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--v18-s3);
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--v18-s2);
 }
 
-.v19-cogs-bar strong {
+.v19-cogs-copy strong {
   font-size: 11.5px;
 }
 
-.v19-cogs-bar p {
+.v19-cogs-copy p {
   font-size: 10.5px;
   color: var(--v18-muted);
   margin-top: 2px;
 }
 
-.v19-cogs-indicator {
-  width: 120px;
-  height: 6px;
+.v19-cogs-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--v18-s4);
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v19-cogs-legend .is-known {
+  color: var(--v18-primary);
+  font-weight: 600;
+}
+
+.v19-cogs-legend .is-unknown {
+  color: var(--v18-warn);
+  font-weight: 600;
+}
+
+.v19-cogs-track {
+  display: flex;
+  height: 9px;
   border-radius: var(--v18-radius-pill);
-  background: var(--v18-hover);
   overflow: hidden;
+  background: var(--v18-hover);
   border: 1px solid var(--v18-border);
 }
 
-.v19-cogs-indicator span {
-  display: block;
-  height: 100%;
+.v19-cogs-track .is-known {
   background: var(--v18-primary);
+  min-width: 0;
 }
 
-.v19-cogs-indicator.is-gap span {
+.v19-cogs-track .is-unknown {
   background: var(--v18-warn);
+  min-width: 0;
 }
 
 .v19-entry-grid {

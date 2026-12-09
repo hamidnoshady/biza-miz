@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangleIcon,
+  ArrowDownIcon,
   ArrowLeftIcon,
   BookOpenIcon,
   CalculatorIcon,
@@ -48,6 +49,7 @@ import {
   RefreshCwIcon,
   ScaleIcon,
   SparklesIcon,
+  UsersIcon,
   WalletIcon,
 } from "lucide-react";
 import { useMoney } from "@/components/money/money-context";
@@ -415,7 +417,10 @@ export function AccountingOverviewV19({
       entriesRequest.current?.abort();
       const controller = new AbortController();
       entriesRequest.current = controller;
-      if (!soft) setEntriesLoading(true);
+      if (!soft) {
+        setEntriesLoading(true);
+        setEntriesTotal(null);
+      }
       setEntriesError("");
       const params = new URLSearchParams({ limit: "8" });
       if (filter === "manual") params.set("kind", "manual");
@@ -555,8 +560,6 @@ export function AccountingOverviewV19({
   const channelTotal = channelRows.reduce((sum, row) => sum + Math.max(0, row.value), 0);
   const liquid = big(overview?.cashAndBank);
   const inTransit = big(overview?.paymentClearing);
-  const currentAssets = liquid + big(overview?.receivables) + big(overview?.otherReceivables) + big(overview?.vatReceivable);
-  const workingCapital = currentAssets - big(overview?.payables);
   const liquidityTotal = liquid + inTransit;
   const liquidShare = percentOf(liquid, liquidityTotal);
   const transitShare = liquidityTotal > 0n ? 100 - liquidShare : 0;
@@ -596,6 +599,13 @@ export function AccountingOverviewV19({
   const todayCovered = readiness?.todayCovered ?? null;
   const uncovered = readiness?.uncovered.count ?? 0;
   const hasFiscalYear = fiscalYears.length > 0;
+  const fiscalNeedsAction = !hasFiscalYear || !todayCovered || uncovered > 0;
+  const triageCount = (fiscalNeedsAction ? 1 : 0) + (costGap ? 1 : 0);
+  const revenueTotal = big(overview.revenue);
+  const uncostedRevenue = big(overview.costCoverage.uncostedNetRial);
+  const knownRevenue = revenueTotal > uncostedRevenue ? revenueTotal - uncostedRevenue : 0n;
+  const knownRevenueShare = percentOf(knownRevenue, revenueTotal);
+  const uncostedRevenueShare = revenueTotal > 0n ? 100 - knownRevenueShare : 0;
 
   return (
     <div className="v19-page">
@@ -626,40 +636,6 @@ export function AccountingOverviewV19({
               </p>
             </div>
 
-            <div className="v19-command-controls">
-              <div className="v19-control">
-                <span id="v19-asof-label">تاریخ مبنا</span>
-                <JalaliDatePicker
-                  value={filters.asOf ?? ""}
-                  onChange={(iso) => setFilters((current) => ({ ...current, asOf: iso || null }))}
-                  ariaLabel="تاریخ مبنا"
-                  labelledBy="v19-asof-label"
-                  placeholder="امروز"
-                  className="v19-date-trigger"
-                  popoverClass="v19-calendar"
-                />
-              </div>
-              <label className="v19-control">
-                <span>دورهٔ مالی</span>
-                <select
-                  className="v18-select"
-                  value={filters.period}
-                  onChange={(event) => setFilters((current) => ({ ...current, period: event.target.value }))}
-                >
-                  <option value="auto">سال مالی جاری (خودکار)</option>
-                  <option value="all">همهٔ دوره‌ها</option>
-                  {fiscalYears.map((year) => (
-                    <option key={year.id} value={year.id}>
-                      {toPersianDigits(year.label)}
-                      {year.closedAt ? " (بسته‌شده)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <div className="v19-command-bottom">
             <div className="v19-command-actions">
               {aiEnabled ? (
                 <V18Button
@@ -680,6 +656,42 @@ export function AccountingOverviewV19({
                 آموزش
               </Link>
             </div>
+          </div>
+
+          <div className="v19-command-bottom">
+            <div className="v19-command-controls">
+              <div className="v19-control">
+                <span id="v19-asof-label">تاریخ مبنا</span>
+                <JalaliDatePicker
+                  value={filters.asOf ?? ""}
+                  onChange={(iso) => setFilters((current) => ({ ...current, asOf: iso || null }))}
+                  ariaLabel="تاریخ مبنا"
+                  labelledBy="v19-asof-label"
+                  placeholder="امروز کسب‌وکار"
+                  className="v19-date-trigger"
+                  popoverClass="v19-calendar"
+                />
+              </div>
+              <label className="v19-control">
+                <span>دورهٔ مالی</span>
+                <select
+                  className="v18-select"
+                  value={filters.period}
+                  onChange={(event) => setFilters((current) => ({ ...current, period: event.target.value }))}
+                >
+                  <option value="auto">خودکار — سال مالیِ تاریخ مبنا</option>
+                  <option value="all">همهٔ دوره‌ها</option>
+                  {fiscalYears.map((year) => (
+                    <option key={year.id} value={year.id}>
+                      {toPersianDigits(year.label)}
+                      {year.closedAt ? " (بسته‌شده)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <V18Pill>واحد: {money.unitLabel}</V18Pill>
+            </div>
+
             <button
               type="button"
               className="v19-info-toggle"
@@ -688,7 +700,7 @@ export function AccountingOverviewV19({
               onClick={() => setInfoOpen((open) => !open)}
             >
               <CalculatorIcon size={14} aria-hidden="true" />
-              روش محاسبهٔ مانده‌ها
+              توضیح نحوهٔ محاسبهٔ مانده‌ها
             </button>
           </div>
 
@@ -833,13 +845,18 @@ export function AccountingOverviewV19({
                       ناقص؛ پیش از بستن دوره، اسناد را بازبینی کنید.
                     </p>
                   ) : null}
-                  <Link
+                  <button
+                    type="button"
                     className="v19-health-link"
-                    href={`${accountingSectionHref("entries")}?reversal=any`}
+                    onClick={() =>
+                      document.getElementById("v19-triage")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
                   >
-                    بررسی اسناد دفتر
-                    <ArrowLeftIcon size={13} aria-hidden="true" />
-                  </Link>
+                    {triageCount > 0
+                      ? `${toPersianDigits(triageCount)} اقدام باز پیش از بستن حساب`
+                      : "همهٔ اقدام‌های پیش از بستن حساب بسته است"}
+                    <ArrowDownIcon size={13} aria-hidden="true" />
+                  </button>
                 </>
               )}
             </div>
@@ -849,6 +866,28 @@ export function AccountingOverviewV19({
         {/* ---------------------------------------------------------- */}
         {/* Progressive-disclosure action triage                        */}
         {/* ---------------------------------------------------------- */}
+        <section id="v19-triage" aria-label="اقدام‌های ضروری پیش از بستن حساب">
+          <div className="v19-section-head">
+            <div>
+              <h2>اقدام‌های ضروری</h2>
+              <p>مواردی که پیش از بستن دوره باید تعیین تکلیف شوند.</p>
+            </div>
+            <div className="v19-command-actions">
+              <V18Pill tone={triageCount > 0 ? "warn" : "positive"}>
+                {toPersianDigits(triageCount)} مورد
+              </V18Pill>
+              {aiEnabled ? (
+                <button
+                  type="button"
+                  className="v19-info-toggle"
+                  onClick={() => ask("همهٔ اقدام‌های باز حسابداری را اولویت‌بندی کن و برای هرکدام یک قدم مشخص پیشنهاد بده.")}
+                >
+                  <SparklesIcon size={14} aria-hidden="true" />
+                  بررسی یکجا با دستیار
+                </button>
+              ) : null}
+            </div>
+          </div>
         <div className="v19-triage">
           <article className={`v19-action-card ${hasFiscalYear && todayCovered ? "is-primary" : "is-warn"}`}>
             <div className="v19-action-head">
@@ -953,43 +992,43 @@ export function AccountingOverviewV19({
             ) : null}
           </article>
         </div>
+        </section>
 
         {/* ---------------------------------------------------------- */}
         {/* Asymmetric balance sheet                                    */}
         {/* ---------------------------------------------------------- */}
-        <section aria-labelledby="v19-balance-title">
+        <section aria-labelledby="v19-balance-title" style={{ marginBottom: 24 }}>
           <div className="v19-section-head">
             <div>
-              <h2 id="v19-balance-title">ترازنامه</h2>
-              <p>مانده‌ها تا {dateLabel(overview.scope.asOfDate)} — حساب‌های غیرصفر پررنگ‌ترند.</p>
+              <h2 id="v19-balance-title">نمای مالی و تراز</h2>
+              <p>
+                مانده‌های ترازنامه‌ای همهٔ شعبه‌ها تا {dateLabel(overview.scope.asOfDate)}؛ درآمد و هزینه برای{" "}
+                {overview.scope.period === "fiscal_year" && overview.scope.fiscalYearLabel
+                  ? `سال مالی ${toPersianDigits(overview.scope.fiscalYearLabel)}`
+                  : "همهٔ دوره‌های عملیاتی"}{" "}
+                و بدون اسناد بستن سال.
+              </p>
             </div>
-            <V18Pill tone={overview.balanced ? "positive" : "danger"}>
-              <ScaleIcon size={12} aria-hidden="true" />
-              {overview.balanced ? "دفتر متوازن" : "دفتر نامتوازن"}
-            </V18Pill>
+            <div className="v19-command-actions">
+              <V18Pill tone={overview.balanced ? "positive" : "danger"}>
+                <ScaleIcon size={12} aria-hidden="true" />
+                {overview.balanced ? "دفتر متوازن" : "دفتر نامتوازن"}
+              </V18Pill>
+              <Link className="v18-btn is-sm" href={accountingSectionHref("trial-balance")}>
+                مشاهدهٔ تراز آزمایشی
+                <ArrowLeftIcon size={13} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
           <div className="v19-balance-grid">
             <V18Kpi
-              label="نقد و بانک"
-              value={moneyText(money, overview.cashAndBank, false)}
-              unit={money.unitLabel}
-              icon={WalletIcon}
-              emphasis={isPositive(overview.cashAndBank)}
-              hint={
-                <span className="v19-kpi-hint">
-                  نقد {moneyText(money, overview.liquidity.cash)} · بانک {moneyText(money, overview.liquidity.bank)} · تنخواه{" "}
-                  {moneyText(money, overview.liquidity.pettyCash)}
-                </span>
-              }
-            />
-            <V18Kpi
-              label="وجوه در راه"
+              label="وجوه در راه (تسویه‌نشده)"
               value={moneyText(money, overview.paymentClearing, false)}
               unit={money.unitLabel}
               icon={LandmarkIcon}
               emphasis={isPositive(overview.paymentClearing)}
-              className={isPositive(overview.paymentClearing) ? "" : "is-zero"}
+              className={isPositive(overview.paymentClearing) ? "is-emphasis" : "is-zero"}
               hint={
                 <div className="v19-split-meter">
                   <div className="v19-split-meter-bar" aria-hidden="true">
@@ -998,91 +1037,43 @@ export function AccountingOverviewV19({
                   </div>
                   <div className="v19-split-meter-legend">
                     <span>نقدینگی در دسترس {toPersianDigits(Math.round(liquidShare))}٪</span>
-                    <span>در راه {toPersianDigits(Math.round(transitShare))}٪</span>
+                    <span>در راه تسویه {toPersianDigits(Math.round(transitShare))}٪</span>
                   </div>
                 </div>
               }
             />
             <V18Kpi
-              label="حساب‌های دریافتنی"
+              label="نقدینگی قابل استفاده"
+              value={moneyText(money, overview.cashAndBank, false)}
+              unit={money.unitLabel}
+              icon={WalletIcon}
+              emphasis={isPositive(overview.cashAndBank)}
+              className={isPositive(overview.cashAndBank) ? "" : "is-zero"}
+              hint={
+                <span className="v19-kpi-hint">
+                  صندوق {moneyText(money, overview.liquidity.cash)} · بانک {moneyText(money, overview.liquidity.bank)} · تنخواه{" "}
+                  {moneyText(money, overview.liquidity.pettyCash)}
+                </span>
+              }
+            />
+            <V18Kpi
+              label="دریافتنی از مشتریان"
               value={moneyText(money, overview.receivables, false)}
               unit={money.unitLabel}
               icon={FileTextIcon}
               emphasis={isPositive(overview.receivables)}
               className={isPositive(overview.receivables) ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openReceivableCheques)} چک دریافتنی باز</span>}
+              hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openReceivableCheques)} چک دریافتنی باز · بدون طلب معوق</span>}
             />
             <V18Kpi
-              label="حساب‌های پرداختنی"
+              label="پرداختنی به تأمین‌کنندگان"
               value={moneyText(money, overview.payables, false)}
               unit={money.unitLabel}
               icon={ClipboardListIcon}
               emphasis={isPositive(overview.payables)}
               className={isPositive(overview.payables) ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openPayableCheques)} چک پرداختنی باز</span>}
+              hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openPayableCheques)} چک پرداختنی باز · بدون بدهی تجاری</span>}
             />
-            <V18Kpi
-              label="سایر دریافتنی‌ها"
-              value={moneyText(money, overview.otherReceivables, false)}
-              unit={money.unitLabel}
-              icon={CoinsIcon}
-              emphasis={isPositive(overview.otherReceivables)}
-              className={isPositive(overview.otherReceivables) ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">مانده‌های متفرقه و علی‌الحساب</span>}
-            />
-            <V18Kpi
-              label="مالیات ارزش افزوده (دریافتنی)"
-              value={moneyText(money, overview.vatReceivable, false)}
-              unit={money.unitLabel}
-              icon={ScaleIcon}
-              emphasis={isPositive(overview.vatReceivable)}
-              className={isPositive(overview.vatReceivable) ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">اعتبار مالیاتی قابل مطالبه</span>}
-            />
-            <V18Kpi
-              label="سرمایه در گردش"
-              value={moneyText(money, workingCapital.toString(), false)}
-              unit={money.unitLabel}
-              icon={ChartNoAxesCombinedIcon}
-              emphasis={workingCapital !== 0n}
-              className={workingCapital !== 0n ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">دارایی‌های جاری منهای بدهی‌ها</span>}
-            />
-            <V18Kpi
-              label="جمع دارایی‌های جاری"
-              value={moneyText(money, currentAssets.toString(), false)}
-              unit={money.unitLabel}
-              icon={LandmarkIcon}
-              emphasis={currentAssets !== 0n}
-              className={currentAssets !== 0n ? "" : "is-zero"}
-              hint={<span className="v19-kpi-hint">نقد، دریافتنی و اعتبار مالیاتی</span>}
-            />
-          </div>
-        </section>
-
-        {/* ---------------------------------------------------------- */}
-        {/* Income statement                                            */}
-        {/* ---------------------------------------------------------- */}
-        <section aria-labelledby="v19-income-title" style={{ marginBottom: 24 }}>
-          <div className="v19-section-head">
-            <div>
-              <h2 id="v19-income-title">صورت سود و زیان</h2>
-              <p>
-                {overview.scope.period === "fiscal_year" && overview.scope.fiscalYearLabel
-                  ? `سال مالی ${toPersianDigits(overview.scope.fiscalYearLabel)}`
-                  : "همهٔ دوره‌های عملیاتی"}{" "}
-                · سندهای اختتامیه حساب نشده‌اند
-              </p>
-            </div>
-            <div className="v19-command-actions">
-              <Link className="v18-btn is-sm" href={accountingSectionHref("trial-balance")}>
-                تراز آزمایشی
-                <ArrowLeftIcon size={13} aria-hidden="true" />
-              </Link>
-              <Link className="v18-btn is-sm" href={accountingSectionHref("financial-reports")}>
-                گزارش‌های مالی
-              </Link>
-            </div>
           </div>
 
           <div className="v19-income-grid">
@@ -1097,26 +1088,48 @@ export function AccountingOverviewV19({
               <span className="v18-muted" style={{ fontSize: 10.5 }}>{money.unitLabel} · شامل هزینه‌های عملیاتی</span>
             </article>
             <article className="v19-income-card is-net">
-              <small>سود (زیان) خالص</small>
+              <small>سود (زیان) خالص {costGap ? "— موقت" : ""}</small>
               <strong style={{ color: big(overview.netIncome) < 0n ? "var(--v18-danger)" : "var(--v18-primary)" }}>
                 {moneyText(money, overview.netIncome, false)}
               </strong>
-              <span className="v18-muted" style={{ fontSize: 10.5 }}>{money.unitLabel} · پس از کسر هزینه‌ها</span>
+              <span className="v18-muted" style={{ fontSize: 10.5 }}>
+                {costGap
+                  ? "بهای تمام‌شدهٔ بخشی از فروش ثبت نشده؛ این عدد موقت است."
+                  : `${money.unitLabel} · پس از کسر هزینه‌ها`}
+              </span>
             </article>
           </div>
 
-          <div className="v19-cogs-bar">
-            <div>
-              <strong>{costGap ? "پوشش بهای تمام‌شده ناقص است" : "پوشش بهای تمام‌شده کامل است"}</strong>
-              <p>
-                {costGap
-                  ? `${toPersianDigits(overview.costCoverage.uncostedLines)} ردیف بدون بهای ثبت‌شده؛ سود این دوره موقت است.`
-                  : "برای همهٔ ردیف‌های فروش این دوره بهای تمام‌شده ثبت شده است."}
-              </p>
+          <div className="v19-cogs-bar" aria-label="درآمد با بهای تمام‌شدهٔ ثبت‌شده در برابر بهای نامشخص">
+            <div className="v19-cogs-copy">
+              <strong>درآمد با بهای ثبت‌شده در برابر بهای نامشخص</strong>
+              <p>نسبت از کل درآمد دورهٔ انتخاب‌شده؛ ارقام از همین خواندن دفتر محاسبه شده‌اند.</p>
             </div>
-            <div className={`v19-cogs-indicator ${costGap ? "is-gap" : ""}`} aria-hidden="true">
-              <span style={{ width: "100%" }} />
+            <div className="v19-cogs-legend">
+              <span className="is-known">
+                ● {moneyText(money, knownRevenue.toString())} با بهای ثبت‌شده ({toPersianDigits(Math.round(knownRevenueShare))}٪)
+              </span>
+              <span className="is-unknown">
+                ▤ {moneyText(money, uncostedRevenue.toString())} بهای نامشخص ({toPersianDigits(Math.round(uncostedRevenueShare))}٪)
+              </span>
+              <span>هزینهٔ ثبت‌شده: {moneyText(money, overview.expenses)}</span>
             </div>
+            <div className="v19-cogs-track" aria-hidden="true">
+              <span className="is-known" style={{ width: `${knownRevenueShare}%` }} />
+              <span className="is-unknown" style={{ width: `${uncostedRevenueShare}%` }} />
+            </div>
+          </div>
+
+          <div className="v19-command-actions" style={{ marginTop: 12 }}>
+            <Link className="v18-btn is-sm" href={accountingSectionHref("financial-reports")}>
+              گزارش‌های مالی
+              <ArrowLeftIcon size={13} aria-hidden="true" />
+            </Link>
+            {costGap ? (
+              <Link className="v18-btn is-sm" href="/accounting/products/prices">
+                ثبت بهای خرید کالاها
+              </Link>
+            ) : null}
           </div>
         </section>
 
@@ -1125,8 +1138,8 @@ export function AccountingOverviewV19({
         {/* ---------------------------------------------------------- */}
         <div className="v19-entry-grid">
           <V18Panel
-            title="آخرین اسناد دفتر"
-            description="روی هر ردیف بزنید تا سند و ردیف‌های بدهکار/بستانکار آن باز شود."
+            title="اسناد اخیر"
+            description="برای بررسی ردیف‌های بدهکار و بستانکار، روی هر سند کلیک کنید."
             actions={
               <Link className="v18-btn is-sm" href={accountingSectionHref("entries")}>
                 دفتر روزنامه
@@ -1144,13 +1157,11 @@ export function AccountingOverviewV19({
                   onClick={() => setEntryFilter(filter.key)}
                 >
                   {filter.label}
+                  {entryFilter === filter.key && entriesTotal !== null
+                    ? ` (${toPersianDigits(entriesTotal)})`
+                    : ""}
                 </button>
               ))}
-              {entriesTotal !== null ? (
-                <span className="v18-muted" style={{ fontSize: 10.5, marginInlineStart: "auto" }}>
-                  {toPersianDigits(entriesTotal)} سند
-                </span>
-              ) : null}
             </div>
 
             {entriesError ? (
@@ -1196,14 +1207,14 @@ export function AccountingOverviewV19({
           <V18Panel title="اقدام‌های سریع" description="هشت مقصد پرکاربرد، بدون گم شدن در منو.">
             <div className="v19-quick-grid">
               {[
-                { label: "ثبت سند دستی", href: accountingSectionHref("manual"), icon: FileTextIcon },
-                { label: "تراز آزمایشی", href: accountingSectionHref("trial-balance"), icon: ScaleIcon },
-                { label: "دریافت و پرداخت", href: accountingSectionHref("receipts"), icon: WalletIcon },
-                { label: "حساب‌های مالی", href: accountingSectionHref("financial-accounts"), icon: LandmarkIcon },
-                { label: "اسناد دوره‌ای", href: accountingSectionHref("recurring-vouchers"), icon: CalendarDaysIcon },
-                { label: "چک‌ها", href: accountingSectionHref("cheques"), icon: ClipboardListIcon },
+                { label: "اشخاص", href: accountingSectionHref("directory"), icon: UsersIcon },
+                { label: "حساب‌های دریافتنی", href: accountingSectionHref("receivables"), icon: WalletIcon },
+                { label: "حساب‌های پرداختنی", href: accountingSectionHref("payables"), icon: ClipboardListIcon },
+                { label: "ثبت سند دستی", href: accountingSectionHref("manual"), icon: PlusIcon },
+                { label: "دفتر روزنامه", href: accountingSectionHref("entries"), icon: FileTextIcon },
+                { label: "چک‌ها", href: accountingSectionHref("cheques"), icon: CalendarDaysIcon },
+                { label: "تطبیق بانکی", href: accountingSectionHref("reconciliation"), icon: LandmarkIcon },
                 { label: "گزارش‌های مالی", href: accountingSectionHref("financial-reports"), icon: ChartNoAxesCombinedIcon },
-                { label: "تنظیمات حسابداری", href: accountingSectionHref("settings"), icon: CalculatorIcon },
               ].map((action) => {
                 const Icon = action.icon;
                 return (

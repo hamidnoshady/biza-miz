@@ -25,6 +25,7 @@ import {
   ChartNoAxesCombinedIcon,
   CheckIcon,
   ChevronDownIcon,
+  CloudIcon,
   CreditCardIcon,
   Globe2Icon,
   HistoryIcon,
@@ -109,6 +110,7 @@ export function V18Sidebar({
   workspaceSections,
   aiEnabled,
   appNav = null,
+  cloudSync = null,
 }: {
   navItems: NavItem[];
   fullName: string;
@@ -120,6 +122,7 @@ export function V18Sidebar({
   workspaceSections: readonly { key: string; label: string }[];
   aiEnabled: boolean;
   appNav?: V18AppNav | null;
+  cloudSync?: { enabled: boolean; remoteUrl: string | null } | null;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -317,6 +320,10 @@ export function V18Sidebar({
     label.toLocaleLowerCase("fa").replace(/ي/g, "ی").replace(/ك/g, "ک").includes(normalizedFilter) ||
     href.toLocaleLowerCase("fa").includes(normalizedFilter);
 
+  const appEntryTotal = appNav
+    ? appNav.groups.reduce((sum, group) => sum + group.entries.length, 0)
+    : 0;
+
   const appGroups: { key: string; label?: string; entries: { label: string; href: string; icon: LucideIcon }[] }[] =
     appNav
       ? appNav.groups
@@ -397,7 +404,7 @@ export function V18Sidebar({
             ) : null}
           </div>
 
-          <V18ContextCard account={account} />
+          <V18ContextCard account={account} cloudSync={cloudSync} />
         </div>
 
         <nav className="v18-sidebar-nav" aria-label="منوی اصلی">
@@ -417,7 +424,7 @@ export function V18Sidebar({
                   <input
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
-                    placeholder={`فیلتر منوی ${appNav.label}`}
+                    placeholder={appEntryTotal > 0 ? `فیلتر ${toPersianDigits(appEntryTotal)} بخش منو...` : "فیلتر منو..."}
                     aria-label={`فیلتر منوی ${appNav.label}`}
                   />
                 </label>
@@ -624,7 +631,13 @@ function V18ThemeButton() {
   );
 }
 
-function V18ContextCard({ account }: { account: string }) {
+function V18ContextCard({
+  account,
+  cloudSync,
+}: {
+  account: string;
+  cloudSync: { enabled: boolean; remoteUrl: string | null } | null;
+}) {
   const router = useRouter();
   const money = useMoney();
   const [branch, setBranch] = useState<ActiveResponse | null>(null);
@@ -790,6 +803,22 @@ function V18ContextCard({ account }: { account: string }) {
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+
+      <Link
+        href="/settings/connections"
+        className="v18-context-row"
+        aria-label={`همگام‌سازی ابری: ${cloudSync?.enabled ? "متصل" : "تنظیم‌نشده"}`}
+        title={cloudSync?.remoteUrl ?? "تنظیم همگام‌سازی ابری"}
+      >
+        <span className="v18-ctx-ico">
+          <CloudIcon size={15} aria-hidden="true" />
+        </span>
+        <div className="v18-ctx-copy">
+          <small>همگام‌سازی ابری</small>
+          <strong>{cloudSync?.enabled ? "متصل" : "تنظیم‌نشده"}</strong>
+        </div>
+        <span className={`v18-cloud-dot ${cloudSync?.enabled ? "is-on" : ""}`} aria-hidden="true" />
+      </Link>
 
       <Link
         href="/settings/billing"
