@@ -95,6 +95,10 @@
   --card-foreground: var(--v18-text);
   --popover: var(--v18-elevated);
   --popover-foreground: var(--v18-text);
+  --primary: var(--v18-primary);
+  --primary-foreground: var(--v18-on-primary);
+  --secondary: var(--v18-surface);
+  --secondary-foreground: var(--v18-text);
   --muted: var(--v18-surface);
   --muted-foreground: var(--v18-muted);
   --accent: var(--v18-hover);
@@ -103,6 +107,7 @@
   --input: var(--v18-border-strong);
   --ring: var(--v18-primary);
   --destructive: var(--v18-danger);
+  --destructive-foreground: var(--v18-on-primary);
   --chart-ink: var(--v18-chart-ink);
   --chart-soft: var(--v18-chart-prev);
   --chart-grid: var(--v18-chart-grid);
@@ -2982,6 +2987,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  flex-wrap: wrap;
   gap: var(--v18-s2);
   padding: var(--v18-s3) var(--v18-s5);
   border-top: 1px solid var(--v18-border);
@@ -3117,6 +3123,29 @@
   border-color: var(--v18-primary);
   outline: 2px solid var(--v18-primary);
   outline-offset: 1px;
+}
+
+.v19-calendar {
+  position: absolute;
+  z-index: 170;
+  margin-top: 6px;
+  width: min(18rem, calc(100vw - 24px));
+  padding: var(--v18-s3);
+  border-radius: var(--v18-radius-lg);
+  border: 1px solid var(--v18-border);
+  background: var(--v18-elevated);
+  color: var(--v18-text);
+  box-shadow: var(--v18-shadow-overlay);
+  direction: rtl;
+}
+
+.v19-calendar button {
+  border-radius: var(--v18-radius);
+  color: var(--v18-text);
+}
+
+.v19-calendar button:hover {
+  background: var(--v18-hover);
 }
 
 .v19-command-bottom {

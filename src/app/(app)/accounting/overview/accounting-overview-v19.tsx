@@ -624,6 +624,7 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
                   labelledBy="v19-asof-label"
                   placeholder="امروز"
                   className="v19-date-trigger"
+                  popoverClass="v19-calendar"
                 />
               </div>
               <label className="v19-control">
@@ -1228,6 +1229,7 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
               onChange={setFiscalDate}
               ariaLabel="تاریخ شروع سال مالی"
               className="v19-date-trigger"
+              popoverClass="v19-calendar"
               clearable={false}
             />
           </V18Field>

@@ -125,7 +125,7 @@ export function V18Panel({
           {actions ? <div className="v18-panel-actions">{actions}</div> : null}
         </div>
       ) : null}
-      {children}
+      <div className="v18-panel-body">{children}</div>
     </Tag>
   );
 }

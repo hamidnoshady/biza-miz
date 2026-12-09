@@ -170,6 +170,7 @@ export function V18Sidebar({
 
   useEffect(() => {
     setMobileOpen(false);
+    setFilter("");
   }, [pathname]);
 
   useEffect(() => {
