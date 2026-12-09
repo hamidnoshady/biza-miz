@@ -936,7 +936,7 @@ export function AccountingOverviewV19({
 
           <article className={`v19-action-card ${costGap ? "is-warn" : "is-primary"}`}>
             <div className="v19-action-head">
-              <strong>سود موقت و بهای تمام‌شده</strong>
+              <strong>{costGap ? "سود خالص موقت است" : "سود و بهای تمام‌شده"}</strong>
               <V18Pill tone={costGap ? "warn" : "positive"}>
                 {costGap ? <AlertTriangleIcon size={12} aria-hidden="true" /> : <CheckCircle2Icon size={12} aria-hidden="true" />}
                 {costGap ? "بهای ناقص" : "کامل"}
@@ -1081,11 +1081,13 @@ export function AccountingOverviewV19({
               <small>درآمد دوره</small>
               <strong>{moneyText(money, overview.revenue, false)}</strong>
               <span className="v18-muted" style={{ fontSize: 10.5 }}>{money.unitLabel} · فروش و سایر درآمدها</span>
+              <Link className="v19-kpi-link" href={accountingSectionHref("trial-balance")}>تراز آزمایشی ←</Link>
             </article>
             <article className="v19-income-card">
               <small>هزینه‌ها و بهای تمام‌شده</small>
               <strong>{moneyText(money, overview.expenses, false)}</strong>
               <span className="v18-muted" style={{ fontSize: 10.5 }}>{money.unitLabel} · شامل هزینه‌های عملیاتی</span>
+              <Link className="v19-kpi-link" href={accountingSectionHref("trial-balance")}>تراز آزمایشی ←</Link>
             </article>
             <article className="v19-income-card is-net">
               <small>سود (زیان) خالص {costGap ? "— موقت" : ""}</small>
@@ -1097,6 +1099,7 @@ export function AccountingOverviewV19({
                   ? "بهای تمام‌شدهٔ بخشی از فروش ثبت نشده؛ این عدد موقت است."
                   : `${money.unitLabel} · پس از کسر هزینه‌ها`}
               </span>
+              <Link className="v19-kpi-link" href={accountingSectionHref("trial-balance")}>تراز آزمایشی ←</Link>
             </article>
           </div>
 

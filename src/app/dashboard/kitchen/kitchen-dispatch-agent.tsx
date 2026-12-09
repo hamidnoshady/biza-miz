@@ -71,7 +71,7 @@ export function KitchenDispatchAgent({ enabled }: { enabled: boolean }) {
               errorCode: result.error,
             });
           }
-          if (!ack.ok) console.error("kitchen dispatch acknowledgement failed", job.dispatchId);
+          if (!stopped && !ack.ok) console.error("kitchen dispatch acknowledgement failed", job.dispatchId);
         }
       } catch (cause) {
         if (!stopped) console.error("kitchen dispatch polling failed", cause);

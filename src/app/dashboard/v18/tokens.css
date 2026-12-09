@@ -3590,6 +3590,19 @@
   border-color: var(--v18-border-strong);
 }
 
+.v19-kpi-link {
+  align-self: flex-start;
+  margin-top: auto;
+  padding-top: var(--v18-s2);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--v18-primary);
+}
+
+.v19-kpi-link:hover {
+  text-decoration: underline;
+}
+
 .v19-cogs-bar {
   margin-top: var(--v18-s3);
   border: 1px solid var(--v18-border);
