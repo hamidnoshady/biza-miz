@@ -297,7 +297,13 @@ function CountPill({ tone, children }: { tone?: "neutral" | "positive" | "warn" 
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
-export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: boolean }) {
+export function AccountingOverviewV19({
+  canManageFiscal,
+  aiEnabled,
+}: {
+  canManageFiscal: boolean;
+  aiEnabled: boolean;
+}) {
   const money = useMoney();
   const searchParams = useSearchParams();
   const initial = useMemo(
@@ -655,15 +661,17 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
 
           <div className="v19-command-bottom">
             <div className="v19-command-actions">
-              <V18Button
-                variant="primary"
-                icon={SparklesIcon}
-                onClick={() =>
-                  ask("وضعیت مالی امروز را از داده‌های همین صفحه تحلیل کن: فروش، نقدینگی، مطالبات و سود موقت را جمع‌بندی کن و سه اقدام اول را بگو.")
-                }
-              >
-                از دستیار بپرس
-              </V18Button>
+              {aiEnabled ? (
+                <V18Button
+                  variant="primary"
+                  icon={SparklesIcon}
+                  onClick={() =>
+                    ask("وضعیت مالی امروز را از داده‌های همین صفحه تحلیل کن: فروش، نقدینگی، مطالبات و سود موقت را جمع‌بندی کن و سه اقدام اول را بگو.")
+                  }
+                >
+                  از دستیار بپرس
+                </V18Button>
+              ) : null}
               <V18Button icon={RefreshCwIcon} busy={refreshing || loading} onClick={refreshSoft} busyLabel="به‌روزرسانی…">
                 به‌روزرسانی
               </V18Button>
@@ -1287,19 +1295,21 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
             <V18Button variant="soft" icon={PrinterIcon} onClick={() => window.print()} disabled={!entryDetail}>
               چاپ سند
             </V18Button>
-            <V18Button
-              icon={SparklesIcon}
-              disabled={!entryDetail}
-              onClick={() => {
-                if (!entryDetail) return;
-                ask(
-                  `سند «${entryDetail.memo || "بدون شرح"}» با تاریخ ${formatJalali(entryDetail.entryDate)} و جمع بدهکار ${moneyText(money, String(entryLinesTotal.debit))} را تحلیل کن: آیا متوازن است، چه حساب‌هایی را حرکت داده و چه ریسکی دارد؟`,
-                );
-                setEntryId(null);
-              }}
-            >
-              پرسش از دستیار
-            </V18Button>
+            {aiEnabled ? (
+              <V18Button
+                icon={SparklesIcon}
+                disabled={!entryDetail}
+                onClick={() => {
+                  if (!entryDetail) return;
+                  ask(
+                    `سند «${entryDetail.memo || "بدون شرح"}» با تاریخ ${formatJalali(entryDetail.entryDate)} و جمع بدهکار ${moneyText(money, String(entryLinesTotal.debit))} را تحلیل کن: آیا متوازن است، چه حساب‌هایی را حرکت داده و چه ریسکی دارد؟`,
+                  );
+                  setEntryId(null);
+                }}
+              >
+                پرسش از دستیار
+              </V18Button>
+            ) : null}
             <V18Button variant="ghost" onClick={() => setEntryId(null)}>
               بستن
             </V18Button>

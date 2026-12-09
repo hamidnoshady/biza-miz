@@ -84,7 +84,10 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
           </div>
         }
       >
-        <AccountingOverviewV19 canManageFiscal={permissions.has(PERMISSIONS.ledgerClosePeriod)} />
+        <AccountingOverviewV19
+          canManageFiscal={permissions.has(PERMISSIONS.ledgerClosePeriod)}
+          aiEnabled={features.ai_assistant === true}
+        />
       </Suspense>
     );
   }
