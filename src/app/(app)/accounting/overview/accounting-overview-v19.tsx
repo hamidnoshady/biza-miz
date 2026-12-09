@@ -228,6 +228,8 @@ const COST_STATUS_LABELS: Record<string, string> = {
 const OVERVIEW_ERRORS: Record<string, string> = {
   fiscal_year_not_found: "دورهٔ مالی انتخاب‌شده پیدا نشد؛ فهرست را تازه کنید.",
   invalid_overview_filter: "بازهٔ انتخاب‌شده معتبر نیست؛ تاریخ یا دوره را دوباره انتخاب کنید.",
+  unauthorized: "برای دیدن نمای مالی دوباره وارد شوید.",
+  forbidden: "مجوز خواندن دفتر برای این حساب فعال نیست.",
   timeout: "پاسخ سرویس حسابداری به‌موقع نرسید؛ دوباره تلاش کنید.",
 };
 
@@ -238,6 +240,7 @@ const FISCAL_ERRORS: Record<string, string> = {
   unauthorized: "برای تعریف سال مالی وارد شوید.",
   forbidden: "مجوز «بستن دورهٔ مالی» برای این حساب فعال نیست.",
   bad_request: "درخواست معتبر نبود؛ دوباره تلاش کنید.",
+  request_failed: "ارتباط با سرویس حسابداری برقرار نشد؛ اتصال را بررسی کنید.",
   timeout: "پاسخ سرویس به‌موقع نرسید؛ دوباره تلاش کنید.",
 };
 
@@ -580,7 +583,7 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
 
   if (!overview) return null;
 
-  const healthTone = overview.balanced ? "positive" : "danger";
+  const healthTone = overview.journalEntryCount === 0 ? "neutral" : overview.balanced ? "positive" : "danger";
   const costGap = overview.costCoverage.uncostedLines > 0;
   const coverageKnown = readiness !== null;
   const todayCovered = readiness?.todayCovered ?? null;
@@ -772,11 +775,19 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
             <div className="v19-health">
               <div className="v19-health-head">
                 <strong>
-                  {overview.balanced ? "دفتر متوازن است" : "دفتر نامتوازن است"}
+                  {overview.journalEntryCount === 0
+                    ? "دفتر هنوز سندی ندارد"
+                    : overview.balanced
+                      ? "دفتر متوازن است"
+                      : "دفتر نامتوازن است"}
                 </strong>
                 <V18Pill tone={healthTone}>
-                  {overview.balanced ? <CheckCircle2Icon size={12} aria-hidden="true" /> : <AlertTriangleIcon size={12} aria-hidden="true" />}
-                  {overview.balanced ? "سالم" : "نیازمند بررسی"}
+                  {overview.journalEntryCount === 0 ? null : overview.balanced ? (
+                    <CheckCircle2Icon size={12} aria-hidden="true" />
+                  ) : (
+                    <AlertTriangleIcon size={12} aria-hidden="true" />
+                  )}
+                  {overview.journalEntryCount === 0 ? "خالی" : overview.balanced ? "سالم" : "نیازمند بررسی"}
                 </V18Pill>
               </div>
               {overview.journalEntryCount === 0 ? (

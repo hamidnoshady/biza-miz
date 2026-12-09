@@ -387,7 +387,7 @@ export function V18CommandPalette({
 
         <div className="v18-search-foot">
           <span>حرکت با ↑ ↓ · انتخاب با Enter</span>
-          <span className="v18-kbd">ESC</span>
+          <kbd className="v18-kbd">ESC</kbd>
         </div>
       </div>
     </div>
