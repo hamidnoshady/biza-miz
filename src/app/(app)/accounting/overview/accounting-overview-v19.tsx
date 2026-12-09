@@ -901,6 +901,12 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
                 </div>
                 {cogsOpen ? (
                   <div className="v19-inline-list" aria-label="سفارش‌های بدون بهای تمام‌شده">
+                    {overview.costCoverage.affected.length < overview.costCoverage.uncostedOrders ? (
+                      <p className="v18-muted" style={{ padding: "8px 12px", fontSize: 10.5 }}>
+                        {toPersianDigits(overview.costCoverage.affected.length)} مورد آخر از{" "}
+                        {toPersianDigits(overview.costCoverage.uncostedOrders)} سفارش نمایش داده شده است.
+                      </p>
+                    ) : null}
                     {overview.costCoverage.affected.map((row) => (
                       <Link
                         key={`${row.orderId}:${row.orderItemId}`}
