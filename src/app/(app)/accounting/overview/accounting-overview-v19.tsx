@@ -260,10 +260,6 @@ function big(value: string | undefined | null): bigint {
   }
 }
 
-function isPositive(value: string): boolean {
-  return big(value) > 0n;
-}
-
 function isNonZero(value: string): boolean {
   return big(value) !== 0n;
 }
