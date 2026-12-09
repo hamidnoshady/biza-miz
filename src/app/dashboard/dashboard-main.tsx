@@ -103,12 +103,11 @@ function DashboardMainFrame({
       )}
       {v18 ? (
         // The V18/V19 pages own their vertical rhythm (`.v18-page-content`),
-        // so the shared canvas is a bare scroll container rather than the
-        // padded V16 pull-to-refresh frame. The AI dock's clearance lives in
-        // the page content, not here.
-        <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain [direction:rtl]">
+        // so the shared canvas keeps pull-to-refresh but not the V16 frame's
+        // padding. The AI dock's clearance lives in the page content, not here.
+        <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain [direction:rtl]">
           <div className="min-h-full pb-[calc(var(--app-bottom-nav,0px)+7rem)]">{children}</div>
-        </div>
+        </PullToRefresh>
       ) : (
         <PullToRefresh className="relative flex-1 overflow-y-auto overscroll-y-contain p-2 pb-[calc(var(--app-bottom-nav,0px)+8rem)] [direction:ltr] md:p-4 md:pb-40">
           <div dir="rtl" className="min-h-full">
