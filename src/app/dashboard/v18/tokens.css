@@ -3099,6 +3099,7 @@
   width: 100%;
   min-height: 36px;
   padding: 0 var(--v18-s3);
+  padding-inline-end: 2.75rem;
   border: 1px solid var(--v18-border-strong);
   border-radius: var(--v18-radius);
   background: var(--v18-elevated);

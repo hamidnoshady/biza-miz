@@ -693,6 +693,18 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
           </div>
         ) : null}
 
+        {error ? (
+          <div style={{ marginBottom: 16 }}>
+            <V18Alert
+              tone="danger"
+              title="به‌روزرسانی نمای مالی ناموفق بود"
+              action={<V18Button size="sm" variant="soft" icon={RefreshCwIcon} onClick={() => void loadOverview(true)}>تلاش دوباره</V18Button>}
+            >
+              {error} اعداد نمایش‌داده‌شده مربوط به آخرین خواندن موفق هستند.
+            </V18Alert>
+          </div>
+        ) : null}
+
         {/* ---------------------------------------------------------- */}
         {/* Dark architectural cockpit                                  */}
         {/* ---------------------------------------------------------- */}
