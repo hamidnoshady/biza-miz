@@ -154,6 +154,17 @@ export function V18AiDock() {
 
   useEffect(
     () => () => {
+      flipAnimation.current?.cancel();
+      if (dockRef.current) {
+        dockRef.current.style.overflow = "";
+        dockRef.current.style.willChange = "";
+      }
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
       chatRef.current?.setRequestAppFocus("all");
     },
     [],
@@ -208,10 +219,10 @@ export function V18AiDock() {
     chat.setRequestAppFocus(scope === "all" ? "all" : scope);
     void chat.sendMessage();
     setExpanded(true);
-    window.requestAnimationFrame(() => openWithFlip(true));
+    window.requestAnimationFrame(() => setAiDockOpen(true));
   }
 
-  function openWithFlip(next: boolean) {
+  function setAiDockOpen(next: boolean) {
     const dock = dockRef.current;
     if (!dock) {
       setExpanded(next);
@@ -233,6 +244,12 @@ export function V18AiDock() {
     const fromRadius = beforeStyle.borderRadius;
     const fromPadding = beforeStyle.padding;
     flipAnimation.current?.cancel();
+    // Clip for the whole morph, not only once the after-box is measured: the
+    // collapsed row and the expanded composer have different content, and an
+    // unclipped intermediate frame is what paints a second textarea/actions
+    // row over the page.
+    dock.style.overflow = "hidden";
+    dock.style.willChange = "width, height, border-radius, padding";
 
     setExpanded(next);
     requestAnimationFrame(() => {
@@ -240,7 +257,6 @@ export function V18AiDock() {
       const afterStyle = getComputedStyle(dock);
       const toRadius = afterStyle.borderRadius;
       const toPadding = afterStyle.padding;
-      dock.style.overflow = "hidden";
       const animation = dock.animate(
         [
           {
@@ -261,6 +277,7 @@ export function V18AiDock() {
       flipAnimation.current = animation;
       const cleanup = () => {
         dock.style.overflow = "";
+        dock.style.willChange = "";
         flipAnimation.current = null;
       };
       animation.onfinish = cleanup;
@@ -345,7 +362,7 @@ export function V18AiDock() {
           <button
             type="button"
             className="v18-icon-btn is-ghost"
-            onClick={() => openWithFlip(false)}
+            onClick={() => setAiDockOpen(false)}
             aria-label="جمع کردن کادر گفتگو"
           >
             <XIcon size={15} aria-hidden="true" />
@@ -364,7 +381,7 @@ export function V18AiDock() {
           aria-label="پیام به دستیار"
           placeholder="از دستیار بپرسید یا اقدام بخواهید..."
           onFocus={() => {
-            if (!expanded) openWithFlip(true);
+            if (!expanded) setAiDockOpen(true);
           }}
           onChange={(event) => chat?.setInput(event.target.value)}
           onKeyDown={(event) => {
@@ -373,7 +390,7 @@ export function V18AiDock() {
               send();
             } else if (event.key === "Escape") {
               event.preventDefault();
-              openWithFlip(false);
+              setAiDockOpen(false);
             }
           }}
         />

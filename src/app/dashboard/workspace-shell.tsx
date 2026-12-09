@@ -30,6 +30,18 @@ import { TenantAiIdentity } from "@/components/ai/persistent-tenant-ai";
 import { TenantAssistantFrame } from "@/components/ai/tenant-assistant-frame";
 import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
 import { flattenNav } from "@/lib/nav-tree";
+import { appShellForPathname } from "@/lib/app-shells";
+import { accountingWorkspaceGroups } from "@/app/(app)/accounting/accounting-workspace";
+import { crmNavGroupsForPermissions, crmNavItemsForPermissions } from "@/app/(app)/crm/crm-nav";
+import { crmSectionHref } from "@/app/(app)/crm/crm-routes";
+import { growthNavItemsForPermissions } from "@/app/(app)/growth/growth-nav";
+import { growthSectionHref } from "@/app/(app)/growth/growth-routes";
+import { CMS_NAV_ITEMS, WP_NAV_ITEMS } from "@/app/(app)/websites/website-nav";
+import { cmsSectionHref, wpSectionHref, WEBSITE_OVERVIEW_HREF } from "@/app/(app)/websites/website-routes";
+import type { AppShellDef } from "@/lib/app-shells";
+import type { Permission } from "@/lib/permissions";
+import type { V18AppNav } from "./v18/v18-sidebar";
+import type { NavItem } from "./dashboard-sidebar";
 export { navItemsFor, accessibleNavItemsFor } from "@/lib/tenant-navigation";
 import { canManageAi, resolveAllowedAiPanelSections } from "@/lib/ai-panel";
 import { resolveAccessibleFocuses, resolveEligibleTasks, resolveStarterPrompts, resolveTenantTaskFeatures } from "@/lib/ai-tasks";
@@ -60,6 +72,107 @@ import { V18Sidebar } from "./v18/v18-sidebar";
 import { V18Topbar } from "./v18/v18-topbar";
 import { V18CommandPalette } from "./v18/v18-command-palette";
 import { uiV18Enabled } from "@/lib/ui-v18";
+
+/**
+ * The server-built in-app menu the V18 rail draws inside an app.
+ *
+ * Each app keeps owning its sections: the menu is derived from the same
+ * tables and gates its own page uses (`accountingWorkspaceGroups`,
+ * `crmNavItemsForPermissions`/`crmNavGroupsForPermissions`,
+ * `growthNavItemsForPermissions`, and the website manager lists). Only the
+ * serializable shape (label, href, optional icon key) crosses to the client
+ * rail — no React component, no permission set, no server-only module.
+ */
+function buildV18AppNav(
+  shell: AppShellDef | null,
+  permissions: ReadonlySet<Permission>,
+  navItems: NavItem[],
+): V18AppNav | null {
+  if (!shell) return null;
+
+  if (shell.app === "accounting") {
+    return {
+      app: shell.app,
+      label: shell.label,
+      groups: accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) }).map((group) => ({
+        key: group.key,
+        label: group.label,
+        entries: group.entries.map((entry) => ({
+          label: entry.label,
+          href: entry.href,
+          iconKey: entry.iconKey,
+          section: entry.section,
+        })),
+      })),
+    };
+  }
+
+  if (shell.app === "crm") {
+    const items = crmNavItemsForPermissions(permissions);
+    const byKey = new Map(items.map((item) => [item.key, item]));
+    return {
+      app: shell.app,
+      label: shell.label,
+      groups: crmNavGroupsForPermissions(items).map((group) => ({
+        key: group.label,
+        label: group.label,
+        entries: group.keys.flatMap((key) => {
+          const item = byKey.get(key);
+          return item ? [{ label: item.label, href: crmSectionHref(item.key) }] : [];
+        }),
+      })),
+    };
+  }
+
+  if (shell.app === "growth") {
+    return {
+      app: shell.app,
+      label: shell.label,
+      groups: [
+        {
+          key: "growth-sections",
+          label: "بخش‌های رشد و بازاریابی",
+          entries: growthNavItemsForPermissions(permissions).map((item) => ({
+            label: item.label,
+            href: growthSectionHref(item.key),
+          })),
+        },
+      ],
+    };
+  }
+
+  if (shell.app === "website") {
+    return {
+      app: shell.app,
+      label: shell.label,
+      groups: [
+        {
+          key: "website-overview",
+          label: "میز کار",
+          entries: [{ label: "میز کار وب‌سایت", href: WEBSITE_OVERVIEW_HREF }],
+        },
+        {
+          key: "website-cms",
+          label: "سایت‌ساز بیزامیز",
+          entries: CMS_NAV_ITEMS.map((item) => ({
+            label: item.label,
+            href: cmsSectionHref(item.key),
+          })),
+        },
+        {
+          key: "website-wp",
+          label: "وردپرس و ووکامرس",
+          entries: WP_NAV_ITEMS.map((item) => ({
+            label: item.label,
+            href: wpSectionHref(item.key),
+          })),
+        },
+      ],
+    };
+  }
+
+  return null;
+}
 
 /**
  * The one dashboard chrome — sidebar, mobile header, bottom bar, availability
@@ -137,11 +250,12 @@ export async function WorkspaceShell({
     canManageSettings: member.permissions.has(PERMISSIONS.settingsManage),
   });
   if (firstRunTarget) redirect(firstRunTarget);
-  // V18 is a dashboard-shell rollout first: the app routes keep the V16 chrome
-  // until their own menus are ported, so a half-migrated app cannot lose a
-  // navigation row. `UI_V18` is server-only; the client receives the choice as
-  // a prop.
-  const v18 = uiV18Enabled() && requestPathname === "/dashboard";
+  // V19 is the global authenticated shell. The old chrome remains compiled as
+  // the fallback for a deployment that has not set `UI_V18=1` yet (production
+  // is still on it), but every route under this shell shares one navigation
+  // and one assistant mount when the flag is on — not only `/dashboard`.
+  // `UI_V18` is server-only; the client receives the choice as a prop.
+  const v18 = uiV18Enabled();
   const [industryResult, prefs, appAvailability, appActivationStates, workspaceServiceEnabled, features, deployment, serverSyncConfig] = tenantReads;
   const runtimeRole = deploymentRole();
   // Phase 46: a Hybrid desktop shows the full menu; cloud screens open in its
@@ -243,7 +357,27 @@ export async function WorkspaceShell({
     ? resolveEligibleTasks(eligibility, { includeCustom: false }).map((item) => item.id)
     : [];
   const accessibleFocuses = aiEnabled ? resolveAccessibleFocuses(eligibility) : [];
-  const topBarNav = flattenNav(navItems).map(({ label, href }) => ({ label, href }));
+  // V19 in-app navigation. Each menu is composed on the server from the same
+  // table its own page uses, so the global collapsible sidebar and the app
+  // cannot disagree about a section, a gate or a label. Only serializable
+  // fields cross to the client component.
+  const appShell = appShellForPathname(requestPathname);
+  const v18AppNav = v18 ? buildV18AppNav(appShell, permissions, navItems) : null;
+  // The topbar and the command palette search the same pages the rail shows,
+  // in-app sections included. Query-specific aliases (`?view=suppliers`) are
+  // left out: a breadcrumb matches a pathname, not a filter.
+  const topBarNav = Array.from(
+    new Map(
+      [
+        ...flattenNav(navItems).map(({ label, href }) => ({ label, href })),
+        ...(v18AppNav?.groups.flatMap((group) =>
+          group.entries
+            .filter((entry) => !entry.href.includes("?"))
+            .map(({ label, href }) => ({ label, href })),
+        ) ?? []),
+      ].map((item) => [item.href, item] as const),
+    ).values(),
+  );
   const aiChatProps = {
     canManageAi: canManageAi(permissions),
     canAutoApply: member.role === "owner",
@@ -328,6 +462,7 @@ export async function WorkspaceShell({
             aiEnabled={aiEnabled}
             canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
             isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+            appNav={v18AppNav}
           />
         ) : (
           <div data-workspace-sidebar="" className="contents"><DashboardSidebar

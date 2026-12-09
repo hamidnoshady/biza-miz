@@ -131,8 +131,8 @@ export function V18Topbar({
           title="جستجو در صفحه‌ها، مشتریان و میز کار"
         >
           <SearchIcon size={15} aria-hidden="true" />
-          <span>جستجو در بیزامیز...</span>
-          <span className="v18-kbd">Ctrl K</span>
+          <span className="v18-search-placeholder">جستجو در بیزامیز...</span>
+          <kbd className="v18-kbd">Ctrl K</kbd>
         </button>
         <V18Notifications
           key={`${account}:${notificationBranch ?? ""}`}

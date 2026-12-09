@@ -48,6 +48,11 @@ import {
 } from "@/app/(app)/accounting/accounting-routes";
 import { ACCOUNTING_SECTION_ICONS } from "@/app/(app)/accounting/accounting-icons";
 
+import { CRM_NAV_ITEMS } from "@/app/(app)/crm/crm-nav";
+import { crmSectionHref } from "@/app/(app)/crm/crm-routes";
+import { GROWTH_NAV_ITEMS } from "@/app/(app)/growth/growth-nav";
+import { growthSectionHref } from "@/app/(app)/growth/growth-routes";
+
 /**
  * Every Accounting section, by its canonical href, wears the glyph its section
  * is drawn with (`ACCOUNTING_SECTION_ICONS`). Derived rather than listed, so a
@@ -119,11 +124,25 @@ const BUSINESS_NAV_ICONS: Record<string, LucideIcon> = {
 };
 
 /**
+ * The other apps' section glyphs, derived from each app's own menu table.
+ * The V18 rail draws their sections too, so an entry must not lose the glyph
+ * its app already gave it when the shell took over the slot.
+ */
+const CRM_NAV_ICONS: Record<string, LucideIcon> = Object.fromEntries(
+  CRM_NAV_ITEMS.map((item) => [crmSectionHref(item.key), item.icon]),
+);
+const GROWTH_NAV_ICONS: Record<string, LucideIcon> = Object.fromEntries(
+  GROWTH_NAV_ITEMS.map((item) => [growthSectionHref(item.key), item.icon]),
+);
+/**
  * The one href → glyph map every navigation surface reads. Accounting's own
- * pages come from their section definition; everything else is listed above.
+ * pages come from their section definition; everything else is listed above or
+ * derived from the owning app's menu.
  */
 export const NAV_ICONS: Record<string, LucideIcon> = {
   ...ACCOUNTING_SECTION_NAV_ICONS,
+  ...CRM_NAV_ICONS,
+  ...GROWTH_NAV_ICONS,
   ...BUSINESS_NAV_ICONS,
 };
 

@@ -1,5 +1,5 @@
 import { WorkspaceShell } from "./workspace-shell";
-import "./v18/v18.css";
+import "./v18/tokens.css";
 
 /**
  * `/dashboard` — the workspace home, the one page left under this prefix.

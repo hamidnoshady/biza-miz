@@ -10,12 +10,13 @@ const AI_DOCK = read("./v18-ai-dock.tsx");
 const PALETTE = read("./v18-command-palette.tsx");
 const SIDEBAR = read("./v18-sidebar.tsx");
 const PROFILE = read("../platform-user-menu.tsx");
-const CSS = read("./v18.css");
+const CSS = read("./tokens.css");
+const UI = read("./v18-ui.tsx");
 
 describe("V18 shell contract", () => {
-  it("is server-gated and only takes over the dashboard in this phase", () => {
+  it("is server-gated and is the one global shell", () => {
     expect(SHELL).toContain("uiV18Enabled()");
-    expect(SHELL).toContain('requestPathname === "/dashboard"');
+    expect(SHELL).not.toContain('requestPathname === "/dashboard"');
     expect(SHELL).toContain("<V18Sidebar");
     expect(SHELL).toContain('skin={v18 ? "v18" : "v16"}');
   });
@@ -46,6 +47,23 @@ describe("V18 shell contract", () => {
     expect(PROFILE).toContain("/api/shifts/active");
   });
 
+  it("draws each app's own collapsible menu inside the global rail", () => {
+    expect(SHELL).toContain("accountingWorkspaceGroups");
+    expect(SHELL).toContain("crmNavGroupsForPermissions");
+    expect(SHELL).toContain("growthNavItemsForPermissions");
+    expect(SIDEBAR).toContain("v18-nav-group-toggle");
+    expect(SIDEBAR).toContain("v18-nav-count");
+    expect(SIDEBAR).toContain("v18-nav-filter");
+    expect(SIDEBAR).toContain("بازگشت به میز کار");
+  });
+
+  it("ships the shared modal and slide-over primitives", () => {
+    expect(UI).toContain("export function V18Modal");
+    expect(UI).toContain("export function V18SlideOver");
+    expect(UI).toContain("aria-modal");
+    expect(UI).toContain("event.key === \"Escape\"");
+  });
+
   it("stylesheet is scoped, token-exact and free of !important", () => {
     expect(CSS).not.toMatch(/!important\s*;/);
     for (const token of ["#ffffff", "#fafafa", "#ebebeb", "#171717", "#4d4d4d", "#297a3a"]) {
@@ -53,5 +71,8 @@ describe("V18 shell contract", () => {
     }
     expect(CSS).toContain(".v18-root");
     expect(CSS).toContain(".v18-popover");
+    // The component classes must win over the base reset.
+    expect(CSS).toContain(":where(.v18-root, .v18-popover) button");
+    expect(CSS).toContain(".v18-slideover");
   });
 });

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { effectiveFeatures } from "@/lib/features";
@@ -9,8 +10,11 @@ import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import { AskAssistant } from "@/components/ai/ask-assistant";
 import { AccountingManager } from "./accounting-manager";
 import { AccountingStaffOverview } from "./accounting-staff-overview";
+import { AccountingOverviewV19 } from "./overview/accounting-overview-v19";
 import { canOpenLedger, canViewAccountingSection } from "./accounting-nav";
 import { accountingAssistantContext, accountingSectionHeading } from "./accounting-headings";
+import { uiV18Enabled } from "@/lib/ui-v18";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   accountingFallbackHref,
   type AccountingSectionKey,
@@ -66,6 +70,27 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
     redirect("/dashboard");
   }
   const heading = accountingSectionHeading(section);
+
+  // V19 is the accounting home's own cockpit, mounted inside the global V18
+  // shell. Every other section keeps its existing body until it is ported;
+  // the entitlement, app-availability, ledger-feature and section gates above
+  // are unchanged and run for both skins.
+  if (section === "dashboard" && uiV18Enabled()) {
+    return (
+      <Suspense
+        fallback={
+          <div className="v18-page-content" aria-busy="true" aria-label="در حال آماده‌سازی نمای حسابداری">
+            <div className="v18-skeleton" style={{ height: 320 }} />
+          </div>
+        }
+      >
+        <AccountingOverviewV19
+          canManageFiscal={permissions.has(PERMISSIONS.ledgerClosePeriod)}
+          aiEnabled={features.ai_assistant === true}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <PageShell>
