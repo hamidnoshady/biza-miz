@@ -77,7 +77,7 @@ describe("V18 shell contract", () => {
     expect(CSS).toContain(".v18-root");
     expect(CSS).toContain(".v18-popover");
     // The component classes must win over the base reset.
-    expect(CSS).toContain(":where(.v18-root, .v18-popover) button");
+    expect(CSS).toContain(":where(.v18-root, .v18-popover, .v18-surface-root) button");
     expect(CSS).toContain(".v18-slideover");
   });
 });

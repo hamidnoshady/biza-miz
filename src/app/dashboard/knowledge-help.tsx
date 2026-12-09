@@ -160,7 +160,17 @@ function TourOption({
   );
 }
 
-export function KnowledgeHelpButton({ section }: { section?: string }) {
+export function KnowledgeHelpButton({
+  section,
+  className,
+  showLabel = false,
+}: {
+  section?: string;
+  /** Optional skin, e.g. the V18 command-bar button. */
+  className?: string;
+  /** Show the word «آموزش» beside the cap; the accessible name stays «آموزش …». */
+  showLabel?: boolean;
+}) {
   const pathname = usePathname();
   const resolved = section
     ? knowledgeSection(section)
@@ -267,9 +277,13 @@ export function KnowledgeHelpButton({ section }: { section?: string }) {
         aria-label={`آموزش ${label}`}
         title={`آموزش ${label}`}
         onClick={openModal}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className={
+          className ??
+          "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        }
       >
-        <GraduationCapIcon className="size-5 shrink-0" aria-hidden="true" />
+        <GraduationCapIcon className={showLabel ? "size-4 shrink-0" : "size-5 shrink-0"} aria-hidden="true" />
+        {showLabel ? <span>آموزش</span> : null}
       </button>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>

@@ -249,7 +249,7 @@ export function V18Dashboard({ initial }: { initial: DashboardHomeData }) {
               <button
                 type="button"
                 className="v18-hero-btn"
-                onClick={() => ask("وضعیت مشتریان و پیگیری‌های CRM را خلاصه کن.")}
+                onClick={() => ask("وضعیت مشتریان و پیگیری‌های ارتباط با مشتری را خلاصه کن.")}
               >
                 وضعیت مشتریان
               </button>
@@ -488,7 +488,7 @@ export function V18Dashboard({ initial }: { initial: DashboardHomeData }) {
         </div>
 
         <footer className="v18-footer">
-          <span>بیزامیز V18 · سیستم طراحی فنی و مینیمال</span>
+          <span>بیزامیز نسخه ۱۸ · سیستم طراحی فنی و مینیمال</span>
           <span>{formatJalali(data.today.businessDate, { withMonthName: true })}</span>
         </footer>
       </div>

@@ -33,6 +33,15 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
       href: "/accounting/orders",
       requiredAnyPermission: ["orders.view"],
     },
+    // The archive is a peer of the live queue, not a tab inside it: history is
+    // the same work area but a different question («what happened»), and the
+    // orders screen already links to it. It is gated by the same read key.
+    {
+      label: "تاریخچه سفارش‌ها",
+      module: "orders",
+      href: ACCOUNTING_WORKSPACE_HREFS.ordersHistory,
+      requiredAnyPermission: ["orders.view"],
+    },
     {
       label: labelFor(industry, "sellScreen"),
       module: "pos",

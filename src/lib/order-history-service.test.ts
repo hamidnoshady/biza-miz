@@ -39,7 +39,7 @@ describe("order history query service", () => {
     expect(ordersSql).toContain("WHERE o.location_id=$1");
     expect(ordersSql).toContain("ORDER BY o.opened_at DESC, o.id DESC");
     expect(ordersSql).toContain("(o.opened_at AT TIME ZONE $3)::date");
-    expect(ordersSql).toContain("LIMIT $11 OFFSET $12");
+    expect(ordersSql).toContain("LIMIT $12 OFFSET $13");
     expect(ordersParams.slice(0, 5)).toEqual([
       LOCATION_ID,
       BUSINESS_ID,
@@ -48,6 +48,20 @@ describe("order history query service", () => {
       "2026-01-31",
     ]);
     expect(ordersParams.slice(-2)).toEqual([10, 10]);
+  });
+
+  it("orders by the requested column and passes the payment method as a bounded filter", async () => {
+    await listOrderHistory({
+      businessId: BUSINESS_ID,
+      locationId: LOCATION_ID,
+      timeZone: "Asia/Tehran",
+      filters: filters("paymentMethod=card&sort=total&dir=asc"),
+      canReviewShifts: false,
+    });
+
+    const [ordersSql, ordersParams] = db.query.mock.calls[0] as [string, unknown[]];
+    expect(ordersSql).toContain("ORDER BY o.total ASC");
+    expect(ordersParams[9]).toBe("card");
   });
 
   it("assigns shift membership by opened_at and only lists shift options for authorized reviewers", async () => {

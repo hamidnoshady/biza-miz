@@ -55,11 +55,13 @@ export const GET = withTenantScope(async (request: NextRequest) => {
   const location = await resolveActiveLocation(session);
   if (!location) return NextResponse.json({ orders: [], heldOrders: [], timeZone: "Asia/Tehran" });
 
+  const scope = new URL(request.url).searchParams.get("scope");
+  const includeItems = scope === "shift";
   const [orders, heldOrders] = await Promise.all([
-    listOrders(location.id, { status: "open" }),
-    listOrders(location.id, { status: "held" }),
+    listOrders(location.id, { status: "open", includeItems }),
+    listOrders(location.id, { status: "held", includeItems }),
   ]);
-  if (new URL(request.url).searchParams.get("scope") !== "shift") {
+  if (scope !== "shift") {
     return NextResponse.json({ orders, heldOrders, timeZone: location.timezone });
   }
 
@@ -81,6 +83,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
     : await branchClosedOrdersWindow(location.id);
   const closedOrders = await listSettledOrdersInWindow(location.id, window.since, {
     until: selectedShift?.endedAt ?? null,
+    includeItems: true,
   });
   // ESH-146 — website orders waiting for a staff decision. Only the orders
   // screen asks for `scope=shift`, so the POS/waiter polls do not pay a query

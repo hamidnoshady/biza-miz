@@ -24,6 +24,7 @@ import {
   GemIcon,
   GlobeIcon,
   HandshakeIcon,
+  HistoryIcon,
   ImageIcon,
   LayoutDashboardIcon,
   LifeBuoyIcon,
@@ -67,6 +68,7 @@ const ACCOUNTING_SECTION_NAV_ICONS: Record<string, LucideIcon> = Object.fromEntr
 const BUSINESS_NAV_ICONS: Record<string, LucideIcon> = {
   "/dashboard": LayoutDashboardIcon,
   "/accounting/orders": ClipboardListIcon,
+  "/accounting/orders/history": HistoryIcon,
   // Business work areas now sit under the primary Accounting workspace. The
   // retired dashboard URLs are redirect-only and intentionally have no icon
   // entries, so a new menu item cannot accidentally reintroduce one.

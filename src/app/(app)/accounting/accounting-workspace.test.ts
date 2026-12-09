@@ -503,9 +503,13 @@ describe("which menu entry is the page you are on", () => {
 
   it("matches a plain entry on its own path and anything nested under it", () => {
     const orders = entry("/accounting/orders");
+    const history = entry(ACCOUNTING_WORKSPACE_HREFS.ordersHistory);
     expect(workspaceEntryIsActive(orders, "/accounting/orders", "")).toBe(true);
     expect(workspaceEntryIsActive(orders, "/accounting/orders/42", "")).toBe(true);
     expect(workspaceEntryIsActive(orders, "/accounting/reports", "")).toBe(false);
+    // The archive sits under the queue's prefix but is its own row.
+    expect(workspaceEntryIsActive(history, ACCOUNTING_WORKSPACE_HREFS.ordersHistory, "")).toBe(true);
+    expect(workspaceEntryIsActive(orders, ACCOUNTING_WORKSPACE_HREFS.ordersHistory, "")).toBe(false);
   });
 
   it("does not let a prefix match spill past a path boundary", () => {

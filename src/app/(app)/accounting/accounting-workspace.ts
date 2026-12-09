@@ -92,6 +92,7 @@ const WORKSPACE_GROUP_SLOTS: readonly { key: string; label: string; description?
     description: "فاکتورها، صندوق و مشتریان",
     slots: [
       { href: "/accounting/orders" },
+      { href: ACCOUNTING_WORKSPACE_HREFS.ordersHistory },
       { href: ACCOUNTING_WORKSPACE_HREFS.pos },
       // After «صندوق (فروش)» (issue #844): the menu is what the till sells.
       { href: ACCOUNTING_WORKSPACE_HREFS.menu },
@@ -413,6 +414,12 @@ export function workspaceEntryIsActive(
     return pathname === ACCOUNTING_WORKSPACE_HREFS.products;
   }
   if (base === "/dashboard") return pathname === "/dashboard";
+  // The archive lives under the queue's URL prefix but is its own row: without
+  // this, «سفارش‌ها» stayed lit on `/accounting/orders/history` beside it.
+  if (base === ACCOUNTING_WORKSPACE_HREFS.ordersHistory) return pathname === base;
+  if (base === ACCOUNTING_WORKSPACE_HREFS.orders) {
+    return pathname === base || (pathname.startsWith(`${base}/`) && pathname !== ACCOUNTING_WORKSPACE_HREFS.ordersHistory);
+  }
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 

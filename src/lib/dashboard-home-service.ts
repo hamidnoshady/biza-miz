@@ -353,7 +353,7 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
   if (overview.tasks.overdue > 0) {
     alerts.push({
       title: `${toPersianDigits(overview.tasks.overdue)} پیگیری سررسیدشده`,
-      caption: "CRM · فعالیت‌های مشتری",
+      caption: "ارتباط با مشتری · فعالیت‌های مشتری",
       href: "/crm/activities",
       scope: "crm",
       weight: 90,
@@ -362,7 +362,7 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
   if (overview.cases.urgent > 0) {
     alerts.push({
       title: `${toPersianDigits(overview.cases.urgent)} تیکت فوری`,
-      caption: "CRM · میز خدمت",
+      caption: "ارتباط با مشتری · میز خدمت",
       href: "/crm/cases",
       scope: "crm",
       weight: 88,
@@ -371,7 +371,7 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
   if (overview.customers.neverPurchased > 0) {
     alerts.push({
       title: `${toPersianDigits(overview.customers.neverPurchased)} مشتری بدون خرید`,
-      caption: "CRM · فرصت خرید اول",
+      caption: "ارتباط با مشتری · فرصت خرید اول",
       href: "/crm/segments",
       scope: "crm",
       weight: 55,
@@ -380,7 +380,7 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
   if (overview.duplicates > 0) {
     alerts.push({
       title: `${toPersianDigits(overview.duplicates)} پروندهٔ تکراری`,
-      caption: "CRM · کیفیت داده",
+      caption: "ارتباط با مشتری · کیفیت داده",
       href: "/crm/duplicates",
       scope: "crm",
       weight: 50,
@@ -406,11 +406,11 @@ function crmScope(overview: CrmOverview): DashboardScopeData {
       overview.tasks.overdue > 0
         ? {
             title: "پیگیری‌های سررسیدشده، مهم‌ترین کار امروز مشتریان است",
-            body: "این تعداد از فعالیت‌های باز CRM خوانده شده و به همان میز کار وصل است.",
+            body: "این تعداد از فعالیت‌های باز ارتباط با مشتری خوانده شده و به همان میز کار وصل است.",
           }
         : {
             title: `${toPersianDigits(overview.customers.total)} مشتری در پرونده دارید`,
-            body: "دادهٔ هر کارت از نمای CRM آمده است؛ عددی جداگانه بازسازی نشده.",
+            body: "دادهٔ هر کارت از نمای ارتباط با مشتری آمده است؛ عددی جداگانه بازسازی نشده.",
           },
     alerts,
     attention:
@@ -734,7 +734,7 @@ function buildRollup(
       {
         label: "مشتریان ثبت‌شده",
         value: crm ?? { kind: "text", text: "—" },
-        hint: crm ? "در CRM" : "بدون دسترسی به CRM",
+        hint: crm ? "در ارتباط با مشتری" : "بدون دسترسی به ارتباط با مشتری",
         icon: "users",
         unit: crm ? "نفر" : undefined,
       },

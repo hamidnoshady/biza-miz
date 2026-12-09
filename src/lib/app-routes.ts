@@ -182,6 +182,7 @@ export const ACCOUNTING_WORKSPACE_HREFS = {
   // the two industry managers were the last operational pages still living
   // under `/dashboard/…`; they are Accounting work areas like the rest.
   orders: "/accounting/orders",
+  ordersHistory: "/accounting/orders/history",
   waiter: "/accounting/waiter",
   jewelry: "/accounting/jewelry",
   watch: "/accounting/watch",

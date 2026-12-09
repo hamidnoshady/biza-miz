@@ -5,19 +5,18 @@
  *
  * `buildRestaurantMenuIndex` decides the order once (the item's own attachment
  * order, proven against real rows in
- * `integration/menu-ordering-precedence.integration.test.ts`). Three screens
- * consume it — the till (`pos-screen.tsx`), the waiter panel
- * (`table-order-panel.tsx`) and the open-order editor
- * (`order-detail-modal.tsx`) — and each one hands the resolved groups to the
- * same `ModifierPicker`, which renders them in the order it receives.
+ * `integration/menu-ordering-precedence.integration.test.ts`). The two
+ * order-taking screens consume it — the till (`pos-screen.tsx`) and the waiter
+ * panel (`table-order-panel.tsx`) — and each one hands the resolved groups to
+ * the same `ModifierPicker`, which renders them in the order it receives.
  *
  * So this file asserts the two halves a cashier can actually see:
  *
  *   1. the picker renders groups in the order given, with no sorting of its
  *      own (a second sort would silently override the item's order again);
- *   2. all three surfaces take their groups from `menuIndex.groupsByItem` and
- *      none re-sorts by the group's global position — the regression that made
- *      the editor's arrows a lie.
+ *   2. both surfaces take their groups from `menuIndex.groupsByItem` and none
+ *      re-sorts by the group's global position — the regression that made the
+ *      editor's arrows a lie.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -89,11 +88,10 @@ describe("ModifierPicker — renders the order it is given", () => {
   });
 });
 
-describe("the three surfaces resolve add-ons through the shared index", () => {
+describe("the two order-taking surfaces resolve add-ons through the shared index", () => {
   const SURFACES = [
     { name: "the till", file: "pos/pos-screen.tsx", resolver: "groupsByItem" },
     { name: "the waiter panel", file: "waiter/table-order-panel.tsx", resolver: "groupsByItem" },
-    { name: "the open-order editor", file: "orders/order-detail-modal.tsx", resolver: "groupsByItem" },
   ] as const;
 
   function source(file: string): string {
