@@ -124,9 +124,17 @@
   padding-inline-end: 4px;
 }
 
+.dateWrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 190px;
+  min-width: 0;
+}
+
 .filterDate {
   min-height: 34px;
-  width: 178px;
+  width: 100%;
   padding: 0 var(--v18-s3);
   border: 1px solid var(--v18-border);
   border-radius: var(--v18-radius);
@@ -1226,7 +1234,8 @@ button.serviceMetric:hover {
   }
 
   .filterSelect,
-  .filterDate {
+  .filterDate,
+  .dateWrap {
     flex: 1 1 100%;
     width: 100%;
     min-height: 44px;

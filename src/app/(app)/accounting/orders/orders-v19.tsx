@@ -544,14 +544,16 @@ export function OrdersV19({
                 </label>
               ) : null}
 
-              <JalaliDatePicker
-                value={dateFilter}
-                onChange={setDateFilter}
-                ariaLabel="تاریخ سفارش"
-                placeholder={`امروز · ${formatJalali(new Date(), { timeZone })}`}
-                className={styles.filterDate}
-                timeZone={timeZone}
-              />
+              <div className={styles.dateWrap}>
+                <JalaliDatePicker
+                  value={dateFilter}
+                  onChange={setDateFilter}
+                  ariaLabel="تاریخ سفارش"
+                  placeholder={`امروز · ${formatJalali(new Date(), { timeZone })}`}
+                  className={styles.filterDate}
+                  timeZone={timeZone}
+                />
+              </div>
 
               <span className={styles.syncPill}>واحد: {money.unitLabel}</span>
             </div>

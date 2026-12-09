@@ -353,7 +353,7 @@ export function OrdersHistoryV19({
 
         <div className={styles.commandBottom}>
           <div className={styles.inlineFilters}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div className={styles.dateWrap}>
               <span className={styles.unit}>از تاریخ</span>
               <JalaliDatePicker
                 value={from}
@@ -367,7 +367,7 @@ export function OrdersHistoryV19({
                 timeZone={timeZone}
               />
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div className={styles.dateWrap}>
               <span className={styles.unit}>تا تاریخ</span>
               <JalaliDatePicker
                 value={to}
