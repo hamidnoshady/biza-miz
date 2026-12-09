@@ -74,7 +74,10 @@ export function KitchenDispatchAgent({ enabled }: { enabled: boolean }) {
           if (!stopped && !ack.ok) console.error("kitchen dispatch acknowledgement failed", job.dispatchId);
         }
       } catch (cause) {
-        if (!stopped) console.error("kitchen dispatch polling failed", cause);
+        // A poller retries in five seconds; a navigation-cancelled fetch is
+        // not an actionable console error. The queue's own toast and
+        // `emitKitchenPrintFailure` path reports real print failures.
+        if (!stopped) console.debug("kitchen dispatch poll retry", cause);
       } finally {
         active = false;
       }

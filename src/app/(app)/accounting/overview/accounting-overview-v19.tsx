@@ -264,6 +264,10 @@ function isPositive(value: string): boolean {
   return big(value) > 0n;
 }
 
+function isNonZero(value: string): boolean {
+  return big(value) !== 0n;
+}
+
 function percentOf(part: bigint, total: bigint): number {
   if (total <= 0n) return 0;
   const basis = Number((part * 10_000n) / total);
@@ -1027,8 +1031,8 @@ export function AccountingOverviewV19({
               value={moneyText(money, overview.paymentClearing, false)}
               unit={money.unitLabel}
               icon={LandmarkIcon}
-              emphasis={isPositive(overview.paymentClearing)}
-              className={isPositive(overview.paymentClearing) ? "is-emphasis" : "is-zero"}
+              emphasis={isNonZero(overview.paymentClearing)}
+              className={isNonZero(overview.paymentClearing) ? "is-emphasis" : "is-zero"}
               hint={
                 <div className="v19-split-meter">
                   <div className="v19-split-meter-bar" aria-hidden="true">
@@ -1047,8 +1051,8 @@ export function AccountingOverviewV19({
               value={moneyText(money, overview.cashAndBank, false)}
               unit={money.unitLabel}
               icon={WalletIcon}
-              emphasis={isPositive(overview.cashAndBank)}
-              className={isPositive(overview.cashAndBank) ? "" : "is-zero"}
+              emphasis={isNonZero(overview.cashAndBank)}
+              className={isNonZero(overview.cashAndBank) ? "" : "is-zero"}
               hint={
                 <span className="v19-kpi-hint">
                   صندوق {moneyText(money, overview.liquidity.cash)} · بانک {moneyText(money, overview.liquidity.bank)} · تنخواه{" "}
@@ -1061,8 +1065,8 @@ export function AccountingOverviewV19({
               value={moneyText(money, overview.receivables, false)}
               unit={money.unitLabel}
               icon={FileTextIcon}
-              emphasis={isPositive(overview.receivables)}
-              className={isPositive(overview.receivables) ? "" : "is-zero"}
+              emphasis={isNonZero(overview.receivables)}
+              className={isNonZero(overview.receivables) ? "" : "is-zero"}
               hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openReceivableCheques)} چک دریافتنی باز · بدون طلب معوق</span>}
             />
             <V18Kpi
@@ -1070,8 +1074,8 @@ export function AccountingOverviewV19({
               value={moneyText(money, overview.payables, false)}
               unit={money.unitLabel}
               icon={ClipboardListIcon}
-              emphasis={isPositive(overview.payables)}
-              className={isPositive(overview.payables) ? "" : "is-zero"}
+              emphasis={isNonZero(overview.payables)}
+              className={isNonZero(overview.payables) ? "" : "is-zero"}
               hint={<span className="v19-kpi-hint">{toPersianDigits(overview.openPayableCheques)} چک پرداختنی باز · بدون بدهی تجاری</span>}
             />
           </div>

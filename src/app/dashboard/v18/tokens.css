@@ -3887,6 +3887,16 @@
     align-items: stretch;
   }
 
+  .v19-command-top .v19-command-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .v19-command-top .v19-command-actions .v18-btn {
+    width: 100%;
+  }
+
   .v19-command-controls {
     width: 100%;
   }
@@ -4019,6 +4029,14 @@
 
   .v18-header-search span,
   .v18-header-search .v18-kbd {
+    display: none;
+  }
+
+  /* One readable current-page crumb on a phone; the full path stays on
+     tablet/desktop and in the command palette. */
+  .v18-breadcrumbs > span:first-child,
+  .v18-breadcrumbs > span:not(:last-child),
+  .v18-breadcrumbs .v18-sep {
     display: none;
   }
 
