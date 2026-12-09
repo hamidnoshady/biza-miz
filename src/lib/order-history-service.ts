@@ -16,6 +16,23 @@ export interface OrderHistoryRow {
   total: string;
   opened_at: string;
   closed_at: string | null;
+  /** The live line names, for the table's primary cell and its search text. */
+  items_summary: string;
+  /** Positive tenders recorded against the order, for the payment column. */
+  payment_methods: string[];
+  /** A customer return has been posted against this order. */
+  refunded: boolean;
+}
+
+export interface OrderHistorySummary {
+  /** Sum of completed order totals in the filtered window. */
+  revenue: string;
+  /** Completed orders in the filtered window. */
+  settledCount: number;
+  /** Refunds posted plus voided order totals, in Rial. */
+  refundsAndVoids: string;
+  /** Rounded revenue / settledCount. */
+  averageOrder: string;
 }
 
 export interface OrderHistoryResult {
@@ -24,7 +41,8 @@ export interface OrderHistoryResult {
   pageSize: number;
   pageCount: number;
   totalCount: number;
-  statusCounts: Record<"open" | "held" | "completed" | "voided", number>;
+  statusCounts: Record<"all" | "open" | "held" | "completed" | "voided" | "refunded", number>;
+  summary: OrderHistorySummary;
   tables: { id: string; name: string }[];
   shifts: { id: string; employeeName: string; startedAt: string; endedAt: string | null }[];
 }
@@ -42,6 +60,9 @@ interface DbOrderHistoryRow extends Record<string, unknown> {
   total: string;
   opened_at: Date | string;
   closed_at: Date | string | null;
+  items_summary: string | null;
+  payment_methods: string[] | null;
+  refunded: boolean;
 }
 
 function iso(value: Date | string | null): string | null {
@@ -53,6 +74,14 @@ function escapedLike(value: string): string {
   return `%${normalizePosSearchText(value).replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 }
 
+/**
+ * The filtered order set, shared by the page rows and every aggregate so the
+ * KPI strip can never count a different window than the table below it.
+ *
+ * Parameter positions:
+ *   $1 location, $2 business, $3 timezone, $4 from, $5 to, $6 status,
+ *   $7 type, $8 table, $9 shift, $10 payment method, $11 search.
+ */
 function historyWhere(filters: OrderHistoryFilters, includeStatus: boolean): { sql: string; params: unknown[] } {
   const search = filters.search ? escapedLike(filters.search) : null;
   const params: unknown[] = [
@@ -65,13 +94,19 @@ function historyWhere(filters: OrderHistoryFilters, includeStatus: boolean): { s
     filters.type,
     filters.tableId,
     filters.shiftId,
+    filters.paymentMethod,
     search,
   ];
   return {
     sql: `o.location_id=$1
       AND ($4::date IS NULL OR (o.opened_at AT TIME ZONE $3)::date >= $4::date)
       AND ($5::date IS NULL OR (o.opened_at AT TIME ZONE $3)::date <= $5::date)
-      AND ($6::text IS NULL OR o.status::text=$6)
+      AND ($6::text IS NULL OR (
+        CASE WHEN $6::text = 'refunded'
+          THEN EXISTS (SELECT 1 FROM customer_returns cr WHERE cr.order_id = o.id)
+          ELSE o.status::text = $6::text
+        END
+      ))
       AND ($7::text IS NULL OR o.type::text=$7)
       AND ($8::uuid IS NULL OR o.table_id=$8::uuid)
       AND ($9::uuid IS NULL OR EXISTS (
@@ -81,14 +116,32 @@ function historyWhere(filters: OrderHistoryFilters, includeStatus: boolean): { s
            AND o.opened_at >= s.started_at
            AND (s.ended_at IS NULL OR o.opened_at <= s.ended_at)
       ))
-      AND ($10::text IS NULL OR (
-        o.order_number::text ILIKE $10 ESCAPE E'\\\\'
-        OR COALESCE(c.name,'') ILIKE $10 ESCAPE E'\\\\'
-        OR COALESCE(c.phone,'') ILIKE $10 ESCAPE E'\\\\'
-        OR COALESCE(dt.name,'') ILIKE $10 ESCAPE E'\\\\'
+      AND ($10::text IS NULL OR EXISTS (
+        SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.method::text=$10
+      ))
+      AND ($11::text IS NULL OR (
+        o.order_number::text ILIKE $11 ESCAPE E'\\\\'
+        OR COALESCE(c.name,'') ILIKE $11 ESCAPE E'\\\\'
+        OR COALESCE(c.phone,'') ILIKE $11 ESCAPE E'\\\\'
+        OR COALESCE(dt.name,'') ILIKE $11 ESCAPE E'\\\\'
       ))`,
     params,
   };
+}
+
+function orderBy(filters: OrderHistoryFilters): string {
+  const direction = filters.direction === "asc" ? "ASC" : "DESC";
+  switch (filters.sort) {
+    case "number":
+      return `o.order_number ${direction}, o.opened_at DESC`;
+    case "total":
+      return `o.total ${direction}, o.opened_at DESC`;
+    case "status":
+      return `CASE o.status WHEN 'open' THEN 1 WHEN 'held' THEN 2 WHEN 'completed' THEN 3 WHEN 'voided' THEN 4 ELSE 5 END ${direction}, o.opened_at DESC`;
+    case "date":
+    default:
+      return `o.opened_at ${direction}, o.id ${direction}`;
+  }
 }
 
 /** Complete, branch-scoped, indexed/searchable order history with stable pagination. */
@@ -113,18 +166,29 @@ export async function listOrderHistory(input: {
   filtered.params.push(filters.pageSize, pageOffset);
   const allStatuses = buildParams(false);
 
-  const [ordersResult, countResult, tableResult, shiftResult] = await Promise.all([
+  const [ordersResult, countResult, summaryResult, refundResult, tableResult, shiftResult] = await Promise.all([
     query<DbOrderHistoryRow>(
       `SELECT o.id, o.order_number::text, o.type::text, o.status::text,
               o.table_id, dt.name AS table_name, o.customer_id,
               c.name AS customer_name, c.phone AS customer_phone,
-              o.total::text, o.opened_at, o.closed_at
+              o.total::text, o.opened_at, o.closed_at,
+              COALESCE((
+                SELECT string_agg(oi.name_snapshot, '، ' ORDER BY oi.created_at, oi.id)
+                  FROM order_items oi
+                 WHERE oi.order_id = o.id AND oi.status <> 'voided'
+              ), '') AS items_summary,
+              COALESCE((
+                SELECT json_agg(DISTINCT p.method::text)
+                  FROM payments p
+                 WHERE p.order_id = o.id AND p.amount > 0
+              ), '[]'::json) AS payment_methods,
+              EXISTS (SELECT 1 FROM customer_returns cr WHERE cr.order_id = o.id) AS refunded
          FROM orders o
          LEFT JOIN dining_tables dt ON dt.id=o.table_id
          LEFT JOIN parties c ON c.id=o.customer_id
         WHERE ${filtered.sql}
-        ORDER BY o.opened_at DESC, o.id DESC
-        LIMIT $11 OFFSET $12`,
+        ORDER BY ${orderBy(filters)}
+        LIMIT $12 OFFSET $13`,
       filtered.params,
     ),
     query<{
@@ -133,13 +197,36 @@ export async function listOrderHistory(input: {
       held_count: string;
       completed_count: string;
       voided_count: string;
+      refunded_count: string;
     }>(
       `SELECT count(*)::text AS total_count,
               count(*) FILTER (WHERE o.status='open')::text AS open_count,
               count(*) FILTER (WHERE o.status='held')::text AS held_count,
               count(*) FILTER (WHERE o.status='completed')::text AS completed_count,
-              count(*) FILTER (WHERE o.status='voided')::text AS voided_count
+              count(*) FILTER (WHERE o.status='voided')::text AS voided_count,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM customer_returns cr WHERE cr.order_id = o.id
+              ))::text AS refunded_count
          FROM orders o
+         LEFT JOIN dining_tables dt ON dt.id=o.table_id
+         LEFT JOIN parties c ON c.id=o.customer_id
+        WHERE ${allStatuses.sql}`,
+      allStatuses.params,
+    ),
+    query<{ revenue: string; settled_count: string; voided_total: string }>(
+      `SELECT COALESCE(sum(o.total) FILTER (WHERE o.status='completed'), 0)::text AS revenue,
+              count(*) FILTER (WHERE o.status='completed')::text AS settled_count,
+              COALESCE(sum(o.total) FILTER (WHERE o.status='voided'), 0)::text AS voided_total
+         FROM orders o
+         LEFT JOIN dining_tables dt ON dt.id=o.table_id
+         LEFT JOIN parties c ON c.id=o.customer_id
+        WHERE ${allStatuses.sql}`,
+      allStatuses.params,
+    ),
+    query<{ refund_total: string }>(
+      `SELECT COALESCE(sum(cr.refund_amount_rial), 0)::text AS refund_total
+         FROM customer_returns cr
+         JOIN orders o ON o.id = cr.order_id
          LEFT JOIN dining_tables dt ON dt.id=o.table_id
          LEFT JOIN parties c ON c.id=o.customer_id
         WHERE ${allStatuses.sql}`,
@@ -173,6 +260,10 @@ export async function listOrderHistory(input: {
 
   const count = countResult.rows[0];
   const totalCount = Number(count?.total_count ?? 0);
+  const revenue = BigInt(summaryResult.rows[0]?.revenue ?? "0");
+  const settledCount = Number(summaryResult.rows[0]?.settled_count ?? 0);
+  const voidedTotal = BigInt(summaryResult.rows[0]?.voided_total ?? "0");
+  const refundTotal = BigInt(refundResult.rows[0]?.refund_total ?? "0");
   return {
     orders: ordersResult.rows.map((row) => ({
       id: row.id,
@@ -187,16 +278,27 @@ export async function listOrderHistory(input: {
       total: row.total,
       opened_at: iso(row.opened_at)!,
       closed_at: iso(row.closed_at),
+      items_summary: row.items_summary ?? "",
+      payment_methods: Array.isArray(row.payment_methods) ? row.payment_methods : [],
+      refunded: Boolean(row.refunded),
     })),
     page: filters.page,
     pageSize: filters.pageSize,
     pageCount: Math.max(1, Math.ceil(totalCount / filters.pageSize)),
     totalCount,
     statusCounts: {
+      all: totalCount,
       open: Number(count?.open_count ?? 0),
       held: Number(count?.held_count ?? 0),
       completed: Number(count?.completed_count ?? 0),
       voided: Number(count?.voided_count ?? 0),
+      refunded: Number(count?.refunded_count ?? 0),
+    },
+    summary: {
+      revenue: revenue.toString(),
+      settledCount,
+      refundsAndVoids: (voidedTotal + refundTotal).toString(),
+      averageOrder: settledCount > 0 ? (revenue / BigInt(settledCount)).toString() : "0",
     },
     tables: tableResult.rows,
     shifts: shiftResult.rows.map((shift) => ({

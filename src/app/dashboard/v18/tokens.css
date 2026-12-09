@@ -286,13 +286,14 @@
 }
 
 .v18-icon-btn.is-ghost {
-  border-color: transparent;
-  background: transparent;
+  border-color: var(--v18-border);
+  background: var(--v18-elevated);
   color: var(--v18-muted);
 }
 
 .v18-icon-btn.is-ghost:hover {
   background: var(--v18-hover);
+  border-color: var(--v18-border-strong);
   color: var(--v18-text);
 }
 
@@ -1382,6 +1383,21 @@
   align-items: center;
   gap: var(--v18-s2);
   flex-shrink: 0;
+}
+
+.v18-setup-actions .v18-ask-link {
+  min-height: 32px;
+  padding: 0 var(--v18-s3);
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius);
+  background: var(--v18-elevated);
+}
+
+.v18-setup-actions .v18-ask-link:hover {
+  background: var(--v18-hover);
+  border-color: var(--v18-border-strong);
 }
 
 .v18-page-header {
@@ -2746,8 +2762,13 @@
 }
 
 .v18-btn.is-ghost {
-  border-color: transparent;
-  background: transparent;
+  border-color: var(--v18-border);
+  background: var(--v18-elevated);
+}
+
+.v18-btn.is-ghost:hover {
+  background: var(--v18-hover);
+  border-color: var(--v18-border-strong);
 }
 
 .v18-btn.is-busy,
@@ -2816,6 +2837,8 @@
 
 .v18-select {
   appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--v18-muted) 50%),
     linear-gradient(135deg, var(--v18-muted) 50%, transparent 50%);
   background-position: calc(12px) calc(50% + 1px), calc(17px) calc(50% + 1px);
@@ -3013,17 +3036,32 @@
 
 .v18-slideover-overlay {
   align-items: stretch;
-  justify-content: flex-start;
+  justify-content: flex-end;
   padding: 0;
 }
 
+.v18-slideover-overlay[aria-hidden="true"] {
+  display: none;
+}
+
+/*
+ * The slide-over belongs to the inline-end edge of the drawer, not the
+ * sidebar: in this RTL shell that is the LEFT edge (`left: 0`). Anchoring it
+ * with `inset-inline-start` let the sidebar's 264px rail sit underneath it on
+ * wide screens, which is exactly the overlap this rule prevents.
+ */
 .v18-slideover {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  right: auto;
   width: min(560px, 100vw);
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--v18-elevated);
   color: var(--v18-text);
+  border-right: 1px solid var(--v18-border);
   box-shadow: var(--v18-shadow-overlay);
   animation: v18SlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -4151,16 +4189,16 @@
  * the fixed panel while every unrelated branch is hidden.
  */
 @media print {
-  body:has(.v18-slideover) * {
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) * {
     visibility: hidden;
   }
 
-  body:has(.v18-slideover) .v18-slideover,
-  body:has(.v18-slideover) .v18-slideover * {
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) .v18-slideover,
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) .v18-slideover * {
     visibility: visible;
   }
 
-  body:has(.v18-slideover) .v18-slideover {
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) .v18-slideover {
     position: fixed;
     inset: 0;
     width: 100%;
@@ -4169,8 +4207,8 @@
     animation: none;
   }
 
-  body:has(.v18-slideover) .v18-slideover-head .v18-icon-btn,
-  body:has(.v18-slideover) .v18-slideover-foot {
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) .v18-slideover-head .v18-icon-btn,
+  body:has(.v18-slideover-overlay[aria-hidden="false"]) .v18-slideover-foot {
     display: none;
   }
 }

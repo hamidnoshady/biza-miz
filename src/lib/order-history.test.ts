@@ -27,6 +27,9 @@ describe("order history filters", () => {
         shiftId: null,
         from: null,
         to: null,
+        paymentMethod: null,
+        sort: "date",
+        direction: "desc",
       },
     });
   });
@@ -49,6 +52,9 @@ describe("order history filters", () => {
         shiftId: SHIFT_ID,
         from: "2026-01-01",
         to: "2026-01-31",
+        paymentMethod: null,
+        sort: "date",
+        direction: "desc",
       },
     });
   });
@@ -61,6 +67,9 @@ describe("order history filters", () => {
     ["page=1&page=2", "invalid_history_filter"],
     ["unexpected=value", "invalid_history_filter"],
     ["status=unknown", "invalid_status"],
+    ["paymentMethod=unknown", "invalid_payment_method"],
+    ["sort=unknown", "invalid_sort"],
+    ["dir=sideways", "invalid_sort_direction"],
     ["type=retail", "invalid_order_type"],
     ["tableId=not-a-uuid", "invalid_table_id"],
     ["shiftId=not-a-uuid", "invalid_shift_id"],

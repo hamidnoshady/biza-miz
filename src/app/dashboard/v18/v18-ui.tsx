@@ -369,11 +369,18 @@ export function V18SlideOver({
     };
   }, [open]);
 
-  if (!open) return null;
+  // Kept mounted so the closed drawer can carry `inert` and `aria-hidden`
+  // itself — an absent node is inert by accident, a closed one has to say so.
   return (
-    <div className="v18-overlay v18-slideover-overlay" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
+    <div
+      className="v18-overlay v18-slideover-overlay"
+      role="presentation"
+      aria-hidden={!open}
+      inert={!open}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <aside
         role="dialog"
         aria-modal="true"

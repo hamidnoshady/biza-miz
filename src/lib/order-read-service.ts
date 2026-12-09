@@ -11,6 +11,8 @@ export interface ListOrdersOptions {
   status?: OrderStatus;
   /** Undefined intentionally means no artificial dashboard limit. Public callers set their own bounded limit. */
   limit?: number;
+  /** Add the live line summary the orders screen spells under each order number. */
+  includeItems?: boolean;
 }
 
 /**
@@ -24,13 +26,28 @@ export interface ListOrdersOptions {
  * reading the same rows should not be the one screen that cannot. Joined
  * `LEFT`, because most walk-in sales carry no customer at all.
  */
-const ORDER_SUMMARY_SELECT =
-  "SELECT o.id, o.order_number, o.type, o.status, o.table_id, dt.name AS table_name, " +
+const ORDER_SUMMARY_COLUMNS =
+  "o.id, o.order_number, o.type, o.status, o.table_id, dt.name AS table_name, " +
   "o.customer_id, c.name AS customer_name, c.phone AS customer_phone, " +
   "o.guest_count, o.subtotal, o.discount, o.discount_type, o.discount_value, " +
-  "o.service_charge, o.tax, o.total, o.note, o.opened_at, o.closed_at, o.voided_reason " +
+  "o.service_charge, o.tax, o.total, o.note, o.opened_at, o.closed_at, o.voided_reason";
+
+const ORDER_SUMMARY_FROM =
   "FROM orders o LEFT JOIN dining_tables dt ON dt.id = o.table_id " +
   "LEFT JOIN parties c ON c.id = o.customer_id";
+
+const ORDER_SUMMARY_SELECT = `SELECT ${ORDER_SUMMARY_COLUMNS} ${ORDER_SUMMARY_FROM}`;
+
+/**
+ * The same summary plus the live line names. Only the orders screen asks for
+ * this: `/api/v1/orders` and the AI tools keep the narrow projection, so a
+ * dashboard convenience never widens a published payload.
+ */
+const ORDER_SUMMARY_SELECT_WITH_ITEMS =
+  "SELECT " + ORDER_SUMMARY_COLUMNS + ", " +
+  "COALESCE((SELECT string_agg(oi.name_snapshot, '، ' ORDER BY oi.created_at, oi.id) " +
+  "          FROM order_items oi WHERE oi.order_id = o.id AND oi.status <> 'voided'), '') AS items_summary " +
+  ORDER_SUMMARY_FROM;
 
 /**
  * Drops the customer's name and phone from an order row.
@@ -72,7 +89,7 @@ export async function listOrders(locationId: string, options: ListOrdersOptions 
   }
 
   const { rows } = await query(
-    ORDER_SUMMARY_SELECT +
+    (options.includeItems ? ORDER_SUMMARY_SELECT_WITH_ITEMS : ORDER_SUMMARY_SELECT) +
       " WHERE " + where.join(" AND ") + " ORDER BY o.opened_at DESC, o.id DESC" + limitClause,
     params,
   );
@@ -115,6 +132,8 @@ export interface ClosedOrdersOptions {
   until?: Date | string | null;
   /** Safety net for an unusually busy window, not a paging cursor. */
   limit?: number;
+  /** Add the live line summary the orders screen spells under each order number. */
+  includeItems?: boolean;
 }
 
 /**
@@ -151,7 +170,7 @@ export async function listSettledOrdersInWindow(
 ) {
   const { until = null, limit = 200 } = options;
   const { rows } = await query(
-    ORDER_SUMMARY_SELECT +
+    (options.includeItems ? ORDER_SUMMARY_SELECT_WITH_ITEMS : ORDER_SUMMARY_SELECT) +
       " WHERE o.location_id = $1 AND o.status IN ('completed', 'voided')" +
       " AND o.closed_at IS NOT NULL AND " + ORDER_OPENED_IN_WINDOW +
       " ORDER BY o.closed_at DESC, o.id DESC LIMIT $4",

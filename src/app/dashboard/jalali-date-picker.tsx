@@ -9,7 +9,7 @@
  * weekday row (شنبه → جمعه) and the day grid all flow right-to-left.
  */
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toPersianDigits } from "@/lib/digits";
 import {
   isoDateToJalali,
@@ -95,6 +95,46 @@ export function JalaliDatePicker({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridId = useId();
+  /**
+   * The popover floats in the viewport, not in the document flow. A fixed
+   * 256px panel anchored under a trigger near the right edge used to run off
+   * the screen on a 375px phone, and a trigger near the bottom of a table
+   * opened a panel below the fold. Both are calculated here once on open.
+   */
+  const [placement, setPlacement] = useState<{ top: number; left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlacement(null);
+      return;
+    }
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const width = Math.min(288, Math.max(240, window.innerWidth - 16));
+    const height = 344;
+    const gap = 6;
+    const margin = 8;
+    const update = () => {
+      const rect = trigger.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom;
+      const openUp = below < height + margin && rect.top > below;
+      const top = openUp
+        ? Math.max(margin, rect.top - height - gap)
+        : Math.min(window.innerHeight - height - margin, rect.bottom + gap);
+      // RTL: the panel's right edge follows the trigger, then clamps into the
+      // viewport so neither edge can clip.
+      const preferredLeft = rect.right - width;
+      const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
+      setPlacement({ top, left, width });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -234,9 +274,10 @@ export function JalaliDatePicker({
           aria-label="انتخاب تاریخ شمسی"
           aria-modal="true"
           onKeyDown={trapTab}
+          style={placement ? { position: "fixed", top: placement.top, left: placement.left, width: placement.width } : undefined}
           className={
             popoverClass ??
-            `absolute z-50 mt-1 w-64 ${popoverPanelClass} p-3`
+            `z-50 ${popoverPanelClass} p-3`
           }
         >
           <div className="mb-2 flex items-center justify-between">

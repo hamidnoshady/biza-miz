@@ -89,7 +89,6 @@ import {
   V18Button,
   V18Field,
   V18Kpi,
-  V18Modal,
   V18Panel,
   V18Pill,
   V18SlideOver,
@@ -285,7 +284,11 @@ function dateLabel(iso: string | null | undefined): string {
 
 function moneyText(money: ReturnType<typeof useMoney>, value: string, withUnit = false): string {
   try {
-    return money.formatText(value, { withUnit });
+    const text = money.formatText(value, { withUnit });
+    // A negative amount in an RTL line otherwise puts the minus on the visual
+    // right edge of the number. Unicode isolates pin the whole amount to LTR,
+    // so «-۲۹٬۱۰۰٬۰۰۰» reads with the sign on the left exactly as written.
+    return text.includes("-") ? `\u2066${text}\u2069` : text;
   } catch {
     return "—";
   }
@@ -1240,14 +1243,14 @@ export function AccountingOverviewV19({
       </div>
 
       {/* ------------------------------------------------------------ */}
-      {/* Fiscal-year modal                                             */}
+      {/* Fiscal-year drawer (the shared left-edge slide-over)          */}
       {/* ------------------------------------------------------------ */}
-      <V18Modal
+      <V18SlideOver
         open={fiscalOpen}
         onClose={() => { if (!fiscalBusy) setFiscalOpen(false); }}
         title="تعریف سال مالی"
-        description="سال شمسی را انتخاب کنید. سرور دوازده دورهٔ ماهانه و بازهٔ رسمی سال را می‌سازد."
-        size="sm"
+        eyebrow="دورهٔ مالی"
+        width="md"
         footer={
           <>
             <V18Button variant="primary" busy={fiscalBusy} busyLabel="در حال تعریف…" onClick={() => void createFiscalYear()}>
@@ -1260,6 +1263,9 @@ export function AccountingOverviewV19({
         }
       >
         <div style={{ display: "grid", gap: 16 }}>
+          <p className="v18-muted" style={{ fontSize: 12, lineHeight: 1.9 }}>
+            سال شمسی را انتخاب کنید. سرور دوازده دورهٔ ماهانه و بازهٔ رسمی سال را می‌سازد.
+          </p>
           <V18Field
             label="تاریخ شروع سال مالی"
             htmlFor="v19-fiscal-start"
@@ -1293,7 +1299,7 @@ export function AccountingOverviewV19({
             </p>
           ) : null}
         </div>
-      </V18Modal>
+      </V18SlideOver>
 
       {/* ------------------------------------------------------------ */}
       {/* RTL slide-over entry inspector                                */}
