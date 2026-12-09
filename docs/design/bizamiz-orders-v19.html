@@ -1,0 +1,4283 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light" data-business-type="cafe">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>بیزامیز | مدیریت سفارش‌ها</title>
+  <meta name="description" content="مدیریت سفارش‌های بیزامیز — صف زندهٔ سفارش‌های باز، تأیید سفارش‌های آنلاین و تسویه در بازهٔ شیفت جاری" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       Bizamiz Orders V19 — Vercel Technical Minimalism (RTL)
+       :where() resets · Strict 4px spacing · Hairline 1px architecture
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+
+      --primary: #297a3a;
+      --primary-hover: #21652f;
+      --primary-soft: rgba(41, 122, 58, 0.08);
+      --primary-border: rgba(41, 122, 58, 0.24);
+      --on-primary: #ffffff;
+
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-elevated: #ffffff;
+      --surface-hover: #f2f2f2;
+      --surface-dark: #171717;
+      --surface-dark-2: #242424;
+      --border: #ebebeb;
+      --border-strong: #d4d4d4;
+
+      --text: #171717;
+      --text-muted: #4d4d4d;
+      --text-subtle: #666666;
+
+      --warn: #9a5b13;
+      --warn-soft: #fff8eb;
+      --warn-border: #f3dfb6;
+      --danger: #b42318;
+      --danger-soft: #fef3f2;
+      --danger-border: #fecdca;
+
+      --font-sans: 'Vazirmatn', -apple-system, BlinkMacSystemFont, Tahoma, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --s-1: 4px;
+      --s-2: 8px;
+      --s-3: 12px;
+      --s-4: 16px;
+      --s-5: 20px;
+      --s-6: 24px;
+      --s-8: 32px;
+      --s-10: 40px;
+
+      --radius-sm: 1px;
+      --radius-md: 2px;
+      --radius-lg: 6px;
+      --radius-xl: 8px;
+      --radius-pill: 9999px;
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.06);
+      --shadow-overlay: 0 0 0 1px rgba(0, 0, 0, 0.10), 0 16px 48px rgba(0, 0, 0, 0.14);
+
+      --duration-fast: 120ms;
+      --duration-base: 300ms;
+      --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+      --sidebar-width: 268px;
+      --sidebar-rail: 72px;
+      --topbar-height: 56px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+
+      --primary: #3ea654;
+      --primary-hover: #4dbb64;
+      --primary-soft: rgba(62, 166, 84, 0.14);
+      --primary-border: rgba(62, 166, 84, 0.35);
+      --on-primary: #ffffff;
+
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface-elevated: #141414;
+      --surface-hover: #1c1c1c;
+      --surface-dark: #141414;
+      --surface-dark-2: #222222;
+      --border: #262626;
+      --border-strong: #3d3d3d;
+
+      --text: #ededed;
+      --text-muted: #a1a1a1;
+      --text-subtle: #888888;
+
+      --warn: #f0b429;
+      --warn-soft: rgba(240, 180, 41, 0.11);
+      --warn-border: rgba(240, 180, 41, 0.28);
+      --danger: #f97066;
+      --danger-soft: rgba(249, 112, 102, 0.11);
+      --danger-border: rgba(249, 112, 102, 0.28);
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.45);
+      --shadow-overlay: 0 0 0 1px var(--border-strong), 0 20px 56px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Zero-specificity resets wrapped in :where() */
+    :where(*, *::before, *::after) { box-sizing: border-box; }
+    :where(html, body) { height: 100%; margin: 0; }
+    :where(button, input, textarea, select) { font: inherit; color: inherit; }
+    :where(button) { cursor: pointer; border: 0; background: none; padding: 0; }
+    :where(a) { color: inherit; text-decoration: none; }
+    :where(h1, h2, h3, h4, p, ul, ol) { margin: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.55;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow: hidden;
+    }
+
+    svg {
+      display: block;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    ::selection { background: var(--primary); color: var(--on-primary); }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--text-muted); }
+    .subtle { color: var(--text-subtle); }
+
+    /* Business-Type Conditional Extension Slots */
+    html[data-business-type="retail"] [data-slot="cafe"] {
+      display: none;
+    }
+
+    /* ==========================================================================
+       App Shell & V19 Collapsible Accounting Sidebar
+       ========================================================================== */
+    .shell {
+      display: flex;
+      height: 100dvh;
+      width: 100%;
+      direction: rtl;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .shell.collapsed { --sidebar-width: var(--sidebar-rail); }
+
+    .sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transition: width var(--duration-base) var(--ease), min-width var(--duration-base) var(--ease);
+      z-index: 50;
+      position: relative;
+    }
+
+    .sidebar-top {
+      padding: var(--s-3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      flex-shrink: 0;
+    }
+
+    .brandline {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      min-height: 36px;
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 17px;
+      border: 1px solid var(--border-strong);
+      position: relative;
+    }
+
+    html[data-theme="dark"] .logo {
+      background: #ffffff;
+      color: #171717;
+      border-color: #ffffff;
+    }
+
+    .logo-dot {
+      position: absolute;
+      bottom: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface);
+    }
+
+    .brand-copy { flex: 1; min-width: 0; }
+    .brand-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+    .brand-note {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .icon-btn.ghost { border-color: transparent; background: transparent; }
+    .icon-btn.ghost:hover { background: var(--surface-hover); border-color: var(--border); }
+    .icon-btn.mobile-close-btn { display: none; }
+
+    /* Context Card: Credit + Cloud Sync */
+    .sidebar-context {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      overflow: hidden;
+    }
+
+    .ctx-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-3);
+      min-height: 40px;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .ctx-row + .ctx-row { border-top: 1px solid var(--border); }
+    .ctx-row:hover { background: var(--surface-hover); }
+
+    .ctx-ico {
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--primary-border);
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+    }
+
+    .ctx-ico.neutral {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .ctx-copy { flex: 1; min-width: 0; }
+    .ctx-copy small { display: block; font-size: 10.5px; color: var(--text-muted); line-height: 1.25; }
+    .ctx-copy strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cloud-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+
+    /* Inline Sidebar Filter */
+    .sidebar-filter {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .sidebar-filter svg {
+      position: absolute;
+      right: 10px;
+      color: var(--text-subtle);
+      pointer-events: none;
+    }
+
+    .sidebar-filter input {
+      width: 100%;
+      height: 32px;
+      padding: 0 30px 0 28px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      font-size: 12px;
+      color: var(--text);
+      transition: border-color var(--duration-fast) var(--ease);
+    }
+
+    .sidebar-filter input::placeholder { color: var(--text-subtle); }
+    .sidebar-filter input:hover { border-color: var(--border-strong); }
+
+    .sidebar-filter-clear {
+      position: absolute;
+      left: 6px;
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-md);
+      color: var(--text-subtle);
+      display: none;
+      place-items: center;
+    }
+    .sidebar-filter-clear.show { display: grid; }
+    .sidebar-filter-clear:hover { background: var(--surface-hover); color: var(--text); }
+
+    /* Sidebar Navigation (8 Groups · Collapsible Accordions) */
+    .sidebar-nav {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: var(--s-2) var(--s-3) var(--s-3);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .nav-back-wrap {
+      padding-bottom: var(--s-2);
+      margin-bottom: var(--s-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-section { margin-bottom: var(--s-2); }
+    .nav-section + .nav-section {
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+    }
+
+    .nav-section-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: 4px var(--s-2);
+      border-radius: var(--radius-lg);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      letter-spacing: -0.01em;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    button.nav-section-head:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .nav-section-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-count-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      opacity: 0;
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-count-badge { opacity: 1; }
+
+    .nav-chev {
+      width: 13px;
+      height: 13px;
+      transition: transform 200ms var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-chev { transform: rotate(90deg); }
+
+    .nav-group-items {
+      display: grid;
+      grid-template-rows: 1fr;
+      transition: grid-template-rows 220ms var(--ease);
+    }
+
+    .nav-section.is-collapsed .nav-group-items { grid-template-rows: 0fr; }
+    .nav-group-inner { overflow: hidden; padding-top: 2px; }
+
+    .side-btn {
+      width: 100%;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-2);
+      margin: 1px 0;
+      border: 1px solid transparent;
+      border-radius: var(--radius-lg);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .side-btn svg { width: 15px; height: 15px; }
+    .side-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+    .side-btn.is-active {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+
+    .side-btn.is-active svg { color: var(--primary); }
+    .side-btn .navtxt {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sidebar Footer */
+    .sidebar-footer {
+      padding: var(--s-3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .shift-quick-btn {
+      width: 100%;
+      min-height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s-2);
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .shift-quick-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .shift-quick-btn.is-active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .profile-btn {
+      width: 100%;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 6px var(--s-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .profile-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      border-radius: var(--radius-lg);
+      background: var(--primary);
+      color: var(--on-primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12.5px;
+      position: relative;
+    }
+
+    .shift-dot {
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface-elevated);
+      display: none;
+    }
+
+    .shift-dot.active { display: block; }
+    .profile-copy { flex: 1; min-width: 0; }
+    .profile-copy strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.25; }
+    .profile-copy small { display: block; font-size: 11px; color: var(--text-muted); }
+
+    /* Desktop Collapsed Rail */
+    @media (min-width: 770px) {
+      .shell.collapsed .sidebar-hidden,
+      .shell.collapsed .nav-section-head,
+      .shell.collapsed .sidebar-filter,
+      .shell.collapsed .ctx-copy,
+      .shell.collapsed .profile-copy,
+      .shell.collapsed .shift-label { display: none; }
+
+      .shell.collapsed .nav-section.is-collapsed .nav-group-items { grid-template-rows: 1fr; }
+      .shell.collapsed .brandline { flex-direction: column; justify-content: center; gap: var(--s-2); }
+      .shell.collapsed .sidebar-top { padding: var(--s-3) var(--s-2); }
+      .shell.collapsed .ctx-row { justify-content: center; padding: var(--s-2) 0; }
+      .shell.collapsed .sidebar-nav { padding: var(--s-2); }
+      .shell.collapsed .side-btn { justify-content: center; padding: 0; width: 44px; height: 40px; margin: 2px auto; }
+      .shell.collapsed .side-btn .navtxt { display: none; }
+      .shell.collapsed .shift-quick-btn { width: 44px; margin: 0 auto; padding: 0; }
+      .shell.collapsed .profile-btn { justify-content: center; padding: var(--s-1); border-color: transparent; background: transparent; }
+    }
+
+    /* ==========================================================================
+       App Frame & Global Topbar
+       ========================================================================== */
+    .appframe {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: var(--topbar-height);
+      min-height: var(--topbar-height);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      padding: 0 var(--s-6);
+      z-index: 40;
+    }
+
+    .top-start { display: flex; align-items: center; gap: var(--s-2); flex: 1; min-width: 0; overflow: hidden; }
+    .top-end { display: flex; align-items: center; gap: var(--s-2); flex-shrink: 0; }
+
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 13px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumbs .sep { color: var(--border-strong); }
+    .breadcrumbs b { color: var(--text); font-weight: 600; }
+
+    .header-search {
+      height: 34px;
+      width: min(330px, 32vw);
+      min-width: 210px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 0 var(--s-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      text-align: right;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .header-search:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .header-search .search-placeholder { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    kbd.kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1;
+      padding: 3px 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      color: var(--text-muted);
+      direction: ltr;
+      flex-shrink: 0;
+      display: inline-block;
+      white-space: nowrap;
+    }
+
+    .notif-anchor { position: relative; }
+    .notif-count-badge {
+      position: absolute;
+      top: -5px;
+      left: -6px;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-dark);
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--bg);
+      font-variant-numeric: tabular-nums;
+    }
+
+    html[data-theme="dark"] .notif-count-badge {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    /* Dropdowns */
+    .dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: 120;
+      min-width: 300px;
+      max-width: min(380px, calc(100vw - 24px));
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-elevated);
+      padding: var(--s-2);
+      display: none;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .dropdown.open { display: block; animation: popIn var(--duration-fast) var(--ease); }
+    @keyframes popIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .dropdown-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: var(--s-2) var(--s-2) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2);
+      border-radius: var(--radius-lg);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .dropdown-item:hover { background: var(--surface-hover); }
+    .dropdown-item strong { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
+    .dropdown-item small { display: block; font-size: 11.5px; color: var(--text-muted); }
+
+    #profileDropdown {
+      top: auto;
+      bottom: calc(100% + 8px);
+      left: auto;
+      right: var(--s-3);
+      min-width: 240px;
+    }
+
+    /* ==========================================================================
+       Main Content — Canonical 2-Row Command Header (Exact Accounting V19 Parity)
+       ========================================================================== */
+    .page-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .page-content {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: var(--s-5) clamp(16px, 2.8vw, 36px) 144px;
+    }
+
+    .command-header {
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      margin-bottom: var(--s-5);
+      padding-bottom: var(--s-4);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .command-row-1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+    }
+
+    .command-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .command-title-group h1 {
+      font-size: clamp(22px, 2.2vw, 28px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .live-dot { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--primary); flex-shrink: 0; }
+
+    .command-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .command-row-2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .inline-filters {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      height: 34px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      color: var(--text);
+      white-space: nowrap;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .filter-chip:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .filter-chip.is-filtered {
+      border-color: var(--primary-border);
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .filter-chip .chip-label { color: var(--text-subtle); font-size: 11.5px; }
+    .filter-chip.is-filtered .chip-label { color: var(--primary); }
+
+    .filter-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      height: 34px;
+      padding: 0 var(--s-3) 0 var(--s-2);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .filter-select-wrap:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .filter-select-wrap label { color: var(--text-subtle); font-size: 11.5px; white-space: nowrap; }
+    .filter-select-wrap select {
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-weight: 500;
+      font-size: 12.5px;
+      cursor: pointer;
+      outline: none;
+      padding-left: 4px;
+    }
+
+    .helper-toggle-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+    }
+
+    .info-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 var(--s-2);
+      border-radius: var(--radius-lg);
+      font-size: 12px;
+      color: var(--text-muted);
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .info-trigger:hover,
+    .info-trigger[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }
+
+    .helper-popover {
+      display: none;
+      margin-top: var(--s-1);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    .helper-popover.open {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--s-3);
+      animation: popIn var(--duration-fast) var(--ease);
+    }
+
+    /* Jalali Calendar Popover (Fixed Viewport-Clamped Anchoring) */
+    .jalali-anchor { position: relative; }
+
+    .jalali-popover {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 125;
+      width: min(304px, calc(100vw - 24px));
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      padding: var(--s-3);
+      display: none;
+      direction: rtl;
+    }
+
+    .jalali-popover.open { display: block; animation: popIn var(--duration-fast) var(--ease); }
+
+    .jalali-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding-bottom: var(--s-2);
+      margin-bottom: var(--s-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .jalali-month-label {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .jalali-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+
+    .jalali-weekdays span {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      padding: 4px 0;
+    }
+
+    .jalali-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+    }
+
+    .jalali-day {
+      height: 34px;
+      border-radius: var(--radius-lg);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      position: relative;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .jalali-day:hover { background: var(--surface-hover); }
+    .jalali-day.is-today {
+      border: 1px solid var(--primary-border);
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .jalali-day.is-selected {
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 700;
+    }
+    .jalali-day.has-orders::after {
+      content: '';
+      position: absolute;
+      bottom: 3px;
+      width: 4px;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+    }
+    .jalali-day.is-selected.has-orders::after { background: #ffffff; }
+
+    .jalali-foot {
+      margin-top: var(--s-3);
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    /* Buttons & Pills */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn.soft { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .btn.soft:hover { background: rgba(41, 122, 58, 0.14); }
+    .btn.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .btn.warn:hover { filter: brightness(0.97); }
+    .btn.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .btn.danger:hover { filter: brightness(0.97); }
+    .btn.sm { min-height: 30px; padding: 0 var(--s-3); font-size: 12px; }
+    .btn.ghost { border-color: transparent; background: transparent; color: var(--text-muted); }
+    .btn.ghost:hover { background: var(--surface-hover); color: var(--text); }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .pill.success { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .pill.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .pill.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+
+    /* ==========================================================================
+       Dark Architectural Live Service Bar (#171717 · 40px Grid + Crosshairs)
+       ========================================================================== */
+    .service-bar {
+      position: relative;
+      background-color: var(--surface-dark);
+      background-image:
+        linear-gradient(to left, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      color: #ffffff;
+      border: 1px solid #2b2b2b;
+      border-radius: var(--radius-xl);
+      padding: var(--s-5) var(--s-6);
+      margin-bottom: var(--s-5);
+      overflow: hidden;
+    }
+
+    .crosshair {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.30);
+      font-size: 12px;
+      line-height: 11px;
+      text-align: center;
+      user-select: none;
+    }
+    .crosshair.tr { top: 8px; right: 8px; }
+    .crosshair.tl { top: 8px; left: 8px; }
+    .crosshair.br { bottom: 8px; right: 8px; }
+    .crosshair.bl { bottom: 8px; left: 8px; }
+
+    .service-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--s-4);
+      position: relative;
+      z-index: 1;
+    }
+
+    html[data-business-type="retail"] .service-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .service-metric {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    button.service-metric:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(240, 180, 41, 0.45);
+    }
+
+    .service-metric.is-alert {
+      background: rgba(240, 180, 41, 0.10);
+      border-color: rgba(240, 180, 41, 0.32);
+    }
+
+    .service-metric.is-clear {
+      background: rgba(62, 166, 84, 0.10);
+      border-color: rgba(62, 166, 84, 0.30);
+    }
+
+    .service-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      font-size: 12px;
+      color: #a8a8a8;
+    }
+
+    .service-metric.is-alert .service-label { color: #f6c453; }
+    .service-metric.is-clear .service-label { color: #6ee787; }
+
+    .service-value {
+      font-size: clamp(19px, 1.8vw, 24px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      line-height: 1.25;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .service-sub {
+      font-size: 12px;
+      color: #b4b4b4;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==========================================================================
+       Website Orders Awaiting Approval Triage Card (Cafe/Restaurant Slot)
+       ========================================================================== */
+    .approval-section {
+      margin-bottom: var(--s-5);
+      scroll-margin-top: 20px;
+    }
+
+    .approval-card {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      border-right: 3px solid var(--warn);
+      overflow: hidden;
+      transition: box-shadow var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .approval-card.is-resolved { border-right-color: var(--primary); }
+    .approval-card.pulse { box-shadow: 0 0 0 2px var(--warn); }
+
+    .approval-head {
+      padding: var(--s-3) var(--s-5);
+      background: var(--warn-soft);
+      border-bottom: 1px solid var(--warn-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .approval-card.is-resolved .approval-head {
+      background: var(--primary-soft);
+      border-bottom-color: var(--primary-border);
+    }
+
+    .approval-title-group {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .approval-title-group h2 {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .approval-notice {
+      font-size: 12.5px;
+      color: var(--warn);
+      font-weight: 500;
+    }
+
+    .approval-card.is-resolved .approval-notice { color: var(--primary); }
+
+    .approval-list { display: flex; flex-direction: column; }
+
+    .approval-row {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .approval-row:last-child { border-bottom: 0; }
+    .approval-row:hover { background: var(--surface); }
+
+    .approval-row-main {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+    }
+
+    .approval-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .approval-info-top { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+    .approval-info-top strong { font-size: 14px; font-weight: 700; color: var(--text); }
+    .approval-meta {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .approval-actions { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+
+    .reject-panel {
+      display: none;
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      flex-direction: column;
+      gap: var(--s-3);
+    }
+
+    .reject-panel.open { display: flex; animation: popIn var(--duration-fast) var(--ease); }
+
+    .refund-warn-box {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--s-2);
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      background: var(--warn-soft);
+      border: 1px solid var(--warn-border);
+      color: var(--warn);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .reject-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .preset-chip {
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      transition: border-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+    .preset-chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .reject-textarea {
+      width: 100%;
+      min-height: 64px;
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      resize: vertical;
+    }
+
+    .reject-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+
+    /* ==========================================================================
+       Sortable Live Orders Data Table Panel
+       ========================================================================== */
+    .panel {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      margin-bottom: var(--s-5);
+    }
+
+    .panel-heading {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .panel-heading h2 { font-size: 14.5px; font-weight: 700; color: var(--text); }
+    .panel-heading p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .table-toolbar {
+      padding: var(--s-3) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    .toolbar-start, .toolbar-end {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .search-field {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: min(300px, 100%);
+    }
+
+    .search-field svg {
+      position: absolute;
+      right: 11px;
+      color: var(--text-subtle);
+      pointer-events: none;
+    }
+
+    .search-field input {
+      width: 100%;
+      height: 34px;
+      padding: 0 34px 0 30px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12.5px;
+      color: var(--text);
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .search-field input:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .search-field input:focus { border-color: var(--primary); background: var(--surface-elevated); }
+
+    .search-clear-btn {
+      position: absolute;
+      left: 6px;
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-md);
+      color: var(--text-subtle);
+      display: none;
+      place-items: center;
+    }
+    .search-clear-btn.show { display: grid; }
+    .search-clear-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+    .chip-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .chip-tab {
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .chip-tab:hover { color: var(--text); }
+    .chip-tab.is-active {
+      background: var(--surface-dark);
+      color: #ffffff;
+    }
+    html[data-theme="dark"] .chip-tab.is-active {
+      background: #ededed;
+      color: #0a0a0a;
+    }
+
+    .chip-count {
+      font-size: 11px;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .type-chips { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .type-chip {
+      min-height: 30px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+    .type-chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .type-chip.is-active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Crisp Sortable Hairline Data Table */
+    .data-table-wrap { width: 100%; overflow-x: auto; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th, .data-table td {
+      padding: 12px var(--s-4);
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      vertical-align: middle;
+    }
+    .data-table th {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+    .data-table tbody tr {
+      cursor: pointer;
+      transition: background var(--duration-fast) var(--ease);
+    }
+    .data-table tbody tr:hover { background: var(--surface-hover); }
+    .data-table tbody tr.is-selected { background: var(--primary-soft); }
+    .data-table tbody tr:last-child td { border-bottom: 0; }
+
+    .th-sort {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 11.5px;
+      padding: 2px 4px;
+      margin: -2px -4px;
+      border-radius: var(--radius-md);
+      transition: color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+    .th-sort:hover { color: var(--text); background: var(--surface-hover); }
+    .th-sort.is-sorted { color: var(--primary); }
+    .sort-arrow {
+      font-size: 11px;
+      opacity: 0.45;
+      line-height: 1;
+    }
+    .th-sort.is-sorted .sort-arrow { opacity: 1; }
+
+    .order-cell-primary {
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      min-width: 210px;
+    }
+
+    .status-rail {
+      width: 3px;
+      height: 32px;
+      border-radius: var(--radius-pill);
+      background: var(--border-strong);
+      flex-shrink: 0;
+    }
+    .status-rail.is-open { background: var(--primary); }
+    .status-rail.is-held { background: var(--warn); }
+    .status-rail.is-completed { background: var(--text-subtle); }
+    .status-rail.is-voided { background: var(--danger); }
+
+    .order-title-cell strong {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .order-items-sub {
+      display: block;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      max-width: 280px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .table-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: var(--radius-md);
+      background: var(--surface-dark);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    html[data-theme="dark"] .table-badge {
+      background: #ededed;
+      color: #0a0a0a;
+    }
+
+    .table-type-cell {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      white-space: nowrap;
+    }
+
+    .customer-cell strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .customer-cell small { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+    .amount-cell {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .amount-cell small { font-size: 11px; font-weight: 400; color: var(--text-muted); margin-right: 3px; }
+
+    .row-inspect-hint {
+      color: var(--text-subtle);
+      display: inline-flex;
+      align-items: center;
+      transition: transform var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .data-table tbody tr:hover .row-inspect-hint {
+      color: var(--primary);
+      transform: translateX(-3px);
+    }
+
+    .table-foot-strip {
+      padding: var(--s-3) var(--s-5);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .history-inline-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--primary);
+      font-weight: 600;
+      font-size: 12.5px;
+    }
+    .history-inline-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+    .empty-state {
+      padding: var(--s-8) var(--s-5);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--s-3);
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       Footer & Business-Type Preview Switcher
+       ========================================================================== */
+    .footer-bar {
+      margin-top: var(--s-6);
+      padding-top: var(--s-4);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .biz-switcher-wrap { display: inline-flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+    .biz-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .biz-opt {
+      min-height: 28px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
+    }
+
+    .biz-opt:hover { color: var(--text); }
+    .biz-opt.is-active {
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 600;
+    }
+
+    /* ==========================================================================
+       Left-Edge RTL Offcanvas Drawers (Order Detail + New Order Form — ZERO Center Modals)
+       ========================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 155;
+      background: rgba(23, 23, 23, 0.45);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease), visibility 220ms var(--ease);
+    }
+
+    .drawer-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; }
+
+    .offcanvas-drawer {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(500px, 100vw);
+      z-index: 160;
+      background: var(--surface-elevated);
+      border-right: 1px solid var(--border);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      transform: translateX(-102%);
+      transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .offcanvas-drawer.open { transform: translateX(0); }
+
+    .drawer-head {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .drawer-head h3 { font-size: 15.5px; font-weight: 700; color: var(--text); }
+    .drawer-head p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-4);
+    }
+
+    .drawer-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .drawer-meta-item small { display: block; font-size: 11px; color: var(--text-subtle); }
+    .drawer-meta-item strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-top: 2px; }
+
+    .lines-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .lines-box table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .lines-box th, .lines-box td {
+      padding: 10px var(--s-3);
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+    .lines-box th { background: var(--surface); font-size: 11px; font-weight: 600; color: var(--text-muted); }
+    .lines-box tbody tr:last-child td { border-bottom: 0; }
+    .lines-box tr.is-voided td { text-decoration: line-through; color: var(--text-subtle); opacity: 0.7; }
+
+    .line-void-btn {
+      font-size: 11px;
+      color: var(--danger);
+      padding: 3px 7px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+    .line-void-btn:hover { background: var(--danger-soft); border-color: var(--danger-border); }
+
+    .summary-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      padding: var(--s-3) var(--s-4);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    .summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--text-muted);
+    }
+
+    .summary-row.is-total {
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .drawer-foot {
+      padding: var(--s-4) var(--s-5);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .drawer-foot-group { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+    }
+
+    .form-field { display: flex; flex-direction: column; gap: 6px; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .form-field input, .form-field select, .form-field textarea {
+      min-height: 38px;
+      padding: 6px var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .pos-handoff-box {
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    /* Command Palette Search */
+    .search-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 11vh var(--s-4) var(--s-5);
+    }
+    .search-overlay.open { display: flex; }
+    .search-modal {
+      width: min(580px, 100%);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      overflow: hidden;
+    }
+    .searchbar { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); }
+    .searchbar input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 14px; color: var(--text); outline: none; }
+    .search-results { max-height: 48vh; overflow-y: auto; padding: var(--s-2); }
+    .search-result {
+      width: 100%;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      text-align: right;
+    }
+    .search-result:hover { background: var(--surface-hover); }
+
+    /* ==========================================================================
+       Floating Global AI Dock (Interruptible WAAPI FLIP Morph)
+       ========================================================================== */
+    .ai-dock {
+      position: fixed;
+      bottom: var(--s-5);
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%);
+      width: min(580px, calc(100vw - var(--sidebar-width) - 32px));
+      z-index: 70;
+      background: var(--surface-elevated);
+      border-radius: 26px;
+      box-shadow: var(--shadow-overlay);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      will-change: width, height, border-radius;
+      transition: left var(--duration-base) var(--ease), box-shadow 240ms var(--ease);
+    }
+
+    .ai-dock.open {
+      width: min(740px, calc(100vw - var(--sidebar-width) - 32px));
+      border-radius: 12px;
+      padding: var(--s-3) var(--s-4);
+      box-shadow: 0 0 0 1px var(--border-strong), 0 22px 54px -14px rgba(0, 0, 0, 0.22);
+    }
+
+    .ai-top-wrap { display: none; margin-bottom: var(--s-2); }
+    .ai-dock.open .ai-top-wrap { display: block; }
+    .ai-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
+    .ai-top span { color: var(--text-muted); font-weight: 400; }
+    .ai-body { display: flex; align-items: center; gap: var(--s-2); flex-wrap: nowrap; width: 100%; }
+    .ai-dock.open .ai-body { flex-wrap: wrap; }
+    .ai-mark {
+      width: 34px; height: 34px; border-radius: var(--radius-pill);
+      background: var(--primary-soft); color: var(--primary);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .ai-dock.open .ai-mark { display: none; }
+    .ai-dock textarea {
+      flex: 1 1 auto; min-width: 0; height: 36px; min-height: 36px; max-height: 150px;
+      border: 0; resize: none; background: transparent; color: var(--text);
+      padding: 7px 0; font-size: 13px; white-space: nowrap; overflow: hidden; outline: none;
+    }
+    .ai-dock.open textarea { flex: 1 0 100%; height: 80px; white-space: pre-wrap; overflow-y: auto; resize: vertical; font-size: 13.5px; }
+    .ai-actions { display: flex; align-items: center; gap: var(--s-1); direction: ltr; flex-shrink: 0; }
+    .ai-dock.open .ai-actions { flex: 1 0 100%; justify-content: flex-start; padding-top: var(--s-2); border-top: 1px solid var(--border); }
+    .ai-send {
+      width: 40px; height: 40px; min-width: 40px; border-radius: var(--radius-pill);
+      background: var(--primary); color: var(--on-primary); display: grid; place-items: center;
+    }
+    .ai-send:hover { background: var(--primary-hover); }
+    .ai-mode-btn {
+      min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: var(--surface); color: var(--text-muted); font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 4px; direction: rtl;
+    }
+    .ai-open-only { display: none; }
+    .ai-dock.open .ai-open-only { display: inline-flex; }
+
+    .ai-transcript {
+      position: fixed;
+      bottom: 88px;
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%) translateY(10px);
+      width: min(720px, calc(100vw - var(--sidebar-width) - 32px));
+      max-height: 50vh;
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 68;
+      direction: rtl;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease), transform 260ms cubic-bezier(0.16, 1, 0.3, 1), bottom 280ms cubic-bezier(0.16, 1, 0.3, 1), visibility 220ms var(--ease);
+    }
+
+    .ai-transcript.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+    .ai-transcript.dock-expanded { bottom: 208px; }
+    .ai-transcript header {
+      padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600;
+    }
+    .ai-messages { padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); }
+    .msg { max-width: 86%; }
+    .msg.user { align-self: flex-start; }
+    .msg.assistant { align-self: flex-end; }
+    .msg-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .msg-text {
+      padding: var(--s-3) var(--s-4); border-radius: var(--radius-xl); border: 1px solid var(--border);
+      background: var(--surface); font-size: 13px; line-height: 1.65; white-space: pre-wrap;
+    }
+    .msg.user .msg-text { background: var(--primary-soft); border-color: var(--primary-border); }
+
+    /* Backdrop z-index properly above sidebar (50) and below dropdowns (120) / calendar (125) */
+    .popover-backdrop, .mobile-shade { position: fixed; inset: 0; display: none; }
+    .popover-backdrop { z-index: 115; }
+    .popover-backdrop.open, .mobile-shade.open { display: block; }
+    .mobile-shade { z-index: 135; background: rgba(23, 23, 23, 0.55); }
+
+    .rail-tooltip {
+      position: fixed; z-index: 220; pointer-events: none; opacity: 0;
+      padding: 6px 10px; border-radius: var(--radius-lg); background: var(--surface-dark);
+      color: #ffffff; font-size: 12px; white-space: nowrap; box-shadow: var(--shadow-elevated);
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+    .rail-tooltip.show { opacity: 1; }
+
+    .toast {
+      position: fixed; top: calc(var(--topbar-height) + 12px); left: var(--s-5); z-index: 200;
+      background: var(--surface-dark); color: #ffffff; border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-elevated); padding: var(--s-3) var(--s-4); font-size: 13px;
+      max-width: 380px; display: none;
+    }
+    .toast.show { display: flex; align-items: center; gap: var(--s-2); animation: popIn var(--duration-fast) var(--ease); }
+
+    /* ==========================================================================
+       Responsive Breakpoints & >= 44px Mobile Touch Targets
+       ========================================================================== */
+    @media (max-width: 1180px) {
+      .service-grid, html[data-business-type="retail"] .service-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 769px) {
+      .shell, .shell.collapsed { --sidebar-width: 0px; }
+      .sidebar {
+        position: fixed; top: 0; right: 0; bottom: 0;
+        width: min(304px, calc(100vw - 44px)); min-width: 0;
+        transform: translateX(105%); transition: transform var(--duration-base) var(--ease); z-index: 140;
+      }
+      .sidebar.mobile-open { transform: translateX(0); box-shadow: var(--shadow-overlay); }
+      .icon-btn.mobile-close-btn { display: grid; }
+      .icon-btn { width: 44px; min-width: 44px; height: 44px; }
+      .btn, .btn.sm, .side-btn, .filter-chip, .filter-select-wrap, .filter-select-wrap select, .info-trigger, .chip-tab, .type-chip, .biz-opt, .preset-chip, .shift-quick-btn, .ai-mode-btn {
+        min-height: 44px;
+      }
+      .ai-send { width: 44px; height: 44px; min-width: 44px; }
+      .history-inline-link { min-height: 44px; display: inline-flex; align-items: center; }
+      .toolbar-start { width: 100%; }
+      .chip-group { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+      .chip-group::-webkit-scrollbar { display: none; }
+      .chip-tab { flex-shrink: 0; white-space: nowrap; }
+      .search-field { width: 100%; }
+      .search-field input { height: 44px; }
+      .topbar { padding: 0 var(--s-4); gap: var(--s-2); }
+      .header-search { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; }
+      .header-search .search-placeholder, .header-search .kbd { display: none; }
+      .ai-dock, .ai-dock.open, .ai-transcript { left: 50%; width: calc(100vw - 24px); }
+
+      /* Responsive Mobile/Tablet 2-Column Card Grid for Data Table (Zero Horizontal Clip) */
+      .data-table-wrap { overflow-x: visible; }
+      .data-table, .data-table tbody { display: block; width: 100%; }
+      .data-table thead { display: none; }
+      .data-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 6px var(--s-3);
+        padding: var(--s-3) var(--s-4);
+        border-bottom: 1px solid var(--border);
+      }
+      .data-table tbody tr:last-child { border-bottom: 0; }
+      .data-table tbody td { display: block; padding: 0; border: 0; white-space: normal; }
+      .data-table tbody td.td-primary { grid-column: 1; grid-row: 1; }
+      .data-table tbody td.td-amount { grid-column: 2; grid-row: 1; text-align: left; }
+      .data-table tbody td.td-cafe { grid-column: 1; grid-row: 2; }
+      .data-table tbody td.td-status { grid-column: 2; grid-row: 2; justify-self: end; }
+      .data-table tbody td.td-customer { grid-column: 1; grid-row: 3; }
+      .data-table tbody td.td-time { grid-column: 2; grid-row: 3; text-align: left; font-size: 11.5px; }
+      .data-table tbody td.td-arrow { display: none; }
+      .order-cell-primary { min-width: 0; }
+      .order-items-sub { max-width: 100%; }
+    }
+
+    @media (max-width: 600px) {
+      .crumb-ancestor { display: none; }
+      .page-content { padding: var(--s-4) var(--s-4) 132px; }
+      .service-bar { padding: var(--s-4); }
+      .service-grid, html[data-business-type="retail"] .service-grid { grid-template-columns: 1fr; }
+      .form-grid-2 { grid-template-columns: 1fr; }
+      .drawer-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); padding: var(--s-3); }
+      .approval-head, .approval-row { padding: var(--s-3) var(--s-4); }
+      .panel-heading, .table-toolbar, .table-foot-strip { padding-right: var(--s-4); padding-left: var(--s-4); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms;
+        animation-iteration-count: 1;
+        transition-duration: 0.01ms;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Inline SVG Sprite -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 9V5c0-1 1-2 2-2h13M15 13h6v5h-6a2 2 0 0 1 0-5z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 7a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 19 9 12l5 3 7-10M16 5h5v5"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 5v10l9 5 9-5V8m-9 5v10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M17 6v12M20 6v12"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM8 11h8m-8 4h8"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3v18l2.5-1.5L10 21l2-1.5L14 21l2.5-1.5L19 21V3H5z"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3 2 9h20z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.5 3 2 1 3-1 2 4-2.4 2v2l2.4 2-2 4-3-1-2 1-.5 3h-4l-.5-3-2-1-3 1-2-4 2.4-2v-2L2.5 9l2-4 3 1 2-1z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 10.5z"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 2M4 16l2 2a8 8 0 0 0 13-2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.8 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5zM4 18.5A2.5 2.5 0 0 1 6.5 16H20"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6M3 7v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H4v16h5m5-4 4-4-4-4m-7 4h11"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/></symbol>
+    <symbol id="i-utensils" viewBox="0 0 24 24"><path d="M4 3v7a3 3 0 0 0 3 3v8M7 3v7M10 3v7a3 3 0 0 1-3 3M17 3v18M17 3c2.2 0 4 2.2 4 5.5S19.2 14 17 14"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M1 4h14v11H1zM15 8h4l3 3v4h-7z"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+  </svg>
+
+  <div class="shell" id="shell">
+    <!-- Global V19 Collapsible Accounting Sidebar (Identical Brand + 8 Groups) -->
+    <aside class="sidebar" id="sidebar" aria-label="منوی حسابداری بیزامیز">
+      <div class="sidebar-top">
+        <div class="brandline">
+          <span class="logo" aria-hidden="true">ب<span class="logo-dot"></span></span>
+          <div class="brand-copy sidebar-hidden">
+            <div class="brand-name">bizamiz</div>
+            <small class="brand-note">ماژول حسابداری</small>
+          </div>
+          <button type="button" class="icon-btn ghost" id="themeButton" title="تغییر حالت روشن/تاریک" aria-label="تغییر حالت روشن/تاریک">
+            <svg width="16" height="16"><use href="#i-moon" /></svg>
+          </button>
+          <button type="button" class="icon-btn ghost mobile-close-btn" id="mobileSidebarClose" title="بستن منو" aria-label="بستن منو">
+            <svg width="16" height="16"><use href="#i-close" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-context" role="group" aria-label="اعتبار حساب و همگام‌سازی">
+          <a href="#credit" class="ctx-row" data-toast="اعتبار حساب شما ۹۹۹٬۱۵۰ تومان است." aria-label="اعتبار حساب: ۹۹۹٬۱۵۰ تومان">
+            <span class="ctx-ico"><svg width="14" height="14"><use href="#i-wallet" /></svg></span>
+            <span class="ctx-copy">
+              <small>اعتبار حساب</small>
+              <strong class="num">۹۹۹٬۱۵۰ تومان</strong>
+            </span>
+          </a>
+          <a href="#sync" class="ctx-row" data-toast="همگام‌سازی ابری متصل و به‌روز است." aria-label="ابر · متصل">
+            <span class="ctx-ico neutral"><svg width="14" height="14"><use href="#i-cloud" /></svg></span>
+            <span class="ctx-copy">
+              <small>همگام‌سازی</small>
+              <strong>ابر · متصل</strong>
+            </span>
+            <span class="cloud-dot sidebar-hidden" aria-hidden="true"></span>
+          </a>
+        </div>
+
+        <div class="sidebar-filter">
+          <svg width="13" height="13" aria-hidden="true"><use href="#i-search" /></svg>
+          <input type="text" id="sidebarFilterInput" placeholder="فیلتر ۲۰ بخش منو..." aria-label="فیلتر منوی حسابداری" autocomplete="off" />
+          <button type="button" class="sidebar-filter-clear" id="sidebarFilterClear" aria-label="پاک کردن فیلتر">
+            <svg width="12" height="12"><use href="#i-close" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="منوی حسابداری"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="shift-quick-btn is-active" id="shiftQuickBtn" aria-label="پایان شیفت">
+          <svg width="14" height="14"><use href="#i-clock" /></svg>
+          <span class="shift-label" id="shiftQuickText">پایان شیفت</span>
+        </button>
+
+        <button type="button" class="profile-btn" id="sidebarProfile" aria-haspopup="menu" aria-expanded="false" aria-label="میلاد دهقانی — مالک">
+          <span class="avatar" aria-hidden="true">م<span class="shift-dot active" id="shiftDot"></span></span>
+          <span class="profile-copy">
+            <strong>میلاد دهقانی</strong>
+            <small id="shiftRole">مالک · در حال شیفت</small>
+          </span>
+          <svg width="14" height="14" class="muted sidebar-hidden"><use href="#i-chev" /></svg>
+        </button>
+
+        <div class="dropdown" id="profileDropdown" role="menu">
+          <div class="dropdown-head">
+            <span>میلاد دهقانی</span>
+            <span class="pill">مالک</span>
+          </div>
+          <button type="button" class="dropdown-item" data-toast="پروفایل کاربری در این پیش‌نمایش آماده است.">
+            <svg width="16" height="16"><use href="#i-user" /></svg>
+            <span><strong>پروفایل من</strong><small>اطلاعات و امنیت حساب</small></span>
+          </button>
+          <button type="button" class="dropdown-item" id="profileShiftToggle">
+            <svg width="16" height="16"><use href="#i-clock" /></svg>
+            <span><strong id="profileShiftText">پایان شیفت</strong><small>ثبت وضعیت شیفت کاری</small></span>
+          </button>
+          <button type="button" class="dropdown-item" data-toast="خروج از حساب در پیش‌نمایش غیرفعال است.">
+            <svg width="16" height="16"><use href="#i-logout" /></svg>
+            <span><strong>خروج از حساب</strong></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="mobile-shade" id="mobileShade"></div>
+
+    <!-- Main Frame -->
+    <div class="appframe" id="appFrame">
+      <header class="topbar" aria-label="نوار بالایی مدیریت سفارش‌ها">
+        <div class="top-start">
+          <button type="button" class="icon-btn" id="sidebarToggle" title="باز و بسته کردن نوار کناری" aria-label="باز و بسته کردن نوار کناری">
+            <svg width="16" height="16"><use href="#i-layout" /></svg>
+          </button>
+          <div class="breadcrumbs" id="breadcrumb">
+            <span class="crumb-ancestor">میز کار</span>
+            <span class="sep crumb-ancestor">/</span>
+            <span>حسابداری</span>
+            <span class="sep">/</span>
+            <b>سفارش‌ها</b>
+          </div>
+        </div>
+
+        <div class="top-end">
+          <button type="button" class="header-search" id="globalSearchButton" aria-label="جستجوی سریع">
+            <svg width="14" height="14"><use href="#i-search" /></svg>
+            <span class="search-placeholder">جستجو در سفارش‌ها، میزها و بخش‌ها...</span>
+            <kbd class="kbd">Ctrl K</kbd>
+          </button>
+
+          <div class="notif-anchor">
+            <button type="button" class="icon-btn" id="notificationButton" aria-label="اعلان‌ها، ۳ خوانده‌نشده">
+              <svg width="15" height="15"><use href="#i-bell" /></svg>
+              <span class="notif-count-badge" id="notifBadge">۳</span>
+            </button>
+            <div class="dropdown" id="notificationDropdown" style="width:350px">
+              <div class="dropdown-head">
+                <span>اعلان‌های سفارش <small class="muted" id="notifSub">۳ خوانده‌نشده</small></span>
+                <button type="button" class="btn sm" id="markAllRead">خواندن همه</button>
+              </div>
+              <div style="padding:6px 0">
+                <button type="button" class="dropdown-item" data-jump-approvals="true">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-alert" /></svg>
+                  <span><strong>سفارش سایت #۲۰۹ در انتظار تأیید</strong><small>مریم کریمی · ۴۸۵٬۰۰۰ تومان · پرداخت‌شده آنلاین</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-jump-approvals="true">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-truck" /></svg>
+                  <span><strong>سفارش ارسالی #۳۱۴ ثبت شد</strong><small>رضا نادری · ۷۲۰٬۰۰۰ تومان · ۴ قلم</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-inspect-order="104">
+                  <svg width="15" height="15" style="color:var(--primary)"><use href="#i-utensils" /></svg>
+                  <span><strong>سفارش حضوری #۱۰۴ (میز ۴)</strong><small>۱۴ دقیقه در صف آماده‌سازی · ۵۶۰٬۰۰۰ تومان</small></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Orders Scroll Area -->
+      <main class="page-scroll" id="pageScroll">
+        <div class="page-content" id="mainContent">
+
+          <!-- 1. Canonical 2-Row Command Header (Exact Accounting V19 Parity) -->
+          <header class="command-header">
+            <div class="command-row-1">
+              <div class="command-title-group">
+                <h1>سفارش‌ها</h1>
+                <span class="sync-pill num" id="lastSyncText">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  روز کاری جاری · آخرین به‌روزرسانی: ۱۴۰۵/۰۹/۱۷ ۱۲:۱۴
+                </span>
+              </div>
+              <div class="command-actions">
+                <button type="button" class="btn primary" id="openNewOrderBtn">
+                  <svg width="14" height="14"><use href="#i-plus" /></svg>
+                  ثبت سفارش جدید
+                </button>
+                <a href="./bizamiz-orders-history-v19.html" class="btn">
+                  <svg width="14" height="14"><use href="#i-history" /></svg>
+                  تاریخچه سفارش‌ها
+                </a>
+                <button type="button" class="btn" id="refreshBtn">
+                  <svg width="14" height="14"><use href="#i-refresh" /></svg>
+                  به‌روزرسانی
+                </button>
+                <button type="button" class="btn" id="guideToggleBtn" aria-expanded="false" aria-controls="guidePopover">
+                  <svg width="14" height="14"><use href="#i-book" /></svg>
+                  آموزش
+                </button>
+              </div>
+            </div>
+
+            <div class="command-row-2">
+              <div class="inline-filters">
+                <div class="filter-select-wrap">
+                  <label for="shiftSelect">شیفت:</label>
+                  <select id="shiftSelect">
+                    <option value="current" selected>شیفت فعلی · سارا محمدی</option>
+                    <option value="all">همهٔ شیفت‌های امروز</option>
+                  </select>
+                </div>
+
+                <div class="filter-select-wrap" data-slot="cafe">
+                  <label for="tableSelect">میز:</label>
+                  <select id="tableSelect">
+                    <option value="all" selected>همهٔ میزها</option>
+                    <option value="میز ۱">میز ۱</option>
+                    <option value="میز ۴">میز ۴</option>
+                    <option value="تراس ۲">تراس ۲</option>
+                    <option value="سالن ویژه">سالن ویژه</option>
+                  </select>
+                </div>
+
+                <div class="jalali-anchor">
+                  <button type="button" class="filter-chip" id="jalaliTrigger" aria-haspopup="dialog" aria-expanded="false">
+                    <svg width="14" height="14" class="muted"><use href="#i-calendar" /></svg>
+                    <span class="chip-label">تاریخ:</span>
+                    <strong class="num" id="jalaliTriggerText">امروز · ۱۴۰۵/۰۹/۱۷</strong>
+                  </button>
+
+                  <!-- Interactive Jalali (Shamsi) Calendar Popover (Auto-flips upward) -->
+                  <div class="jalali-popover" id="jalaliPopover" role="dialog" aria-label="انتخاب تاریخ شمسی">
+                    <div class="jalali-head">
+                      <button type="button" class="icon-btn ghost" id="jalaliPrevMonth" aria-label="ماه قبل">
+                        <svg width="15" height="15"><use href="#i-chev-right" /></svg>
+                      </button>
+                      <span class="jalali-month-label num" id="jalaliMonthLabel">آذر ۱۴۰۵</span>
+                      <button type="button" class="icon-btn ghost" id="jalaliNextMonth" aria-label="ماه بعد">
+                        <svg width="15" height="15"><use href="#i-chev-left" /></svg>
+                      </button>
+                    </div>
+                    <div class="jalali-weekdays" aria-hidden="true">
+                      <span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span>
+                    </div>
+                    <div class="jalali-days" id="jalaliDaysGrid"></div>
+                    <div class="jalali-foot">
+                      <button type="button" class="btn soft sm" id="jalaliTodayBtn">امروز (۱۷ آذر)</button>
+                      <button type="button" class="btn ghost sm" id="jalaliClearBtn">همهٔ روزها</button>
+                    </div>
+                  </div>
+                </div>
+
+                <span class="pill">واحد: تومان</span>
+              </div>
+
+              <div class="helper-toggle-wrap">
+                <button type="button" class="info-trigger" id="helperNoteBtn" aria-expanded="false" aria-controls="helperNoteBox">
+                  <svg width="14" height="14"><use href="#i-info" /></svg>
+                  <span>توضیح بازه روز کاری</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="helper-popover" id="helperNoteBox" role="region" aria-label="توضیح بازه روز کاری">
+              <span>سفارش‌های بسته‌شدهٔ روز کاری جاری از ساعت <strong class="num" style="color:var(--text)">۰۸:۰۰</strong> در این جدول نمایش داده می‌شوند و صف سفارش‌های باز لحظه‌ای است. برای مرور سفارش‌های روزها و شیفت‌های پیشین از صفحه <a href="./bizamiz-orders-history-v19.html" class="history-inline-link">تاریخچه سفارش‌ها</a> استفاده کنید.</span>
+              <button type="button" class="icon-btn ghost" id="helperNoteClose" aria-label="بستن توضیح">
+                <svg width="14" height="14"><use href="#i-close" /></svg>
+              </button>
+            </div>
+
+            <div class="helper-popover" id="guidePopover" role="region" aria-label="راهنمای مدیریت سفارش‌ها">
+              <span>برای مشاهده اقلام، حذف ردیف، چاپ فیش آشپزخانه یا تسویه روی هر سطر جدول کلیک کنید. تمام فرم‌ها و جزئیات در پنل کشویی سمت چپ باز می‌شوند تا صف زنده همیشه در دید شما بماند.</span>
+              <button type="button" class="icon-btn ghost" id="guideCloseBtn" aria-label="بستن راهنما">
+                <svg width="14" height="14"><use href="#i-close" /></svg>
+              </button>
+            </div>
+          </header>
+
+          <!-- 2. Dark Architectural Live Service Bar (#171717 + 40px Grid + Crosshairs) -->
+          <section class="service-bar" aria-label="شاخص‌های زنده سرویس و سفارش‌ها">
+            <span class="crosshair tr" aria-hidden="true">+</span>
+            <span class="crosshair tl" aria-hidden="true">+</span>
+            <span class="crosshair br" aria-hidden="true">+</span>
+            <span class="crosshair bl" aria-hidden="true">+</span>
+
+            <div class="service-grid">
+              <div class="service-metric">
+                <div class="service-label">
+                  <span>صف باز و نگه‌داشته</span>
+                  <svg width="14" height="14"><use href="#i-clock" /></svg>
+                </div>
+                <div class="service-value" id="metricActiveCount">۴ سفارش فعال</div>
+                <div class="service-sub" id="metricActiveTotal">۱٬۴۸۵٬۰۰۰ تومان در جریان</div>
+              </div>
+
+              <button type="button" class="service-metric is-alert" id="metricApprovalBtn" data-slot="cafe" data-jump-approvals="true">
+                <div class="service-label">
+                  <span>در انتظار تأیید سایت</span>
+                  <svg width="14" height="14"><use href="#i-alert" /></svg>
+                </div>
+                <div class="service-value" id="metricApprovalCount">۲ سفارش جدید</div>
+                <div class="service-sub" id="metricApprovalSub">کلیک برای بررسی و ارسال به آشپزخانه ←</div>
+              </button>
+
+              <div class="service-metric">
+                <div class="service-label">
+                  <span>تکمیل‌شده امروز</span>
+                  <svg width="14" height="14"><use href="#i-check" /></svg>
+                </div>
+                <div class="service-value" id="metricCompletedCount">۱۸ سفارش</div>
+                <div class="service-sub" id="metricCompletedTotal">۹٬۸۴۰٬۰۰۰ تومان تسویه‌شده</div>
+              </div>
+
+              <div class="service-metric">
+                <div class="service-label">
+                  <span>میانگین آماده‌سازی و شیفت</span>
+                  <svg width="14" height="14"><use href="#i-spark" /></svg>
+                </div>
+                <div class="service-value">۱۱ دقیقه</div>
+                <div class="service-sub" id="metricShiftLabel">شیفت سارا محمدی · از ۰۸:۰۰</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Website Orders Awaiting Approval Triage Card (Cafe/Restaurant Slot) -->
+          <section class="approval-section" id="approvalSection" data-slot="cafe" aria-label="سفارش‌های سایت در انتظار تأیید">
+            <div class="approval-card" id="approvalCard">
+              <div class="approval-head">
+                <div class="approval-title-group">
+                  <svg width="16" height="16" id="approvalHeadIcon" style="color:var(--warn)"><use href="#i-alert" /></svg>
+                  <h2>در انتظار تأیید</h2>
+                  <span class="pill warn num" id="approvalBadge">۲ سفارش</span>
+                </div>
+                <span class="approval-notice" id="approvalNotice">سفارش سایت تا تأیید شما به آشپزخانه نمی‌رود.</span>
+              </div>
+              <div class="approval-list" id="approvalList"></div>
+            </div>
+          </section>
+
+          <!-- 4. Polished, Ordered, Sortable Live Orders Data Table -->
+          <section class="panel" aria-labelledby="queueTitle">
+            <div class="panel-heading">
+              <div>
+                <h2 id="queueTitle">صف سفارش‌ها</h2>
+                <p>جدول مرتب‌سازی‌شدنی سفارش‌های روز کاری جاری — روی هر سطر کلیک کنید تا جزئیات در پنل کشویی باز شود</p>
+              </div>
+              <span class="pill num" id="queueResultCount">۷ سفارش</span>
+            </div>
+
+            <div class="table-toolbar">
+              <div class="toolbar-start">
+                <div class="search-field">
+                  <svg width="14" height="14" aria-hidden="true"><use href="#i-search" /></svg>
+                  <input type="text" id="orderSearchInput" placeholder="جستجو در شماره، مشتری، اقلام یا میز..." aria-label="جستجو در جدول سفارش‌ها" autocomplete="off" />
+                  <button type="button" class="search-clear-btn" id="orderSearchClear" aria-label="پاک کردن جستجو">
+                    <svg width="12" height="12"><use href="#i-close" /></svg>
+                  </button>
+                </div>
+
+                <div class="chip-group" role="tablist" aria-label="فیلتر وضعیت سفارش" id="statusTabs">
+                  <button type="button" class="chip-tab is-active" role="tab" aria-selected="true" data-status-filter="all">همه <span class="chip-count" data-count-for="all">۷</span></button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-status-filter="open">باز <span class="chip-count" data-count-for="open">۳</span></button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-status-filter="held">نگه‌داشته <span class="chip-count" data-count-for="held">۱</span></button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-status-filter="completed">تکمیل‌شده <span class="chip-count" data-count-for="completed">۲</span></button>
+                  <button type="button" class="chip-tab" role="tab" aria-selected="false" data-status-filter="voided">باطل‌شده <span class="chip-count" data-count-for="voided">۱</span></button>
+                </div>
+              </div>
+
+              <div class="toolbar-end">
+                <div class="type-chips" data-slot="cafe" aria-label="فیلتر نوع سفارش">
+                  <button type="button" class="type-chip" data-type-filter="dine_in">حضوری</button>
+                  <button type="button" class="type-chip" data-type-filter="takeaway">بیرون‌بر</button>
+                  <button type="button" class="type-chip" data-type-filter="delivery">ارسالی</button>
+                </div>
+                <button type="button" class="btn ghost sm" id="clearFiltersBtn" style="display:none">
+                  <svg width="13" height="13"><use href="#i-close" /></svg>
+                  پاک‌کردن فیلترها
+                </button>
+              </div>
+            </div>
+
+            <div class="data-table-wrap" id="ordersTableWrap"></div>
+
+            <div class="table-foot-strip">
+              <span class="num" id="activeFilterSummary">نمایش سفارش‌های روز کاری جاری (از ساعت ۰۸:۰۰)</span>
+              <a href="./bizamiz-orders-history-v19.html" class="history-inline-link">
+                مشاهده تاریخچه کامل سفارش‌ها و فاکتورهای گذشته
+                <svg width="14" height="14"><use href="#i-arrow-left" /></svg>
+              </a>
+            </div>
+          </section>
+
+          <!-- 5. Footer Bar with Business-Type Preview Switcher -->
+          <footer class="footer-bar">
+            <span>بیزامیز · مدیریت سفارش‌ها · روز کاری ۱۴۰۵/۰۹/۱۷</span>
+            <div class="biz-switcher-wrap">
+              <span>پیش‌نمایش نوع کسب‌وکار:</span>
+              <div class="biz-switcher" role="group" aria-label="تغییر نوع کسب‌وکار">
+                <button type="button" class="biz-opt is-active" data-biz-mode="cafe" aria-pressed="true">کافه و رستوران</button>
+                <button type="button" class="biz-opt" data-biz-mode="retail" aria-pressed="false">فروشگاه عمومی</button>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Overlays & Left-Edge RTL Offcanvas Drawers (ZERO Center Form Modals) -->
+  <div class="popover-backdrop" id="popoverBackdrop"></div>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <!-- Left Offcanvas Drawer 1: Order Detail Inspector -->
+  <aside class="offcanvas-drawer" id="orderDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <h3 id="drawerTitle">جزئیات سفارش</h3>
+          <span class="pill" id="drawerStatusPill">باز</span>
+        </div>
+        <p id="drawerSubtitle" class="num"></p>
+      </div>
+      <button type="button" class="icon-btn ghost" id="drawerCloseBtn" aria-label="بستن جزئیات سفارش">
+        <svg width="16" height="16"><use href="#i-close" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot" id="drawerFoot"></div>
+  </aside>
+
+  <!-- Left Offcanvas Drawer 2: Quick New Order Form (Replaces Center Modal) -->
+  <aside class="offcanvas-drawer" id="newOrderDrawer" role="dialog" aria-modal="true" aria-labelledby="newOrderDrawerTitle" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <div>
+        <h3 id="newOrderDrawerTitle">ثبت سفارش جدید</h3>
+        <p>ثبت سریع سفارش در صف باز شیفت جاری بدون خروج از صفحه</p>
+      </div>
+      <button type="button" class="icon-btn ghost" id="newOrderCloseBtn" aria-label="بستن فرم ثبت سفارش">
+        <svg width="16" height="16"><use href="#i-close" /></svg>
+      </button>
+    </div>
+    <form id="newOrderForm" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="drawer-body">
+        <div class="pos-handoff-box">
+          <span>برای ثبت فاکتور چندقلمی یا بارکدخوان از صندوق فروش استفاده کنید.</span>
+          <button type="button" class="btn soft sm" data-toast="انتقال به صفحه ثبت فروش و فاکتور">
+            صفحه ثبت فروش ←
+          </button>
+        </div>
+
+        <div class="form-grid-2" data-slot="cafe">
+          <div class="form-field">
+            <label for="newOrderType">نوع سفارش</label>
+            <select id="newOrderType">
+              <option value="dine_in">حضوری</option>
+              <option value="takeaway">بیرون‌بر</option>
+              <option value="delivery">ارسالی</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="newOrderTable">میز</label>
+            <select id="newOrderTable">
+              <option value="میز ۱">میز ۱</option>
+              <option value="میز ۴">میز ۴</option>
+              <option value="تراس ۲">تراس ۲</option>
+              <option value="سالن ویژه">سالن ویژه</option>
+              <option value="">بدون میز</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="newOrderCustomer">نام مشتری (اختیاری)</label>
+            <input type="text" id="newOrderCustomer" placeholder="مثلاً: کیانوش رضایی" />
+          </div>
+          <div class="form-field" data-slot="cafe">
+            <label for="newOrderGuests">تعداد مهمان</label>
+            <select id="newOrderGuests">
+              <option value="1">۱ نفر</option>
+              <option value="2" selected>۲ نفر</option>
+              <option value="3">۳ نفر</option>
+              <option value="4">۴ نفر</option>
+              <option value="6">۶ نفر</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="newOrderItem">انتخاب قلم سریع</label>
+          <select id="newOrderItem">
+            <option value="لاته وانیل|120000">لاته وانیل — ۱۲۰٬۰۰۰ تومان</option>
+            <option value="کاپوچینو کلاسیک|110000">کاپوچینو کلاسیک — ۱۱۰٬۰۰۰ تومان</option>
+            <option value="پاستا آلفردو|320000">پاستا آلفردو — ۳۲۰٬۰۰۰ تومان</option>
+            <option value="برگر مخصوص سرآشپز|275000">برگر مخصوص سرآشپز — ۲۷۵٬۰۰۰ تومان</option>
+            <option value="بسته قهوه تخصصی ۲۵۰ گرم|420000">بسته قهوه تخصصی ۲۵۰ گرم — ۴۲۰٬۰۰۰ تومان</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="newOrderNote">یادداشت سفارش (اختیاری)</label>
+          <textarea id="newOrderNote" rows="2" placeholder="مثلاً: کم‌شکر یا بدون یخ..."></textarea>
+        </div>
+      </div>
+
+      <div class="drawer-foot">
+        <button type="button" class="btn" id="newOrderCancelBtn">انصراف</button>
+        <button type="submit" class="btn primary">
+          <svg width="14" height="14"><use href="#i-check" /></svg>
+          ثبت در صف باز
+        </button>
+      </div>
+    </form>
+  </aside>
+
+  <!-- Command Palette Search -->
+  <div class="search-overlay" id="searchOverlay" role="dialog" aria-modal="true" aria-label="جستجوی سریع" aria-hidden="true" inert>
+    <div class="search-modal">
+      <div class="searchbar">
+        <svg width="18" height="18" class="muted"><use href="#i-search" /></svg>
+        <input type="text" id="searchInput" autocomplete="off" placeholder="جستجو در سفارش‌ها، میزها و بخش‌های حسابداری..." />
+        <button type="button" class="icon-btn ghost" id="searchClose" aria-label="بستن">
+          <svg width="16" height="16"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Floating AI Transcript -->
+  <div class="ai-transcript" id="aiTranscript" aria-label="رونوشت گفتگوی هوشمند" aria-hidden="true" inert>
+    <header>
+      <span>✦ دستیار هوشمند سفارش‌ها</span>
+      <button type="button" class="icon-btn ghost" id="aiTranscriptHide" aria-label="بستن رونوشت">
+        <svg width="15" height="15"><use href="#i-close" /></svg>
+      </button>
+    </header>
+    <div class="ai-messages" id="aiMessages"></div>
+  </div>
+
+  <!-- Floating Global AI Dock (Interruptible WAAPI FLIP Morph) -->
+  <form class="ai-dock" id="aiDock">
+    <div class="ai-top-wrap">
+      <div class="ai-top">
+        <strong>✦ دستیار هوشمند بیزامیز <span>· مدیریت سفارش‌ها</span></strong>
+        <button type="button" class="icon-btn ghost" id="aiCollapse" aria-label="جمع کردن کادر گفتگو">
+          <svg width="15" height="15"><use href="#i-close" /></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ai-body">
+      <span class="ai-mark" aria-hidden="true"><svg width="15" height="15"><use href="#i-spark" /></svg></span>
+      <textarea id="aiPrompt" rows="1" aria-label="پیام به دستیار سفارش‌ها" placeholder="درباره صف باز، سفارش‌های در انتظار تأیید، میزها یا فروش شیفت بپرسید..."></textarea>
+      <div class="ai-actions">
+        <button type="submit" class="ai-send" title="ارسال" aria-label="ارسال پیام">
+          <svg width="16" height="16"><use href="#i-send" /></svg>
+        </button>
+        <button type="button" class="ai-mode-btn" id="aiModeButton">
+          <svg width="13" height="13"><use href="#i-spark" /></svg>
+          <span id="aiModeText">خودکار</span>
+        </button>
+        <button type="button" class="ai-mode-btn ai-open-only" id="aiHistoryButton">
+          <svg width="13" height="13"><use href="#i-history" /></svg>
+          <span>گفتگوها</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <script>
+    'use strict';
+
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const icon = (n, sz = 15) => `<svg width="${sz}" height="${sz}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+    const storage = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+    };
+    const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toFaDigits = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+    const formatToman = n => toFaDigits(Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '٬'));
+    const normFa = s => String(s || '').toLocaleLowerCase('fa').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+
+    /* Exact 8-Group V19 Accounting Sidebar with سفارش‌ها & تاریخچه سفارش‌ها under فروش و درآمد */
+    const ACCOUNTING_NAV = [
+      { id: 'desk', title: 'میز کار', items: [['داشبورد حسابداری', 'overview', 'grid', './bizamiz-accounting-v19.html']] },
+      {
+        id: 'sales',
+        title: 'فروش و درآمد',
+        items: [
+          ['سفارش‌ها', 'orders', 'receipt', './bizamiz-orders-v19.html'],
+          ['تاریخچه سفارش‌ها', 'orders-history', 'history', './bizamiz-orders-history-v19.html'],
+          ['فروش و فاکتور', 'pos', 'clipboard', null]
+        ]
+      },
+      {
+        id: 'inventory',
+        title: 'خرید و انبار',
+        items: [
+          ['خرید و انبار', 'inventory', 'bag', null],
+          ['لیست محصولات', 'products', 'box', null],
+          ['افزودن محصول', 'products-new', 'plus', null],
+          ['ویژگی محصول', 'products-attributes', 'sliders', null],
+          ['بارکد و برچسب محصولات', 'products-barcodes', 'barcode', null],
+          ['گزارش‌ها', 'products-reports', 'chart', null]
+        ]
+      },
+      { id: 'ops', title: 'عملیات', items: [['ساعت', 'watch', 'clock', null]] },
+      {
+        id: 'people',
+        title: 'اشخاص',
+        items: [
+          ['اشخاص', 'directory', 'users', null],
+          ['مشتریان', 'customers', 'users', null],
+          ['تأمین‌کنندگان', 'suppliers', 'bag', null]
+        ]
+      },
+      {
+        id: 'acc_ops',
+        title: 'عملیات حسابداری',
+        items: [
+          ['فضای کار حسابداری', 'ledger', 'clipboard', null],
+          ['حساب بانکی', 'bank', 'bank', null]
+        ]
+      },
+      {
+        id: 'reports',
+        title: 'گزارش و تحلیل',
+        items: [
+          ['گزارش‌های مالی', 'financial-reports', 'chart', null],
+          ['گزارش‌های کسب‌وکار', 'reports', 'chart', null],
+          ['رشد و بازاریابی', 'growth', 'spark', null]
+        ]
+      },
+      { id: 'settings', title: 'تنظیمات', items: [['تنظیمات حسابداری', 'settings', 'settings', null]] }
+    ];
+
+    const STATUS_META = {
+      open: { label: 'باز', pillClass: 'success', railClass: 'is-open', order: 1 },
+      held: { label: 'نگه‌داشته', pillClass: 'warn', railClass: 'is-held', order: 2 },
+      completed: { label: 'تکمیل‌شده', pillClass: '', railClass: 'is-completed', order: 3 },
+      voided: { label: 'باطل‌شده', pillClass: 'danger', railClass: 'is-voided', order: 4 }
+    };
+
+    const TYPE_META = {
+      dine_in: 'حضوری',
+      takeaway: 'بیرون‌بر',
+      delivery: 'ارسالی'
+    };
+
+    /* Pending Website Orders Awaiting Approval (Cafe/Restaurant Slot) */
+    const PENDING_APPROVALS = [
+      {
+        id: '209',
+        orderType: 'takeaway',
+        customer: 'مریم کریمی',
+        phone: '۰۹۱۲۳۴۸۷۶۱۲',
+        time: '۱۲:۰۸',
+        timeSort: 728,
+        date: '۱۴۰۵/۰۹/۱۷',
+        paidOnline: true,
+        items: [
+          { name: 'لاته کارامل', qty: 2, price: 135000, voided: false },
+          { name: 'چیزکیک لوتوس', qty: 1, price: 215000, voided: false }
+        ]
+      },
+      {
+        id: '314',
+        orderType: 'delivery',
+        customer: 'رضا نادری',
+        phone: '۰۹۱۹۶۵۴۱۲۰۹',
+        time: '۱۲:۰۴',
+        timeSort: 724,
+        date: '۱۴۰۵/۰۹/۱۷',
+        paidOnline: false,
+        items: [
+          { name: 'پاستا پستو مرغ', qty: 1, price: 310000, voided: false },
+          { name: 'سالاد سزار گریل', qty: 1, price: 240000, voided: false },
+          { name: 'موهیتو تازه', qty: 2, price: 85000, voided: false }
+        ]
+      }
+    ];
+
+    /* Live Trading-Day Queue Orders (4 Active = 1,485,000 Toman) */
+    const ORDERS = [
+      {
+        id: '104',
+        status: 'open',
+        orderType: 'dine_in',
+        table: 'میز ۴',
+        guests: 4,
+        customer: 'سارا حسینی',
+        phone: '۰۹۱۲۸۸۴۱۲۰۱',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۱:۵۸',
+        timeSort: 718,
+        timingLabel: '۱۴ دقیقه در صف',
+        paymentMethod: 'در انتظار تسویه',
+        discount: 0,
+        items: [
+          { name: 'لاته وانیل', qty: 2, price: 120000, voided: false },
+          { name: 'پاستا آلفردو', qty: 1, price: 320000, voided: false }
+        ]
+      },
+      {
+        id: '208',
+        status: 'open',
+        orderType: 'takeaway',
+        table: '',
+        guests: 1,
+        customer: 'امیرحسین مرادی',
+        phone: '۰۹۳۵۴۴۱۲۹۸۰',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۲:۰۴',
+        timeSort: 724,
+        timingLabel: '۸ دقیقه در صف',
+        paymentMethod: 'پرداخت‌شده آنلاین',
+        discount: 0,
+        items: [
+          { name: 'آیس آمریکانو', qty: 2, price: 80000, voided: false },
+          { name: 'کیک هویج گردویی', qty: 1, price: 185000, voided: false }
+        ]
+      },
+      {
+        id: '312',
+        status: 'open',
+        orderType: 'delivery',
+        table: '',
+        guests: 1,
+        customer: 'الهام شریفی',
+        phone: '۰۹۱۲۷۷۳۴۵۱۰',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۱:۵۳',
+        timeSort: 713,
+        timingLabel: '۱۹ دقیقه در صف',
+        paymentMethod: 'در انتظار تسویه',
+        discount: 0,
+        items: [
+          { name: 'برگر مخصوص سرآشپز', qty: 1, price: 275000, voided: false },
+          { name: 'سیب‌زمینی تنوری', qty: 1, price: 85000, voided: false }
+        ]
+      },
+      {
+        id: '101',
+        status: 'held',
+        orderType: 'dine_in',
+        table: 'تراس ۲',
+        guests: 2,
+        customer: '',
+        phone: '',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۱:۳۰',
+        timeSort: 690,
+        timingLabel: 'نگه‌داشته · ۴۲ دقیقه',
+        paymentMethod: 'در انتظار تسویه',
+        discount: 0,
+        items: [
+          { name: 'کاپوچینو کلاسیک', qty: 2, price: 110000, voided: false }
+        ]
+      },
+      {
+        id: '102',
+        status: 'completed',
+        orderType: 'dine_in',
+        table: 'میز ۱',
+        guests: 3,
+        customer: 'مهرداد کاظمی',
+        phone: '۰۹۱۲۳۰۹۴۴۱۲',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۰:۵۵',
+        closedAt: '۱۱:۴۵',
+        timeSort: 705,
+        timingLabel: 'تسویه ۱۱:۴۵',
+        paymentMethod: 'کارتخوان',
+        discount: 20000,
+        items: [
+          { name: 'صبحانه انگلیسی کامل', qty: 2, price: 250000, voided: false }
+        ]
+      },
+      {
+        id: '103',
+        status: 'completed',
+        orderType: 'dine_in',
+        table: 'سالن ویژه',
+        guests: 6,
+        customer: 'نگار فرهادی',
+        phone: '۰۹۱۲۶۶۵۱۸۹۰',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۰۹:۴۰',
+        closedAt: '۱۱:۱۲',
+        timeSort: 672,
+        timingLabel: 'تسویه ۱۱:۱۲',
+        paymentMethod: 'کارتخوان',
+        discount: 40000,
+        items: [
+          { name: 'سینی برانچ ویژه', qty: 2, price: 480000, voided: false },
+          { name: 'اسپرسو دوبل', qty: 4, price: 85000, voided: false }
+        ]
+      },
+      {
+        id: '205',
+        status: 'voided',
+        orderType: 'takeaway',
+        table: '',
+        guests: 1,
+        customer: 'پویا احمدی',
+        phone: '۰۹۳۶۱۲۳۹۹۸۱',
+        shift: 'current',
+        date: '۱۴۰۵/۰۹/۱۷',
+        openedAt: '۱۰:۲۴',
+        closedAt: '۱۰:۳۰',
+        timeSort: 630,
+        timingLabel: 'ابطال ۱۰:۳۰',
+        paymentMethod: 'بدون دریافت وجه',
+        voidReason: 'انصراف مشتری پیش از آماده‌سازی',
+        discount: 0,
+        items: [
+          { name: 'شیک شکلات فندقی', qty: 1, price: 165000, voided: false }
+        ]
+      }
+    ];
+
+    /* Jalali Calendar Data (Year 1405, Aban / Azar / Dey) */
+    const JALALI_MONTHS = [
+      { year: 1405, month: 8, name: 'آبان ۱۴۰۵', days: 30, startOffset: 5 },
+      { year: 1405, month: 9, name: 'آذر ۱۴۰۵', days: 30, startOffset: 0 },
+      { year: 1405, month: 10, name: 'دی ۱۴۰۵', days: 30, startOffset: 2 }
+    ];
+    const TODAY_JALALI = '۱۴۰۵/۰۹/۱۷';
+
+    const state = {
+      activePath: 'orders',
+      theme: storage.get('bizamiz-orders-theme') || 'light',
+      collapsed: storage.get('bizamiz-orders-sidebar') === '1',
+      businessType: storage.get('bizamiz-business-type') || 'cafe',
+      collapsedGroups: new Set(['inventory']),
+      sidebarFilter: '',
+      shiftStarted: true,
+      searchQuery: '',
+      shiftFilter: 'current',
+      tableFilter: 'all',
+      statusFilter: 'all',
+      typeFilter: 'all',
+      selectedDate: TODAY_JALALI,
+      jalaliMonthIdx: 1,
+      sortKey: 'status',
+      sortDir: 'asc',
+      selectedOrderId: null,
+      openRejectIds: new Set(),
+      completedTodayCountBase: 16,
+      completedTodayRevenueBase: 8100000,
+      nextOrderSeq: 105,
+      aiModeIndex: 0,
+      aiThreads: []
+    };
+
+    const AI_MODES = ['خودکار', 'سریع', 'دقیق'];
+    const isMobile = () => window.matchMedia('(max-width: 769px)').matches;
+
+    function calcOrderTotal(order) {
+      const subtotal = order.items.reduce((sum, it) => sum + (it.voided ? 0 : it.qty * it.price), 0);
+      const net = Math.max(0, subtotal - (order.discount || 0));
+      return { subtotal, discount: order.discount || 0, net };
+    }
+
+    function orderDisplayTitle(order) {
+      const num = toFaDigits(order.id);
+      return state.businessType === 'cafe'
+        ? `${TYPE_META[order.orderType] || 'سفارش'} #${num}`
+        : `سفارش #${num}`;
+    }
+
+    /* Render Collapsible V19 Sidebar */
+    function renderSidebar() {
+      const q = normFa(state.sidebarFilter.trim());
+      let html = `<div class="nav-back-wrap">
+        <button type="button" class="side-btn" data-toast="بازگشت به میز کار اصلی بیزامیز" aria-label="بازگشت به میز کار">
+          ${icon('arrow-right', 15)}<span class="navtxt">بازگشت به میز کار</span>
+        </button>
+      </div>`;
+
+      let totalMatches = 0;
+      for (const group of ACCOUNTING_NAV) {
+        const items = q
+          ? group.items.filter(([label]) => normFa(label + ' ' + group.title).includes(q))
+          : group.items;
+        if (!items.length) continue;
+        totalMatches += items.length;
+
+        const isMulti = group.items.length > 1;
+        const isGroupCollapsed = isMulti && !q && state.collapsedGroups.has(group.id);
+
+        html += `<div class="nav-section ${isGroupCollapsed ? 'is-collapsed' : ''}" data-group-id="${group.id}">`;
+        if (isMulti) {
+          html += `<button type="button" class="nav-section-head" data-toggle-group="${group.id}" aria-expanded="${!isGroupCollapsed}">
+            <span>${group.title}</span>
+            <span class="nav-section-meta">
+              <span class="nav-count-badge">${toFaDigits(group.items.length)}</span>
+              <svg class="nav-chev" viewBox="0 0 24 24"><use href="#i-chev"/></svg>
+            </span>
+          </button>`;
+        } else {
+          html += `<div class="nav-section-head"><span>${group.title}</span></div>`;
+        }
+
+        html += `<div class="nav-group-items"><div class="nav-group-inner">`;
+        for (const [label, path, glyph, href] of items) {
+          const active = state.activePath === path;
+          if (href && !active) {
+            html += `<a href="${href}" class="side-btn" aria-label="${label}">
+              ${icon(glyph, 15)}<span class="navtxt">${label}</span>
+            </a>`;
+          } else {
+            html += `<button type="button" class="side-btn ${active ? 'is-active' : ''}" data-nav-path="${path}" data-nav-label="${label}" aria-label="${label}" ${active ? 'aria-current="page"' : ''}>
+              ${icon(glyph, 15)}<span class="navtxt">${label}</span>
+            </button>`;
+          }
+        }
+        html += `</div></div></div>`;
+      }
+
+      if (!totalMatches) {
+        html += `<p class="muted" style="padding:20px 8px;text-align:center;font-size:12px">بخشی با این نام پیدا نشد.</p>`;
+      }
+
+      $('#sidebarNav').innerHTML = html;
+    }
+
+    /* Update Dark Live Service Bar Metrics */
+    function renderServiceMetrics() {
+      const activeOrders = ORDERS.filter(o => o.status === 'open' || o.status === 'held');
+      const activeTotal = activeOrders.reduce((s, o) => s + calcOrderTotal(o).net, 0);
+      $('#metricActiveCount').textContent = `${toFaDigits(activeOrders.length)} سفارش فعال`;
+      $('#metricActiveTotal').textContent = `${formatToman(activeTotal)} تومان در جریان`;
+
+      const pendingCount = PENDING_APPROVALS.length;
+      const appBtn = $('#metricApprovalBtn');
+      if (pendingCount > 0) {
+        appBtn.classList.add('is-alert');
+        appBtn.classList.remove('is-clear');
+        $('#metricApprovalCount').textContent = `${toFaDigits(pendingCount)} سفارش جدید`;
+        $('#metricApprovalSub').textContent = 'کلیک برای بررسی و ارسال به آشپزخانه ←';
+      } else {
+        appBtn.classList.remove('is-alert');
+        appBtn.classList.add('is-clear');
+        $('#metricApprovalCount').textContent = 'همه بررسی شدند';
+        $('#metricApprovalSub').textContent = 'صف تأیید سفارش‌های سایت خالی است';
+      }
+
+      const completedLive = ORDERS.filter(o => o.status === 'completed');
+      const completedCount = state.completedTodayCountBase + completedLive.length;
+      const completedRevenue = state.completedTodayRevenueBase + completedLive.reduce((s, o) => s + calcOrderTotal(o).net, 0);
+      $('#metricCompletedCount').textContent = `${toFaDigits(completedCount)} سفارش`;
+      $('#metricCompletedTotal').textContent = `${formatToman(completedRevenue)} تومان تسویه‌شده`;
+    }
+
+    /* Render Pending Website Orders Awaiting Approval */
+    function renderApprovals() {
+      const card = $('#approvalCard');
+      const listEl = $('#approvalList');
+      const badge = $('#approvalBadge');
+      const notice = $('#approvalNotice');
+      const headIcon = $('#approvalHeadIcon');
+
+      if (!PENDING_APPROVALS.length) {
+        card.classList.add('is-resolved');
+        badge.className = 'pill success num';
+        badge.textContent = '۰ سفارش';
+        headIcon.style.color = 'var(--primary)';
+        headIcon.innerHTML = '<use href="#i-check"/>';
+        notice.textContent = 'همهٔ سفارش‌های سایت بررسی و تعیین تکلیف شدند.';
+        listEl.innerHTML = `<div style="padding:16px 20px;font-size:13px;color:var(--text-muted);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <span>سفارش جدیدی در صف انتظار تأیید نیست.</span>
+          <span class="pill success">آماده دریافت سفارش آنلاین</span>
+        </div>`;
+        return;
+      }
+
+      card.classList.remove('is-resolved');
+      badge.className = 'pill warn num';
+      badge.textContent = `${toFaDigits(PENDING_APPROVALS.length)} سفارش`;
+      headIcon.style.color = 'var(--warn)';
+      headIcon.innerHTML = '<use href="#i-alert"/>';
+      notice.textContent = 'سفارش سایت تا تأیید شما به آشپزخانه نمی‌رود.';
+
+      listEl.innerHTML = PENDING_APPROVALS.map(ord => {
+        const total = calcOrderTotal(ord).net;
+        const itemCount = ord.items.reduce((s, i) => s + i.qty, 0);
+        const isRejectOpen = state.openRejectIds.has(ord.id);
+        return `
+          <article class="approval-row" data-approval-id="${ord.id}">
+            <div class="approval-row-main">
+              <div class="approval-info">
+                <div class="approval-info-top">
+                  <strong>${TYPE_META[ord.orderType]} #${toFaDigits(ord.id)}</strong>
+                  <span class="pill num">${formatToman(total)} تومان</span>
+                  ${ord.paidOnline
+                    ? '<span class="pill success">پرداخت‌شده آنلاین</span>'
+                    : '<span class="pill">پرداخت در محل</span>'}
+                </div>
+                <div class="approval-meta">
+                  <span>${escapeHtml(ord.customer)}</span>
+                  <span>·</span>
+                  <span class="num">${toFaDigits(itemCount)} قلم</span>
+                  <span>·</span>
+                  <span class="num">ساعت ${ord.time}</span>
+                  <span>·</span>
+                  <span>${ord.items.map(i => `${i.name} × ${toFaDigits(i.qty)}`).join('، ')}</span>
+                </div>
+              </div>
+              <div class="approval-actions">
+                <button type="button" class="btn primary sm" data-approve-order="${ord.id}">
+                  ${icon('check', 14)}
+                  تأیید و ارسال به آشپزخانه
+                </button>
+                <button type="button" class="btn danger sm" data-toggle-reject="${ord.id}" aria-expanded="${isRejectOpen}">
+                  رد سفارش
+                </button>
+              </div>
+            </div>
+
+            <div class="reject-panel ${isRejectOpen ? 'open' : ''}" id="rejectPanel-${ord.id}">
+              ${ord.paidOnline ? `
+                <div class="refund-warn-box">
+                  ${icon('alert', 16)}
+                  <span>این سفارش پرداخت شده است؛ رد آن نیازمند بازپرداخت از مسیر بازپرداخت‌های صندوق است.</span>
+                </div>
+              ` : ''}
+              <div class="reject-presets">
+                <span style="font-size:11.5px;color:var(--text-subtle)">دلیل سریع:</span>
+                <button type="button" class="preset-chip" data-fill-reason="${ord.id}" data-reason="اتمام موجودی مواد اولیه">اتمام موجودی مواد اولیه</button>
+                <button type="button" class="preset-chip" data-fill-reason="${ord.id}" data-reason="خارج از محدوده ارسال">خارج از محدوده ارسال</button>
+                <button type="button" class="preset-chip" data-fill-reason="${ord.id}" data-reason="ترافیک بالای آشپزخانه">ترافیک بالای آشپزخانه</button>
+              </div>
+              <textarea class="reject-textarea" id="rejectReason-${ord.id}" placeholder="دلیل رد سفارش را برای اطلاع مشتری وارد کنید..."></textarea>
+              <div class="reject-foot">
+                <button type="button" class="btn sm" data-toggle-reject="${ord.id}">انصراف</button>
+                <button type="button" class="btn danger sm" data-confirm-reject="${ord.id}">ثبت رد سفارش</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    /* Filter & Sort Live Orders Table */
+    function getFilteredAndSortedOrders() {
+      const q = normFa(state.searchQuery.trim());
+      const filtered = ORDERS.filter(ord => {
+        if (state.statusFilter !== 'all' && ord.status !== state.statusFilter) return false;
+        if (state.businessType === 'cafe') {
+          if (state.typeFilter !== 'all' && ord.orderType !== state.typeFilter) return false;
+          if (state.tableFilter !== 'all' && ord.table !== state.tableFilter) return false;
+        }
+        if (state.selectedDate && ord.date !== state.selectedDate) return false;
+        if (q) {
+          const hay = normFa([
+            ord.id,
+            toFaDigits(ord.id),
+            ord.customer,
+            ord.table,
+            TYPE_META[ord.orderType],
+            STATUS_META[ord.status].label,
+            ...ord.items.map(i => i.name)
+          ].join(' '));
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const dir = state.sortDir === 'asc' ? 1 : -1;
+      return filtered.sort((a, b) => {
+        if (state.sortKey === 'id') return (Number(a.id) - Number(b.id)) * dir;
+        if (state.sortKey === 'total') return (calcOrderTotal(a).net - calcOrderTotal(b).net) * dir;
+        if (state.sortKey === 'time') return ((a.timeSort || 0) - (b.timeSort || 0)) * dir;
+        const diff = (STATUS_META[a.status].order - STATUS_META[b.status].order) * dir;
+        return diff !== 0 ? diff : (b.timeSort - a.timeSort);
+      });
+    }
+
+    function updateFilterCounts() {
+      const counts = {
+        all: ORDERS.length,
+        open: ORDERS.filter(o => o.status === 'open').length,
+        held: ORDERS.filter(o => o.status === 'held').length,
+        completed: ORDERS.filter(o => o.status === 'completed').length,
+        voided: ORDERS.filter(o => o.status === 'voided').length
+      };
+      Object.entries(counts).forEach(([key, val]) => {
+        const el = document.querySelector(`[data-count-for="${key}"]`);
+        if (el) el.textContent = toFaDigits(val);
+      });
+
+      const hasActiveFilters = Boolean(
+        state.searchQuery.trim() ||
+        state.statusFilter !== 'all' ||
+        (state.businessType === 'cafe' && (state.typeFilter !== 'all' || state.tableFilter !== 'all')) ||
+        (state.selectedDate && state.selectedDate !== TODAY_JALALI)
+      );
+      $('#clearFiltersBtn').style.display = hasActiveFilters ? 'inline-flex' : 'none';
+    }
+
+    function sortIndicator(key) {
+      if (state.sortKey !== key) return '<span class="sort-arrow" aria-hidden="true">⇅</span>';
+      return `<span class="sort-arrow" aria-hidden="true">${state.sortDir === 'asc' ? '↑' : '↓'}</span>`;
+    }
+
+    function renderOrdersTable() {
+      updateFilterCounts();
+      const list = getFilteredAndSortedOrders();
+      const wrap = $('#ordersTableWrap');
+
+      $('#queueResultCount').textContent = `${toFaDigits(list.length)} سفارش`;
+      const parts = [];
+      if (state.selectedDate) parts.push(`تاریخ ${state.selectedDate}`);
+      if (state.businessType === 'cafe' && state.tableFilter !== 'all') parts.push(state.tableFilter);
+      if (state.statusFilter !== 'all') parts.push(`وضعیت: ${STATUS_META[state.statusFilter].label}`);
+      if (state.businessType === 'cafe' && state.typeFilter !== 'all') parts.push(`نوع: ${TYPE_META[state.typeFilter]}`);
+      $('#activeFilterSummary').textContent = parts.length ? parts.join(' · ') : 'نمایش سفارش‌های روز کاری جاری (از ساعت ۰۸:۰۰)';
+
+      if (!list.length) {
+        wrap.innerHTML = `<div class="empty-state">
+          ${icon('receipt', 28)}
+          <div>
+            <strong style="display:block;color:var(--text);font-size:14px;margin-bottom:4px">سفارشی با این فیلترها پیدا نشد</strong>
+            <span style="font-size:12.5px">فیلتر وضعیت، میز یا تاریخ انتخاب‌شده را تغییر دهید یا پاک کنید.</span>
+          </div>
+          <button type="button" class="btn primary sm" id="emptyClearFilters">پاک‌کردن فیلترها</button>
+        </div>`;
+        return;
+      }
+
+      wrap.innerHTML = `<table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">
+              <button type="button" class="th-sort ${state.sortKey === 'id' ? 'is-sorted' : ''}" data-sort-col="id">
+                شماره و اقلام سفارش ${sortIndicator('id')}
+              </button>
+            </th>
+            <th scope="col" data-slot="cafe">میز / نوع</th>
+            <th scope="col">مشتری و پرداخت</th>
+            <th scope="col">
+              <button type="button" class="th-sort ${state.sortKey === 'status' ? 'is-sorted' : ''}" data-sort-col="status">
+                وضعیت ${sortIndicator('status')}
+              </button>
+            </th>
+            <th scope="col">
+              <button type="button" class="th-sort ${state.sortKey === 'time' ? 'is-sorted' : ''}" data-sort-col="time">
+                زمان ${sortIndicator('time')}
+              </button>
+            </th>
+            <th scope="col">
+              <button type="button" class="th-sort ${state.sortKey === 'total' ? 'is-sorted' : ''}" data-sort-col="total">
+                مبلغ (تومان) ${sortIndicator('total')}
+              </button>
+            </th>
+            <th scope="col" aria-label="بررسی"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(ord => {
+            const meta = STATUS_META[ord.status];
+            const total = calcOrderTotal(ord).net;
+            const preview = ord.items.filter(i => !i.voided).map(i => `${i.name} × ${toFaDigits(i.qty)}`).join('، ');
+            const selected = state.selectedOrderId === ord.id;
+            return `
+              <tr tabindex="0" class="${selected ? 'is-selected' : ''}" data-inspect-order="${ord.id}">
+                <td class="td-primary">
+                  <div class="order-cell-primary">
+                    <span class="status-rail ${meta.railClass}" aria-hidden="true"></span>
+                    <div class="order-title-cell">
+                      <strong class="num">${orderDisplayTitle(ord)}</strong>
+                      <span class="order-items-sub">${escapeHtml(preview || 'بدون قلم فعال')}</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="td-cafe" data-slot="cafe">
+                  <div class="table-type-cell">
+                    ${ord.table ? `<span class="table-badge">${escapeHtml(ord.table)}</span>` : ''}
+                    <span class="pill">${TYPE_META[ord.orderType]}</span>
+                  </div>
+                </td>
+                <td class="td-customer">
+                  <div class="customer-cell">
+                    ${ord.customer ? `<strong>${escapeHtml(ord.customer)}</strong>` : '<span class="subtle">مشتری مهمان</span>'}
+                    <small>${escapeHtml(ord.paymentMethod)}</small>
+                  </div>
+                </td>
+                <td class="td-status"><span class="pill ${meta.pillClass}">${meta.label}</span></td>
+                <td class="td-time num muted" style="white-space:nowrap">${escapeHtml(ord.timingLabel)}</td>
+                <td class="td-amount amount-cell num">${formatToman(total)}<small>تومان</small></td>
+                <td class="td-arrow"><span class="row-inspect-hint" aria-hidden="true">${icon('arrow-left', 15)}</span></td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>`;
+    }
+
+    /* Interactive Jalali Calendar Popover with Viewport Auto-Flip */
+    function renderJalaliCalendar() {
+      const m = JALALI_MONTHS[state.jalaliMonthIdx];
+      $('#jalaliMonthLabel').textContent = m.name;
+      const orderDates = new Set(ORDERS.map(o => o.date));
+      const pad2 = n => toFaDigits(String(n).padStart(2, '0'));
+      const monthStr = pad2(m.month);
+      const yearStr = toFaDigits(m.year);
+
+      let html = '';
+      for (let i = 0; i < m.startOffset; i++) html += '<span></span>';
+      for (let d = 1; d <= m.days; d++) {
+        const dateVal = `${yearStr}/${monthStr}/${pad2(d)}`;
+        const isToday = dateVal === TODAY_JALALI;
+        const isSelected = state.selectedDate === dateVal;
+        const hasOrders = orderDates.has(dateVal);
+        html += `<button type="button" class="jalali-day num ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${hasOrders ? 'has-orders' : ''}" data-pick-date="${dateVal}" aria-label="${toFaDigits(d)} ${m.name}" aria-pressed="${isSelected}">${toFaDigits(d)}</button>`;
+      }
+      $('#jalaliDaysGrid').innerHTML = html;
+      $('#jalaliPrevMonth').disabled = state.jalaliMonthIdx === 0;
+      $('#jalaliNextMonth').disabled = state.jalaliMonthIdx === JALALI_MONTHS.length - 1;
+    }
+
+    function positionJalaliPopover(trigger) {
+      const pop = $('#jalaliPopover');
+      const r = trigger.getBoundingClientRect();
+      const scrollRect = $('#pageScroll').getBoundingClientRect();
+      const margin = 12;
+      const popW = pop.offsetWidth || 304;
+      const popH = pop.offsetHeight || 320;
+
+      let left;
+      if (window.innerWidth <= 769) {
+        left = Math.round((window.innerWidth - popW) / 2);
+      } else {
+        left = r.right - popW;
+        const minLeft = Math.max(margin, scrollRect.left + margin);
+        const maxLeft = Math.min(window.innerWidth - popW - margin, scrollRect.right - popW - margin);
+        left = Math.max(minLeft, Math.min(maxLeft, left));
+      }
+      left = Math.max(margin, Math.min(window.innerWidth - popW - margin, left));
+
+      let top = r.bottom + 8;
+      if (top + popH > window.innerHeight - margin && r.top - popH - 8 >= margin) {
+        top = r.top - popH - 8;
+      } else {
+        top = Math.max(margin, Math.min(window.innerHeight - popH - margin, top));
+      }
+
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
+
+    function setJalaliPopoverOpen(open) {
+      const pop = $('#jalaliPopover');
+      const trigger = $('#jalaliTrigger');
+      if (open) {
+        renderJalaliCalendar();
+        pop.classList.add('open');
+        positionJalaliPopover(trigger);
+        trigger.setAttribute('aria-expanded', 'true');
+        $('#popoverBackdrop').classList.add('open');
+      } else {
+        pop.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function selectJalaliDate(dateStr) {
+      state.selectedDate = dateStr;
+      $('#jalaliTriggerText').textContent = dateStr ? (dateStr === TODAY_JALALI ? `امروز · ${dateStr}` : dateStr) : 'همهٔ روزها';
+      $('#jalaliTrigger').classList.toggle('is-filtered', Boolean(dateStr && dateStr !== TODAY_JALALI));
+      closeAllPopovers();
+      renderOrdersTable();
+    }
+
+    /* Left-Edge RTL Offcanvas Drawers (Order Detail & New Order Form) */
+    function closeAllDrawers() {
+      ['#orderDrawer', '#newOrderDrawer'].forEach(sel => {
+        const d = $(sel);
+        d.classList.remove('open');
+        d.setAttribute('aria-hidden', 'true');
+        d.setAttribute('inert', '');
+      });
+      $('#drawerBackdrop').classList.remove('open');
+      if (state.selectedOrderId) {
+        state.selectedOrderId = null;
+        renderOrdersTable();
+      }
+    }
+
+    function openOrderDrawer(orderId) {
+      const ord = ORDERS.find(o => o.id === String(orderId));
+      if (!ord) return;
+      closeAllDrawers();
+      state.selectedOrderId = ord.id;
+      renderOrdersTable();
+      renderDrawerContent(ord);
+
+      const drawer = $('#orderDrawer');
+      drawer.removeAttribute('inert');
+      drawer.setAttribute('aria-hidden', 'false');
+      drawer.classList.add('open');
+      $('#drawerBackdrop').classList.add('open');
+      $('#drawerCloseBtn').focus();
+    }
+
+    function openNewOrderDrawer() {
+      closeAllPopovers();
+      closeAllDrawers();
+      const drawer = $('#newOrderDrawer');
+      drawer.removeAttribute('inert');
+      drawer.setAttribute('aria-hidden', 'false');
+      drawer.classList.add('open');
+      $('#drawerBackdrop').classList.add('open');
+      $('#newOrderCustomer').focus();
+    }
+
+    function renderDrawerContent(ord) {
+      const meta = STATUS_META[ord.status];
+      const totals = calcOrderTotal(ord);
+      const isEditable = ord.status === 'open' || ord.status === 'held';
+
+      $('#drawerTitle').textContent = orderDisplayTitle(ord);
+      $('#drawerStatusPill').className = `pill ${meta.pillClass}`;
+      $('#drawerStatusPill').textContent = meta.label;
+      $('#drawerSubtitle').textContent = `ثبت‌شده در ${ord.date} ساعت ${ord.openedAt}${ord.closedAt ? ` · بسته‌شده ${ord.closedAt}` : ''}`;
+
+      $('#drawerBody').innerHTML = `
+        <div class="drawer-meta-grid">
+          <div class="drawer-meta-item">
+            <small>مشتری</small>
+            <strong>${escapeHtml(ord.customer || 'مشتری مهمان')}</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>شماره تماس</small>
+            <strong class="num">${escapeHtml(ord.phone || 'ثبت نشده')}</strong>
+          </div>
+          <div class="drawer-meta-item" data-slot="cafe">
+            <small>میز و نوع سرویس</small>
+            <strong>${escapeHtml(ord.table || 'بدون میز')} · ${TYPE_META[ord.orderType]}</strong>
+          </div>
+          <div class="drawer-meta-item" data-slot="cafe">
+            <small>تعداد مهمان</small>
+            <strong class="num">${toFaDigits(ord.guests || 1)} نفر</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>وضعیت پرداخت</small>
+            <strong>${escapeHtml(ord.paymentMethod)}</strong>
+          </div>
+          <div class="drawer-meta-item">
+            <small>زمان‌بندی</small>
+            <strong class="num">${escapeHtml(ord.timingLabel)}</strong>
+          </div>
+        </div>
+
+        ${ord.voidReason ? `
+          <div class="refund-warn-box" style="background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger)">
+            ${icon('alert', 16)}
+            <span>دلیل ابطال: ${escapeHtml(ord.voidReason)}</span>
+          </div>
+        ` : ''}
+
+        <div>
+          <h4 style="font-size:13px;font-weight:700;margin-bottom:8px">اقلام سفارش</h4>
+          <div class="lines-box">
+            <table>
+              <thead>
+                <tr>
+                  <th>عنوان قلم</th>
+                  <th>تعداد</th>
+                  <th>جمع (تومان)</th>
+                  ${isEditable ? '<th>عملیات</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${ord.items.map((it, idx) => `
+                  <tr class="${it.voided ? 'is-voided' : ''}">
+                    <td><strong>${escapeHtml(it.name)}</strong></td>
+                    <td class="num">${toFaDigits(it.qty)}</td>
+                    <td class="num"><strong>${formatToman(it.qty * it.price)}</strong></td>
+                    ${isEditable ? `
+                      <td>
+                        ${it.voided
+                          ? '<span class="subtle" style="font-size:11px">حذف‌شده</span>'
+                          : `<button type="button" class="line-void-btn" data-void-line="${ord.id}:${idx}">حذف ردیف</button>`}
+                      </td>
+                    ` : ''}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="summary-box">
+          <div class="summary-row">
+            <span>جمع اقلام</span>
+            <span class="num">${formatToman(totals.subtotal)} تومان</span>
+          </div>
+          <div class="summary-row">
+            <span>تخفیف</span>
+            <span class="num">${formatToman(totals.discount)} تومان</span>
+          </div>
+          <div class="summary-row">
+            <span>مالیات و عوارض</span>
+            <span class="num">۰ تومان</span>
+          </div>
+          <div class="summary-row is-total">
+            <span>مبلغ قابل پرداخت</span>
+            <span class="num">${formatToman(totals.net)} تومان</span>
+          </div>
+        </div>
+      `;
+
+      const foot = $('#drawerFoot');
+      if (isEditable) {
+        foot.innerHTML = `
+          <div class="drawer-foot-group">
+            <button type="button" class="btn primary" data-settle-order="${ord.id}">
+              ${icon('check', 14)}
+              تسویه و پرداخت
+            </button>
+            <button type="button" class="btn" data-hold-order="${ord.id}">
+              ${icon('pause', 14)}
+              ${ord.status === 'held' ? 'بازگشت به صف' : 'نگه‌داشتن'}
+            </button>
+          </div>
+          <div class="drawer-foot-group">
+            <button type="button" class="btn" data-slot="cafe" data-print-kitchen="${ord.id}">
+              ${icon('printer', 14)}
+              چاپ فیش آشپزخانه
+            </button>
+            <button type="button" class="btn danger" data-void-order="${ord.id}">ابطال سفارش</button>
+          </div>
+        `;
+      } else if (ord.status === 'completed') {
+        foot.innerHTML = `
+          <div class="drawer-foot-group">
+            <button type="button" class="btn primary" data-print-customer="${ord.id}">
+              ${icon('printer', 14)}
+              چاپ فاکتور مشتری
+            </button>
+            <button type="button" class="btn" data-toast="فرم اصلاح سفارش بسته‌شده #${toFaDigits(ord.id)} باز شد.">اصلاح سفارش بسته‌شده</button>
+          </div>
+          <button type="button" class="btn warn" data-toast="درخواست بازپرداخت برای سفارش #${toFaDigits(ord.id)} ثبت شد.">بازپرداخت</button>
+        `;
+      } else {
+        foot.innerHTML = `
+          <span class="muted" style="font-size:12px">این سفارش باطل شده و قابل تسویه نیست.</span>
+          <button type="button" class="btn" id="drawerDoneClose">بستن</button>
+        `;
+      }
+    }
+
+    /* Command Palette Search */
+    function openSearchOverlay() {
+      closeAllPopovers();
+      const overlay = $('#searchOverlay');
+      overlay.removeAttribute('inert');
+      overlay.setAttribute('aria-hidden', 'false');
+      overlay.classList.add('open');
+      $('#searchInput').value = '';
+      renderCommandSearch();
+      $('#searchInput').focus();
+    }
+
+    function closeSearchOverlay() {
+      const overlay = $('#searchOverlay');
+      overlay.classList.remove('open');
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.setAttribute('inert', '');
+    }
+
+    function renderCommandSearch() {
+      const q = normFa($('#searchInput').value.trim());
+      const items = [
+        ...ORDERS.map(o => ({
+          label: `${orderDisplayTitle(o)}${o.table && state.businessType === 'cafe' ? ` · ${o.table}` : ''}`,
+          sub: `${o.customer || 'مشتری مهمان'} · ${formatToman(calcOrderTotal(o).net)} تومان · ${STATUS_META[o.status].label}`,
+          orderId: o.id,
+          glyph: 'receipt'
+        })),
+        ...ACCOUNTING_NAV.flatMap(g => g.items.map(([label, path, glyph, href]) => ({
+          label,
+          sub: g.title,
+          path,
+          href,
+          glyph
+        })))
+      ];
+      const hits = items.filter(x => !q || normFa(x.label + ' ' + x.sub).includes(q)).slice(0, 10);
+      $('#searchResults').innerHTML = hits.length
+        ? hits.map((x, idx) => `<button type="button" class="search-result" data-search-idx="${idx}">
+            ${icon(x.glyph, 16)}
+            <div><strong style="display:block;font-size:13px">${escapeHtml(x.label)}</strong><small class="muted" style="font-size:11.5px">${escapeHtml(x.sub)}</small></div>
+          </button>`).join('')
+        : '<p class="muted" style="padding:24px;text-align:center">نتیجه‌ای پیدا نشد.</p>';
+      $('#searchResults')._hits = hits;
+    }
+
+    /* Business-Type Switcher */
+    function setBusinessType(mode, silent = false) {
+      state.businessType = mode;
+      storage.set('bizamiz-business-type', mode);
+      document.documentElement.dataset.businessType = mode;
+      $$('[data-biz-mode]').forEach(btn => {
+        const active = btn.dataset.bizMode === mode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      if (mode === 'retail') {
+        state.tableFilter = 'all';
+        state.typeFilter = 'all';
+        $('#tableSelect').value = 'all';
+        $$('[data-type-filter]').forEach(c => c.classList.remove('is-active'));
+      }
+      renderOrdersTable();
+      if (state.selectedOrderId) {
+        const ord = ORDERS.find(o => o.id === state.selectedOrderId);
+        if (ord) renderDrawerContent(ord);
+      }
+      if (!silent) {
+        notify(mode === 'cafe' ? 'حالت کافه و رستوران فعال شد (میزها، نوع سفارش و تأیید آشپزخانه نمایش داده می‌شوند).' : 'حالت فروشگاه عمومی فعال شد (بخش‌های اختصاصی کافه و رستوران پنهان شدند).');
+      }
+    }
+
+    /* Theme, Toast, Popovers, Mobile Drawer */
+    function setTheme(next) {
+      state.theme = next;
+      document.documentElement.dataset.theme = next;
+      $('#themeButton').innerHTML = icon(next === 'light' ? 'moon' : 'sun', 16);
+      storage.set('bizamiz-orders-theme', next);
+    }
+
+    function notify(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function closeAllPopovers() {
+      $$('.dropdown').forEach(d => d.classList.remove('open'));
+      setJalaliPopoverOpen(false);
+      $('#popoverBackdrop').classList.remove('open');
+    }
+
+    function toggleDropdown(id) {
+      const el = $('#' + id);
+      const was = el.classList.contains('open');
+      closeAllPopovers();
+      if (!was) {
+        el.classList.add('open');
+        $('#popoverBackdrop').classList.add('open');
+      }
+    }
+
+    function syncSidebarInert() {
+      const sb = $('#sidebar');
+      const mobile = isMobile();
+      const open = sb.classList.contains('mobile-open');
+      if (mobile) {
+        sb.inert = !open;
+        $('#appFrame').inert = open;
+      } else {
+        sb.inert = false;
+        $('#appFrame').inert = false;
+        sb.classList.remove('mobile-open');
+        $('#mobileShade').classList.remove('open');
+      }
+    }
+
+    function setMobileDrawer(open) {
+      if (!isMobile()) open = false;
+      $('#sidebar').classList.toggle('mobile-open', open);
+      $('#mobileShade').classList.toggle('open', open);
+      syncSidebarInert();
+    }
+
+    function toggleSidebar() {
+      if (isMobile()) {
+        setMobileDrawer(!$('#sidebar').classList.contains('mobile-open'));
+        return;
+      }
+      state.collapsed = !state.collapsed;
+      $('#shell').classList.toggle('collapsed', state.collapsed);
+      storage.set('bizamiz-orders-sidebar', state.collapsed ? '1' : '0');
+      hideRailTooltip();
+    }
+
+    function toggleShift() {
+      state.shiftStarted = !state.shiftStarted;
+      const text = state.shiftStarted ? 'پایان شیفت' : 'شروع شیفت';
+      $('#shiftQuickText').textContent = text;
+      $('#profileShiftText').textContent = text;
+      $('#shiftQuickBtn').classList.toggle('is-active', state.shiftStarted);
+      $('#shiftDot').classList.toggle('active', state.shiftStarted);
+      $('#shiftRole').textContent = state.shiftStarted ? 'مالک · در حال شیفت' : 'مالک';
+      $('#metricShiftLabel').textContent = state.shiftStarted ? 'شیفت سارا محمدی · از ۰۸:۰۰' : 'بدون شیفت فعال';
+      closeAllPopovers();
+      notify(state.shiftStarted ? 'شیفت کاری شروع شد.' : 'شیفت کاری پایان یافت.');
+    }
+
+    /* Collapsed Rail Tooltips */
+    const railTip = document.createElement('div');
+    railTip.className = 'rail-tooltip';
+    document.body.appendChild(railTip);
+    const hideRailTooltip = () => railTip.classList.remove('show');
+    function showRailTooltip(el) {
+      if (isMobile() || !state.collapsed) return;
+      const text = el.getAttribute('aria-label') || el.getAttribute('title');
+      if (!text) return;
+      railTip.textContent = text;
+      railTip.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const sb = $('#sidebar').getBoundingClientRect();
+      const tr = railTip.getBoundingClientRect();
+      railTip.style.left = Math.max(8, sb.left - tr.width - 10) + 'px';
+      railTip.style.top = Math.max(8, Math.min(window.innerHeight - tr.height - 8, r.top + (r.height - tr.height) / 2)) + 'px';
+    }
+
+    /* Interruptible WAAPI FLIP Morph for Global AI Dock */
+    let aiDockAnim = null;
+    let aiContentAnim = null;
+    function setAiDockOpen(open) {
+      const dock = $('#aiDock');
+      const transcript = $('#aiTranscript');
+      if (dock.classList.contains('open') === open) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof dock.animate !== 'function') {
+        dock.classList.toggle('open', open);
+        transcript.classList.toggle('dock-expanded', open);
+        return;
+      }
+      const before = dock.getBoundingClientRect();
+      const bs = getComputedStyle(dock);
+      const fromRadius = bs.borderRadius;
+      const fromPadding = bs.padding;
+      aiDockAnim?.cancel();
+      aiContentAnim?.cancel();
+
+      dock.classList.toggle('open', open);
+      transcript.classList.toggle('dock-expanded', open);
+
+      const after = dock.getBoundingClientRect();
+      const as = getComputedStyle(dock);
+      dock.style.overflow = 'hidden';
+      const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+      aiDockAnim = dock.animate(
+        [
+          { width: `${before.width}px`, height: `${before.height}px`, borderRadius: fromRadius, padding: fromPadding },
+          { width: `${after.width}px`, height: `${after.height}px`, borderRadius: as.borderRadius, padding: as.padding }
+        ],
+        { duration: open ? 300 : 230, easing }
+      );
+      const topEl = dock.querySelector('.ai-top-wrap');
+      if (open && topEl) {
+        aiContentAnim = topEl.animate(
+          [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 200, delay: 70, easing, fill: 'both' }
+        );
+      }
+      const done = () => { dock.style.overflow = ''; aiDockAnim = null; };
+      aiDockAnim.onfinish = done;
+      aiDockAnim.oncancel = done;
+    }
+
+    function setAiTranscriptOpen(open) {
+      const tr = $('#aiTranscript');
+      tr.classList.toggle('show', open);
+      tr.setAttribute('aria-hidden', String(!open));
+      if (open) tr.removeAttribute('inert');
+      else tr.setAttribute('inert', '');
+    }
+
+    function ordersAiReply(prompt) {
+      const p = normFa(prompt);
+      const active = ORDERS.filter(o => o.status === 'open' || o.status === 'held');
+      const activeTotal = active.reduce((s, o) => s + calcOrderTotal(o).net, 0);
+      if (p.includes('تأیید') || p.includes('تایید') || p.includes('سایت') || p.includes('آشپزخانه')) {
+        return PENDING_APPROVALS.length
+          ? `هم‌اکنون ${toFaDigits(PENDING_APPROVALS.length)} سفارش سایت در انتظار تأیید است. تا پیش از کلیک روی «تأیید و ارسال به آشپزخانه»، فیش آشپزخانه برای آن‌ها صادر نمی‌شود.`
+          : 'همهٔ سفارش‌های آنلاین سایت بررسی شده‌اند و موردی در انتظار تأیید نیست.';
+      }
+      if (p.includes('میز') || p.includes('حضوری')) {
+        const tables = active.filter(o => o.table).map(o => `${o.table} (#${toFaDigits(o.id)})`).join('، ');
+        return tables
+          ? `میزهای فعال در صف جاری: ${tables}. برای تسویه یا چاپ فیش آشپزخانه هر میز، روی سطر آن کلیک کنید.`
+          : 'در حال حاضر سفارش باز حضوری روی میزها ثبت نشده است.';
+      }
+      return `گزارش زنده صف سفارش‌ها (۱۴۰۵/۰۹/۱۷):\n• صف فعال: ${toFaDigits(active.length)} سفارش به مبلغ ${formatToman(activeTotal)} تومان.\n• در انتظار تأیید سایت: ${toFaDigits(PENDING_APPROVALS.length)} سفارش.\n• شیفت جاری: سارا محمدی (از ساعت ۰۸:۰۰).`;
+    }
+
+    function sendAi(text) {
+      const q = text.trim();
+      if (!q) return;
+      state.aiThreads.push({ role: 'user', text: q }, { role: 'assistant', text: ordersAiReply(q) });
+      $('#aiPrompt').value = '';
+      setAiDockOpen(false);
+      setAiTranscriptOpen(true);
+      $('#aiMessages').innerHTML = state.aiThreads.map(m =>
+        `<div class="msg ${m.role}"><div class="msg-label">${m.role === 'user' ? 'شما' : '✦ دستیار سفارش‌ها'}</div><div class="msg-text">${escapeHtml(m.text)}</div></div>`
+      ).join('');
+      $('#aiMessages').scrollTop = $('#aiMessages').scrollHeight;
+    }
+
+    function clearAllFilters() {
+      state.searchQuery = '';
+      state.shiftFilter = 'current';
+      state.tableFilter = 'all';
+      state.statusFilter = 'all';
+      state.typeFilter = 'all';
+      state.selectedDate = TODAY_JALALI;
+
+      $('#orderSearchInput').value = '';
+      $('#orderSearchClear').classList.remove('show');
+      $('#shiftSelect').value = 'current';
+      $('#tableSelect').value = 'all';
+      $('#jalaliTriggerText').textContent = `امروز · ${TODAY_JALALI}`;
+      $('#jalaliTrigger').classList.remove('is-filtered');
+      $$('[data-status-filter]').forEach(t => {
+        const active = t.dataset.statusFilter === 'all';
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      $$('[data-type-filter]').forEach(c => c.classList.remove('is-active'));
+      renderOrdersTable();
+    }
+
+    /* Global Click Delegation */
+    document.addEventListener('click', e => {
+      const el = e.target.closest('button, a, tr[data-inspect-order]');
+      if (!el) return;
+
+      if (el.id === 'emptyClearFilters' || el.id === 'clearFiltersBtn') {
+        clearAllFilters();
+        return;
+      }
+
+      if (el.id === 'drawerDoneClose') {
+        closeAllDrawers();
+        return;
+      }
+
+      if (el.dataset.sortCol) {
+        const key = el.dataset.sortCol;
+        if (state.sortKey === key) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+        else { state.sortKey = key; state.sortDir = key === 'total' || key === 'time' ? 'desc' : 'asc'; }
+        renderOrdersTable();
+        return;
+      }
+
+      if (el.dataset.toggleGroup) {
+        const gid = el.dataset.toggleGroup;
+        if (state.collapsedGroups.has(gid)) state.collapsedGroups.delete(gid);
+        else state.collapsedGroups.add(gid);
+        renderSidebar();
+        return;
+      }
+
+      if (el.dataset.navPath) {
+        if (el.dataset.navPath !== 'orders') {
+          notify(`بخش انتخاب‌شده: ${el.dataset.navLabel}`);
+        }
+        if (isMobile()) setMobileDrawer(false);
+        return;
+      }
+
+      if (el.dataset.bizMode) {
+        setBusinessType(el.dataset.bizMode);
+        return;
+      }
+
+      if (el.dataset.jumpApprovals) {
+        closeAllPopovers();
+        const card = $('#approvalCard');
+        $('#approvalSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        card.classList.add('pulse');
+        setTimeout(() => card.classList.remove('pulse'), 900);
+        return;
+      }
+
+      if (el.dataset.approveOrder) {
+        const id = el.dataset.approveOrder;
+        const idx = PENDING_APPROVALS.findIndex(o => o.id === id);
+        if (idx === -1) return;
+        const [approved] = PENDING_APPROVALS.splice(idx, 1);
+        state.openRejectIds.delete(id);
+        ORDERS.unshift({
+          id: approved.id,
+          status: 'open',
+          orderType: approved.orderType,
+          table: '',
+          guests: 1,
+          customer: approved.customer,
+          phone: approved.phone,
+          shift: 'current',
+          date: approved.date,
+          openedAt: approved.time,
+          timeSort: approved.timeSort,
+          timingLabel: 'تازه تأییدشده · ارسال به آشپزخانه',
+          paymentMethod: approved.paidOnline ? 'پرداخت‌شده آنلاین' : 'پرداخت در محل',
+          discount: 0,
+          items: approved.items
+        });
+        renderApprovals();
+        renderOrdersTable();
+        renderServiceMetrics();
+        notify(`سفارش #${toFaDigits(id)} تأیید و به صف باز و آشپزخانه ارسال شد.`);
+        return;
+      }
+
+      if (el.dataset.toggleReject) {
+        const id = el.dataset.toggleReject;
+        if (state.openRejectIds.has(id)) state.openRejectIds.delete(id);
+        else state.openRejectIds.add(id);
+        renderApprovals();
+        return;
+      }
+
+      if (el.dataset.fillReason) {
+        const ta = $('#rejectReason-' + el.dataset.fillReason);
+        if (ta) { ta.value = el.dataset.reason; ta.focus(); }
+        return;
+      }
+
+      if (el.dataset.confirmReject) {
+        const id = el.dataset.confirmReject;
+        const idx = PENDING_APPROVALS.findIndex(o => o.id === id);
+        if (idx === -1) return;
+        const reason = ($('#rejectReason-' + id)?.value || '').trim() || 'رد توسط صندوق';
+        const [rejected] = PENDING_APPROVALS.splice(idx, 1);
+        state.openRejectIds.delete(id);
+        ORDERS.push({
+          id: rejected.id,
+          status: 'voided',
+          orderType: rejected.orderType,
+          table: '',
+          guests: 1,
+          customer: rejected.customer,
+          phone: rejected.phone,
+          shift: 'current',
+          date: rejected.date,
+          openedAt: rejected.time,
+          closedAt: '۱۲:۱۲',
+          timeSort: 732,
+          timingLabel: 'رد سفارش سایت',
+          paymentMethod: rejected.paidOnline ? 'نیازمند بازپرداخت آنلاین' : 'بدون دریافت وجه',
+          voidReason: reason,
+          discount: 0,
+          items: rejected.items
+        });
+        renderApprovals();
+        renderOrdersTable();
+        renderServiceMetrics();
+        notify(`سفارش #${toFaDigits(id)} رد شد و به لیست باطل‌شده منتقل گردید.`);
+        return;
+      }
+
+      if (el.dataset.statusFilter) {
+        state.statusFilter = el.dataset.statusFilter;
+        $$('[data-status-filter]').forEach(t => {
+          const active = t.dataset.statusFilter === state.statusFilter;
+          t.classList.toggle('is-active', active);
+          t.setAttribute('aria-selected', String(active));
+        });
+        renderOrdersTable();
+        return;
+      }
+
+      if (el.dataset.typeFilter) {
+        const next = el.dataset.typeFilter;
+        state.typeFilter = state.typeFilter === next ? 'all' : next;
+        $$('[data-type-filter]').forEach(c => {
+          c.classList.toggle('is-active', c.dataset.typeFilter === state.typeFilter);
+        });
+        renderOrdersTable();
+        return;
+      }
+
+      if (el.dataset.pickDate) {
+        selectJalaliDate(el.dataset.pickDate);
+        return;
+      }
+
+      if (el.dataset.inspectOrder) {
+        closeAllPopovers();
+        openOrderDrawer(el.dataset.inspectOrder);
+        return;
+      }
+
+      if (el.dataset.voidLine) {
+        const [oid, idxStr] = el.dataset.voidLine.split(':');
+        const ord = ORDERS.find(o => o.id === oid);
+        if (!ord) return;
+        const item = ord.items[Number(idxStr)];
+        if (item) {
+          item.voided = true;
+          renderDrawerContent(ord);
+          renderOrdersTable();
+          renderServiceMetrics();
+          notify(`ردیف «${item.name}» از سفارش #${toFaDigits(oid)} حذف شد.`);
+        }
+        return;
+      }
+
+      if (el.dataset.settleOrder) {
+        const ord = ORDERS.find(o => o.id === el.dataset.settleOrder);
+        if (!ord) return;
+        ord.status = 'completed';
+        ord.closedAt = '۱۲:۱۵';
+        ord.timingLabel = 'تسویه ۱۲:۱۵';
+        ord.paymentMethod = 'کارتخوان';
+        renderDrawerContent(ord);
+        renderOrdersTable();
+        renderServiceMetrics();
+        notify(`سفارش #${toFaDigits(ord.id)} با موفقیت تسویه و تکمیل شد.`);
+        return;
+      }
+
+      if (el.dataset.holdOrder) {
+        const ord = ORDERS.find(o => o.id === el.dataset.holdOrder);
+        if (!ord) return;
+        ord.status = ord.status === 'held' ? 'open' : 'held';
+        ord.timingLabel = ord.status === 'held' ? 'نگه‌داشته در صف' : 'بازگشت به صف آماده‌سازی';
+        renderDrawerContent(ord);
+        renderOrdersTable();
+        renderServiceMetrics();
+        notify(ord.status === 'held' ? `سفارش #${toFaDigits(ord.id)} موقتاً نگه‌داشته شد.` : `سفارش #${toFaDigits(ord.id)} به صف باز برگشت.`);
+        return;
+      }
+
+      if (el.dataset.voidOrder) {
+        const ord = ORDERS.find(o => o.id === el.dataset.voidOrder);
+        if (!ord) return;
+        ord.status = 'voided';
+        ord.closedAt = '۱۲:۱۶';
+        ord.timingLabel = 'ابطال ۱۲:۱۶';
+        ord.voidReason = 'ابطال دستی توسط صندوق';
+        renderDrawerContent(ord);
+        renderOrdersTable();
+        renderServiceMetrics();
+        notify(`سفارش #${toFaDigits(ord.id)} باطل شد.`);
+        return;
+      }
+
+      if (el.dataset.printKitchen) {
+        notify(`فیش آشپزخانه سفارش #${toFaDigits(el.dataset.printKitchen)} به چاپگر ارسال شد.`);
+        return;
+      }
+
+      if (el.dataset.printCustomer) {
+        notify(`نسخه چاپی فاکتور مشتری #${toFaDigits(el.dataset.printCustomer)} آماده شد.`);
+        return;
+      }
+
+      if (el.dataset.searchIdx !== undefined) {
+        const hit = ($('#searchResults')._hits || [])[Number(el.dataset.searchIdx)];
+        closeSearchOverlay();
+        if (!hit) return;
+        if (hit.orderId) openOrderDrawer(hit.orderId);
+        else if (hit.href) window.location.href = hit.href;
+        else notify(`انتخاب شد: ${hit.label}`);
+        return;
+      }
+
+      if (el.dataset.toast) {
+        closeAllPopovers();
+        notify(el.dataset.toast);
+      }
+    });
+
+    /* Keyboard activation on table rows */
+    $('#ordersTableWrap').addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const row = e.target.closest('tr[data-inspect-order]');
+        if (row) {
+          e.preventDefault();
+          openOrderDrawer(row.dataset.inspectOrder);
+        }
+      }
+    });
+
+    /* Filter & Header Controls */
+    $('#orderSearchInput').addEventListener('input', e => {
+      state.searchQuery = e.target.value;
+      $('#orderSearchClear').classList.toggle('show', Boolean(state.searchQuery.trim()));
+      renderOrdersTable();
+    });
+    $('#orderSearchClear').addEventListener('click', () => {
+      state.searchQuery = '';
+      $('#orderSearchInput').value = '';
+      $('#orderSearchClear').classList.remove('show');
+      renderOrdersTable();
+      $('#orderSearchInput').focus();
+    });
+    $('#shiftSelect').addEventListener('change', e => {
+      state.shiftFilter = e.target.value;
+      renderOrdersTable();
+    });
+    $('#tableSelect').addEventListener('change', e => {
+      state.tableFilter = e.target.value;
+      renderOrdersTable();
+    });
+
+    /* Jalali Picker Controls */
+    $('#jalaliTrigger').addEventListener('click', () => {
+      const wasOpen = $('#jalaliPopover').classList.contains('open');
+      closeAllPopovers();
+      if (!wasOpen) setJalaliPopoverOpen(true);
+    });
+    $('#jalaliPrevMonth').addEventListener('click', () => {
+      if (state.jalaliMonthIdx > 0) { state.jalaliMonthIdx--; renderJalaliCalendar(); }
+    });
+    $('#jalaliNextMonth').addEventListener('click', () => {
+      if (state.jalaliMonthIdx < JALALI_MONTHS.length - 1) { state.jalaliMonthIdx++; renderJalaliCalendar(); }
+    });
+    $('#jalaliTodayBtn').addEventListener('click', () => selectJalaliDate(TODAY_JALALI));
+    $('#jalaliClearBtn').addEventListener('click', () => selectJalaliDate(''));
+
+    /* Left Offcanvas New Order Drawer Controls */
+    $('#openNewOrderBtn').addEventListener('click', openNewOrderDrawer);
+    $('#newOrderCloseBtn').addEventListener('click', closeAllDrawers);
+    $('#newOrderCancelBtn').addEventListener('click', closeAllDrawers);
+    $('#newOrderForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const [itemName, priceStr] = $('#newOrderItem').value.split('|');
+      const newId = String(state.nextOrderSeq++);
+      const isCafe = state.businessType === 'cafe';
+      ORDERS.unshift({
+        id: newId,
+        status: 'open',
+        orderType: isCafe ? $('#newOrderType').value : 'takeaway',
+        table: isCafe ? $('#newOrderTable').value : '',
+        guests: isCafe ? Number($('#newOrderGuests').value) : 1,
+        customer: $('#newOrderCustomer').value.trim(),
+        phone: '',
+        shift: 'current',
+        date: TODAY_JALALI,
+        openedAt: '۱۲:۱۵',
+        timeSort: 735,
+        timingLabel: 'هم‌اکنون ثبت شد',
+        paymentMethod: 'در انتظار تسویه',
+        discount: 0,
+        items: [{ name: itemName, qty: 1, price: Number(priceStr), voided: false }]
+      });
+      $('#newOrderCustomer').value = '';
+      $('#newOrderNote').value = '';
+      closeAllDrawers();
+      renderOrdersTable();
+      renderServiceMetrics();
+      notify(`سفارش #${toFaDigits(newId)} به صف باز اضافه شد.`);
+    });
+
+    /* Inline Popovers */
+    $('#helperNoteBtn').addEventListener('click', () => {
+      const box = $('#helperNoteBox');
+      const open = !box.classList.contains('open');
+      $('#guidePopover').classList.remove('open');
+      $('#guideToggleBtn').setAttribute('aria-expanded', 'false');
+      box.classList.toggle('open', open);
+      $('#helperNoteBtn').setAttribute('aria-expanded', String(open));
+    });
+    $('#helperNoteClose').addEventListener('click', () => {
+      $('#helperNoteBox').classList.remove('open');
+      $('#helperNoteBtn').setAttribute('aria-expanded', 'false');
+    });
+
+    $('#guideToggleBtn').addEventListener('click', () => {
+      const box = $('#guidePopover');
+      const open = !box.classList.contains('open');
+      $('#helperNoteBox').classList.remove('open');
+      $('#helperNoteBtn').setAttribute('aria-expanded', 'false');
+      box.classList.toggle('open', open);
+      $('#guideToggleBtn').setAttribute('aria-expanded', String(open));
+    });
+    $('#guideCloseBtn').addEventListener('click', () => {
+      $('#guidePopover').classList.remove('open');
+      $('#guideToggleBtn').setAttribute('aria-expanded', 'false');
+    });
+
+    $('#refreshBtn').addEventListener('click', () => {
+      notify('صف سفارش‌ها و وضعیت شیفت با موفقیت به‌روزرسانی شد.');
+    });
+
+    /* Sidebar Filter */
+    $('#sidebarFilterInput').addEventListener('input', e => {
+      state.sidebarFilter = e.target.value;
+      $('#sidebarFilterClear').classList.toggle('show', Boolean(state.sidebarFilter.trim()));
+      renderSidebar();
+    });
+    $('#sidebarFilterClear').addEventListener('click', () => {
+      state.sidebarFilter = '';
+      $('#sidebarFilterInput').value = '';
+      $('#sidebarFilterClear').classList.remove('show');
+      renderSidebar();
+      $('#sidebarFilterInput').focus();
+    });
+
+    /* Drawer, Shell & Search Controls */
+    $('#drawerCloseBtn').addEventListener('click', closeAllDrawers);
+    $('#drawerBackdrop').addEventListener('click', closeAllDrawers);
+    $('#sidebarToggle').addEventListener('click', toggleSidebar);
+    $('#mobileSidebarClose').addEventListener('click', () => setMobileDrawer(false));
+    $('#mobileShade').addEventListener('click', () => setMobileDrawer(false));
+    $('#themeButton').addEventListener('click', () => setTheme(state.theme === 'light' ? 'dark' : 'light'));
+    $('#shiftQuickBtn').addEventListener('click', toggleShift);
+    $('#profileShiftToggle').addEventListener('click', toggleShift);
+    $('#sidebarProfile').addEventListener('click', () => toggleDropdown('profileDropdown'));
+    $('#notificationButton').addEventListener('click', () => toggleDropdown('notificationDropdown'));
+    $('#popoverBackdrop').addEventListener('click', closeAllPopovers);
+
+    $('#markAllRead').addEventListener('click', () => {
+      $('#notifBadge').style.display = 'none';
+      $('#notifSub').textContent = '۰ خوانده‌نشده';
+      closeAllPopovers();
+      notify('همه اعلان‌ها خوانده شدند.');
+    });
+
+    $('#globalSearchButton').addEventListener('click', openSearchOverlay);
+    $('#searchClose').addEventListener('click', closeSearchOverlay);
+    $('#searchOverlay').addEventListener('click', e => { if (e.target.id === 'searchOverlay') closeSearchOverlay(); });
+    $('#searchInput').addEventListener('input', renderCommandSearch);
+
+    /* AI Dock Controls */
+    $('#aiDock').addEventListener('submit', e => { e.preventDefault(); sendAi($('#aiPrompt').value); });
+    $('#aiPrompt').addEventListener('focus', () => setAiDockOpen(true));
+    $('#aiPrompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi($('#aiPrompt').value); } });
+    $('#aiCollapse').addEventListener('click', () => { $('#aiPrompt').blur(); setAiDockOpen(false); });
+    $('#aiTranscriptHide').addEventListener('click', () => setAiTranscriptOpen(false));
+    $('#aiModeButton').addEventListener('click', () => {
+      state.aiModeIndex = (state.aiModeIndex + 1) % AI_MODES.length;
+      $('#aiModeText').textContent = AI_MODES[state.aiModeIndex];
+    });
+    $('#aiHistoryButton').addEventListener('click', () => setAiTranscriptOpen(true));
+
+    document.addEventListener('pointerdown', e => {
+      const dock = $('#aiDock');
+      if (!dock.classList.contains('open')) return;
+      if (dock.contains(e.target) || $('#aiTranscript').contains(e.target)) return;
+      if (!$('#aiPrompt').value.trim()) setAiDockOpen(false);
+    });
+
+    $('#sidebar').addEventListener('pointerover', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) showRailTooltip(t);
+    });
+    $('#sidebar').addEventListener('pointerout', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) hideRailTooltip();
+    });
+    $('#sidebar').addEventListener('click', hideRailTooltip);
+
+    window.matchMedia('(max-width: 769px)').addEventListener('change', syncSidebarInert);
+    window.addEventListener('resize', () => { if ($('#jalaliPopover').classList.contains('open')) positionJalaliPopover($('#jalaliTrigger')); });
+    $('#pageScroll').addEventListener('scroll', () => { if ($('#jalaliPopover').classList.contains('open')) closeAllPopovers(); }, { passive: true });
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openSearchOverlay();
+      } else if (e.key === 'Escape') {
+        closeSearchOverlay();
+        closeAllDrawers();
+        closeAllPopovers();
+        setMobileDrawer(false);
+        setAiTranscriptOpen(false);
+        setAiDockOpen(false);
+      }
+    });
+
+    /* Init */
+    setTheme(state.theme);
+    $('#shell').classList.toggle('collapsed', state.collapsed);
+    syncSidebarInert();
+    setBusinessType(state.businessType, true);
+    renderSidebar();
+    renderApprovals();
+    renderOrdersTable();
+    renderServiceMetrics();
+  </script>
+</body>
+</html>
