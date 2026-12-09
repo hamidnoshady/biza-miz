@@ -624,9 +624,15 @@ export function OrdersV19({
                   <AlertTriangleIcon size={14} aria-hidden="true" />
                 </div>
                 <div className={styles.serviceValue}>
-                  {toPersianDigits(pendingApprovals.length)} سفارش جدید
+                  {pendingApprovals.length
+                    ? `${toPersianDigits(pendingApprovals.length)} سفارش جدید`
+                    : "بدون سفارش جدید"}
                 </div>
-                <div className={styles.serviceSub}>کلیک برای بررسی و ارسال به آشپزخانه ←</div>
+                <div className={styles.serviceSub}>
+                  {pendingApprovals.length
+                    ? "کلیک برای بررسی و ارسال به آشپزخانه ←"
+                    : "همهٔ سفارش‌های سایت بررسی شده‌اند"}
+                </div>
               </button>
             ) : (
               <div className={styles.serviceMetric}>
