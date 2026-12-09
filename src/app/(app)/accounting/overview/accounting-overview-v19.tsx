@@ -80,6 +80,7 @@ import {
 import { AI_ASK_EVENT } from "@/lib/dashboard-events";
 import { BRANCH_CHANGED_EVENT } from "@/app/dashboard/branch-switcher";
 import { ACCOUNTING_WORKSPACE_HREFS } from "@/lib/app-routes";
+import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
 import { accountingSectionHref } from "../accounting-routes";
 import {
   V18Alert,
@@ -599,7 +600,9 @@ export function AccountingOverviewV19({ canManageFiscal }: { canManageFiscal: bo
         <header className="v19-command">
           <div className="v19-command-top">
             <div className="v19-command-title">
-              <h1>حسابداری</h1>
+              <h1 id={PAGE_HEADING_ID} tabIndex={-1}>
+                حسابداری
+              </h1>
               <p>
                 <span className="v19-live-dot" aria-hidden="true" />
                 {overview.scope.asOf ? (
