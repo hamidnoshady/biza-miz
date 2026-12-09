@@ -11,6 +11,7 @@ const PALETTE = read("./v18-command-palette.tsx");
 const SIDEBAR = read("./v18-sidebar.tsx");
 const PROFILE = read("../platform-user-menu.tsx");
 const CSS = read("./tokens.css");
+const APP_LAYOUT = read("../../../app/(app)/layout.tsx");
 const UI = read("./v18-ui.tsx");
 
 describe("V18 shell contract", () => {
@@ -62,6 +63,10 @@ describe("V18 shell contract", () => {
     expect(UI).toContain("export function V18SlideOver");
     expect(UI).toContain("aria-modal");
     expect(UI).toContain("event.key === \"Escape\"");
+  });
+
+  it("ships the token stylesheet with the app route group too", () => {
+    expect(APP_LAYOUT).toContain('import "../dashboard/v18/tokens.css"');
   });
 
   it("stylesheet is scoped, token-exact and free of !important", () => {

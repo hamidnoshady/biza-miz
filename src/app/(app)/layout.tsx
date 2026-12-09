@@ -1,4 +1,7 @@
 import { WorkspaceShell } from "../dashboard/workspace-shell";
+// The V18/V19 shell is global, so its token stylesheet must ship with this
+// route group too — `/dashboard` has its own layout and its own import.
+import "../dashboard/v18/tokens.css";
 
 /**
  * The platform's public app URLs — `/accounting`, `/growth`, `/crm`,

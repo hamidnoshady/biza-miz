@@ -463,6 +463,10 @@ export async function WorkspaceShell({
             canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
             isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
             appNav={v18AppNav}
+            cloudSync={{
+              enabled: Boolean(serverSyncConfig?.enabled && serverSyncConfig.remoteUrl?.trim()),
+              remoteUrl: serverSyncConfig?.remoteUrl ?? null,
+            }}
           />
         ) : (
           <div data-workspace-sidebar="" className="contents"><DashboardSidebar
