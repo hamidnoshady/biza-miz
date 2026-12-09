@@ -71,6 +71,7 @@ const BUSINESS_NAV_ICONS: Record<string, LucideIcon> = {
   // retired dashboard URLs are redirect-only and intentionally have no icon
   // entries, so a new menu item cannot accidentally reintroduce one.
   "/accounting/pos": ShoppingCartIcon,
+  "/accounting/menu": ClipboardListIcon,
   "/crm/directory": UsersIcon,
   "/accounting/floor": ArmchairIcon,
   "/accounting/waiter": ArmchairIcon,
