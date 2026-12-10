@@ -90,6 +90,8 @@ export interface PosProduct {
   stockNumber: string | null;
   /** Cosmetics sellable quantity (non-expired batches). */
   sellableQuantity: string | null;
+  /** A fashion variant selling consigned (امانی) units for their owner. */
+  consigned: boolean;
   /** This line's VAT rate; menu items inherit their category's, retail uses the business rate. */
   vatPercent: number;
 }
@@ -124,6 +126,7 @@ function productBase(): Pick<
   | "warrantyMonths"
   | "stockNumber"
   | "sellableQuantity"
+  | "consigned"
   | "vatPercent"
 > {
   return {
@@ -142,6 +145,7 @@ function productBase(): Pick<
     warrantyMonths: null,
     stockNumber: null,
     sellableQuantity: null,
+    consigned: false,
     vatPercent: 0,
   };
 }
@@ -185,6 +189,7 @@ interface VariantRow {
   conversionFactor?: number | null;
   isSellable?: boolean;
   imageMediaId?: string | null;
+  consigned?: true;
 }
 
 interface WeightItem {
@@ -450,6 +455,7 @@ async function loadVariantCatalog(industry: Industry, variantApi: string, vatPer
           row.unitPrice == null,
         quantity,
         sellableQuantity: row.sellableQuantity ?? null,
+        consigned: row.consigned === true,
         unit: row.unit ?? null,
         subUnit: row.subUnit ?? null,
         conversionFactor,

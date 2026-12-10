@@ -103,6 +103,7 @@ function product(overrides: Partial<PosProduct>): PosProduct {
     warrantyMonths: null,
     stockNumber: null,
     sellableQuantity: null,
+    consigned: false,
     vatPercent: 9,
     ...overrides,
   };

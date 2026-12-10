@@ -78,6 +78,8 @@ import { listSelectableTables } from "@/lib/pos-selection";
 import type { PaymentMethodView } from "@/lib/payment-methods";
 import { usePaymentMethods } from "@/app/dashboard/payment-ways";
 import { useBusinessInfo } from "@/app/dashboard/use-business-info";
+import { sizePackCartLine, type TillSizePack } from "@/app/dashboard/size-packs/size-pack-cart";
+import { sizePackErrorMessage } from "@/lib/fashion-size-pack-messages";
 import {
   V18Alert,
   V18Button,
@@ -332,6 +334,9 @@ export function PosV19({
   const [serviceDescription, setServiceDescription] = useState("");
   const [serviceQty, setServiceQty] = useState("1");
   const [servicePrice, setServicePrice] = useState("");
+  const [packs, setPacks] = useState<TillSizePack[]>([]);
+  const [packId, setPackId] = useState("");
+  const [packQty, setPackQty] = useState("1");
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -371,7 +376,9 @@ export function PosV19({
     () =>
       (catalog?.products ?? []).map((product) => ({
         value: product.key,
-        label: `${product.name}${product.sku ? ` — ${product.sku}` : ""}`,
+        label: `${product.name}${product.sku ? ` — ${product.sku}` : ""}${
+          product.consigned ? ` · امانی · موجودی ${toPersianDigits(product.quantity ?? "0")}` : ""
+        }`,
         searchString: `${product.name} ${product.sku ?? ""} ${product.barcode ?? ""}`,
       })),
     [catalog],
@@ -383,6 +390,16 @@ export function PosV19({
   );
 
   const totals = useMemo(() => cartTotals(cart, orderDiscount), [cart, orderDiscount]);
+  const selectedPack = packs.find((pack) => pack.id === packId) ?? null;
+  const packQuantity = Math.max(1, Number(rial(packQty)) || 1);
+  const packConsignedMessage =
+    selectedPack?.consignedComponents && selectedPack.consignedComponents.length > 0
+      ? sizePackErrorMessage("pack_contains_consigned", { items: selectedPack.consignedComponents })
+      : null;
+  const packPreview =
+    selectedPack && !packConsignedMessage && packQuantity <= selectedPack.available
+      ? sizePackCartLine(selectedPack, packQuantity, defaultVatPercent, "preview")
+      : null;
   const discountAllowed = canDiscount && !(cart.length > 0 && cart.every((line) => line.product.kind === "gold"));
 
   useEffect(() => {
@@ -443,6 +460,15 @@ export function PosV19({
       })
       .catch(() => undefined);
   }, [shipping, canManageDelivery, couriersLoaded]);
+
+  useEffect(() => {
+    if (industry !== "fashion_apparel") return;
+    api<{ packs?: TillSizePack[] }>("/api/size-packs?active=1")
+      .then(({ ok, data }) => {
+        if (ok) setPacks(data.packs ?? []);
+      })
+      .catch(() => undefined);
+  }, [industry]);
 
   useEffect(() => {
     if (business.loaded && isCafe) {
@@ -741,6 +767,7 @@ export function PosV19({
       current
         .map((line) => {
           if (line.key !== key) return line;
+          if (line.meta.sizePackId) return line;
           if (line.product.kind === "watch" || line.product.kind === "vehicle" || line.product.kind === "gold") {
             return line;
           }
@@ -795,8 +822,52 @@ export function PosV19({
     }
   }
 
-  function addFromNormalForm() {
-    if (isServiceTrade) {
+  function addPackToCart() {
+    if (!selectedPack || !packPreview || packConsignedMessage) return;
+    const synthetic: PosProduct = {
+      key: `pack-${selectedPack.id}-${safeRandomId()}`,
+      id: selectedPack.id,
+      name: packPreview.label,
+      sku: null,
+      price: selectedPack.priceRial,
+      category: "بسته‌های سایزی",
+      barcode: null,
+      imageMediaId: null,
+      imageUrl: null,
+      kind: "stocked",
+      hasOptions: false,
+      quantity: String(selectedPack.available),
+      unit: null,
+      subUnit: null,
+      conversionFactor: null,
+      attributes: [],
+      batches: [],
+      modifierGroups: [],
+      weight: null,
+      warrantyMonths: null,
+      stockNumber: null,
+      sellableQuantity: null,
+      consigned: false,
+      vatPercent: defaultVatPercent,
+    };
+    addLine({
+      key: safeRandomId(),
+      product: synthetic,
+      name: packPreview.label,
+      quantity: 1,
+      unitPrice: selectedPack.priceRial,
+      discount: 0,
+      vatPercent: defaultVatPercent,
+      tags: [`بستهٔ سایزی · ${toPersianDigits(packQuantity)} بسته`],
+      note: "",
+      modifierIds: [],
+      meta: { sizePackId: selectedPack.id, packQuantity },
+    });
+    setPackId("");
+    setPackQty("1");
+  }
+
+  function addFromNormalForm() {    if (isServiceTrade) {
       const description = serviceDescription.trim();
       const priceValue = money.fromInput(Number(rial(servicePrice)));
       const quantity = Math.max(1, Math.min(999, Number(rial(serviceQty)) || 1));
@@ -831,6 +902,7 @@ export function PosV19({
         warrantyMonths: null,
         stockNumber: null,
         sellableQuantity: null,
+        consigned: false,
         vatPercent: defaultVatPercent,
       };
       addLine({
@@ -1224,6 +1296,14 @@ export function PosV19({
         allocated += extraDiscount;
       }
       const discount = line.discount + Math.max(0, extraDiscount);
+      if (line.meta.sizePackId) {
+        return {
+          kind: "size_pack",
+          packId: line.meta.sizePackId,
+          quantity: Number(line.meta.packQuantity ?? 1),
+          vatPercent: line.vatPercent,
+        };
+      }
       switch (line.product.kind) {
         case "gold":
           return {
@@ -1721,6 +1801,69 @@ export function PosV19({
                   </div>
                 </div>
               </div>
+
+              {industry === "fashion_apparel" && packs.length > 0 ? (
+                <div className={styles.panel}>
+                  <div className={styles.panelHead}>
+                    <div>
+                      <h2>فروش بستهٔ سایزی</h2>
+                      <p>هر بسته همان تنوع‌ها را از انبار کم می‌کند؛ قیمت، قیمت عمدهٔ ثبت‌شدهٔ بسته است.</p>
+                    </div>
+                    <V18Pill>{toPersianDigits(packs.length)} بسته فعال</V18Pill>
+                  </div>
+                  <div className={styles.normalBody}>
+                    <div className={styles.formGrid2}>
+                      <V18Field label="بسته" htmlFor="p19-pack-select">
+                        <SearchableSelect
+                          value={packId}
+                          onChange={setPackId}
+                          ariaLabel="انتخاب بسته"
+                          options={packs.map((pack) => ({
+                            value: pack.id,
+                            label: `${pack.name} — ${money.format(pack.priceRial)} (قابل فروش ${toPersianDigits(String(pack.available))})`,
+                          }))}
+                          placeholder="یک بسته انتخاب کنید…"
+                        />
+                      </V18Field>
+                      <V18Field label="تعداد بسته" htmlFor="p19-pack-qty">
+                        <input
+                          id="p19-pack-qty"
+                          className="v18-input"
+                          inputMode="numeric"
+                          value={packQty}
+                          onChange={(event) => setPackQty(event.target.value)}
+                          disabled={!selectedPack}
+                        />
+                      </V18Field>
+                    </div>
+                    {selectedPack && (packConsignedMessage || !packPreview) ? (
+                      <p className={styles.warnBanner} role="alert">
+                        {packConsignedMessage ??
+                          (selectedPack.available < 1
+                            ? `موجودی برای بستهٔ «${selectedPack.name}» کافی نیست.`
+                            : `حداکثر ${toPersianDigits(String(selectedPack.available))} بسته قابل فروش است.`)}
+                      </p>
+                    ) : null}
+                    {packPreview ? (
+                      <p className={styles.mutedLine}>
+                        خالص {money.format(packPreview.net)} · مالیات {money.format(packPreview.vat)} —{" "}
+                        <strong>{money.format(packPreview.total)} {money.unitLabel}</strong>
+                      </p>
+                    ) : null}
+                    <div className={styles.normalActions}>
+                      <span className={styles.mutedLine}>بسته‌های دارای کالای امانی قابل فروش نیستند.</span>
+                      <V18Button
+                        variant="primary"
+                        icon={PlusIcon}
+                        disabled={!packPreview || Boolean(packConsignedMessage)}
+                        onClick={addPackToCart}
+                      >
+                        افزودن بسته به فاکتور
+                      </V18Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               <div className={styles.panel} data-tour-id="pos.invoice-lines">
                 <div className={styles.panelHead}>
