@@ -44,6 +44,9 @@
  * live in tokens.css (a CSS module cannot export a pure-global rule). */
 
 .fullscreenBar {
+  position: sticky;
+  top: 0;
+  z-index: 120;
   display: flex;
   align-items: center;
   justify-content: space-between;
