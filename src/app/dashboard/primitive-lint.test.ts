@@ -37,7 +37,7 @@ const APP_ROOT = join(DASHBOARD_DIR, "..");
  * don't copy CRM onto POS" rule in the brief.
  */
 const OPERATIONAL_SURFACES: readonly string[] = [
-  "dashboard/pos/",
+  "accounting/pos/",
   "dashboard/kitchen/",
   "dashboard/floor/",
   "dashboard/waiter/",

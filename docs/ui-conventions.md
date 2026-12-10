@@ -139,7 +139,7 @@ own bottom padding gets added to it and the bar drifts.
 ## What is deliberately *not* covered
 
 - **Full-screen operational surfaces keep their own compact chrome**: POS
-  (`pos/pos-screen.tsx`), the orders queue, the floor plan, the kitchen display, the waiter
+  (`(app)/accounting/pos/pos-v19.tsx`), the orders queue, the floor plan, the kitchen display, the waiter
   and delivery boards, reservations. Their headers are icon-led and dense on purpose because
   they are read at arm's length at a counter — they use the same palette, tokens, radii and
   states, but not `PageHeader`. This is an **approved variation** (see the design system's

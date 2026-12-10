@@ -267,8 +267,8 @@ export function V18Dashboard({ initial }: { initial: DashboardHomeData }) {
               </strong>
               {data.today.salesDelta ? (
                 <span className="v18-hero-delta">
-                  {data.today.salesDelta.direction === "down" ? "↓" : "↑"}{" "}
-                  {data.today.salesDelta.text} نسبت به دیروز
+                  <bdi dir="ltr">{data.today.salesDelta.text}</bdi>{" "}
+                  <span>نسبت به دیروز</span>
                 </span>
               ) : null}
             </div>
@@ -551,8 +551,7 @@ function V18Metric({
       <div className="v18-kpi-bottom">
         {metric.delta ? (
           <span className={`v18-pill ${toneClass(metric.delta)}`}>
-            {metric.delta.direction === "down" ? "↓" : metric.delta.direction === "up" ? "↑" : "•"}{" "}
-            {metric.delta.text}
+            <bdi dir="ltr">{metric.delta.text}</bdi>
           </span>
         ) : (
           <span className="v18-pill">—</span>

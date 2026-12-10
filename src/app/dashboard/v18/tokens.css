@@ -1330,7 +1330,8 @@
 .v18-page-content {
   max-width: 1280px;
   margin: 0 auto;
-  padding: var(--v18-s6) var(--v18-s6) 132px;
+  /* Clearance for the floating AI dock: no CTA or table row may sit under it. */
+  padding: var(--v18-s6) var(--v18-s6) 144px;
 }
 
 .v18-setup-loading {

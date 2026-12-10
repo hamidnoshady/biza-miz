@@ -13,7 +13,7 @@ export default async function OrdersPage({
 }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  await requireModuleForPage(session.businessId, "orders");
+  await requireModuleForPage(session.businessId, "pos");
   const access = await memberAccessFor(session);
   const permissions = access?.permissions ?? new Set<string>();
   if (!permissions.has(PERMISSIONS.ordersView)) redirect("/accounting");

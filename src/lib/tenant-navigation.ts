@@ -28,8 +28,12 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
   const catalogueAdapter = catalogueAdapterFor(industry);
   return [
     {
-      label: labelFor(industry, "saleDocumentPlural"),
-      module: "orders",
+      label: "سفارش‌ها",
+      // Every trade that sells has these pages — a shop's invoices are the
+      // same `orders` rows with `type='retail'`. The `pos` module is the door
+      // every profile carries, including the service trades; `orders` alone
+      // was F&B-only and silently bounced a shop to /accounting.
+      module: "pos",
       href: "/accounting/orders",
       requiredAnyPermission: ["orders.view"],
     },
@@ -38,7 +42,7 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
     // orders screen already links to it. It is gated by the same read key.
     {
       label: "تاریخچه سفارش‌ها",
-      module: "orders",
+      module: "pos",
       href: ACCOUNTING_WORKSPACE_HREFS.ordersHistory,
       requiredAnyPermission: ["orders.view"],
     },

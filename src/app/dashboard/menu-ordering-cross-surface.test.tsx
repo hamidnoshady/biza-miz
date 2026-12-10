@@ -3,20 +3,17 @@
 /**
  * Issue #910 — per-item add-on order on *every* surface that offers add-ons.
  *
- * `buildRestaurantMenuIndex` decides the order once (the item's own attachment
- * order, proven against real rows in
- * `integration/menu-ordering-precedence.integration.test.ts`). The two
- * order-taking screens consume it — the till (`pos-screen.tsx`) and the waiter
- * panel (`table-order-panel.tsx`) — and each one hands the resolved groups to
- * the same `ModifierPicker`, which renders them in the order it receives.
+ * The item's own attachment order is the contract (proven against real rows in
+ * `integration/menu-ordering-precedence.integration.test.ts`). The till
+ * catalogue (`pos-catalog.ts`), its V19 drawer (`pos-v19.tsx`) and the waiter
+ * panel (`table-order-panel.tsx`) all consume that order and none re-sorts it
+ * by the group's global position.
  *
- * So this file asserts the two halves a cashier can actually see:
+ * So this file asserts the halves a cashier can actually see:
  *
  *   1. the picker renders groups in the order given, with no sorting of its
  *      own (a second sort would silently override the item's order again);
- *   2. both surfaces take their groups from `menuIndex.groupsByItem` and none
- *      re-sorts by the group's global position — the regression that made the
- *      editor's arrows a lie.
+ *   2. the surfaces keep the API's attachment order instead of sorting.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,27 +85,32 @@ describe("ModifierPicker — renders the order it is given", () => {
   });
 });
 
-describe("the two order-taking surfaces resolve add-ons through the shared index", () => {
+describe("the order-taking surfaces resolve add-ons through the shared index", () => {
   const SURFACES = [
-    { name: "the till", file: "pos/pos-screen.tsx", resolver: "groupsByItem" },
-    { name: "the waiter panel", file: "waiter/table-order-panel.tsx", resolver: "groupsByItem" },
+    { name: "the till catalogue", file: "../(app)/accounting/pos/pos-catalog.ts" },
+    { name: "the waiter panel", file: "waiter/table-order-panel.tsx" },
   ] as const;
 
   function source(file: string): string {
     return readFileSync(join(__dirname, file), "utf8");
   }
 
-  it.each(SURFACES)("$name builds its add-on groups from buildRestaurantMenuIndex", ({ file, resolver }) => {
+  it.each(SURFACES)("$name preserves the menu's attachment order", ({ file }) => {
     const text = source(file);
-    expect(text).toContain("buildRestaurantMenuIndex");
-    expect(text).toContain(`menuIndex?.${resolver}.get(`);
-  });
-
-  it.each(SURFACES)("$name renders ModifierPicker with the resolved order", ({ file }) => {
-    const text = source(file);
-    expect(text).toContain("ModifierPicker");
-    // The picker receives the resolved array and nothing that sorts it again.
+    // The API already sorts `item_modifier_groups` by the item's own
+    // attachment order; neither consumer re-sorts it by the group's global
+    // position (the regression that made the editor's arrows a lie).
+    expect(text).toMatch(/itemModifierGroups|groupsByItem/);
     expect(text).not.toMatch(/groupsByItem\.get\([^)]*\)[^;]*\.sort\(/);
     expect(text).not.toMatch(/groups[^;]*\.sort\(\s*\(\s*a\s*,\s*b\s*\)\s*=>\s*a\.sortOrder/);
+  });
+
+  it("the till renders the groups it resolved, in that order", () => {
+    const text = readFileSync(
+      join(__dirname, "../(app)/accounting/pos/pos-v19.tsx"),
+      "utf8",
+    );
+    expect(text).toContain("product.modifierGroups.map(");
+    expect(text).not.toMatch(/modifierGroups[^;]*\.sort\(/);
   });
 });

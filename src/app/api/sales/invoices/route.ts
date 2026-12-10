@@ -100,6 +100,8 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     note?: string | null;
     /** Issue #913 item 2 — the till's stable submission key (≤200 chars). */
     clientRequestId?: unknown;
+    /** A shop invoice handed to a courier — persisted on the dispatch board. */
+    delivery?: unknown;
   };
   try {
     body = await request.json();
@@ -128,6 +130,33 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       [customerId, session.businessId],
     );
     if (!rows[0]) return NextResponse.json({ error: "customer_not_found" }, { status: 404 });
+  }
+
+  // «ارسال (پیک / پست)» on a shop invoice: the address is what the courier
+  // needs, so it is required when the block is present; the courier id must be
+  // this branch's own active courier, never an id borrowed from another tenant.
+  let delivery: { address: string; phone: string | null; courierId: string | null; note: string | null } | null = null;
+  if (body.delivery !== undefined && body.delivery !== null) {
+    const raw = body.delivery;
+    if (typeof raw !== "object" || Array.isArray(raw)) {
+      return NextResponse.json({ error: "invalid_delivery" }, { status: 400 });
+    }
+    const block = raw as Record<string, unknown>;
+    const address = typeof block.address === "string" ? block.address.trim() : "";
+    if (!address) return NextResponse.json({ error: "address_required" }, { status: 400 });
+    if (address.length > 1000) return NextResponse.json({ error: "invalid_delivery" }, { status: 400 });
+    const phone = typeof block.phone === "string" ? block.phone.trim().slice(0, 32) : null;
+    const note = typeof block.note === "string" ? block.note.trim().slice(0, 500) : null;
+    const courierId = typeof block.courierId === "string" && block.courierId.trim() ? block.courierId.trim() : null;
+    if (courierId) {
+      const { rows: courier } = await query<{ id: string }>(
+        "SELECT id FROM couriers WHERE id = $1 AND location_id = $2 AND is_active",
+        [courierId, location.id],
+      );
+      const activeCourier = courier[0];
+      if (!activeCourier) return NextResponse.json({ error: "courier_not_found" }, { status: 404 });
+    }
+    delivery = { address, phone: phone || null, courierId, note: note || null };
   }
 
   // ۱ تا ۱۰ سهم. هر سهم می‌تواند مبلغ صریح خودش را بفرستد، و **حداکثر یکی** از
@@ -300,6 +329,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       tenders,
       customerId,
       note: typeof body.note === "string" ? body.note : null,
+      delivery,
       businessDate: businessDay?.businessDate,
       createdBy: session.sub,
       clientRequestId,
