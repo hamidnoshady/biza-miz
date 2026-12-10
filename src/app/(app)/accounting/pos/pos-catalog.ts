@@ -368,7 +368,7 @@ async function loadJewelryCatalog(vatPercent: number): Promise<PosCatalog> {
 
   return {
     products: items
-      .filter((item) => item.status === "in_stock" || item.status === "available" || item.status === "reserved")
+      .filter((item) => item.status === "in_stock" || item.status === "available")
       .map((item) => {
         const quote = defaultGoldQuote(item, price18, defaults, vatPercentSafe(vatPercent));
         return {
@@ -395,7 +395,7 @@ async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
   const units = ok ? data.units ?? [] : [];
   return {
     products: units
-      .filter((unit) => unit.status === "in_stock" || unit.status === "reserved")
+      .filter((unit) => unit.status === "in_stock")
       .map((unit) => ({
         ...productBase(),
         key: unit.id,
@@ -468,7 +468,7 @@ async function loadVariantCatalog(industry: Industry, variantApi: string, vatPer
 
 async function loadVehicleCatalog(vatPercent: number): Promise<PosCatalog> {
   const { ok, data } = await api<{ vehicles?: VehicleRow[] }>(
-    "/api/automotive/vehicles?states=in_stock,reserved&limit=200",
+    "/api/automotive/vehicles?states=in_stock&limit=200",
   );
   const vehicles = ok ? data.vehicles ?? [] : [];
   return {

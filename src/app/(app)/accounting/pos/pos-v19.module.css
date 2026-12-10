@@ -771,6 +771,16 @@
   transform: translateX(0);
 }
 
+.cartDrawer .cartLines {
+  flex: 1;
+  max-height: none;
+}
+
+.cartDrawer .cartSummary,
+.cartDrawer .cartPayBox {
+  flex-shrink: 0;
+}
+
 .cartBackdrop {
   position: fixed;
   inset: 0;

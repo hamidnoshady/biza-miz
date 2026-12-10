@@ -180,9 +180,22 @@ const ORDER_TYPE_LABELS = {
 } as const;
 
 function rial(input: string): number {
-  const digits = input.replace(/[^\d۰-۹]/g, "").replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+  const digits = input
+    .replace(/[^\d۰-۹٠-٩]/g, "")
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
   const value = Number(digits);
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function decimalInput(value: string): number {
+  const normalized = value
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[٫,]/g, ".")
+    .replace(/[^\d.]/g, "");
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function parseCustomer(raw: Record<string, unknown>): Customer {
@@ -838,6 +851,10 @@ export function PosV19({
 
     if (!normalProduct) {
       setError("یک کالا انتخاب کنید.");
+      return;
+    }
+    if (normalProduct.quantity !== null && Number(normalProduct.quantity) <= 0) {
+      setError("این کالا موجود نیست.");
       return;
     }
     if (normalProduct.hasOptions || normalProduct.kind === "gold" || normalProduct.kind === "watch" || normalProduct.kind === "vehicle" || normalProduct.kind === "cosmetic") {
@@ -2741,7 +2758,7 @@ function OptionBody({
                 className="v18-input"
                 inputMode="decimal"
                 value={String(option.weight)}
-                onChange={(event) => setOption((current) => current ? { ...current, weight: Number(event.target.value) || 0 } : current)}
+                onChange={(event) => setOption((current) => current ? { ...current, weight: decimalInput(event.target.value) } : current)}
               />
             </V18Field>
             <V18Field label="عیار" htmlFor="p19-gold-purity">
@@ -2773,7 +2790,7 @@ function OptionBody({
                 className="v18-input"
                 inputMode="decimal"
                 value={String(option.makingChargeValue)}
-                onChange={(event) => setOption((current) => current ? { ...current, makingChargeValue: Number(event.target.value) || 0 } : current)}
+                onChange={(event) => setOption((current) => current ? { ...current, makingChargeValue: decimalInput(event.target.value) } : current)}
               />
             </V18Field>
             <V18Field label="درصد سود" htmlFor="p19-gold-profit">
@@ -2782,7 +2799,7 @@ function OptionBody({
                 className="v18-input"
                 inputMode="decimal"
                 value={String(option.profitPercent)}
-                onChange={(event) => setOption((current) => current ? { ...current, profitPercent: Number(event.target.value) || 0 } : current)}
+                onChange={(event) => setOption((current) => current ? { ...current, profitPercent: decimalInput(event.target.value) } : current)}
               />
             </V18Field>
             <V18Field label="درصد مالیات" htmlFor="p19-gold-tax">
