@@ -479,14 +479,21 @@ export function PosV19({
   }, [isCafe]);
 
   useEffect(() => {
-    if (!shipping || !canManageDelivery || couriersLoaded) return;
+    if (!shipping || !canManageDelivery || couriersLoaded || !business.loaded) return;
+    // The courier roster is the delivery feature's own resource. A shop that
+    // has not enabled delivery still ships with the built-in postal option;
+    // asking its forbidden endpoint would only paint a 403 in the console.
+    if (business.features?.delivery === false) {
+      setCouriersLoaded(true);
+      return;
+    }
     setCouriersLoaded(true);
     api<{ couriers?: Courier[] }>("/api/couriers")
       .then(({ ok, data }) => {
         if (ok) setCouriers(data.couriers ?? []);
       })
       .catch(() => undefined);
-  }, [shipping, canManageDelivery, couriersLoaded]);
+  }, [shipping, canManageDelivery, couriersLoaded, business.loaded, business.features?.delivery]);
 
   useEffect(() => {
     if (industry !== "fashion_apparel") return;
