@@ -1131,7 +1131,12 @@ export function PosV19({
       }>("/api/sales/invoices", { method: "POST", body: JSON.stringify(body) });
       if (!created.ok) {
         setError(friendlyError(created.data.error));
-        if (created.status >= 400 && created.status < 500) clientRequestIdRef.current = null;
+        // A 4xx means nothing committed, so the key may be dropped; a 409 or
+        // 5xx/network cut leaves the outcome unknown and keeps it for a safe
+        // retry that finds the committed invoice instead of settling twice.
+        if (created.status >= 400 && created.status < 500 && created.status !== 409) {
+          clientRequestIdRef.current = null;
+        }
         return;
       }
       setSaleResult({
