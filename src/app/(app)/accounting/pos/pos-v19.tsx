@@ -389,6 +389,25 @@ export function PosV19({
     [catalog, normalProductKey],
   );
 
+  const normalPickerAria = useMemo(() => {
+    const option = productOptions.find((entry) => entry.value === normalProductKey);
+    return `انتخاب کالا: ${option?.label ?? "یک کالا انتخاب کنید…"}`;
+  }, [normalProductKey, productOptions]);
+
+  const packOptions = useMemo(
+    () =>
+      packs.map((pack) => ({
+        value: pack.id,
+        label: `${pack.name} — ${money.format(pack.priceRial)} (قابل فروش ${toPersianDigits(String(pack.available))})`,
+      })),
+    [money, packs],
+  );
+
+  const packPickerAria = useMemo(() => {
+    const option = packOptions.find((entry) => entry.value === packId);
+    return `انتخاب بسته: ${option?.label ?? "یک بسته انتخاب کنید…"}`;
+  }, [packId, packOptions]);
+
   const totals = useMemo(() => cartTotals(cart, orderDiscount), [cart, orderDiscount]);
   const selectedPack = packs.find((pack) => pack.id === packId) ?? null;
   const packQuantity = Math.max(1, Number(rial(packQty)) || 1);
@@ -1712,7 +1731,7 @@ export function PosV19({
                               options={productOptions}
                               placeholder="یک کالا انتخاب کنید…"
                               searchPlaceholder="نام، کد یا بارکد…"
-                              ariaLabel="انتخاب کالا"
+                              ariaLabel={normalPickerAria}
                             />
                             </div>
                           </V18Field>
@@ -1817,11 +1836,8 @@ export function PosV19({
                         <SearchableSelect
                           value={packId}
                           onChange={setPackId}
-                          ariaLabel="انتخاب بسته"
-                          options={packs.map((pack) => ({
-                            value: pack.id,
-                            label: `${pack.name} — ${money.format(pack.priceRial)} (قابل فروش ${toPersianDigits(String(pack.available))})`,
-                          }))}
+                          ariaLabel={packPickerAria}
+                          options={packOptions}
                           placeholder="یک بسته انتخاب کنید…"
                         />
                       </V18Field>

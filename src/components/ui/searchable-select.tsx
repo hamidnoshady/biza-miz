@@ -125,11 +125,7 @@ export function SearchableSelect({
           )}
           aria-haspopup="listbox"
           aria-expanded={open}
-          aria-label={
-            ariaLabel
-              ? `${ariaLabel}: ${selected ? selected.label : placeholder}`
-              : undefined
-          }
+          aria-label={ariaLabel}
         >
           <span className="min-w-0 truncate">
             {selected ? selected.label : placeholder}
