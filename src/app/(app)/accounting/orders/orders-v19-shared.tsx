@@ -14,7 +14,7 @@ import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
 
 export type OrderStatus = "open" | "held" | "completed" | "voided";
-export type OrderType = "dine_in" | "takeaway" | "delivery";
+export type OrderType = "dine_in" | "takeaway" | "delivery" | "retail";
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   open: "باز",
@@ -27,6 +27,7 @@ export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
   dine_in: "حضوری",
   takeaway: "بیرون‌بر",
   delivery: "ارسالی",
+  retail: "فاکتور فروش",
 };
 
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {

@@ -69,7 +69,7 @@ export function siteHomeFor(facts: SiteHomeFacts): string | null {
     [ACCOUNTING_WORKSPACE_HREFS.waiter]:
       hasModule("waiter") && facts.reservations && permissions.has(PERMISSIONS.ordersCreate),
     [ACCOUNTING_WORKSPACE_HREFS.pos]: hasModule("pos") && canUsePos(permissions),
-    [ACCOUNTING_WORKSPACE_HREFS.orders]: hasModule("orders") && permissions.has(PERMISSIONS.ordersView),
+    [ACCOUNTING_WORKSPACE_HREFS.orders]: hasModule("pos") && permissions.has(PERMISSIONS.ordersView),
   };
   const roleHome =
     facts.role === "kitchen"

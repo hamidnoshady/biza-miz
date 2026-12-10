@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MenuTreePayload } from "@/lib/restaurant-menu";
 import { printKitchenTicket } from "@/lib/printing/client";
 import { TableOrderPanel } from "./table-order-panel";
-import { TablePickerDialog } from "../pos/table-picker-dialog";
+import { TablePickerDialog } from "./table-picker-dialog";
 
 vi.mock("../use-realtime", () => ({ useRealtime: () => undefined }));
 vi.mock("@/lib/printing/client", () => ({ printKitchenTicket: vi.fn(async () => ({ ok: true })) }));

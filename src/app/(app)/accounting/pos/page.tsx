@@ -1,17 +1,21 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { getBusinessIndustry, requireModuleForPage } from "@/lib/industry-guard";
 import { memberAccessFor } from "@/lib/member-access";
 import { canUsePos, PERMISSIONS } from "@/lib/permissions";
-import { getBusinessIndustry, requireModuleForPage } from "@/lib/industry-guard";
 import { industryProfile } from "@/lib/industry-profile";
-import { PosScreen } from "@/app/dashboard/pos/pos-screen";
-import { RetailInvoiceScreen } from "@/app/dashboard/pos/retail-invoice-screen";
 import { getBusinessVatPercent } from "@/lib/vat-policy-service";
+import { readPosUiSettings } from "@/lib/pos-ui-settings";
+import { PosV19 } from "./pos-v19";
 
 /**
- * The one public selling screen. Both hospitality and retail businesses enter
- * through `/accounting/pos`; the industry profile chooses the sale workflow,
- * not a second public route.
+ * The one public selling screen.
+ *
+ * Both hospitality and every retail/service trade enter through
+ * `/accounting/pos`; the industry decides the catalogue and the invoice line
+ * kind, never a second public route. The old café ticket screen and the
+ * separate retail invoice screen were two presentations of the same sale and
+ * have been replaced by this one component.
  */
 export default async function PosPage({
   searchParams,
@@ -26,27 +30,28 @@ export default async function PosPage({
   const permissions = access?.permissions ?? new Set<string>();
   if (!canUsePos(permissions)) redirect("/accounting");
 
-  const industry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
-  if (industryProfile(industry).salesModel === "retail_invoice") {
-    // Voiding a completed invoice is the retail shape of the café's own
-    // closed-order amendment — same permission, see retail-invoice-void-
-    // service.ts and its API route's own doc comment.
-    const canVoidInvoice = permissions.has(PERMISSIONS.ordersAmendClosed);
-    // A fresh line proposes this business's own VAT rate (audit F05).
-    const defaultVatPercent = await getBusinessVatPercent(session.businessId);
-    return (
-      <RetailInvoiceScreen
-        industry={industry}
-        canVoidInvoice={canVoidInvoice}
-        defaultVatPercent={defaultVatPercent}
-      />
-    );
-  }
   const { table } = await searchParams;
+  const industry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
+  const [defaultVatPercent, uiSettings] = await Promise.all([
+    getBusinessVatPercent(session.businessId),
+    readPosUiSettings(session.businessId, industry),
+  ]);
+  const profile = industryProfile(industry);
+
   return (
-    <PosScreen
+    <PosV19
+      industry={industry}
+      isCafe={profile.salesModel === "order_ticket"}
       initialTableId={table ?? null}
+      uiSettings={uiSettings}
+      defaultVatPercent={defaultVatPercent}
       canDiscount={permissions.has(PERMISSIONS.ordersDiscount)}
+      canManageCustomers={permissions.has(PERMISSIONS.partiesManage)}
+      canManageDelivery={permissions.has(PERMISSIONS.deliveryManage)}
+      goldDefaults={{
+        wage: profile.retailDefaults?.goldMakingChargePercent ?? 7,
+        profit: profile.retailDefaults?.goldProfitPercent ?? 7,
+      }}
     />
   );
 }

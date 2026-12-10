@@ -625,7 +625,7 @@ async function main() {
     // even issues its request). Search for the item by name, exactly like a
     // real cashier ringing it up would, so ITS tile — the one whose photo
     // exercises the usage-based authorization path — is on screen.
-    await cashierPage.getByLabel("جستجوی محصول یا کد کالا", { exact: true }).fill(ITEM_NAME);
+    await cashierPage.getByLabel("جستجوی محصول", { exact: true }).fill(ITEM_NAME);
     await waitDebounce(cashierPage);
     await cashierPage.getByText(ITEM_NAME).first().waitFor({ timeout: 10_000 });
     // Images are `loading="lazy"`; give the now-on-screen tile's photo a

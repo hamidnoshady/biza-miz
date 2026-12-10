@@ -27,6 +27,7 @@ function product(overrides: Partial<VariantSummary> = {}): VariantSummary {
     shortDescription: null,
     longDescription: null,
     source: null,
+    imageMediaId: null,
     ...overrides,
   };
 }
