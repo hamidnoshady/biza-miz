@@ -127,6 +127,13 @@ interface Courier {
   phone: string | null;
 }
 
+/** The one shipping method that needs no registered courier row. */
+const POSTAL_COURIER: Courier = {
+  id: "post",
+  name: "ارسال پستی / تیپاکس",
+  phone: null,
+};
+
 interface CartLine {
   key: string;
   product: PosProduct;
@@ -349,7 +356,7 @@ export function PosV19({
     (isCafe && orderType === "delivery") || (!isCafe && deliveryMode === "shipping");
   const cartAsDrawer = fullscreen || narrow;
   const selectedTable = tables.find((table) => table.id === tableId) ?? null;
-  const selectedCourier = couriers.find((courier) => courier.id === courierId) ?? null;
+  const selectedCourier = couriers.find((courier) => courier.id === courierId) ?? (courierId === POSTAL_COURIER.id ? POSTAL_COURIER : null);
   const methods = payment.methods;
   const allowDineIn = business.features?.dine_in !== false && business.features?.reservations !== false;
   const allowDelivery = business.features?.delivery !== false;
@@ -1163,7 +1170,7 @@ export function PosV19({
                   address: saleCustomer?.address ?? "",
                   phone: saleCustomer?.phone ?? undefined,
                   fee: 0,
-                  courierId: saleCourier || undefined,
+                  courierId: saleCourier && saleCourier !== POSTAL_COURIER.id ? saleCourier : undefined,
                 }
               : undefined,
         };
@@ -1238,7 +1245,7 @@ export function PosV19({
           ? {
               address: saleCustomer?.address ?? "",
               phone: saleCustomer?.phone ?? null,
-              courierId: saleCourier || null,
+              courierId: saleCourier && saleCourier !== POSTAL_COURIER.id ? saleCourier : null,
             }
           : undefined,
       };
@@ -2196,29 +2203,40 @@ export function PosV19({
             <div className={styles.flowTrack}><span style={{ width: "100%" }} /></div>
           </div>
         ) : null}
-        {!canManageDelivery ? (
-          <div className={styles.warnBanner}>مجوز مدیریت ارسال برای این حساب فعال نیست؛ برای انتخاب پیک از مدیر بخواهید.</div>
-        ) : couriers.length === 0 ? (
-          <div className={styles.mutedLine}>پیک فعالی ثبت نشده است؛ ابتدا از تنظیمات ارسال پیک اضافه کنید.</div>
-        ) : (
-          <div className={styles.courierList}>
-            {couriers.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`${styles.courierItem} ${courierId === item.id ? styles.courierActive : ""}`}
-                onClick={() => setCourierId(item.id)}
-              >
-                <TruckIcon size={17} aria-hidden="true" />
-                <span>
-                  <strong>{item.name}</strong>
-                  <small dir="ltr">{toPersianDigits(item.phone ?? "—")}</small>
-                </span>
-                {courierId === item.id ? <CheckIcon size={16} aria-hidden="true" /> : null}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className={styles.courierList}>
+          {canManageDelivery
+            ? couriers.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`${styles.courierItem} ${courierId === item.id ? styles.courierActive : ""}`}
+                  onClick={() => setCourierId(item.id)}
+                >
+                  <TruckIcon size={17} aria-hidden="true" />
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small dir="ltr">{toPersianDigits(item.phone ?? "—")}</small>
+                  </span>
+                  {courierId === item.id ? <CheckIcon size={16} aria-hidden="true" /> : null}
+                </button>
+              ))
+            : null}
+          <button
+            type="button"
+            className={`${styles.courierItem} ${courierId === POSTAL_COURIER.id ? styles.courierActive : ""}`}
+            onClick={() => setCourierId(POSTAL_COURIER.id)}
+          >
+            <TruckIcon size={17} aria-hidden="true" />
+            <span>
+              <strong>{POSTAL_COURIER.name}</strong>
+              <small>ارسال با بارنامه و کد رهگیری؛ نیازی به پیک داخلی نیست.</small>
+            </span>
+            {courierId === POSTAL_COURIER.id ? <CheckIcon size={16} aria-hidden="true" /> : null}
+          </button>
+          {canManageDelivery && couriers.length === 0 ? (
+            <span className={styles.mutedLine}>پیک داخلی ثبت نشده؛ ارسال پستی همچنان در دسترس است.</span>
+          ) : null}
+        </div>
       </V18SlideOver>
 
       <V18SlideOver
@@ -2639,14 +2657,14 @@ function CartPanel(props: {
 
         {shipping ? (
           <>
-            <button type="button" className={styles.kvRow} onClick={openCourier} disabled={!canManageDelivery}>
+            <button type="button" className={styles.kvRow} onClick={openCourier}>
               <span className={styles.kvKey}>
                 <TruckIcon size={14} aria-hidden="true" />
                 پیک
               </span>
               <span className={`${styles.kvValue} ${courier ? "" : styles.kvWarn}`}>
                 {!courier ? <span className={styles.warnDot} aria-hidden="true" /> : null}
-                {courier?.name ?? (canManageDelivery ? "انتخاب پیک" : "دسترسی ندارد")}
+                {courier?.name ?? "انتخاب پیک"}
                 <ChevronLeftIcon size={14} aria-hidden="true" />
               </span>
             </button>
