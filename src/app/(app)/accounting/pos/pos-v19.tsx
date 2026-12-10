@@ -1085,7 +1085,7 @@ export function PosV19({
           payload: orderBody as unknown as Record<string, unknown>,
           description: `سفارش ${ORDER_TYPE_LABELS[orderType]}`,
         });
-        if (!created.ok || !created.data.id) {
+        if (!created.ok) {
           setError(friendlyError(created.data.error));
           clientRequestIdRef.current = null;
           return;
@@ -1096,6 +1096,10 @@ export function PosV19({
           );
           notify("سفارش در صف همگام‌سازی ثبت شد.");
           resetSale();
+          return;
+        }
+        if (!created.data.id) {
+          setError("سفارش ثبت نشد؛ دوباره تلاش کنید.");
           return;
         }
         if (intent === "settle") {
