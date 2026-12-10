@@ -385,6 +385,10 @@ export function PosV19({
   const totals = useMemo(() => cartTotals(cart, orderDiscount), [cart, orderDiscount]);
   const discountAllowed = canDiscount && !(cart.length > 0 && cart.every((line) => line.product.kind === "gold"));
 
+  useEffect(() => {
+    if (!discountAllowed && orderDiscount !== 0) setOrderDiscount(0);
+  }, [discountAllowed, orderDiscount]);
+
   const cartQtyByProduct = useMemo(() => {
     const map = new Map<string, number>();
     for (const line of cart) map.set(line.product.key, (map.get(line.product.key) ?? 0) + line.quantity);
