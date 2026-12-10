@@ -66,6 +66,7 @@ import {
   Th,
 } from "@/app/dashboard/data-table";
 import { CameraBarcodeScanner } from "@/components/scanner/camera-barcode-scanner";
+import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
@@ -1704,13 +1705,13 @@ export function PosV19({
                       </V18Field>
                       <div className={styles.formGrid3}>
                         <V18Field label="تعداد" htmlFor="p19-service-qty">
-                          <input id="p19-service-qty" className="v18-input" inputMode="numeric" value={serviceQty} onChange={(event) => setServiceQty(event.target.value)} />
+                          <PersianNumberInput id="p19-service-qty" className="v18-input" inputMode="numeric" value={serviceQty} onChange={(event) => setServiceQty(event.target.value)} />
                         </V18Field>
                         <V18Field label={`مبلغ واحد (${money.unitLabel})`} htmlFor="p19-service-price">
-                          <input id="p19-service-price" className="v18-input" inputMode="numeric" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} />
+                          <PersianNumberInput id="p19-service-price" className="v18-input" inputMode="numeric" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} />
                         </V18Field>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-service-discount">
-                          <input id="p19-service-discount" className="v18-input" inputMode="numeric" value={normalDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-service-discount" className="v18-input" inputMode="numeric" value={normalDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
                         </V18Field>
                       </div>
                       <V18Field label="توضیح ردیف (اختیاری)" htmlFor="p19-service-note">
@@ -1740,10 +1741,10 @@ export function PosV19({
                           </V18Field>
                         </div>
                         <V18Field label="تعداد" htmlFor="p19-normal-qty">
-                          <input id="p19-normal-qty" className="v18-input" inputMode="numeric" value={normalQty} onChange={(event) => setNormalQty(event.target.value)} />
+                          <PersianNumberInput id="p19-normal-qty" className="v18-input" inputMode="numeric" value={normalQty} onChange={(event) => setNormalQty(event.target.value)} />
                         </V18Field>
                         <V18Field label={`قیمت واحد (${money.unitLabel})`} htmlFor="p19-normal-price">
-                          <input
+                          <PersianNumberInput
                             id="p19-normal-price"
                             className="v18-input"
                             inputMode="numeric"
@@ -1755,10 +1756,10 @@ export function PosV19({
                       </div>
                       <div className={styles.formGrid3}>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-normal-discount">
-                          <input id="p19-normal-discount" className="v18-input" inputMode="numeric" value={normalDiscount} disabled={isCafe} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-normal-discount" className="v18-input" inputMode="numeric" value={normalDiscount} disabled={isCafe} onChange={(event) => setNormalDiscount(event.target.value)} />
                         </V18Field>
                         <V18Field label="درصد مالیات" htmlFor="p19-normal-tax">
-                          <input id="p19-normal-tax" className="v18-input" inputMode="numeric" value={normalTax} readOnly={normalProduct?.kind === "menu"} onChange={(event) => setNormalTax(event.target.value)} />
+                          <PersianNumberInput id="p19-normal-tax" className="v18-input" inputMode="numeric" value={normalTax} readOnly={normalProduct?.kind === "menu"} onChange={(event) => setNormalTax(event.target.value)} />
                         </V18Field>
                         <V18Field label="توضیح ردیف (اختیاری)" htmlFor="p19-normal-note">
                           <input id="p19-normal-note" className="v18-input" value={normalNote} onChange={(event) => setNormalNote(event.target.value)} placeholder="بسته‌بندی هدیه یا یادداشت فنی" />
@@ -1845,7 +1846,7 @@ export function PosV19({
                         />
                       </V18Field>
                       <V18Field label="تعداد بسته" htmlFor="p19-pack-qty">
-                        <input
+                        <PersianNumberInput
                           id="p19-pack-qty"
                           className="v18-input"
                           inputMode="numeric"
@@ -2309,7 +2310,7 @@ export function PosV19({
         {methods.map((method) => (
           <div key={method.id} className={styles.splitRow}>
             <label htmlFor={`p19-split-${method.id}`}>{method.name}</label>
-            <input
+            <PersianNumberInput
               id={`p19-split-${method.id}`}
               inputMode="numeric"
               value={splitInputs[method.id] ?? ""}
@@ -2923,7 +2924,7 @@ function OptionBody({
           </div>
           <div className={styles.formGrid2}>
             <V18Field label="وزن خالص (گرم)" htmlFor="p19-gold-weight">
-              <input
+              <PersianNumberInput
                 id="p19-gold-weight"
                 className="v18-input"
                 inputMode="decimal"
@@ -2955,7 +2956,7 @@ function OptionBody({
               </select>
             </V18Field>
             <V18Field label="مقدار اجرت" htmlFor="p19-gold-wage">
-              <input
+              <PersianNumberInput
                 id="p19-gold-wage"
                 className="v18-input"
                 inputMode="decimal"
@@ -2964,7 +2965,7 @@ function OptionBody({
               />
             </V18Field>
             <V18Field label="درصد سود" htmlFor="p19-gold-profit">
-              <input
+              <PersianNumberInput
                 id="p19-gold-profit"
                 className="v18-input"
                 inputMode="decimal"
@@ -2973,7 +2974,7 @@ function OptionBody({
               />
             </V18Field>
             <V18Field label="درصد مالیات" htmlFor="p19-gold-tax">
-              <input id="p19-gold-tax" className="v18-input" inputMode="decimal" value={String(product.vatPercent)} readOnly />
+              <PersianNumberInput id="p19-gold-tax" className="v18-input" inputMode="decimal" value={String(product.vatPercent)} readOnly />
             </V18Field>
           </div>
           <div className={styles.goldStrip}>
@@ -2994,7 +2995,7 @@ function OptionBody({
           </div>
           <div className={styles.formGrid2}>
             <V18Field label={`قیمت فروش (${money.unitLabel})`} htmlFor="p19-watch-price">
-              <input
+              <PersianNumberInput
                 id="p19-watch-price"
                 className="v18-input"
                 inputMode="numeric"
@@ -3003,7 +3004,7 @@ function OptionBody({
               />
             </V18Field>
             <V18Field label="گارانتی (ماه)" htmlFor="p19-watch-warranty">
-              <input
+              <PersianNumberInput
                 id="p19-watch-warranty"
                 className="v18-input"
                 inputMode="numeric"
@@ -3070,7 +3071,7 @@ function OptionBody({
                 </select>
               </V18Field>
               <V18Field label={`قیمت واحد (${money.unitLabel})`} htmlFor="p19-variant-price">
-                <input
+                <PersianNumberInput
                   id="p19-variant-price"
                   className="v18-input"
                   inputMode="numeric"
@@ -3081,7 +3082,7 @@ function OptionBody({
             </div>
           ) : (
             <V18Field label={`قیمت فروش (${money.unitLabel})`} htmlFor="p19-variant-price">
-              <input
+              <PersianNumberInput
                 id="p19-variant-price"
                 className="v18-input"
                 inputMode="numeric"
@@ -3095,7 +3096,7 @@ function OptionBody({
 
       {!isCafe && product.kind !== "gold" ? (
         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-option-discount">
-          <input
+          <PersianNumberInput
             id="p19-option-discount"
             className="v18-input"
             inputMode="numeric"
