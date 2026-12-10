@@ -7,6 +7,13 @@
  * the component classes keep their own borders/padding.
  */
 
+.page {
+  --p19-radius: var(--v18-radius-lg);
+  --p19-border: var(--v18-border);
+  --p19-surface: var(--v18-surface);
+  --p19-elevated: var(--v18-elevated);
+}
+
 .page:global(.v18-page-content) {
   max-width: 1440px;
   /* The global dock floats over the page; keep its 144px clearance. */
@@ -16,6 +23,10 @@
 .page.pageFullscreen {
   max-width: none;
   padding: 12px 16px 20px;
+}
+
+.pageFullscreen .command {
+  display: none;
 }
 
 /* Keep the floating dock out of the way in the touch viewport: the shell
@@ -1803,7 +1814,20 @@
 }
 
 .pageFullscreen .toast {
-  bottom: 88px;
+  bottom: 18px;
+}
+
+.pageFullscreen[data-cart-open="true"] .toast {
+  left: auto;
+  right: 18px;
+}
+
+@media (max-width: 720px) {
+  .pageFullscreen[data-cart-open="true"] .toast {
+    top: 64px;
+    right: 12px;
+    bottom: auto;
+  }
 }
 
 /* Responsive */

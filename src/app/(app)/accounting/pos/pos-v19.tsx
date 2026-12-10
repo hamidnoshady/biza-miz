@@ -1490,7 +1490,10 @@ export function PosV19({
   const today = formatJalali(new Date());
 
   return (
-    <div className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}>
+    <div
+      className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}
+      data-cart-open={fullscreen && cartDrawerOpen ? "true" : undefined}
+    >
       {fullscreen ? (
         <div className={styles.fullscreenBar}>
           <V18Button size="sm" icon={Minimize2Icon} onClick={() => setFullscreen(false)}>
