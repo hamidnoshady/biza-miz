@@ -29,6 +29,16 @@
   display: none;
 }
 
+.pageFullscreen .fullscreenBar :global(.v18-btn.is-primary) {
+  min-height: 48px;
+}
+
+@media (max-width: 720px) {
+  .pageFullscreen .fullscreenBar :global(.v18-btn.is-primary) {
+    min-height: 52px;
+  }
+}
+
 /* Keep the floating dock out of the way in the touch viewport: the shell
  * chrome is hidden and the POS owns the whole screen. The global selectors
  * live in tokens.css (a CSS module cannot export a pure-global rule). */
@@ -1844,10 +1854,6 @@
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cartPanel {
-    position: static;
   }
 
   .formGrid4 {
