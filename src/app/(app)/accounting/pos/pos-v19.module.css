@@ -23,14 +23,8 @@
 }
 
 /* Keep the floating dock out of the way in the touch viewport: the shell
- * chrome is hidden and the POS owns the whole screen. */
-:global(html[data-pos-fullscreen="1"]) :global(.v18-sidebar),
-:global(html[data-pos-fullscreen="1"]) :global(.v18-topbar),
-:global(html[data-pos-fullscreen="1"]) :global(.v18-ai-dock),
-:global(html[data-pos-fullscreen="1"]) :global(.v18-ai-full),
-:global(html[data-pos-fullscreen="1"]) :global(.v18-mobile-shade) {
-  display: none;
-}
+ * chrome is hidden and the POS owns the whole screen. The global selectors
+ * live in tokens.css (a CSS module cannot export a pure-global rule). */
 
 .fullscreenBar {
   display: flex;

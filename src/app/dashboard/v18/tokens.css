@@ -4232,3 +4232,21 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* POS V19 — touch viewport (html[data-pos-fullscreen="1"])            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The POS's «تمام‌صفحه لمسی» is a CSS viewport mode, not the browser
+ * Fullscreen API: the shell chrome is hidden and the selling screen owns the
+ * whole viewport. The attribute is set and removed by pos-v19.tsx on mount,
+ * toggle and unmount, so no other page ever sees these rules.
+ */
+html[data-pos-fullscreen="1"] .v18-sidebar,
+html[data-pos-fullscreen="1"] .v18-topbar,
+html[data-pos-fullscreen="1"] .v18-ai-dock,
+html[data-pos-fullscreen="1"] .v18-ai-full,
+html[data-pos-fullscreen="1"] .v18-mobile-shade {
+  display: none;
+}
