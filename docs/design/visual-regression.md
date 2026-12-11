@@ -160,6 +160,18 @@ carries **no** store mapping: a fake WooCommerce connection would need encrypted
 credentials and a remote product the fixture cannot own, so «بدون پیوند
 ووکامرس» is the honest state here.
 
+Since the V19 catalogue cockpit landed (2026-12), the products baselines also
+hold the parts of that redesign a token mistake would hide: the dark service bar
+with its four tiles (each one a status filter), the four sortable headers
+(`محصول` / `موجودی و قیمت` / `وضعیت و اتصال` / `آخرین تغییر`, with the ⇅/↓
+glyph in the active one), and the Jalali «آخرین تغییر» date in the action cell.
+The strip renders from `VariantSummary.updatedAt`, which the fixture's rows
+carry, so a missing or unformatted date is a visible diff rather than a silent
+fallback. `anchor: "table"` still frames the table: the strip sits above it and
+is asserted by this same shot's top edge only when the viewport admits it — do
+not move the anchor to reach it, and do not re-record a product baseline for a
+strip change without reading the diff.
+
 ## Adding a screen
 
 Add an entry to `SCREENS` in `scripts/visual-regression.mjs`, run

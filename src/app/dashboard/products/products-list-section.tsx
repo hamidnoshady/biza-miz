@@ -16,7 +16,7 @@
  * already turns that table into stacked cards below `sm`, so the same markup is
  * the mobile view.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue, type ComponentType, type ReactNode } from "react";
 import {
   BanIcon,
   ChevronDownIcon,
@@ -38,29 +38,31 @@ import { formatJalali } from "@/lib/jalali";
 import {
   buildProductsCsv,
   isVariantParent,
+  nextSortState,
   normalizeListSearch,
   pageWindow,
   productKpis,
   productStatus,
+  sortProducts,
   variantMatchesNeedle,
   variantMatchesStatusFilter,
   variantSearchNeedles,
+  type ProductSortKey,
   type ProductStatusFilter,
+  type SortDirection,
 } from "@/lib/product-list";
 import { api, errorMessage, Field, inputClass } from "../ui";
 import { cn } from "@/lib/utils";
 import { itemSourceLabel } from "@/lib/item-source";
 import {
   EmptyState,
-  KpiCard,
-  KpiRow,
-  KpiRowSkeleton,
   LoadingSkeleton,
   SectionCard,
   StatusBadge,
 } from "../page-chrome";
+import styles from "./products-kpi-strip.module.css";
 import type { VariantSummary } from "@/lib/accessories-service";
-import { SearchField } from "@/app/dashboard/filters";
+import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
 import { PRODUCT_PUBLISH_STATUS_LABELS } from "@/lib/product-content";
 import { ProductContentFields, type ProductContentValue } from "./product-content-fields";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
@@ -111,6 +113,104 @@ function displayLinkTime(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "—" : formatJalali(date, { withTime: true, timeZone: "Asia/Tehran" });
 }
 
+/** «۱۴۰۵/۰۹/۱۷» — the row's «آخرین تغییر» date, always Shamsi. */
+function displayUpdatedDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : formatJalali(date, { timeZone: "Asia/Tehran" });
+}
+
+/** One tile of the catalogue cockpit. It is also its status filter. */
+function CatalogMetric({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  tone,
+  pressed,
+  onClick,
+}: {
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "alert" | "clear";
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        styles.metric,
+        tone === "alert" && styles.isAlert,
+        tone === "clear" && styles.isClear,
+      )}
+      aria-pressed={pressed}
+      onClick={onClick}
+    >
+      <span className={styles.label}>
+        <span>{label}</span>
+        <Icon className="size-3.5" aria-hidden="true" />
+      </span>
+      <span className={styles.value}>{value}</span>
+      <span className={styles.sub}>{hint}</span>
+    </button>
+  );
+}
+
+/** The cockpit's loading state keeps the strip's shape, never light cards. */
+function ProductKpiStripSkeleton() {
+  return (
+    <section
+      className={styles.bar}
+      role="status"
+      aria-busy="true"
+      aria-label="در حال خواندن نشانگرهای محصولات"
+    >
+      <div className={styles.grid} aria-hidden="true">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className={styles.metric}>
+            <span className={styles.skeleton} style={{ width: "55%" }} />
+            <span className={styles.skeletonValue} />
+            <span className={styles.skeleton} style={{ width: "80%" }} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** A sortable column head; `aria-sort` sits on the `th`, not the button. */
+function SortHeader({
+  label,
+  sortKey,
+  activeKey,
+  direction,
+  onSort,
+}: {
+  label: string;
+  sortKey: ProductSortKey;
+  activeKey: ProductSortKey;
+  direction: SortDirection;
+  onSort: (key: ProductSortKey) => void;
+}) {
+  const active = activeKey === sortKey;
+  return (
+    <Th aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
+      >
+        {label}
+        <span aria-hidden="true" className="text-[10px]">
+          {active ? (direction === "asc" ? "↑" : "↓") : "⇅"}
+        </span>
+      </button>
+    </Th>
+  );
+}
+
 export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canManageStore }: {
   apiBase: string;
   canEditStock: boolean;
@@ -124,6 +224,12 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>("all");
+  // The V19 board's sort. Newest-changed first is its default, matching the
+  // reference's «آخرین تغییر» column.
+  const [sort, setSort] = useState<{ key: ProductSortKey; direction: SortDirection }>({
+    key: "updated",
+    direction: "desc",
+  });
   const [wooFilter, setWooFilter] = useState<ProductWooFilter>("all");
   const [sourceFilter, setSourceFilter] = useState<ProductSourceFilter>("all");
   const [storeFilter, setStoreFilter] = useState<string>(ALL_STORES);
@@ -253,9 +359,15 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
     isDuplicate,
   ]);
 
+  /** The filtered rows in the chosen column order. */
+  const sorted = useMemo(
+    () => (filtered ? sortProducts(filtered, sort.key, sort.direction) : null),
+    [filtered, sort],
+  );
+
   // Any narrowing of the list returns the pager to the first page — staying
   // on page 7 of a result that now has one page shows an empty table.
-  useEffect(() => setPage(0), [deferredSearch, statusFilter, wooFilter, sourceFilter, storeFilter, pageSize]);
+  useEffect(() => setPage(0), [deferredSearch, statusFilter, wooFilter, sourceFilter, storeFilter, pageSize, sort]);
 
   const searching = needle.length > 0;
   const filtering =
@@ -264,26 +376,36 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
     wooFilter !== "all" ||
     sourceFilter !== "all" ||
     storeFilter !== ALL_STORES;
-  const pageCount = filtered ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
+  const pageCount = sorted ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   const safePage = Math.min(page, pageCount - 1);
-  const rows = filtered?.slice(safePage * pageSize, safePage * pageSize + pageSize) ?? [];
+  const rows = sorted?.slice(safePage * pageSize, safePage * pageSize + pageSize) ?? [];
   const pages = pageWindow(safePage + 1, pageCount);
   const rangeStart = safePage * pageSize + 1;
-  const rangeEnd = filtered ? Math.min((safePage + 1) * pageSize, filtered.length) : 0;
+  const rangeEnd = sorted ? Math.min((safePage + 1) * pageSize, sorted.length) : 0;
 
   // The headline numbers describe the whole catalogue, not the filtered slice
   // — «کل محصولات» stays the truth about the business while the list narrows.
   const kpis = useMemo(() => (items ? productKpis(items) : null), [items]);
+  const statusCounts: Record<ProductStatusFilter, number> = {
+    all: kpis?.total ?? 0,
+    in_stock: kpis?.inStock ?? 0,
+    out_of_stock: kpis?.outOfStock ?? 0,
+    non_sellable: kpis?.nonSellable ?? 0,
+  };
 
   function downloadCsv() {
-    if (!filtered) return;
-    const blob = new Blob([buildProductsCsv(filtered, money.unit)], { type: "text/csv;charset=utf-8" });
+    if (!sorted) return;
+    const blob = new Blob([buildProductsCsv(sorted, money.unit)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = "products.csv";
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  function handleSort(key: ProductSortKey) {
+    setSort((current) => nextSortState(current, key));
   }
 
   function clearFilters() {
@@ -313,36 +435,60 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
   return (
     <div className="min-w-0 space-y-4 sm:space-y-5">
       {loadError ? null : kpis ? (
-        <div data-tour-id="products.kpis">
-        <KpiRow>
-          <KpiCard
-            icon={PackageIcon}
-            label="کل محصولات"
-            value={toPersianDigits(kpis.total)}
-            hint="خانواده‌ها و تنوع‌های ثبت‌شده"
-          />
-          <KpiCard
-            icon={CircleCheckIcon}
-            label="موجود"
-            value={toPersianDigits(kpis.inStock)}
-            hint="تنوع‌های قابل فروش با موجودی"
-          />
-          <KpiCard
-            icon={CircleXIcon}
-            label="ناموجود"
-            value={toPersianDigits(kpis.outOfStock)}
-            hint="تنوع‌های قابل فروش بدون موجودی"
-          />
-          <KpiCard
-            icon={BanIcon}
-            label="غیر قابل فروش"
-            value={toPersianDigits(kpis.nonSellable)}
-            hint="تنوع‌های غیرفعال از فروش"
-          />
-        </KpiRow>
-        </div>
+        /*
+          The dark architectural strip from docs/design/bizamiz-products-v19.html,
+          the same cockpit treatment the accounting orders and overview V19
+          screens carry. Each tile is its status filter, so «ناموجود» both
+          reports the count and narrows the table to it.
+        */
+        <section
+          data-tour-id="products.kpis"
+          className={styles.bar}
+          aria-label="شاخص‌های کلیدی محصولات"
+        >
+          <span className={`${styles.crosshair} ${styles.tr}`} aria-hidden="true">+</span>
+          <span className={`${styles.crosshair} ${styles.tl}`} aria-hidden="true">+</span>
+          <span className={`${styles.crosshair} ${styles.br}`} aria-hidden="true">+</span>
+          <span className={`${styles.crosshair} ${styles.bl}`} aria-hidden="true">+</span>
+          <div className={styles.grid}>
+            <CatalogMetric
+              icon={PackageIcon}
+              label="کل محصولات"
+              value={toPersianDigits(kpis.total)}
+              hint="خانواده‌ها و تنوع‌های ثبت‌شده"
+              pressed={statusFilter === "all"}
+              onClick={() => setStatusFilter("all")}
+            />
+            <CatalogMetric
+              icon={CircleCheckIcon}
+              label="موجود"
+              value={toPersianDigits(kpis.inStock)}
+              hint="آمادهٔ فروش · کلیک برای فیلتر ←"
+              tone="clear"
+              pressed={statusFilter === "in_stock"}
+              onClick={() => setStatusFilter(statusFilter === "in_stock" ? "all" : "in_stock")}
+            />
+            <CatalogMetric
+              icon={CircleXIcon}
+              label="ناموجود"
+              value={toPersianDigits(kpis.outOfStock)}
+              hint={kpis.outOfStock > 0 ? "کلیک برای فیلتر کالاهای ناموجود ←" : "همهٔ کالاهای فعال موجودند"}
+              tone={kpis.outOfStock > 0 ? "alert" : undefined}
+              pressed={statusFilter === "out_of_stock"}
+              onClick={() => setStatusFilter(statusFilter === "out_of_stock" ? "all" : "out_of_stock")}
+            />
+            <CatalogMetric
+              icon={BanIcon}
+              label="غیر قابل فروش"
+              value={toPersianDigits(kpis.nonSellable)}
+              hint="تنوع‌های غیرفعال از فروش"
+              pressed={statusFilter === "non_sellable"}
+              onClick={() => setStatusFilter(statusFilter === "non_sellable" ? "all" : "non_sellable")}
+            />
+          </div>
+        </section>
       ) : (
-        <KpiRowSkeleton label="در حال خواندن نشانگرهای محصولات" />
+        <ProductKpiStripSkeleton />
       )}
 
       <SectionCard title="لیست محصولات" description={description} flush>
@@ -363,21 +509,22 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
             label="جستجوی محصول"
             className="w-full min-w-0 sm:w-auto sm:flex-1"
           />
-          <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
-            وضعیت
-            <select
-              className={`${inputClass} w-auto`}
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as ProductStatusFilter)}
-              aria-label="فیلتر وضعیت محصولات"
-            >
-              {STATUS_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FilterChipRow label="فیلتر وضعیت محصول" className="w-full sm:w-auto">
+            {STATUS_FILTERS.map((option) => (
+              <FilterChip
+                key={option.value}
+                selected={statusFilter === option.value}
+                onClick={() => setStatusFilter(option.value)}
+              >
+                <span className="flex items-center gap-1">
+                  {option.value === "all" ? "همه" : option.label}
+                  {kpis ? (
+                    <span className="tabular-nums opacity-70">{toPersianDigits(statusCounts[option.value])}</span>
+                  ) : null}
+                </span>
+              </FilterChip>
+            ))}
+          </FilterChipRow>
           <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
             فروشگاه
             <select
@@ -531,10 +678,10 @@ export function ProductsListSection({ apiBase, canEditStock, canEditMeta, canMan
           <div data-tour-id="products.table">
           <DataTable caption="فهرست کالاها، موجودی و قیمت‌ها">
             <DataTableHead>
-              <Th>محصول</Th>
-              <Th>وضعیت و موجودی</Th>
-              <Th>منبع و پیوند فروشگاه</Th>
-              <Th aria-label="عملیات" />
+              <SortHeader label="محصول" sortKey="name" activeKey={sort.key} direction={sort.direction} onSort={handleSort} />
+              <SortHeader label="موجودی و قیمت" sortKey="price" activeKey={sort.key} direction={sort.direction} onSort={handleSort} />
+              <SortHeader label="وضعیت و اتصال" sortKey="status" activeKey={sort.key} direction={sort.direction} onSort={handleSort} />
+              <SortHeader label="آخرین تغییر" sortKey="updated" activeKey={sort.key} direction={sort.direction} onSort={handleSort} />
             </DataTableHead>
             <DataTableBody>
               {rows.map((item, index) => (
@@ -735,17 +882,6 @@ function ProductRow({
             inventing a zero.
           */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <StatusBadge
-              tone={
-                status === "in_stock"
-                  ? "positive"
-                  : status === "non_sellable"
-                    ? "danger"
-                    : "neutral"
-              }
-            >
-              {status === "family" ? "بدون موجودی مستقل" : status === "in_stock" ? "موجود" : status === "out_of_stock" ? "ناموجود" : "غیر قابل فروش"}
-            </StatusBadge>
             {isFamily ? (
               <span className="text-xs text-muted-foreground">موجودی در تنوع‌ها</span>
             ) : (
@@ -772,6 +908,17 @@ function ProductRow({
             ids, timestamps and history moved into the row's details area.
           */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge
+              tone={
+                status === "in_stock"
+                  ? "positive"
+                  : status === "non_sellable"
+                    ? "danger"
+                    : "neutral"
+              }
+            >
+              {status === "family" ? "بدون موجودی مستقل" : status === "in_stock" ? "موجود" : status === "out_of_stock" ? "ناموجود" : "غیر قابل فروش"}
+            </StatusBadge>
             {sourceLabel ? (
               <span
                 className="rounded-full border border-border/80 bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
@@ -815,10 +962,14 @@ function ProductRow({
         </Td>
         <Td>
           {/*
-            §B: one primary action, plus the details disclosure (and, on a
-            linked duplicate, the review that must not be lost behind it).
+            §B: the row's «آخرین تغییر» date, then one primary action and the
+            details disclosure (and, on a linked duplicate, the review that must
+            not be lost behind it).
           */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {displayUpdatedDate(item.updatedAt)}
+            </span>
             {canManageStore && wooLinksState === "ready" && duplicateState === "ready" ? <ProductStoreActionButton
               links={wooLinks}
               duplicate={duplicate}

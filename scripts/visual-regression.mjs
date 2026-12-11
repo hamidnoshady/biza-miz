@@ -215,11 +215,12 @@ const SCREENS = [
    * trade-goods one (`scripts/seed-visual-products-fixture.ts`) and these three
    * entries name its owner.
    *
-   * Light and dark, because the badge tones and the amber panels are the parts
-   * a token mistake hides; mobile, because `DataTable` turns the row into a
-   * stacked card below `sm` and that form has its own regressions. `anchor`
-   * frames the table itself: the KPI cards above it are already governed by the
-   * inventory screen, and the row is what this baseline is for.
+   * Light and dark, because the badge tones and the dark cockpit strip are the
+   * parts a token mistake hides; mobile, because `DataTable` turns the row into
+   * a stacked card below `sm` and that form has its own regressions. `anchor`
+   * frames the table itself — the V19 dark KPI strip above it is photographed
+   * by the `overview`-style cockpit baseline and would otherwise push the row
+   * past the fold.
    */
   {
     id: "accounting-products",

@@ -345,6 +345,8 @@ export interface VariantSummary {
   longDescription: string | null;
   /** Audit F13 — the integration row that owns this item, so twins are told apart. */
   source: ItemSource | null;
+  /** The board's «آخرین تغییر» sort and cell; ISO instant from `items.updated_at`. */
+  updatedAt: string;
 }
 
 /** The accessories board: every family and variant at this branch, with its attributes, stock and pricing, in one round trip. */
@@ -370,10 +372,12 @@ export async function listVariantBoard(locationId: string): Promise<VariantSumma
     short_description: string | null;
     long_description: string | null;
     source: ItemSource | null;
+    updated_at: string;
   }>(
     `SELECT i.id, i.parent_item_id, p.name AS parent_name, i.name, i.sku, i.kind, i.is_active,
             i.barcode, i.unit, i.sub_unit, i.conversion_factor, i.is_sellable,
             i.publish_status, i.short_description, i.long_description,
+            i.updated_at,
             ${ITEM_SOURCE_SQL} AS source,
             s.quantity, s.unit_cost, s.unit_price,
             COALESCE(
@@ -410,5 +414,6 @@ export async function listVariantBoard(locationId: string): Promise<VariantSumma
     shortDescription: r.short_description,
     longDescription: r.long_description,
     source: r.source ?? null,
+    updatedAt: r.updated_at,
   }));
 }

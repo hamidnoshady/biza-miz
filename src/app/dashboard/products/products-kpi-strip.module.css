@@ -1,0 +1,156 @@
+/*
+ * «نوار شاخص‌های کاتالوگ» — the dark architectural KPI strip from
+ * docs/design/bizamiz-products-v19.html, the same cockpit treatment the
+ * accounting orders and overview V19 screens carry. It is the catalogue's
+ * operational summary, and the tiles are also its status filters.
+ *
+ * Colours are literal so the strip still reads on a deployment that has not
+ * turned on `UI_V18` and the `--v18-*` tokens are absent; the surrounding
+ * cards continue to use the theme tokens.
+ */
+.bar {
+  position: relative;
+  margin-bottom: 20px;
+  padding: 20px 24px;
+  border: 1px solid #2b2b2b;
+  border-radius: var(--v18-radius-lg, 8px);
+  background-color: var(--v18-dark, #171717);
+  background-image: linear-gradient(to left, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.crosshair {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 12px;
+  line-height: 11px;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.crosshair.tr { top: 8px; right: 8px; }
+.crosshair.tl { top: 8px; left: 8px; }
+.crosshair.br { bottom: 8px; right: 8px; }
+.crosshair.bl { bottom: 8px; left: 8px; }
+
+.grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--v18-s4, 16px);
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--v18-radius, 6px);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: start;
+  color: inherit;
+  font: inherit;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+button.metric {
+  cursor: pointer;
+}
+
+button.metric:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+button.metric:focus-visible {
+  outline: 2px solid #6ee787;
+  outline-offset: 2px;
+}
+
+button.metric[aria-pressed="true"] {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.metric.isAlert {
+  border-color: rgba(240, 180, 41, 0.32);
+  background: rgba(240, 180, 41, 0.1);
+}
+
+.metric.isClear {
+  border-color: rgba(62, 166, 84, 0.3);
+  background: rgba(62, 166, 84, 0.1);
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #a8a8a8;
+  font-size: 12px;
+}
+
+.metric.isAlert .label { color: #f6c453; }
+.metric.isClear .label { color: #6ee787; }
+
+.value {
+  color: #ffffff;
+  font-size: clamp(19px, 1.8vw, 24px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.sub {
+  color: #b4b4b4;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Loading: the strip keeps its shape instead of flashing light cards. */
+.skeleton {
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  animation: pulse 1200ms ease-in-out infinite;
+}
+
+.skeletonValue {
+  height: 24px;
+  width: 60%;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  animation: pulse 1200ms ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .skeletonValue {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .bar { padding: 16px; }
+  .grid { grid-template-columns: 1fr; }
+}

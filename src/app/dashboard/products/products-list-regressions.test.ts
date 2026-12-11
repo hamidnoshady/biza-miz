@@ -20,9 +20,9 @@ const EDIT_PANEL = readFileSync("src/app/dashboard/products/product-edit-panel.t
 const PAGE = here("../../(app)/accounting/products/page.tsx");
 
 describe("the products list keeps the shared-chrome contract", () => {
-  it("composes the platform's KPI primitives rather than re-deriving tiles", () => {
-    for (const marker of ["KpiRow", "KpiCard", "KpiRowSkeleton", "productKpis(items)"]) {
-      expect(SECTION, `composes ${marker}`).toContain(marker);
+  it("renders the V19 catalogue cockpit from the shared counters and status filters", () => {
+    for (const marker of ["CatalogMetric", "ProductKpiStripSkeleton", "productKpis(items)", "styles.bar"]) {
+      expect(SECTION, `renders ${marker}`).toContain(marker);
     }
     // The four KPIs the board promises, fed by the shared counters.
     for (const label of ['label="کل محصولات"', 'label="موجود"', 'label="ناموجود"', 'label="غیر قابل فروش"']) {
@@ -32,6 +32,10 @@ describe("the products list keeps the shared-chrome contract", () => {
     for (const icon of ["PackageIcon", "CircleCheckIcon", "CircleXIcon", "BanIcon"]) {
       expect(SECTION).toContain(icon);
     }
+    // Each tile is also its status filter.
+    for (const filter of ['setStatusFilter("all")', 'setStatusFilter(statusFilter === "in_stock"', 'setStatusFilter(statusFilter === "out_of_stock"', 'setStatusFilter(statusFilter === "non_sellable"']) {
+      expect(SECTION).toContain(filter);
+    }
   });
 
   it("keeps the table on the shared DataTable primitives, now four compact columns", () => {
@@ -39,9 +43,10 @@ describe("the products list keeps the shared-chrome contract", () => {
     expect(SECTION).toContain("<DataTable caption=");
     // Issue #1207 §B: the eleven-column RTL table became four readable ones —
     // product, one primary stock/price state, source/store chips, actions.
-    expect(SECTION).toContain("<Th>محصول</Th>");
-    expect(SECTION).toContain("<Th>وضعیت و موجودی</Th>");
-    expect(SECTION).toContain("<Th>منبع و پیوند فروشگاه</Th>");
+    expect(SECTION).toContain('<SortHeader label="محصول"');
+    expect(SECTION).toContain('<SortHeader label="موجودی و قیمت"');
+    expect(SECTION).toContain('<SortHeader label="وضعیت و اتصال"');
+    expect(SECTION).toContain('<SortHeader label="آخرین تغییر"');
     expect(SECTION).toContain("StatusBadge");
     expect(SECTION).toContain("productStatus(item)");
     // The panel row still spans the whole table, whatever the column count is.
@@ -58,6 +63,9 @@ describe("the products list keeps the shared-chrome contract", () => {
     expect(PAGE).not.toContain("همان برد کالای صنف");
     expect(PAGE).toContain("<PageShell>");
     expect(PAGE).toContain("<PageHeader");
+    // The empty state promises «افزودن محصول»; the page must actually offer it.
+    expect(PAGE).toContain("افزودن محصول");
+    expect(PAGE).toContain('accountingProductsHref("new")');
   });
 });
 
@@ -75,12 +83,19 @@ describe("search and status filtering", () => {
     expect(SECTION).toContain('label="جستجوی محصول"');
   });
 
-  it("offers the four status options on one compact dropdown", () => {
+  it("offers the four status filters as chips with counts", () => {
     expect(SECTION).toContain('value: "all", label: "همه وضعیت‌ها"');
     expect(SECTION).toContain('value: "in_stock", label: "موجود"');
     expect(SECTION).toContain('value: "out_of_stock", label: "ناموجود"');
     expect(SECTION).toContain('value: "non_sellable", label: "غیر قابل فروش"');
-    expect(SECTION).toContain('aria-label="فیلتر وضعیت محصولات"');
+    expect(SECTION).toContain('<FilterChipRow label="فیلتر وضعیت محصول"');
+    expect(SECTION).toContain("statusCounts[option.value]");
+  });
+
+  it("sorts through the pure helper and exposes aria-sort on the header", () => {
+    expect(SECTION).toContain("sortProducts(filtered, sort.key, sort.direction)");
+    expect(SECTION).toContain("nextSortState(current, key)");
+    expect(SECTION).toContain('aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}');
   });
 
   it("combines search and status over the already-loaded list", () => {
@@ -92,13 +107,13 @@ describe("search and status filtering", () => {
 
   it("returns the pager to the first page when the list narrows", () => {
     expect(SECTION).toContain(
-      "useEffect(() => setPage(0), [deferredSearch, statusFilter, wooFilter, sourceFilter, storeFilter, pageSize]);",
+      "useEffect(() => setPage(0), [deferredSearch, statusFilter, wooFilter, sourceFilter, storeFilter, pageSize, sort]);",
     );
   });
 
   it("exports the current filtered result through the shared CSV builder", () => {
     // …in the business's selected unit, like every other export.
-    expect(SECTION).toContain("buildProductsCsv(filtered, money.unit)");
+    expect(SECTION).toContain("buildProductsCsv(sorted, money.unit)");
     expect(SECTION).toContain("دانلود CSV");
     expect(SECTION).toContain("const PAGE_SIZES = [10, 20, 50] as const;");
     expect(SECTION).toContain("ردیف در صفحه");
