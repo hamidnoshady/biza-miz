@@ -152,9 +152,16 @@ teal/amber canon.
 
 | Surface | Adopted | Guarded by |
 | --- | --- | --- |
-| `/accounting/products` catalogue | Dark service bar (four tiles, each also a status filter), `FilterChip` status row with counts, four sortable columns, Jalali «آخرین تغییر» | `products-list-regressions.test.ts`, `products-list-responsive.test.ts`, `product-list.test.ts` (sort/filter rules), the three `accounting-products*` visual baselines |
+| `/accounting/products` catalogue | Dark service bar (four tiles, each also a status filter), `FilterChip` status row with counts, four sortable columns, Jalali «آخرین تغییر» | `products-list-regressions.test.ts` (strip markup, tiles, filters, sort wiring), `products-list-responsive.test.ts`, `product-list.test.ts` (sort/filter rules), the three `accounting-products*` visual baselines (legacy-shell rows, dates and sort glyphs — see the note below) |
 | `/accounting/overview`, `/accounting/orders`, `/accounting/orders/history` | V19 command header + cockpit strip per the v18/v19 HTML references | design lints, visual baselines |
 | CRM / Growth / Websites / settings | **Not adopted** — teal/amber canon stands | design lints |
+
+**The dark strip has no pixel baseline on purpose.** CI's visual job renders
+the legacy shell (`UI_V18` unset), so a baseline recorded on a `UI_V18=1`
+build turns every unrelated PR red. The strip is asserted structurally
+(`CatalogMetric`, the four labels, the four `setStatusFilter` calls) and
+reviewed locally on the staging shell; if CI is ever moved onto `UI_V18=1`
+as a deliberate change, record one then.
 
 Two things this dialect does *not* change, and a future agent should not
 "finish" the rollout by changing them: money still renders through `useMoney()`

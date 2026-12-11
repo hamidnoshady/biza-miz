@@ -161,15 +161,22 @@ credentials and a remote product the fixture cannot own, so «بدون پیون�
 ووکامرس» is the honest state here.
 
 Since the V19 catalogue cockpit landed (2026-12), the products baselines also
-hold the parts of that redesign a token mistake would hide: the dark service bar
-with its four tiles (each one a status filter), the four sortable headers
-(`محصول` / `موجودی و قیمت` / `وضعیت و اتصال` / `آخرین تغییر`, with the ⇅/↓
-glyph in the active one), and the Jalali «آخرین تغییر» date in the action cell.
-The strip renders from `VariantSummary.updatedAt`, which the fixture's rows
-carry, so a missing or unformatted date is a visible diff rather than a silent
-fallback. `anchor: "table"` still frames the table: the strip sits above it and
-is asserted by this same shot's top edge only when the viewport admits it — do
-not move the anchor to reach it, and do not re-record a product baseline for a
+hold the parts of that redesign a token mistake would hide: the four sortable
+headers (`محصول` / `موجودی و قیمت` / `وضعیت و اتصال` / `آخرین تغییر`, with the
+⇅/↓ glyph in the active one) and the Jalali «آخرین تغییر» date in the action
+cell. The date renders from `VariantSummary.updatedAt`, which the fixture's
+rows carry, so a missing or unformatted date is a visible diff rather than a
+silent fallback.
+
+**The dark service bar is not in these baselines, and that is deliberate.**
+CI's `visual-regression` job does not set `UI_V18`, so it photographs the
+legacy shell — and `anchor: "table"` frames the table below the strip. The
+baselines are therefore recorded in the shell CI actually renders; recording
+them against a `UI_V18=1` build (what staging serves) makes every PR red for
+20% of pixels that no code change caused. The strip is covered by
+`products-list-regressions.test.ts` (its markup, its four tiles, each tile's
+filter) and by the local `UI_V18=1` render, not by a pixel baseline. Do not
+move the anchor to reach it, and do not re-record a product baseline for a
 strip change without reading the diff.
 
 ## Adding a screen
