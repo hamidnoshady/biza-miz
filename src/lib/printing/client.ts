@@ -534,6 +534,11 @@ async function executePrintJob(
   },
 ): Promise<PrintResult> {
   const reportProgress = (state: PrintProgress) => {
+    // A background print (the POS's automatic receipt, the kitchen dispatch
+    // agent) must never take over the screen with the progress modal. Its
+    // caller already treats a failure as a non-blocking toast, and on a branch
+    // with no printer yet the modal used to stay open over the till.
+    if (opts.automatic) return;
     if (opts.notifications === "off" || (opts.notifications === "failures" && state.phase !== "failed")) return;
     publishPrintProgress(state);
   };

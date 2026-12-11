@@ -812,7 +812,11 @@ export const PAGE_MODULE_PREFIXES: readonly (readonly [string, ModuleKey])[] = [
  * catch-all `/api/cms/website`.
  */
 const API_MODULE_PREFIXES: readonly (readonly [string, ModuleKey])[] = [
-  ["/api/orders", "orders"],
+  // The orders queue/archive and the invoice writer are the platform's sale
+  // documents for every trade; a retail/service business reads them through
+  // the `pos` module (all profiles have it). The F&B-only `orders` module
+  // would 403 a shop that has a perfectly valid retail invoice in the queue.
+  ["/api/orders", "pos"],
   // Retail invoices are written and read from the selling screen itself
   // (`/accounting/pos` in invoice mode), so they belong to `pos`, not `orders`.
   ["/api/sales", "pos"],
@@ -825,7 +829,10 @@ const API_MODULE_PREFIXES: readonly (readonly [string, ModuleKey])[] = [
   ["/api/reservations", "reservations"],
   ["/api/kitchen", "kitchen"],
   ["/api/deliveries", "delivery"],
-  ["/api/couriers", "delivery"],
+  // The unified till offers registered couriers beside postal shipping for
+  // every trade, so the roster endpoint follows `pos`; dispatch/transition
+  // (`/api/deliveries`) stays the delivery module's own surface.
+  ["/api/couriers", "pos"],
   ["/api/inventory", "inventory"],
   // Migration 0149 — the media library's data routes. `media` is core for
   // every trade and owned by no app (the availability guard fails open, like

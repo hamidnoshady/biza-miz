@@ -109,6 +109,7 @@ export function retailInvoiceRequestFingerprint(input: {
   tenders?: unknown;
   customerId?: unknown;
   note?: unknown;
+  delivery?: unknown;
 }): string {
   return sha256(
     JSON.stringify(
@@ -117,6 +118,7 @@ export function retailInvoiceRequestFingerprint(input: {
         tenders: input.tenders ?? [],
         customerId: input.customerId ?? null,
         note: input.note ?? null,
+        delivery: input.delivery ?? null,
       }),
     ),
   );

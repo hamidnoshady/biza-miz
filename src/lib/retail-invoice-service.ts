@@ -53,6 +53,7 @@ import { allocateOrderNumber, resolveOrderNumberSource } from "./order-number-se
 import type { PaymentSettlement } from "./payment-methods";
 import { normalizeClientRequestId, retailInvoiceRequestFingerprint } from "./checkout-idempotency";
 import { listPromotions } from "./promotions-service";
+import { createDeliveryForOrder } from "./delivery-service";
 import { rialBigInt, rialText, type RialText } from "./inventory-exact";
 import type { MakingChargeType } from "./gold-pricing";
 import type { SettlementMethod } from "./ledger";
@@ -205,6 +206,20 @@ export interface CreateRetailInvoiceInput {
   tenders: CreateRetailInvoiceTenderInput[];
   customerId?: string | null;
   note?: string | null;
+  /**
+   * A shop invoice handed to a courier. The POS's non-café «ارسال (پیک / پست)»
+   * option persists the same `deliveries` row an F&B delivery order does, so
+   * the dispatch board sees the shop's shipment too. The fee is deliberately
+   * not part of this input: the retail invoice total is the goods' total, and
+   * a shipping charge that must post to revenue is a separate transaction the
+   * shop can record from expenses.
+   */
+  delivery?: {
+    address: string;
+    phone?: string | null;
+    courierId?: string | null;
+    note?: string | null;
+  } | null;
   /** Branch business date supplied by the route for loyalty-point expiry. */
   businessDate?: string;
   /**
@@ -588,6 +603,20 @@ export async function createRetailInvoice(
   }
 
   const lines: RetailInvoiceLine[] = [];
+  // A shop's courier hand-off is the same deliveries row the F&B counter
+  // writes, created inside this invoice's transaction so a rolled-back sale
+  // never leaves a shipment on the dispatch board.
+  if (input.delivery?.address?.trim()) {
+    await createDeliveryForOrder(client, {
+      locationId: input.locationId,
+      orderId,
+      address: input.delivery.address.trim(),
+      phone: input.delivery.phone?.trim() || null,
+      fee: 0,
+      courierId: input.delivery.courierId?.trim() || null,
+      note: input.delivery.note?.trim() || null,
+    });
+  }
   // Reservation deposits the vehicle lines applied. That money was collected
   // when the car was reserved, so it is not part of what the tenders pay today.
   let depositAppliedTotal = 0n;

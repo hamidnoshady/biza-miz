@@ -28,6 +28,7 @@ function product(overrides: Partial<VariantSummary> = {}): VariantSummary {
     longDescription: null,
     source: null,
     updatedAt: "2026-12-01T08:00:00.000Z",
+    imageMediaId: null,
     ...overrides,
   };
 }

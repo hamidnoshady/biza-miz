@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeAccessorySalePrice } from "@/lib/accessories";
 import { sizePackErrorMessage } from "@/lib/fashion-size-pack-messages";
-import { sizePackCartLine } from "../pos/size-pack-cart";
+import { sizePackCartLine } from "./size-pack-cart";
 import { matrixLayout, PackBuilder, parseCount, SizePackManager, type SizePack } from "./size-pack-manager";
 
 const STYLE_ID = "11111111-1111-4111-8111-111111111111";

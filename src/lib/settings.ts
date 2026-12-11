@@ -26,6 +26,13 @@ export const SETTING_KEYS = {
   /** UiInteractionSettings v1 — business-wide operational gesture and accessibility defaults. */
   uiInteraction: "ui.interaction.v1",
   /**
+   * PosUiSettings (src/lib/pos-ui-settings.ts) —
+   * `{ requireCustomer, requireTable, defaultMode }`. Resolved server-side for
+   * the POS page so the screen itself carries no settings control; the main
+   * Settings section can write this row later.
+   */
+  posUi: "pos.ui.v1",
+  /**
    * FinancialRatioMapping (src/lib/financial-ratios-service.ts) —
    * `{ interestExpenseAccountCodes: string[] }`. The seeded charts have no
    * interest-expense account, so the ratio report asks the business to name its

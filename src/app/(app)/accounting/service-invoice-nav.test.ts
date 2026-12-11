@@ -37,14 +37,18 @@ function groupsFor(
 describe("Accounting sidebar of the service trades", () => {
   it("gives an engineering/contracting owner the invoice entry under its own word", () => {
     const sales = groupsFor("architecture_construction", "owner").find((group) => group.key === "sales");
-    expect(sales?.entries).toEqual([
-      expect.objectContaining({ label: "صورتحساب و دریافت", href: ACCOUNTING_WORKSPACE_HREFS.pos }),
+    expect(sales?.entries.map((entry) => [entry.label, entry.href])).toEqual([
+      ["سفارش‌ها", "/accounting/orders"],
+      ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
+      ["صورتحساب و دریافت", ACCOUNTING_WORKSPACE_HREFS.pos],
     ]);
   });
 
   it("gives a service company the same entry, labelled صورتحساب خدمات", () => {
     const sales = groupsFor("service_saas", "owner").find((group) => group.key === "sales");
     expect(sales?.entries.map((entry) => [entry.label, entry.href])).toEqual([
+      ["سفارش‌ها", "/accounting/orders"],
+      ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
       ["صورتحساب خدمات", ACCOUNTING_WORKSPACE_HREFS.pos],
     ]);
   });
@@ -55,15 +59,18 @@ describe("Accounting sidebar of the service trades", () => {
     // agency's own noun for a sale document (AGENCY_LABELS, never «فاکتور» of a
     // shop or «صندوق» of a café).
     const sales = groupsFor("advertising_agency", "owner").find((group) => group.key === "sales");
-    expect(sales?.entries).toEqual([
-      expect.objectContaining({ label: "صورتحساب و دریافت", href: ACCOUNTING_WORKSPACE_HREFS.pos }),
+    expect(sales?.entries.map((entry) => [entry.label, entry.href])).toEqual([
+      ["سفارش‌ها", "/accounting/orders"],
+      ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
+      ["صورتحساب و دریافت", ACCOUNTING_WORKSPACE_HREFS.pos],
     ]);
   });
 
-  it("does not add a café, stock or open-orders entry to any of the three", () => {
+  it("adds the shared orders archive but no café, stock or floor entry to any of the three", () => {
     for (const industry of ["architecture_construction", "service_saas", "advertising_agency"] as const) {
       const hrefs = groupsFor(industry, "owner").flatMap((group) => group.entries.map((entry) => entry.href));
-      expect(hrefs, industry).not.toContain("/accounting/orders");
+      expect(hrefs, industry).toContain("/accounting/orders");
+      expect(hrefs, industry).toContain(ACCOUNTING_WORKSPACE_HREFS.ordersHistory);
       expect(hrefs, industry).not.toContain(ACCOUNTING_WORKSPACE_HREFS.inventory);
       expect(hrefs, industry).not.toContain(ACCOUNTING_WORKSPACE_HREFS.kitchen);
       expect(hrefs, industry).not.toContain(ACCOUNTING_WORKSPACE_HREFS.floor);

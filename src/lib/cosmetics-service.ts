@@ -515,6 +515,8 @@ export interface CosmeticVariantSummary {
   source: ItemSource | null;
   /** The board's «آخرین تغییر» sort and cell; ISO instant from `items.updated_at`. */
   updatedAt: string;
+  /** Catalogue photo (`media_assets.id`) — the POS card's thumbnail when set. */
+  imageMediaId: string | null;
 }
 
 /** The cosmetics board: every family and variant at this branch, with attributes, stock, pricing and (for batch-tracked items) their batches. */
@@ -547,10 +549,11 @@ export async function listCosmeticBoard(locationId: string): Promise<CosmeticVar
     long_description: string | null;
     source: ItemSource | null;
     updated_at: string;
+    image_media_id: string | null;
   }>(
     `SELECT i.id, i.parent_item_id, p.name AS parent_name, i.name, i.sku, i.kind, i.tracking, i.is_active,
             i.publish_status, i.short_description, i.long_description,
-            i.updated_at,
+            i.updated_at, i.image_media_id,
             ${ITEM_SOURCE_SQL} AS source,
             s.quantity, s.unit_cost, s.unit_price,
             i.brand_id, b.name AS brand_name, i.irc_code, i.health_permit,
@@ -622,6 +625,7 @@ export async function listCosmeticBoard(locationId: string): Promise<CosmeticVar
       longDescription: r.long_description,
       source: r.source ?? null,
       updatedAt: r.updated_at,
+      imageMediaId: r.image_media_id ?? null,
     };
   });
 }

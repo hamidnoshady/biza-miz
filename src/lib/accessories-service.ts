@@ -347,6 +347,8 @@ export interface VariantSummary {
   source: ItemSource | null;
   /** The board's «آخرین تغییر» sort and cell; ISO instant from `items.updated_at`. */
   updatedAt: string;
+  /** Catalogue photo (`media_assets.id`) — the POS card's 54×54 thumbnail when set. */
+  imageMediaId: string | null;
 }
 
 /** The accessories board: every family and variant at this branch, with its attributes, stock and pricing, in one round trip. */
@@ -373,11 +375,12 @@ export async function listVariantBoard(locationId: string): Promise<VariantSumma
     long_description: string | null;
     source: ItemSource | null;
     updated_at: string;
+    image_media_id: string | null;
   }>(
     `SELECT i.id, i.parent_item_id, p.name AS parent_name, i.name, i.sku, i.kind, i.is_active,
             i.barcode, i.unit, i.sub_unit, i.conversion_factor, i.is_sellable,
             i.publish_status, i.short_description, i.long_description,
-            i.updated_at,
+            i.updated_at, i.image_media_id,
             ${ITEM_SOURCE_SQL} AS source,
             s.quantity, s.unit_cost, s.unit_price,
             COALESCE(
@@ -415,5 +418,6 @@ export async function listVariantBoard(locationId: string): Promise<VariantSumma
     longDescription: r.long_description,
     source: r.source ?? null,
     updatedAt: r.updated_at,
+    imageMediaId: r.image_media_id ?? null,
   }));
 }

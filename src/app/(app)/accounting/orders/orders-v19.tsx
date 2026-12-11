@@ -20,6 +20,7 @@ import {
   ClockIcon,
   InfoIcon,
   PlusIcon,
+  ReceiptTextIcon,
   RefreshCwIcon,
   SearchIcon,
   ShoppingBagIcon,
@@ -504,9 +505,16 @@ export function OrdersV19({
             </div>
             <div className={styles.commandActions}>
               {permissions.canEdit ? (
-                <V18Button variant="primary" size="sm" icon={PlusIcon} onClick={() => setNewOrderOpen(true)}>
-                  ثبت سفارش جدید
-                </V18Button>
+                isCafe ? (
+                  <V18Button variant="primary" size="sm" icon={PlusIcon} onClick={() => setNewOrderOpen(true)}>
+                    ثبت سفارش جدید
+                  </V18Button>
+                ) : (
+                  <Link className="v18-btn is-primary is-sm" href="/accounting/pos">
+                    <PlusIcon size={14} aria-hidden="true" />
+                    ثبت فاکتور جدید
+                  </Link>
+                )
               ) : null}
               <Link className="v18-btn is-sm" href="/accounting/orders/history">
                 <ClockIcon size={14} aria-hidden="true" />
@@ -648,13 +656,20 @@ export function OrdersV19({
             {isCafe ? (
               <div className={styles.serviceMetric}>
                 <div className={styles.serviceLabel}>
-                  <span>تکمیل‌شدهٔ امروز</span>
-                  <CheckCircle2Icon size={14} aria-hidden="true" />
+                  <span>میانگین هر سفارش</span>
+                  <ReceiptTextIcon size={14} aria-hidden="true" />
                 </div>
-                <div className={styles.serviceValue}>{toPersianDigits(completedToday.length)} سفارش</div>
-                <div className={styles.serviceSub}>
-                  <MoneyValue value={sumAmounts(completedToday)} /> <span className={styles.unit}>{money.unitLabel}</span> تسویه‌شده
+                <div className={styles.serviceValue}>
+                  <MoneyValue
+                    value={
+                      completedToday.length
+                        ? (BigInt(sumAmounts(completedToday)) / BigInt(completedToday.length)).toString()
+                        : "0"
+                    }
+                  />{" "}
+                  <span className={styles.unit}>{money.unitLabel}</span>
                 </div>
+                <div className={styles.serviceSub}>میانگین سفارش‌های تسویه‌شدهٔ امروز</div>
               </div>
             ) : null}
 

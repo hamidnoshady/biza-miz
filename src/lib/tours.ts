@@ -74,19 +74,14 @@ export const TOUR_ANCHORS = {
   overviewShortcuts: "overview.shortcuts",
   overviewRecent: "overview.recent",
   overviewStaffShortcuts: "overview.staff-shortcuts",
-  // The till: the café order screen, then the invoice screen retail and
-  // service trades sell from.
+  // The one unified selling screen: the card grid, its cart, the normal
+  // invoice form and the shared checkout controls.
   posSearch: "pos.search",
   posCategories: "pos.categories",
   posProducts: "pos.products",
   posCart: "pos.cart",
   posCheckoutPay: "pos.checkout-pay",
   posCheckoutOpen: "pos.checkout-open",
-  posInvoiceHistoryFilters: "pos.invoice-history-filters",
-  posInvoiceHistoryDates: "pos.invoice-history-dates",
-  posInvoiceHistoryRows: "pos.invoice-history-rows",
-  posInvoiceHistoryTools: "pos.invoice-history-tools",
-  posInvoiceHistoryDetails: "pos.invoice-history-details",
   posInvoiceMode: "pos.invoice-mode",
   posInvoiceItems: "pos.invoice-items",
   posInvoiceBarcode: "pos.invoice-barcode",
