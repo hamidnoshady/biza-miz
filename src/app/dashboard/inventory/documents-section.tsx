@@ -17,27 +17,17 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
  *   * Accounting traceability (P1): the linked GL journal entry is linked.
  */
 import {
-  ArrowUpCircleIcon,
-  ArrowDownCircleIcon,
   ArrowLeftRightIcon,
   DownloadIcon,
-  EyeIcon,
   HistoryIcon,
   PrinterIcon,
   RefreshCwIcon,
-  SearchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { SearchField } from "@/app/dashboard/filters";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
@@ -60,8 +50,13 @@ import printStyles from "../warehouse-documents-print.module.css";
 import { useMoney } from "@/components/money/money-context";
 import { api, inputClass } from "../ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { type Warehouse } from "./warehouses-section";
+import {
+  InventoryChip,
+  InventoryMetaGrid,
+  InventoryPanel,
+} from "./v20/inventory-v20-ui";
 import { DataTable, DataTableBody, DataTableFoot, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 
 interface WarehouseDocument {
@@ -157,10 +152,7 @@ const SORT_OPTIONS: Array<{ value: string; label: string }> = WAREHOUSE_REGISTER
   (key) => ({ value: key, label: WAREHOUSE_REGISTER_SORT_LABELS[key] }),
 );
 
-const chipClass = (active: boolean) =>
-  `min-h-[44px] rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40 ${active ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 font-semibold text-amber-950 dark:text-amber-200" : "border-border bg-card text-foreground hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 hover:text-foreground dark:hover:text-stone-100"}`;
-
-export function DocumentsSection() {
+export function DocumentsSection({ onNewDocument }: { onNewDocument?: () => void } = {}) {
   const money = useMoney();
   const router = useRouter();
   const pathname = usePathname();
@@ -533,48 +525,51 @@ export function DocumentsSection() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-            <h2 className="mt-1 font-semibold text-foreground">رسید و حواله‌های انبار</h2>
-          </div>
+      <InventoryPanel
+        eyebrow="سند انبار"
+        title="رسید و حواله‌های انبار"
+        description="همهٔ سندهای ورودی و خروجی؛ هر سند پس از ثبت قطعی و فقط با سند معکوس اصلاح‌شدنی است."
+        actions={
+          onNewDocument ? (
+            <V18Button size="sm" variant="primary" onClick={onNewDocument}>
+              سند جدید
+            </V18Button>
+          ) : undefined
         }
-        description="همهٔ سندهای ورودی (رسید) و خروجی (حواله) که در انبارها ثبت شده‌اند."
       >
         {/* Print/PDF and the file exports. Both read the *complete* filtered
             register through the API, so the branch scope check is the server's. */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
-          <Button
-            type="button"
-            variant="outline"
+          <V18Button
             size="sm"
+            icon={PrinterIcon}
             disabled={printing || documents.length === 0}
+            busy={printing}
+            busyLabel="در حال تهیه…"
             onClick={() => void printRegister()}
           >
-            <PrinterIcon aria-hidden="true" className="size-4 mr-2" />
-            {printing ? "در حال تهیه…" : "چاپ / PDF"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
+            چاپ / PDF
+          </V18Button>
+          <V18Button
             size="sm"
+            icon={DownloadIcon}
             disabled={exporting !== null || documents.length === 0}
+            busy={exporting === "csv"}
+            busyLabel="در حال تهیه…"
             onClick={() => void exportRegister("csv")}
           >
-            <DownloadIcon aria-hidden="true" className="size-4 mr-2" />
-            {exporting === "csv" ? "در حال تهیه…" : "خروجی CSV"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
+            خروجی CSV
+          </V18Button>
+          <V18Button
             size="sm"
+            icon={DownloadIcon}
             disabled={exporting !== null || documents.length === 0}
+            busy={exporting === "xlsx"}
+            busyLabel="در حال تهیه…"
             onClick={() => void exportRegister("xlsx")}
           >
-            <DownloadIcon aria-hidden="true" className="size-4 mr-2" />
-            {exporting === "xlsx" ? "در حال تهیه…" : "خروجی Excel"}
-          </Button>
+            خروجی Excel
+          </V18Button>
           {exportError ? (
             <span role="alert" className="text-xs text-destructive">
               {exportError}
@@ -582,17 +577,15 @@ export function DocumentsSection() {
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="نوع سند">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="نوع سند">
             {KIND_FILTERS.map((f) => (
-              <button
+              <InventoryChip
                 key={f.key}
-                type="button"
-                className={chipClass(kindFilter === f.key)}
-                aria-pressed={kindFilter === f.key}
+                selected={kindFilter === f.key}
                 onClick={() => setKindFilterState(f.key)}
               >
                 {f.label}
-              </button>
+              </InventoryChip>
             ))}
           </div>
           <div className="w-full sm:w-64">
@@ -744,9 +737,9 @@ export function DocumentsSection() {
             </Button>
           </div>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard flush>
+      <InventoryPanel flush>
         {loading ? (
           <div className="p-4 sm:p-5">
             <LoadingSkeleton rows={5} label="در حال بارگذاری سندهای انبار" />
@@ -777,84 +770,91 @@ export function DocumentsSection() {
           </div>
         ) : (
           <div className="space-y-3">
-            <DataTable caption="اسناد رسید و حواله انبار" tableClassName="min-w-[760px]">
+            <DataTable
+              caption="اسناد رسید و حواله انبار"
+              className="hidden border-0 md:block"
+              tableClassName="min-w-[720px]"
+            >
               <DataTableHead>
-                <Th>شماره انبار</Th>
-                <Th>تاریخ</Th>
-                <Th>نوع</Th>
-                <Th>انبار</Th>
+                <Th>شماره سند</Th>
+                <Th>تاریخ و نوع</Th>
                 <Th>طرف‌حساب</Th>
-                <Th numeric>اقلام</Th>
                 <Th numeric>مبلغ</Th>
-                <Th className="text-end">جزئیات</Th>
               </DataTableHead>
               <DataTableBody>
                 {documents.map((doc) => (
-                  <DataTableRow
-                    key={doc.id}
-                    onClick={() => openDetail(doc.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        openDetail(doc.id);
-                      }
-                    }}
-                  >
-                    <Td nowrap className="tabular-nums sm:px-5">
-                      {doc.voucher_number ? (
-                        <span className="font-semibold">{toPersianDigits(doc.voucher_number)}</span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                  <DataTableRow key={doc.id} onClick={() => openDetail(doc.id)}>
+                    <Td nowrap className="tabular-nums">
+                      <span className="font-semibold">
+                        {doc.voucher_number ? toPersianDigits(doc.voucher_number) : "—"}
+                      </span>
+                      <span className="cell-sub block text-xs text-muted-foreground">
+                        {doc.location_name} · {toPersianDigits(String(doc.line_count))} قلم
+                      </span>
                     </Td>
-                    <Td nowrap className="tabular-nums sm:px-5">
+                    <Td nowrap className="tabular-nums">
                       {formatDocumentDate(doc.business_date, doc.created_at, doc.location_timezone)}
+                      <span className="cell-sub mt-1 block">
+                        {doc.kind === "receipt" ? (
+                          <StatusBadge tone="positive">رسید</StatusBadge>
+                        ) : (
+                          <StatusBadge tone="neutral">حواله</StatusBadge>
+                        )}
+                      </span>
                     </Td>
-                    <Td>
-                      {doc.kind === "receipt" ? (
-                        <StatusBadge tone="positive">
-                          <ArrowUpCircleIcon aria-hidden="true" className="size-3.5" />
-                          رسید
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge tone="neutral">
-                          <ArrowDownCircleIcon aria-hidden="true" className="size-3.5" />
-                          حواله
-                        </StatusBadge>
-                      )}
+                    <Td className="max-w-[240px] truncate">
+                      {(doc.kind === "receipt" ? doc.supplier_name : doc.recipient) ?? "—"}
+                      <span className="cell-sub block text-xs text-muted-foreground">
+                        ثبت: {doc.created_by_name ?? "—"}
+                      </span>
                     </Td>
-                    <Td>{doc.location_name}</Td>
-                    <Td className="max-w-[220px] truncate">
-                      {doc.kind === "receipt" ? doc.supplier_name : doc.recipient}
-                      {doc.document_number ? (
-                        <span className="text-xs text-muted-foreground"> · سند {toPersianDigits(doc.document_number)}</span>
-                      ) : null}
-                      {!(
-                        doc.kind === "receipt" ? doc.supplier_name : doc.recipient
-                      ) && !doc.document_number ? "—" : null}
-                    </Td>
-                    <Td numeric>{toPersianDigits(String(doc.line_count))}</Td>
-                    <Td numeric nowrap>{money.formatText(doc.total_value_rial)}</Td>
-                    <Td className="text-end sm:pe-5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground hover:bg-muted/60 dark:hover:bg-stone-900/40 hover:text-foreground"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDetail(doc.id);
-                        }}
-                        aria-label={`جزئیات سند ${doc.kind === "receipt" ? "رسید" : "حواله"} ${doc.location_name}`}
-                        title="جزئیات سند"
-                      >
-                        <EyeIcon aria-hidden="true" className="size-4" />
-                      </Button>
+                    <Td numeric nowrap>
+                      {money.formatText(doc.total_value_rial)}
                     </Td>
                   </DataTableRow>
                 ))}
               </DataTableBody>
             </DataTable>
+
+            <div className="divide-y divide-border/80 md:hidden">
+              {documents.map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => openDetail(doc.id)}
+                  className="block w-full space-y-2 border-b border-border/80 p-4 text-start last:border-b-0"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        {doc.voucher_number ? toPersianDigits(doc.voucher_number) : "—"}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {formatDocumentDate(doc.business_date, doc.created_at, doc.location_timezone)} ·{" "}
+                        {(doc.kind === "receipt" ? doc.supplier_name : doc.recipient) ?? "—"}
+                      </p>
+                    </div>
+                    {doc.kind === "receipt" ? (
+                      <StatusBadge tone="positive">رسید</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="neutral">حواله</StatusBadge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <p className="text-muted-foreground">مبلغ</p>
+                      <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {money.formatText(doc.total_value_rial)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">انبار</p>
+                      <p className="mt-0.5 font-semibold text-foreground">{doc.location_name}</p>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
 
             {/* Keyset pagination: append the next page, or show the end state. */}
             {nextCursor ? (
@@ -878,37 +878,63 @@ export function DocumentsSection() {
             )}
           </div>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
-      <Dialog
+      <V18SlideOver
         open={detailId !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetailId(null);
-            detailRequestRef.current = null;
-          }
+        onClose={() => {
+          setDetailId(null);
+          detailRequestRef.current = null;
         }}
-      >
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {detail?.document.kind === "issue" ? "حواله انبار" : "رسید انبار"}
-              {detail?.document.voucher_number ? ` — انبار ${toPersianDigits(detail.document.voucher_number)}` : ""}
-            </DialogTitle>
-            <DialogDescription>
-              {detail
-                ? `${detail.document.location_name} · توضیحات: ${
-                    formatDocumentDate(
-                      detail.document.business_date,
-                      detail.document.created_at,
-                      detail.document.location_timezone,
+        title={`${detail?.document.kind === "issue" ? "حواله انبار" : "رسید انبار"}${
+          detail?.document.voucher_number
+            ? ` — ${toPersianDigits(detail.document.voucher_number)}`
+            : ""
+        }`}
+        eyebrow={detail?.document.location_name}
+        description={
+          detail
+            ? `${formatDocumentDate(
+                detail.document.business_date,
+                detail.document.created_at,
+                detail.document.location_timezone,
+              )}${detail.document.created_by_name ? ` · ${detail.document.created_by_name}` : ""}`
+            : undefined
+        }
+        width="sm"
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <V18Button onClick={() => setDetailId(null)}>بستن</V18Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {detail ? (
+                <V18Button
+                  icon={PrinterIcon}
+                  onClick={() =>
+                    window.open(
+                      `/api/inventory/warehouse-documents/${detail.document.id}/print`,
+                      "_blank",
+                      "noopener,noreferrer",
                     )
-                  }${
-                    detail.document.created_by_name ? ` · ${detail.document.created_by_name}` : ""
-                  }`
-                : " "}
-            </DialogDescription>
-          </DialogHeader>
+                  }
+                >
+                  چاپ
+                </V18Button>
+              ) : null}
+              {detail && !detail.document.is_reversal ? (
+                <V18Button
+                  variant="danger"
+                  disabled={reversing}
+                  busy={reversing}
+                  busyLabel="در حال برگشت…"
+                  onClick={() => setReverseConfirm(true)}
+                >
+                  برگشت سند
+                </V18Button>
+              ) : null}
+            </div>
+          </div>
+        }
+      >
 
           {detailFailed ? (
             <EmptyState>
@@ -928,73 +954,42 @@ export function DocumentsSection() {
             <LoadingSkeleton rows={4} label="در حال بارگذاری جزئیات سند" />
           ) : (
             <div className="space-y-4">
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
-                <p className="text-muted-foreground">
-                  شماره انبار: <span className="text-foreground">{detail.document.voucher_number ?? "—"}</span>
-                </p>
-                <p className="text-muted-foreground">
-                  {detail.document.kind === "receipt" ? "تأمین‌کننده" : "گیرنده/مقصد"}:{" "}
-                  <span className="text-foreground">
-                    {detail.document.kind === "receipt"
-                      ? (detail.document.supplier_name ?? "—")
-                      : (detail.document.recipient ?? "—")}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  تاریخ سند:{" "}
-                  <span className="text-foreground">
-                    {formatDocumentDate(
+              <InventoryMetaGrid
+                items={[
+                  { label: "شماره سند", value: detail.document.voucher_number ?? "—" },
+                  {
+                    label: detail.document.kind === "receipt" ? "تأمین‌کننده" : "گیرنده/مقصد",
+                    value:
+                      detail.document.kind === "receipt"
+                        ? (detail.document.supplier_name ?? "—")
+                        : (detail.document.recipient ?? "—"),
+                  },
+                  {
+                    label: "تاریخ سند",
+                    value: formatDocumentDate(
                       detail.document.business_date,
                       detail.document.created_at,
                       detail.document.location_timezone,
-                    )}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  وقت ثبت:{" "}
-                  <span className="text-foreground text-xs">
-                    {formatBranchTimestamp(detail.document.created_at, detail.document.location_timezone, {
-                      withTime: true,
-                    })}
-                    {timeZoneLabel(detail.document.location_timezone)
-                      ? ` (${timeZoneLabel(detail.document.location_timezone)})`
-                      : ""}
-                  </span>
-                </p>
-                {detail.document.note ? (
-                  <p className="text-muted-foreground">
-                    یادداشت: <span className="text-foreground">{detail.document.note}</span>
-                  </p>
-                ) : null}
-                {detail.document.created_by_name ? (
-                  <p className="text-muted-foreground">
-                    ثبت‌کننده: <span className="text-foreground">{detail.document.created_by_name}</span>
-                  </p>
-                ) : null}
-              </div>
-
-              {/* Printable sheet: the platform's A4 template rendered server-side
-                  after the same branch authorization the detail ran. */}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    window.open(
-                      `/api//api/inventory/warehouse-documents/${detail.document.id}/print`,
-                      "_blank",
-                      "noopener,noreferrer",
-                    )
-                  }
-                >
-                  <PrinterIcon aria-hidden="true" className="size-4 mr-2" />
-                  چاپ / PDF سند
-                </Button>
-                <span className="text-[11px] text-muted-foreground">
-                  برگهٔ A4 با قالب چاپ پلتفرم؛ از پنجرهٔ چاپ، «ذخیره به PDF» هم در دسترس است.
-                </span>
-              </div>
+                    ),
+                  },
+                  {
+                    label: "وقت ثبت",
+                    value: `${formatBranchTimestamp(
+                      detail.document.created_at,
+                      detail.document.location_timezone,
+                      { withTime: true },
+                    )}${
+                      timeZoneLabel(detail.document.location_timezone)
+                        ? ` (${timeZoneLabel(detail.document.location_timezone)})`
+                        : ""
+                    }`,
+                  },
+                  { label: "ثبت‌کننده", value: detail.document.created_by_name ?? "—" },
+                  ...(detail.document.note
+                    ? [{ label: "یادداشت", value: detail.document.note }]
+                    : []),
+                ]}
+              />
 
               <DataTable caption="اقلام این سند انبار" tableClassName="min-w-[480px]">
                 <DataTableHead>
@@ -1044,19 +1039,10 @@ export function DocumentsSection() {
                   </p>
                 ) : null}
                 {!detail.document.is_reversal ? (
-                  <div className="mt-3 flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={reversing}
-                      onClick={() => setReverseConfirm(true)}
-                      className="border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/30 dark:text-amber-200"
-                    >
-                      {reversing ? "در حال برگشت…" : "برگشت سند (سند معکوس)"}
-                    </Button>
-                    <span className="text-[11px] text-muted-foreground">سند معکوس ثبت می‌کند؛ موجودی و حساب‌ها برمی‌گردد.</span>
-                  </div>
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    برگشت سند یک سند معکوس جدید ثبت می‌کند و موجودی و حساب‌ها را برمی‌گرداند؛
+                    سند اصلی حذف نمی‌شود.
+                  </p>
                 ) : null}
                 {reverseError ? <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{reverseError}</p> : null}
               </div>
@@ -1198,8 +1184,7 @@ export function DocumentsSection() {
               )}
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+      </V18SlideOver>
 
       {portalReady && printData
         ? createPortal(

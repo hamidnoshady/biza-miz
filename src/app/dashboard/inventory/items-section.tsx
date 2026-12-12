@@ -1,412 +1,244 @@
 "use client";
 
+/**
+ * «اقلام انبار» — the V20 item catalogue.
+ *
+ * The list is the register; «قلم جدید» opens the approved left-edge drawer and
+ * a row opens the same drawer in edit mode. Editing an item never changes its
+ * stock — a correction is a count or a document.
+ */
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { useDeferredValue, useState } from "react";
-import { SearchIcon, XIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { formatQuantity } from "@/lib/digits";
+import { useDeferredValue, useEffect, useState } from "react";
+import { BarcodeIcon, PlusIcon } from "lucide-react";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { useInventorySearch } from "@/lib/inventory-search";
 import { useMoney } from "@/components/money/money-context";
-import { api, Field, inputClass } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import type { InventoryItem, Runner } from "./inventory-manager";
-import { EmptyState, SectionCard } from "../page-chrome";
-import { supportingTextClass } from "../typography";
+import { StatusBadge } from "../page-chrome";
 import { MediaImageField, mediaFileUrl } from "../media/media-picker";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableHead,
+  DataTableRow,
+  Td,
+  Th,
+} from "@/app/dashboard/data-table";
+import {
+  InventoryEmpty,
+  InventoryPanel,
+  InventorySearch,
+  InventoryToolbar,
+} from "./v20/inventory-v20-ui";
 
 export function ItemsSection({
   items,
   busy,
   run,
-  canAdjust: _canAdjust = true,
+  canAdjust = true,
+  onOpenBarcodes,
 }: {
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
-  /** Read-only members keep the list and lose the create/edit controls (V20). */
   canAdjust?: boolean;
+  onOpenBarcodes?: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
-  const [unit, setUnit] = useState("");
-  const [validationError, setValidationError] = useState("");
-  const [reorderLevel, setReorderLevel] = useState("");
-  const [purchaseUnit, setPurchaseUnit] = useState("");
-  const [purchaseFactor, setPurchaseFactor] = useState("1");
   const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<InventoryItem | null>(null);
+  const [creating, setCreating] = useState(false);
   const deferredQuery = useDeferredValue(query);
   const visibleItems = useInventorySearch(items, deferredQuery);
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    setValidationError("");
-    if (!name.trim() || !unit.trim()) {
-      setValidationError("نام قلم و واحد پایه الزامی است.");
-      return;
-    }
-    const reorder = reorderLevel.trim() ? Number(reorderLevel) : null;
-    const factor = purchaseUnit.trim() ? Number(purchaseFactor) : 1;
-    if (reorder !== null && (!Number.isFinite(reorder) || reorder < 0)) {
-      setValidationError("آستانه سفارش مجدد نمی‌تواند منفی باشد.");
-      return;
-    }
-    if (!Number.isFinite(factor) || factor <= 0) {
-      setValidationError("ضریب تبدیل واحد خرید باید بزرگ‌تر از صفر باشد.");
-      return;
-    }
-    const ok = await run(() =>
-      api("/api/inventory/items", {
-        method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          sku: sku.trim() || null,
-          unit: unit.trim(),
-          reorderLevel: reorder,
-          purchaseUnit: purchaseUnit.trim() || null,
-          purchaseUnitFactor: factor,
-        }),
-      }),
-    );
-    if (ok) {
-      setName("");
-      setSku("");
-      setUnit("");
-      setReorderLevel("");
-      setPurchaseUnit("");
-      setPurchaseFactor("1");
-    }
-  }
-
   return (
-    <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_18rem] lg:gap-5 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
-      <SectionCard
-        className="order-2 md:order-1"
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">مدیریت موجودی</p>
-            <h2 className="mt-1 font-semibold text-foreground">اقلام انبار (مواد اولیه)</h2>
-          </div>
+    <>
+      <InventoryPanel
+        eyebrow="اقلام"
+        title="اقلام انبار (مواد اولیه)"
+        description="تعریف قلم، واحد پایه، آستانهٔ سفارش و واحد خرید. اقلام ساختنی از فرمول تولید می‌آیند."
+        actions={
+          <>
+            {onOpenBarcodes ? (
+              <V18Button size="sm" icon={BarcodeIcon} onClick={onOpenBarcodes}>
+                بارکد و لیبل
+              </V18Button>
+            ) : null}
+            <V18Button
+              size="sm"
+              variant="primary"
+              icon={PlusIcon}
+              onClick={() => setCreating(true)}
+              disabled={!canAdjust}
+            >
+              قلم جدید
+            </V18Button>
+          </>
         }
-        description="فهرست مواد اولیه و تنظیمات واحدهای خرید آن‌ها."
         flush
       >
-        <div className="relative border-b border-border/80 px-4 pb-4 sm:px-5">
-          <SearchIcon className="pointer-events-none absolute start-7 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:start-8" />
-          <input
-            className={`${inputClass} ps-9 ${query ? "pe-10" : ""}`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="جستجوی قلم (نام، کد، واحد)…"
-            aria-label="جستجوی قلم انبار"
-          />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="absolute end-6 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:end-7"
-              aria-label="پاک کردن جستجو"
-            >
-              <XIcon className="size-4" />
-            </button>
-          ) : null}
-        </div>
-
-        <ul className="divide-y divide-border/80">
-          {visibleItems.map((it) => (
-            <ItemRow key={it.id} item={it} busy={busy} run={run} />
-          ))}
-          {items.length === 0 ? (
-            <li className="px-4 py-5 sm:px-5">
-              <EmptyState>هنوز قلمی در انبار ثبت نشده است.</EmptyState>
-            </li>
-          ) : visibleItems.length === 0 ? (
-            <li className="px-4 py-5 text-sm text-muted-foreground sm:px-5">
-              موردی یافت نشد.
-            </li>
-          ) : null}
-        </ul>
-      </SectionCard>
-
-      <aside className="order-1 min-w-0 md:order-2">
-        <SectionCard
-          className="md:sticky md:top-4"
-          title={
-            <div>
-              <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">افزودن</p>
-              <h2 className="mt-1 font-semibold text-foreground">قلم انبار جدید</h2>
-            </div>
+        <InventoryToolbar
+          start={
+            <InventorySearch
+              value={query}
+              onChange={setQuery}
+              placeholder="جستجوی نام یا کد قلم…"
+              label="جستجوی قلم انبار"
+            />
           }
-          description="اطلاعات پایهٔ قلم را وارد کنید؛ آستانه سفارش مجدد اختیاری است."
-        >
-          <form onSubmit={add} className="space-y-3">
-            <Field label="نام قلم">
-              <input
-                className={inputClass}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="مثلاً قهوه"
-                required
-              />
-            </Field>
-            <Field label="کد کالا (SKU)">
-              <input
-                className={inputClass}
-                dir="ltr"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="اختیاری؛ مثلاً COF-001"
-                maxLength={100}
-              />
-            </Field>
-            <Field label="واحد پایه">
-              <input
-                className={inputClass}
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="g، ml، عدد…"
-                required
-              />
-            </Field>
-            <Field label="آستانه سفارش مجدد">
-              <PersianNumberInput
-                className={inputClass}
-                dir="ltr"
-                inputMode="decimal"
-                value={reorderLevel}
-                onChange={(e) => setReorderLevel(e.target.value)}
-                placeholder="اختیاری"
-              />
-            </Field>
-            <Field label="واحد خرید">
-              <input
-                className={inputClass}
-                value={purchaseUnit}
-                onChange={(e) => {
-                  setPurchaseUnit(e.target.value);
-                  if (!e.target.value.trim()) setPurchaseFactor("1");
-                }}
-                placeholder="اختیاری؛ مثلاً kg"
-              />
-            </Field>
-            <Field label="ضریب تبدیل واحد خرید">
-              <PersianNumberInput
-                className={inputClass}
-                dir="ltr"
-                inputMode="decimal"
-                value={purchaseFactor}
-                onChange={(e) => setPurchaseFactor(e.target.value)}
-                placeholder="مثلاً ۱۰۰۰"
-                disabled={!purchaseUnit.trim()}
-                aria-describedby="purchase-factor-help"
-              />
-              <span id="purchase-factor-help" className={`mt-1 block text-muted-foreground ${supportingTextClass}`}>
-                تعداد واحد پایه در یک واحد خرید
-              </span>
-            </Field>
-            {validationError ? (
-              <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {validationError}
-              </p>
-            ) : null}
-            <Button
-              type="submit"
-              disabled={busy}
-              size="lg"
-              className="w-full px-5 font-semibold"
+          end={<span>{toPersianDigits(String(visibleItems.length))} قلم</span>}
+        />
+
+        {items.length === 0 ? (
+          <InventoryEmpty title="هنوز قلمی در انبار ثبت نشده است">
+            اولین قلم را با «قلم جدید» بسازید.
+          </InventoryEmpty>
+        ) : visibleItems.length === 0 ? (
+          <InventoryEmpty title="قلمی با این جستجو پیدا نشد">
+            عبارت دیگری بنویسید.
+          </InventoryEmpty>
+        ) : (
+          <>
+            <DataTable
+              caption="اقلام انبار"
+              className="hidden border-0 md:block"
+              tableClassName="min-w-[720px]"
             >
-              افزودن قلم
-            </Button>
-          </form>
-        </SectionCard>
-      </aside>
-    </div>
-  );
-}
+              <DataTableHead>
+                <Th>قلم</Th>
+                <Th>واحد پایه</Th>
+                <Th numeric>آستانهٔ سفارش</Th>
+                <Th>واحد خرید و تبدیل</Th>
+                <Th>وضعیت</Th>
+              </DataTableHead>
+              <DataTableBody>
+                {visibleItems.map((item) => (
+                  <DataTableRow key={item.id} onClick={() => setEditing(item)}>
+                    <Td>
+                      <span className="cell-title font-medium text-foreground">
+                        {item.name}
+                      </span>
+                      <span className="cell-sub block text-xs text-muted-foreground">
+                        {item.sku ? <span className="code-chip me-1">{item.sku}</span> : null}
+                        {item.is_produced ? "ساختنی" : ""}
+                      </span>
+                    </Td>
+                    <Td>{item.unit}</Td>
+                    <Td numeric>
+                      {item.reorder_level === null ? "—" : formatQuantity(item.reorder_level)}
+                    </Td>
+                    <Td>
+                      {item.purchase_unit ?? "—"}
+                      {Number(item.purchase_unit_factor) > 1 ? (
+                        <span className="cell-sub block text-xs text-muted-foreground">
+                          × {formatQuantity(item.purchase_unit_factor)}
+                        </span>
+                      ) : null}
+                    </Td>
+                    <Td>
+                      {item.is_active ? (
+                        <StatusBadge tone="positive">فعال</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="neutral">غیرفعال</StatusBadge>
+                      )}
+                    </Td>
+                  </DataTableRow>
+                ))}
+              </DataTableBody>
+            </DataTable>
 
-function ItemRow({
-  item,
-  busy,
-  run,
-}: {
-  item: InventoryItem;
-  busy: boolean;
-  run: Runner;
-}) {
-  const [editing, setEditing] = useState(false);
+            <div className="divide-y divide-border/80 md:hidden">
+              {visibleItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setEditing(item)}
+                  className="block w-full space-y-2 p-4 text-start"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-foreground">{item.name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {item.unit}
+                        {item.sku ? ` · ${item.sku}` : ""}
+                      </p>
+                    </div>
+                    {item.is_active ? (
+                      <StatusBadge tone="positive">فعال</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="neutral">غیرفعال</StatusBadge>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </InventoryPanel>
 
-  if (editing) {
-    return (
-      <EditItemRow
-        item={item}
+      <ItemFormDrawer
+        open={creating || editing !== null}
+        item={editing}
         busy={busy}
         run={run}
-        onDone={() => setEditing(false)}
+        canAdjust={canAdjust}
+        onClose={() => {
+          setCreating(false);
+          setEditing(null);
+        }}
+        onOpenBarcodes={onOpenBarcodes}
       />
-    );
-  }
-
-  const reorderLevel =
-    item.reorder_level === null ? null : Number(item.reorder_level);
-
-  return (
-    <li className="flex min-w-0 flex-col gap-4 px-4 py-4 sm:px-5 lg:flex-row lg:items-start lg:justify-between">
-      <div className="flex min-w-0 items-start gap-3">
-        {item.image_media_id ? (
-          <span className="mt-0.5 block size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-            { }
-            <img
-              src={mediaFileUrl(item.image_media_id)}
-              alt={item.name}
-              loading="lazy"
-              className="size-full object-cover"
-            />
-          </span>
-        ) : null}
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <h3
-            className={`min-w-0 break-words font-semibold text-foreground ${item.is_active ? "" : "text-muted-foreground line-through"}`}
-          >
-            {item.name}
-          </h3>
-          {item.sku ? (
-            <span className="text-xs text-muted-foreground">({item.sku})</span>
-          ) : null}
-          {item.is_produced ? (
-            <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 px-2 py-0.5 text-[0.7rem] font-medium text-amber-950 dark:text-amber-200">
-              ساخت داخلی
-            </span>
-          ) : null}
-          {!item.is_active ? (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.7rem] font-medium text-muted-foreground">
-              غیرفعال
-            </span>
-          ) : null}
-        </div>
-
-        <dl className="mt-3 grid min-w-0 gap-x-5 gap-y-2 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-3">
-          <MetaItem label="واحد پایه">{item.unit}</MetaItem>
-          {reorderLevel !== null ? (
-            <MetaItem label="آستانه سفارش مجدد">
-              {formatQuantity(reorderLevel)} {item.unit}
-            </MetaItem>
-          ) : null}
-          {item.purchase_unit ? (
-            <MetaItem label="واحد خرید">
-              {item.purchase_unit} = {formatQuantity(item.purchase_unit_factor)}{" "}
-              {item.unit}
-            </MetaItem>
-          ) : null}
-          <MetaItem label="موجودی فعلی">
-            {formatQuantity(item.stock)} {item.unit}
-          </MetaItem>
-          <MetaItem label="میانگین بها">
-            <ItemCost item={item} />
-          </MetaItem>
-        </dl>
-      </div>
-      </div>
-
-      <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => setEditing(true)}
-        >
-          ویرایش
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() =>
-            void run(() =>
-              api(`/api/inventory/items/${item.id}`, {
-                method: "PATCH",
-                body: JSON.stringify({ isActive: !item.is_active }),
-              }),
-            )
-          }
-        >
-          {item.is_active ? "غیرفعال" : "فعال"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          disabled={busy}
-          onClick={() => {
-            if (
-              !window.confirm(
-                `قلم «${item.name}» حذف شود؟ قلمی که سابقهٔ مصرف یا خرید دارد غیرفعال می‌شود.`,
-              )
-            )
-              return;
-            void run(() =>
-              api(`/api/inventory/items/${item.id}`, { method: "DELETE" }),
-            );
-          }}
-        >
-          حذف
-        </Button>
-      </div>
-    </li>
+    </>
   );
 }
 
-function ItemCost({ item }: { item: InventoryItem }) {
-  const money = useMoney();
-  return <>{money.format(Number(item.avg_cost))}</>;
-}
-
-function MetaItem({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 break-words font-medium text-foreground/80">
-        {children}
-      </dd>
-    </div>
-  );
-}
-
-function EditItemRow({
+function ItemFormDrawer({
+  open,
   item,
   busy,
   run,
-  onDone,
+  canAdjust,
+  onClose,
+  onOpenBarcodes,
 }: {
-  item: InventoryItem;
+  open: boolean;
+  item: InventoryItem | null;
   busy: boolean;
   run: Runner;
-  onDone: () => void;
+  canAdjust: boolean;
+  onClose: () => void;
+  onOpenBarcodes?: () => void;
 }) {
-  const [name, setName] = useState(item.name);
-  const [sku, setSku] = useState(item.sku ?? "");
-  const [unit, setUnit] = useState(item.unit);
+  const isEdit = item !== null;
+  const [name, setName] = useState("");
+  const [sku, setSku] = useState("");
+  const [unit, setUnit] = useState("");
+  const [reorderLevel, setReorderLevel] = useState("");
+  const [purchaseUnit, setPurchaseUnit] = useState("");
+  const [purchaseFactor, setPurchaseFactor] = useState("1");
+  const [imageMediaId, setImageMediaId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState("");
-  const [reorderLevel, setReorderLevel] = useState(
-    item.reorder_level === null ? "" : String(Number(item.reorder_level)),
-  );
-  const [purchaseUnit, setPurchaseUnit] = useState(item.purchase_unit ?? "");
-  const [purchaseFactor, setPurchaseFactor] = useState(
-    String(Number(item.purchase_unit_factor)),
-  );
-  const [imageMediaId, setImageMediaId] = useState<string | null>(
-    item.image_media_id,
-  );
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  // Re-seed the form when a different row opens the drawer.
+  useEffect(() => {
+    if (!open) return;
+    setName(item?.name ?? "");
+    setSku(item?.sku ?? "");
+    setUnit(item?.unit ?? "");
+    setReorderLevel(
+      item?.reorder_level === null || item?.reorder_level === undefined
+        ? ""
+        : String(Number(item.reorder_level)),
+    );
+    setPurchaseUnit(item?.purchase_unit ?? "");
+    setPurchaseFactor(String(Number(item?.purchase_unit_factor ?? 1)));
+    setImageMediaId(item?.image_media_id ?? null);
+    setValidationError("");
+  }, [open, item]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
     setValidationError("");
     if (!name.trim() || !unit.trim()) {
       setValidationError("نام قلم و واحد پایه الزامی است.");
@@ -422,120 +254,148 @@ function EditItemRow({
       setValidationError("ضریب تبدیل واحد خرید باید بزرگ‌تر از صفر باشد.");
       return;
     }
+    const body = JSON.stringify({
+      name: name.trim(),
+      sku: sku.trim() || null,
+      unit: unit.trim(),
+      reorderLevel: reorder,
+      purchaseUnit: purchaseUnit.trim() || null,
+      purchaseUnitFactor: factor,
+      ...(isEdit ? { imageMediaId } : {}),
+    });
     const ok = await run(() =>
-      api(`/api/inventory/items/${item.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: name.trim(),
-          sku: sku.trim() || null,
-          unit: unit.trim(),
-          reorderLevel: reorder,
-          purchaseUnit: purchaseUnit.trim() || null,
-          purchaseUnitFactor: factor,
-          imageMediaId,
-        }),
+      api(isEdit ? `/api/inventory/items/${item!.id}` : "/api/inventory/items", {
+        method: isEdit ? "PATCH" : "POST",
+        body,
       }),
     );
-    if (ok) onDone();
+    if (ok) onClose();
   }
 
   return (
-    <li className="bg-amber-50/50 dark:bg-amber-500/15 px-4 py-4 sm:px-5">
-      <form
-        onSubmit={save}
-        className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-6"
-      >
+    <V18SlideOver
+      open={open}
+      onClose={onClose}
+      title={isEdit ? "ویرایش قلم" : "قلم جدید"}
+      eyebrow="اقلام انبار"
+      description={
+        isEdit
+          ? "ویرایش قلم موجودی را تغییر نمی‌دهد؛ اصلاح موجودی فقط از شمارش یا سند انجام می‌شود."
+          : "قلم خریدنی یا ساختنی؛ واحد پایه مبنای موجودی است."
+      }
+      width="sm"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <V18Button onClick={onClose}>انصراف</V18Button>
+          <V18Button
+            type="submit"
+            form="item-form"
+            variant="primary"
+            busy={busy}
+            busyLabel="در حال ثبت…"
+            disabled={!canAdjust}
+          >
+            {isEdit ? "ذخیره تغییرات" : "ثبت قلم"}
+          </V18Button>
+        </div>
+      }
+    >
+      <form id="item-form" onSubmit={submit} className="space-y-3">
+        <ErrorBox>{validationError}</ErrorBox>
         <Field label="نام قلم">
-          <input
-            className={inputClass}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
+          <input className="v18-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="مثلاً قهوه" required />
         </Field>
-        <Field label="کد کالا (SKU)">
-          <input
-            className={inputClass}
-            dir="ltr"
-            value={sku}
-            onChange={(e) => setSku(e.target.value)}
-            placeholder="اختیاری"
-            maxLength={100}
-          />
+        <Field label="کد قلم (SKU)">
+          <input className="v18-input" dir="ltr" value={sku} onChange={(e) => setSku(e.target.value)} placeholder="اختیاری؛ مثلاً COF-001" maxLength={100} />
         </Field>
         <Field label="واحد پایه">
-          <input
-            className={inputClass}
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            required
-          />
+          <input className="v18-input" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="g، ml، عدد…" required />
         </Field>
-        <Field label="آستانه سفارش مجدد">
-          <PersianNumberInput
-            className={inputClass}
-            dir="ltr"
-            inputMode="decimal"
-            value={reorderLevel}
-            onChange={(e) => setReorderLevel(e.target.value)}
-            placeholder="اختیاری"
-          />
+        <Field label="آستانهٔ سفارش">
+          <PersianNumberInput className="v18-input" dir="ltr" inputMode="decimal" value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} placeholder="اختیاری" />
         </Field>
         <Field label="واحد خرید">
           <input
-            className={inputClass}
+            className="v18-input"
             value={purchaseUnit}
             onChange={(e) => {
               setPurchaseUnit(e.target.value);
               if (!e.target.value.trim()) setPurchaseFactor("1");
             }}
-            placeholder="اختیاری؛ مثلاً kg"
+            placeholder="اختیاری؛ مثلاً کارتن"
           />
         </Field>
-        <Field label="ضریب تبدیل واحد خرید">
+        <Field label="ضریب تبدیل" hint="تعداد واحد پایه در یک واحد خرید">
           <PersianNumberInput
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             inputMode="decimal"
             value={purchaseFactor}
             onChange={(e) => setPurchaseFactor(e.target.value)}
+            placeholder="مثلاً ۱۰۰۰"
             disabled={!purchaseUnit.trim()}
           />
         </Field>
-        {validationError ? (
-          <p role="alert" className="sm:col-span-2 xl:col-span-6 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {validationError}
-          </p>
+        {isEdit ? (
+          <>
+            <MediaImageField
+              label="تصویر قلم (برای شمارش تصویری)"
+              value={imageMediaId}
+              onChange={setImageMediaId}
+              disabled={busy}
+            />
+            {imageMediaId ? (
+              <span className="block size-20 overflow-hidden rounded-lg border border-border bg-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mediaFileUrl(imageMediaId)} alt={item?.name ?? ""} className="size-full object-cover" />
+              </span>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <V18Button
+                size="sm"
+                type="button"
+                disabled={busy || !canAdjust}
+                onClick={() =>
+                  void run(() =>
+                    api(`/api/inventory/items/${item!.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ isActive: !item!.is_active }),
+                    }),
+                  )
+                }
+              >
+                {item!.is_active ? "غیرفعال کردن" : "فعال کردن"}
+              </V18Button>
+              {onOpenBarcodes ? (
+                <V18Button size="sm" type="button" icon={BarcodeIcon} onClick={onOpenBarcodes}>
+                  بارکد و لیبل
+                </V18Button>
+              ) : null}
+              <V18Button
+                size="sm"
+                type="button"
+                variant="danger"
+                disabled={busy || !canAdjust}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      `قلم «${item!.name}» حذف شود؟ قلمی که سابقهٔ مصرف یا خرید دارد غیرفعال می‌شود.`,
+                    )
+                  )
+                    return;
+                  void run(() =>
+                    api(`/api/inventory/items/${item!.id}`, { method: "DELETE" }),
+                  ).then((ok) => {
+                    if (ok) onClose();
+                  });
+                }}
+              >
+                حذف
+              </V18Button>
+            </div>
+          </>
         ) : null}
-        <div className="sm:col-span-2 xl:col-span-6">
-          {/* The photo the visual stock counter matches against — pulled from
-              the shared media library so one upload serves menu and counting. */}
-          <MediaImageField
-            label="تصویر قلم (برای شمارش تصویری)"
-            value={imageMediaId}
-            onChange={setImageMediaId}
-            disabled={busy}
-          />
-        </div>
-        <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row xl:col-span-6">
-          <Button
-            type="submit"
-            disabled={busy}
-            size="lg"
-            className="px-5 font-semibold sm:w-40"
-          >
-            ذخیره
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={onDone}
-          >
-            انصراف
-          </Button>
-        </div>
       </form>
-    </li>
+    </V18SlideOver>
   );
 }

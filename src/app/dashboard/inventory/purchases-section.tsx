@@ -19,7 +19,9 @@ import {
   InvoiceOcrPanel,
   type InvoiceOcrApplyPayload,
 } from "./invoice-ocr-panel";
-import { SectionCard, StatusBadge } from "../page-chrome";
+import { StatusBadge } from "../page-chrome";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { toPersianDigits } from "@/lib/digits";
 import { purchasePayableRial } from "@/lib/payables-input";
@@ -181,6 +183,7 @@ export function PurchasesSection({
   // Every mutation route here requires `purchases.manage`; a member without
   // it gets the read-only history, not buttons that only ever answer 403.
   const canManage = canManagePurchases(role ?? "", permissions);
+  const [createOpen, setCreateOpen] = useState(false);
   const [purchases, setPurchases] = useState<Purchase[] | null>(null);
   // A failed list load keeps the last rows; this holds the message + retry.
   const [listError, setListError] = useState("");
@@ -806,29 +809,41 @@ export function PurchasesSection({
     <div className="space-y-4 sm:space-y-5">
       {/* Issue #915 — creating a draft (by scan or by hand) is a mutation;
           without `purchases.manage` only the history below renders. */}
+      <ErrorBox>{localError}</ErrorBox>
+      {journalEntryId ? <JournalPeekDialog entryId={journalEntryId} title="سند خرید" onClose={() => setJournalEntryId(null)} /> : null}
+
       {canManage ? (
+        <V18SlideOver
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          title="سفارش خرید"
+          eyebrow="اقلام و عملیات"
+          description="خرید از تأمین‌کننده؛ با رسید انبار موجودی زیاد می‌شود."
+          width="sm"
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <V18Button onClick={() => setCreateOpen(false)}>انصراف</V18Button>
+              <V18Button
+                type="submit"
+                form="purchase-draft-form-el"
+                variant="primary"
+                busy={busy}
+                busyLabel="در حال ثبت…"
+                disabled={ocrMismatch !== null && !ocrMismatchApproved}
+              >
+                ثبت پیش‌نویس خرید
+              </V18Button>
+            </div>
+          }
+        >
+      <div id="purchase-draft-form" className="space-y-3">
         <InvoiceOcrPanel
           items={items}
           supplierOptions={activeSuppliersOptions}
           disabled={busy}
           onApply={applyOcrDraft}
         />
-      ) : null}
-
-      <ErrorBox>{localError}</ErrorBox>
-      {journalEntryId ? <JournalPeekDialog entryId={journalEntryId} title="سند خرید" onClose={() => setJournalEntryId(null)} /> : null}
-
-      {canManage ? (
-      <div id="purchase-draft-form">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">عملیات خرید</p>
-            <h2 className="mt-1 font-semibold text-foreground">ثبت خرید (رسید ورود کالا)</h2>
-          </div>
-        }
-      >
-        <form onSubmit={submit} className="space-y-3">
+        <form id="purchase-draft-form-el" onSubmit={submit} className="space-y-3">
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <Field label="تأمین‌کننده">
               <SearchableSelect
@@ -891,18 +906,21 @@ export function PurchasesSection({
             </div>
           </div>
         </form>
-      </SectionCard>
       </div>
+        </V18SlideOver>
       ) : null}
 
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سوابق خرید</p>
-            <h2 className="mt-1 font-semibold text-foreground">خریدهای اخیر</h2>
-          </div>
+      <InventoryPanel
+        eyebrow="اقلام و عملیات"
+        title="خرید"
+        description="سفارش خرید، رسید انبار و سررسید پرداخت تأمین‌کننده در یک فهرست."
+        actions={
+          canManage ? (
+            <V18Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              سفارش خرید
+            </V18Button>
+          ) : undefined
         }
-        description="فهرست از سرور فیلتر و صفحه‌بندی می‌شود؛ همهٔ سوابق در دسترس است."
       >
         <div className="mb-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Field label="وضعیت">
@@ -1293,7 +1311,7 @@ export function PurchasesSection({
             </Button>
           </div>
         ) : null}
-      </SectionCard>
+      </InventoryPanel>
     </div>
   );
 }

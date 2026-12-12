@@ -51,7 +51,7 @@ import { StockCountsSection } from "./stock-counts-section";
 import { BarcodesSection } from "./barcodes-section";
 import { TransfersSection } from "./transfers-section";
 import { WarehousesSection, type Warehouse } from "./warehouses-section";
-import { DocumentFormSection } from "./document-form-section";
+import { DocumentDrawer, DocumentFormSection } from "./document-form-section";
 import { DocumentsSection } from "./documents-section";
 import { StockSection } from "./stock-section";
 import { PeriodicClosingsSection } from "./periodic-closings-section";
@@ -205,6 +205,7 @@ export function FoodServiceInventoryManager({
   const [extras, setExtras] = useState<HeroExtras>(EMPTY_EXTRAS);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [documentDrawerOpen, setDocumentDrawerOpen] = useState(false);
 
   const canAdjust =
     role === "owner" ||
@@ -416,10 +417,7 @@ export function FoodServiceInventoryManager({
             <V18Button
               variant="primary"
               icon={FilePlus2Icon}
-              onClick={() => {
-                setTab("documents-new");
-                setSectionOpen(true);
-              }}
+              onClick={() => setDocumentDrawerOpen(true)}
               disabled={!canAdjust || data.inventorySystem === "periodic"}
             >
               ثبت رسید / حواله
@@ -530,9 +528,25 @@ export function FoodServiceInventoryManager({
                 }}
               />
             ) : null}
-            {tab === "documents" ? <DocumentsSection /> : null}
+            {tab === "documents" ? (
+              <DocumentsSection
+                onNewDocument={() => {
+                  setTab("documents-new");
+                  setSectionOpen(true);
+                }}
+              />
+            ) : null}
             {tab === "items" ? (
-              <ItemsSection items={data.items} busy={busy} run={run} canAdjust={canAdjust} />
+              <ItemsSection
+                items={data.items}
+                busy={busy}
+                run={run}
+                canAdjust={canAdjust}
+                onOpenBarcodes={() => {
+                  setTab("barcodes");
+                  setSectionOpen(true);
+                }}
+              />
             ) : null}
             {tab === "production" ? (
               <ProductionSection items={data.items} busy={busy} run={run} />
@@ -553,8 +567,8 @@ export function FoodServiceInventoryManager({
                 suppliers={data.suppliers}
                 busy={busy}
                 run={run}
-                role={role}
-                permissions={permissions}
+                locationName={activeLocationName}
+                canAdjust={canAdjust}
               />
             ) : null}
             {tab === "purchases" ? (
@@ -580,6 +594,17 @@ export function FoodServiceInventoryManager({
           </div>
         </InventorySectionRail>
       </div>
+
+      <DocumentDrawer
+        open={documentDrawerOpen}
+        onClose={() => setDocumentDrawerOpen(false)}
+        onCreated={() => {
+          load();
+          void loadSupport();
+          setTab("documents");
+          setSectionOpen(true);
+        }}
+      />
     </div>
   );
 }
