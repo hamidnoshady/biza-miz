@@ -3090,6 +3090,18 @@
   width: min(720px, 100vw);
 }
 
+/* Inventory V20's approved drawer width (500px). */
+.v18-slideover.is-sm {
+  width: min(500px, 100vw);
+}
+
+.v18-slideover-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+}
+
 @keyframes v18SlideIn {
   from {
     transform: translateX(-100%);

@@ -17,10 +17,13 @@ export function ItemsSection({
   items,
   busy,
   run,
+  canAdjust: _canAdjust = true,
 }: {
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  /** Read-only members keep the list and lose the create/edit controls (V20). */
+  canAdjust?: boolean;
 }) {
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");

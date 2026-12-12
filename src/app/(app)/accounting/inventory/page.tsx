@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
-import { PERMISSIONS } from "@/lib/permissions";
 import { requireFeatureForPage } from "@/lib/features";
 import {
   getBusinessIndustry,
@@ -12,7 +11,7 @@ import {
   inventoryModuleForWorkspace,
   inventoryWorkspaceModel,
 } from "@/lib/inventory-workspace";
-import { PageHeader, PageShell } from "@/app/dashboard/page-chrome";
+import { PageShell } from "@/app/dashboard/page-chrome";
 import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import { InventoryManager } from "@/app/dashboard/inventory/inventory-manager";
 
@@ -23,6 +22,9 @@ import { InventoryManager } from "@/app/dashboard/inventory/inventory-manager";
  * `items`) and posting safeguards, so the appropriate data adapter remains in
  * place. They no longer have competing user-facing URLs or sidebar entries:
  * every business opens this canonical inventory workspace.
+ *
+ * The V20 workspace draws its own two-row command header, so the page owns only
+ * the shared page frame; the help control is passed into that header.
  */
 export default async function InventoryPage() {
   const session = await getSession();
@@ -45,15 +47,12 @@ export default async function InventoryPage() {
 
   return (
     <PageShell>
-      <PageHeader
-        title="انبار"
-        description="انبارها، موجودی، انبارگردانی، رسید و حواله، خرید و عملیات کالا در یک مسیر واحد."
-        actions={<KnowledgeHelpButton section="inventory" />}
-      />
       <InventoryManager
         role={member?.role ?? session.role}
         model={model}
         permissions={member ? [...member.permissions] : undefined}
+        industry={industry ?? undefined}
+        helpAction={<KnowledgeHelpButton section="inventory" />}
       />
     </PageShell>
   );
