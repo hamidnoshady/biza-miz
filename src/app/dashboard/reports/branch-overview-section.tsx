@@ -35,7 +35,7 @@ import {
   cardClass,
 } from "@/app/dashboard/page-chrome";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
-import { BarChart, PieChart } from "@/app/dashboard/charts";
+import { BizamizChart, BizamizDonutChart } from "@/components/charts/bizamiz-chart";
 import { ErrorBox, api, errorMessage, inputClass } from "../ui";
 import { BusinessDayRangePresets } from "./business-day-range";
 import { ExportButtons } from "./export-buttons";
@@ -267,6 +267,16 @@ export function BranchOverviewSection({
       };
     });
   }, [displayBranches, chartMetric, money.unit]);
+
+  // The chart series is already expressed in the business's display unit
+  // (`toChartVal`), so formatting must not convert it a second time. The
+  // round trip through `fromInput` lets `useMoney` own digit grouping and the
+  // unit choice while the axis note names the unit once.
+  const chartIsMoney = chartMetric !== "order_count";
+  const formatChartValue = (value: number) =>
+    chartIsMoney
+      ? money.format(money.fromInput(value), { withUnit: false })
+      : toPersianDigits(Math.round(value).toLocaleString("en-US"));
 
   function explainBranchesWithAI() {
     if (!data) return;
@@ -668,9 +678,26 @@ export function BranchOverviewSection({
       >
         <div className="min-h-[240px] pt-2">
           {chartKind === "pie" ? (
-            <PieChart data={chartData} height={260} />
+            <BizamizDonutChart
+              data={chartData}
+              status={chartData.length === 0 ? "empty" : "ready"}
+              title="نمودار مقایسه عملکرد شعب"
+              ariaLabel="نمودار مقایسه عملکرد شعب"
+              height={260}
+              formatValue={formatChartValue}
+            />
           ) : (
-            <BarChart data={chartData} height={260} />
+            <BizamizChart
+              data={chartData}
+              type="horizontal-bar"
+              status={chartData.length === 0 ? "empty" : "ready"}
+              title="نمودار مقایسه عملکرد شعب"
+              ariaLabel="نمودار مقایسه عملکرد شعب"
+              height={260}
+              formatValue={formatChartValue}
+              axisNote={chartIsMoney ? `محور: ${money.unitLabel}` : "محور: تعداد"}
+              showLegend={false}
+            />
           )}
         </div>
       </SectionCard>

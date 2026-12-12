@@ -1,12 +1,11 @@
 "use client";
 
 import {
-  BarChart,
-  LineChart,
-  NumberCard,
-  PieChart,
-  type ChartDatum,
-} from "../charts";
+  BizamizChart,
+  BizamizDonutChart,
+  BizamizNumberCard,
+  type BizamizChartPoint,
+} from "@/components/charts/bizamiz-chart";
 import { toPersianDigits } from "@/lib/digits";
 import { ReportTable } from "./report-table";
 import type { ChartType } from "./report-ui";
@@ -31,18 +30,48 @@ export function ChartPreview({
   formatValue = formatPlain,
 }: {
   chartType: ChartType;
-  data: ChartDatum[];
+  data: BizamizChartPoint[];
   label: string;
   formatValue?: ValueFormatter;
 }) {
   if (chartType === "number") {
     const total = data.reduce((sum, datum) => sum + datum.value, 0);
-    return <NumberCard label={label} value={formatValue(total)} />;
+    return <BizamizNumberCard label={label} value={formatValue(total)} />;
   }
+  const status = data.length === 0 ? "empty" : "ready";
   return <figure aria-label={label}>
-    {chartType === "line" ? <LineChart data={data} height={260} formatValue={formatValue} /> :
-      chartType === "pie" ? <PieChart data={data} height={260} formatValue={formatValue} /> :
-      <BarChart data={data} height={260} formatValue={formatValue} />}
+    {chartType === "line" ? (
+      <BizamizChart
+        data={data}
+        type="area"
+        status={status}
+        title={label}
+        ariaLabel={label}
+        height={260}
+        formatValue={formatValue}
+        showLegend={false}
+      />
+    ) : chartType === "pie" ? (
+      <BizamizDonutChart
+        data={data}
+        status={status}
+        title={label}
+        ariaLabel={label}
+        height={260}
+        formatValue={formatValue}
+      />
+    ) : (
+      <BizamizChart
+        data={data}
+        type="horizontal-bar"
+        status={status}
+        title={label}
+        ariaLabel={label}
+        height={260}
+        formatValue={formatValue}
+        showLegend={false}
+      />
+    )}
   </figure>;
 }
 
@@ -60,7 +89,7 @@ export function DataTable({
   formatValue = formatPlain,
 }: {
   columns: [string, string];
-  data: ChartDatum[];
+  data: BizamizChartPoint[];
   formatValue?: ValueFormatter;
 }) {
   return (

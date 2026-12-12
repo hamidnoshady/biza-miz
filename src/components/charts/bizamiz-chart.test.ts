@@ -15,10 +15,21 @@ const ADAPTER = readFileSync(
   fileURLToPath(new URL("./bizamiz-chart.tsx", import.meta.url)),
   "utf8",
 );
+const NUMBER_CARD = readFileSync(
+  fileURLToPath(new URL("./bizamiz-number-card.tsx", import.meta.url)),
+  "utf8",
+);
 const PAGE = readFileSync(
   fileURLToPath(new URL("../../app/dashboard/dashboard-home.tsx", import.meta.url)),
   "utf8",
 );
+const CONSUMERS = [
+  "../../app/dashboard/dashboard-grid.tsx",
+  "../../app/dashboard/reports/chart-preview.tsx",
+  "../../app/dashboard/reports/branch-overview-section.tsx",
+  "../../app/dashboard/reports/financial-ratios-section.tsx",
+  "../../app/dashboard/locations/locations-manager.tsx",
+].map((path) => code(readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")));
 
 function code(source: string): string {
   return source
@@ -73,5 +84,49 @@ describe("the Bizamiz chart adapter", () => {
     expect(page).toContain("status={status}");
     expect(page).not.toContain('from "recharts"');
     expect(page).not.toContain('from "motion/react"');
+  });
+
+  it("offers a horizontal bar view that keeps the RTL row anatomy", () => {
+    const src = code(ADAPTER);
+    expect(src).toContain('"horizontal-bar"');
+    expect(src).toContain('layout="horizontal"');
+    expect(src).toContain('orientation="right"');
+    expect(src).toContain("HorizontalBarTick");
+    expect(src).toContain("LabelList");
+    expect(src).toContain("HorizontalBarValue");
+    expect(src).toContain('content={<HorizontalBarValue formatValue={formatValue} />}');
+  });
+
+  it("offers a donut with a labelled RTL legend and the old pie semantics", () => {
+    const src = code(ADAPTER);
+    expect(src).toContain("BizamizDonutChart");
+    expect(src).toContain("<Pie");
+    expect(src).toContain("<Cell");
+    expect(src).toContain("CATEGORICAL_PALETTE");
+    expect(src).toContain("toPersianDigits(Math.round(slice.percent))");
+    expect(src).toContain("data.some((point) => point.value < 0)");
+    expect(src).toContain('type="horizontal-bar"');
+    expect(src).toContain("if (total === 0)");
+    expect(src).toContain('dir="rtl"');
+    expect(src).toContain("DataTable");
+  });
+
+  it("keeps the number card free of any chart dependency", () => {
+    const src = code(NUMBER_CARD);
+    expect(src).toContain("BizamizNumberCard");
+    expect(src).not.toContain("recharts");
+    expect(src).not.toContain("motion");
+    expect(src).not.toContain("./evil/");
+    expect(code(ADAPTER)).toContain('export { BizamizNumberCard } from "./bizamiz-number-card"');
+  });
+
+  it("migrated consumers import only the adapter surface", () => {
+    for (const consumer of CONSUMERS) {
+      expect(consumer).toContain('from "@/components/charts/bizamiz-chart"');
+      expect(consumer).not.toContain('from "recharts"');
+      expect(consumer).not.toContain('from "motion/react"');
+      expect(consumer).not.toContain("/charts\"");
+      expect(consumer).not.toContain("from \"./charts\"");
+    }
   });
 });
