@@ -917,7 +917,7 @@ export function DocumentsSection({ onNewDocument }: { onNewDocument?: () => void
                     )
                   }
                 >
-                  چاپ
+                  چاپ / PDF سند
                 </V18Button>
               ) : null}
               {detail && !detail.document.is_reversal ? (

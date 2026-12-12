@@ -8,7 +8,7 @@
  * stock — a correction is a count or a document.
  */
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { BarcodeIcon, PlusIcon } from "lucide-react";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -178,6 +178,7 @@ export function ItemsSection({
       </InventoryPanel>
 
       <ItemFormDrawer
+        key={`${editing?.id ?? "new"}-${creating || editing !== null ? "open" : "closed"}`}
         open={creating || editing !== null}
         item={editing}
         busy={busy}
@@ -211,31 +212,22 @@ function ItemFormDrawer({
   onOpenBarcodes?: () => void;
 }) {
   const isEdit = item !== null;
-  const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
-  const [unit, setUnit] = useState("");
-  const [reorderLevel, setReorderLevel] = useState("");
-  const [purchaseUnit, setPurchaseUnit] = useState("");
-  const [purchaseFactor, setPurchaseFactor] = useState("1");
-  const [imageMediaId, setImageMediaId] = useState<string | null>(null);
+  // The drawer is remounted per item (`key` above), so initial state is the
+  // item's own — no effect has to re-seed a stale form.
+  const [name, setName] = useState(item?.name ?? "");
+  const [sku, setSku] = useState(item?.sku ?? "");
+  const [unit, setUnit] = useState(item?.unit ?? "");
+  const [reorderLevel, setReorderLevel] = useState(
+    item?.reorder_level === null || item?.reorder_level === undefined
+      ? ""
+      : String(Number(item.reorder_level)),
+  );
+  const [purchaseUnit, setPurchaseUnit] = useState(item?.purchase_unit ?? "");
+  const [purchaseFactor, setPurchaseFactor] = useState(
+    String(Number(item?.purchase_unit_factor ?? 1)),
+  );
+  const [imageMediaId, setImageMediaId] = useState<string | null>(item?.image_media_id ?? null);
   const [validationError, setValidationError] = useState("");
-
-  // Re-seed the form when a different row opens the drawer.
-  useEffect(() => {
-    if (!open) return;
-    setName(item?.name ?? "");
-    setSku(item?.sku ?? "");
-    setUnit(item?.unit ?? "");
-    setReorderLevel(
-      item?.reorder_level === null || item?.reorder_level === undefined
-        ? ""
-        : String(Number(item.reorder_level)),
-    );
-    setPurchaseUnit(item?.purchase_unit ?? "");
-    setPurchaseFactor(String(Number(item?.purchase_unit_factor ?? 1)));
-    setImageMediaId(item?.image_media_id ?? null);
-    setValidationError("");
-  }, [open, item]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

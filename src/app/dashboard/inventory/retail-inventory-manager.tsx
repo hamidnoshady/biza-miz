@@ -46,6 +46,11 @@ import { ReportsSection } from "../stock/reports-section";
 import { OpeningStockSection } from "../stock/opening-stock-section";
 import { RetailItemsSection } from "./retail-items-section";
 import {
+  RETAIL_INVENTORY_TAB_GROUPS,
+  RETAIL_INVENTORY_TABS,
+  type RetailInventoryTabKey,
+} from "./retail-nav";
+import {
   InventoryCommandHeader,
   InventoryHero,
   InventorySectionRail,
@@ -55,24 +60,26 @@ import {
 } from "./v20/inventory-v20-ui";
 import { aggregateHero, sharePercent } from "./v20/inventory-hero";
 
-const TABS = [
-  { key: "stock-levels", label: "موجودی انبار", icon: BoxesIcon, group: "انبار" },
-  { key: "warehouses", label: "لیست انبارها", icon: WarehouseIcon, group: "انبار" },
-  { key: "document-new", label: "ثبت رسید / حواله", icon: FilePlus2Icon, group: "سند انبار" },
-  { key: "documents", label: "رسید و حواله‌ها", icon: FileTextIcon, group: "سند انبار" },
-  { key: "items", label: "اقلام انبار", icon: PackageIcon, group: "اقلام" },
-  { key: "counts", label: "انبارگردانی", icon: ClipboardCheckIcon, group: "انبار" },
-  { key: "opening-stock", label: "موجودی اول دوره", icon: PackageOpenIcon, group: "انبار" },
-  { key: "purchases", label: "خرید", icon: ShoppingCartIcon, group: "اقلام" },
-  { key: "returns", label: "برگشت کالا", icon: Undo2Icon, group: "اقلام" },
-  { key: "reports", label: "گزارش‌ها", icon: LineChartIcon, group: "اقلام" },
-] as const;
-type TabKey = (typeof TABS)[number]["key"];
+const TAB_ICONS: Record<RetailInventoryTabKey, LucideIcon> = {
+  "stock-levels": BoxesIcon,
+  warehouses: WarehouseIcon,
+  "document-new": FilePlus2Icon,
+  documents: FileTextIcon,
+  items: PackageIcon,
+  counts: ClipboardCheckIcon,
+  "opening-stock": PackageOpenIcon,
+  purchases: ShoppingCartIcon,
+  returns: Undo2Icon,
+  reports: LineChartIcon,
+};
 
-const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = ["انبار", "سند انبار", "اقلام"].map(
+type TabKey = RetailInventoryTabKey;
+const TABS = RETAIL_INVENTORY_TABS.map((tab) => ({ ...tab, icon: TAB_ICONS[tab.key] }));
+
+const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = RETAIL_INVENTORY_TAB_GROUPS.map(
   (label) => ({
     label,
-    keys: TABS.filter((tab) => tab.group === label).map((tab) => tab.key),
+    keys: RETAIL_INVENTORY_TABS.filter((tab) => tab.group === label).map((tab) => tab.key),
   }),
 );
 
@@ -266,20 +273,14 @@ export function RetailInventoryManager({
               <StockLevelsSection locationId={stockLocationId} />
             ) : null}
             {tab === "warehouses" ? (
-              <div className="space-y-4">
-                <div className="flex justify-end">
-                  <V18Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
-                    افزودن انبار
-                  </V18Button>
-                </div>
-                <WarehouseListSection
-                  onOpenStock={(locationId) => {
-                    setStockLocationId(locationId);
-                    setTab("stock-levels");
-                    setSectionOpen(true);
-                  }}
-                />
-              </div>
+              <WarehouseListSection
+                onCreate={() => setCreateOpen(true)}
+                onOpenStock={(locationId) => {
+                  setStockLocationId(locationId);
+                  setTab("stock-levels");
+                  setSectionOpen(true);
+                }}
+              />
             ) : null}
             {tab === "document-new" ? (
               <DocumentFormSection

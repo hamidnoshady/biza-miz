@@ -499,12 +499,8 @@
   flex: 1;
 }
 
-.railBack {
-  display: none;
-}
-
 @media (max-width: 1023px) {
-  .railBackMobile {
+  .railBack.railBackMobile {
     display: flex;
   }
 }
@@ -605,7 +601,7 @@
 }
 
 .railBack {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 8px;
   width: 100%;

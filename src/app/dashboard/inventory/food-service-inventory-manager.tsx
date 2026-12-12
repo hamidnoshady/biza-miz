@@ -54,6 +54,7 @@ import { WarehousesSection, type Warehouse } from "./warehouses-section";
 import { DocumentDrawer, DocumentFormSection } from "./document-form-section";
 import { DocumentsSection } from "./documents-section";
 import { StockSection } from "./stock-section";
+import { InventoryLedgerSection } from "./inventory-ledger-section";
 import { PeriodicClosingsSection } from "./periodic-closings-section";
 import {
   InventoryCommandHeader,
@@ -149,6 +150,7 @@ const TAB_ICONS: Record<TabKey, LucideIcon> = {
   "periodic-closings": ClipboardCheckIcon,
   "documents-new": FilePlus2Icon,
   documents: FileTextIcon,
+  ledger: BookOpenIcon,
   items: PackageIcon,
   production: FactoryIcon,
   recipes: BookOpenIcon,
@@ -357,12 +359,14 @@ export function FoodServiceInventoryManager({
   const tabs = data ? visibleTabs(data.inventorySystem) : TABS;
   const railSections = useMemo<ReadonlyArray<InventorySectionDef<TabKey>>>(
     () =>
-      tabs.map((item) => {
-        let badge: number | null = null;
-        if (item.key === "warehouses" && warehouses) badge = warehouses.length;
-        if (item.key === "counts" && hero && hero.outCount !== null) badge = hero.outCount;
-        return { key: item.key, label: item.label, icon: item.icon, badge };
-      }),
+      tabs.map((item) => ({
+        key: item.key,
+        label: item.label,
+        icon: item.icon,
+        // Only a figure this screen actually knows: the warehouse count. No
+        // invented badge on a section whose number is not read.
+        badge: item.key === "warehouses" && warehouses ? warehouses.length : null,
+      })),
     [tabs, warehouses, hero],
   );
 
@@ -536,6 +540,7 @@ export function FoodServiceInventoryManager({
                 }}
               />
             ) : null}
+            {tab === "ledger" ? <InventoryLedgerSection locationId={warehouseId} /> : null}
             {tab === "items" ? (
               <ItemsSection
                 items={data.items}
