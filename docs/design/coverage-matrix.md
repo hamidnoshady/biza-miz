@@ -140,3 +140,31 @@ Two things worth knowing before touching this area again:
       doors rather than in-page `SectionNav`. This matches their IA and is
       *not* drift, but it should be stated in the design doc so a future agent
       does not "fix" it into inconsistency.
+
+## The V19 accounting dialect — where it is measured
+
+The cockpit / service-bar language is documented in
+[design-system.md](../design-system.md#the-v19-accounting-dialect-cockpit-orders-catalogue)
+and is **approved only on the accounting operational surfaces** (overview,
+orders, products catalogue, and the V19 order references). It is not a
+product-wide restyle: CRM, Growth, Website Management and settings keep the
+teal/amber canon.
+
+| Surface | Adopted | Guarded by |
+| --- | --- | --- |
+| `/accounting/products` catalogue | Dark service bar (four tiles, each also a status filter), `FilterChip` status row with counts, four sortable columns, Jalali «آخرین تغییر» | `products-list-regressions.test.ts` (strip markup, tiles, filters, sort wiring), `products-list-responsive.test.ts`, `product-list.test.ts` (sort/filter rules), the three `accounting-products*` visual baselines (legacy-shell rows, dates and sort glyphs — see the note below) |
+| `/accounting/overview`, `/accounting/orders`, `/accounting/orders/history` | V19 command header + cockpit strip per the v18/v19 HTML references | design lints, visual baselines |
+| CRM / Growth / Websites / settings | **Not adopted** — teal/amber canon stands | design lints |
+
+**The dark strip has no pixel baseline on purpose.** CI's visual job renders
+the legacy shell (`UI_V18` unset), so a baseline recorded on a `UI_V18=1`
+build turns every unrelated PR red. The strip is asserted structurally
+(`CatalogMetric`, the four labels, the four `setStatusFilter` calls) and
+reviewed locally on the staging shell; if CI is ever moved onto `UI_V18=1`
+as a deliberate change, record one then.
+
+Two things this dialect does *not* change, and a future agent should not
+"finish" the rollout by changing them: money still renders through `useMoney()`
+in the business's selected unit, and the service bar is **not** a dark-mode
+variant — it is a dark surface inside both themes, so no `dark:` variant belongs
+on it.

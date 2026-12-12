@@ -23,6 +23,8 @@ export interface ProductListRow {
   unitPrice: number | null;
   unitCost: number | null;
   isSellable: boolean;
+  /** ISO instant from `items.updated_at`; optional so test fixtures need not carry it. */
+  updatedAt?: string;
 }
 
 /** A row whose children carry the sellable units (see migrations/0050). */
@@ -54,6 +56,96 @@ export function productStatus(row: ProductListRow): ProductStatus {
 export function variantMatchesStatusFilter(row: ProductListRow, filter: ProductStatusFilter): boolean {
   if (filter === "all") return true;
   return productStatus(row) === filter;
+}
+
+/** The columns the V19 board sorts on. */
+export type ProductSortKey = "name" | "price" | "status" | "updated";
+export type SortDirection = "asc" | "desc";
+
+const STATUS_RANK: Record<ProductStatus, number> = {
+  family: 0,
+  in_stock: 1,
+  out_of_stock: 2,
+  non_sellable: 3,
+};
+
+/** Persian collation, so «پ» and «ب» order the way a reader expects. */
+const collator = new Intl.Collator("fa", { sensitivity: "base" });
+
+function displayName(row: ProductListRow): string {
+  return row.parentName ? `${row.parentName} ${row.name}` : row.name;
+}
+
+function updatedTime(row: ProductListRow): number | null {
+  if (!row.updatedAt) return null;
+  const time = new Date(row.updatedAt).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+function compareRows(a: ProductListRow, b: ProductListRow, key: ProductSortKey): number {
+  switch (key) {
+    case "name":
+      return collator.compare(displayName(a), displayName(b));
+    case "price": {
+      const ap = a.unitPrice;
+      const bp = b.unitPrice;
+      if (ap == null || bp == null) return 0; // handled as null in `sortProducts`
+      return ap - bp;
+    }
+    case "status":
+      return STATUS_RANK[productStatus(a)] - STATUS_RANK[productStatus(b)];
+    case "updated": {
+      const au = updatedTime(a);
+      const bu = updatedTime(b);
+      if (au == null || bu == null) return 0; // handled as null in `sortProducts`
+      return au - bu;
+    }
+  }
+}
+
+/**
+ * The V19 board's sort. Missing prices and timestamps always sit last, in
+ * either direction — a null is "we do not have this", not the lowest value.
+ * The sort is stable: equal rows keep their incoming (family-first) order.
+ */
+export function sortProducts<T extends ProductListRow>(
+  rows: readonly T[],
+  key: ProductSortKey,
+  direction: SortDirection,
+): T[] {
+  const sign = direction === "asc" ? 1 : -1;
+  const missing = (row: ProductListRow): boolean => {
+    if (key === "price") return row.unitPrice == null;
+    if (key === "updated") return updatedTime(row) == null;
+    return false;
+  };
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const aMissing = missing(a.row);
+      const bMissing = missing(b.row);
+      if (aMissing !== bMissing) return aMissing ? 1 : -1;
+      if (aMissing && bMissing) return a.index - b.index;
+      const order = compareRows(a.row, b.row, key);
+      return order !== 0 ? order * sign : a.index - b.index;
+    })
+    .map(({ row }) => row);
+}
+
+/**
+ * The header click's next state: the same column flips its direction, a new
+ * column starts at its natural direction (name/status ascending, price/updated
+ * newest/highest first).
+ */
+export function nextSortState(
+  current: { key: ProductSortKey; direction: SortDirection },
+  clicked: ProductSortKey,
+): { key: ProductSortKey; direction: SortDirection } {
+  if (current.key === clicked) {
+    return { key: clicked, direction: current.direction === "asc" ? "desc" : "asc" };
+  }
+  const direction: SortDirection = clicked === "name" || clicked === "status" ? "asc" : "desc";
+  return { key: clicked, direction };
 }
 
 /** The KPI row's numbers — see `productStatus` for who counts as what. */

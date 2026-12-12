@@ -1,0 +1,2497 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>بیزامیز | داشبورد حسابداری V18</title>
+  <meta name="description" content="بازطراحی داشبورد و سایدبار حسابداری بیزامیز با سیستم طراحی مینیمال و فنی (Vercel Technical Minimalism, RTL)" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       Bizamiz Accounting V18 — Technical Minimalism Design System (RTL)
+       ========================================================================== */
+    :root {
+      color-scheme: light;
+
+      --primary: #297a3a;
+      --primary-hover: #21652f;
+      --primary-soft: rgba(41, 122, 58, 0.08);
+      --primary-border: rgba(41, 122, 58, 0.24);
+      --on-primary: #ffffff;
+
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-elevated: #ffffff;
+      --surface-hover: #f2f2f2;
+      --surface-dark: #171717;
+      --surface-dark-2: #242424;
+      --border: #ebebeb;
+      --border-strong: #d4d4d4;
+
+      --text: #171717;
+      --text-muted: #4d4d4d;
+      --text-subtle: #666666;
+
+      --warn: #9a5b13;
+      --warn-soft: #fff8eb;
+      --warn-border: #f3dfb6;
+      --danger: #b42318;
+      --danger-soft: #fef3f2;
+      --danger-border: #fecdca;
+
+      --font-sans: 'Vazirmatn', -apple-system, BlinkMacSystemFont, Tahoma, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --s-1: 4px;
+      --s-2: 8px;
+      --s-3: 12px;
+      --s-4: 16px;
+      --s-5: 20px;
+      --s-6: 24px;
+      --s-8: 32px;
+      --s-10: 40px;
+
+      --radius-sm: 1px;
+      --radius-md: 2px;
+      --radius-lg: 6px;
+      --radius-xl: 8px;
+      --radius-pill: 9999px;
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.06);
+      --shadow-overlay: 0 0 0 1px rgba(0, 0, 0, 0.10), 0 16px 48px rgba(0, 0, 0, 0.14);
+
+      --duration-fast: 100ms;
+      --duration-base: 320ms;
+      --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+      --sidebar-width: 268px;
+      --sidebar-rail: 72px;
+      --topbar-height: 60px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+
+      --primary: #3ea654;
+      --primary-hover: #4dbb64;
+      --primary-soft: rgba(62, 166, 84, 0.14);
+      --primary-border: rgba(62, 166, 84, 0.35);
+      --on-primary: #ffffff;
+
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface-elevated: #141414;
+      --surface-hover: #1c1c1c;
+      --surface-dark: #141414;
+      --surface-dark-2: #222222;
+      --border: #262626;
+      --border-strong: #3d3d3d;
+
+      --text: #ededed;
+      --text-muted: #a1a1a1;
+      --text-subtle: #888888;
+
+      --warn: #f0b429;
+      --warn-soft: rgba(240, 180, 41, 0.11);
+      --warn-border: rgba(240, 180, 41, 0.28);
+      --danger: #f97066;
+      --danger-soft: rgba(249, 112, 102, 0.11);
+      --danger-border: rgba(249, 112, 102, 0.28);
+
+      --shadow-card: 0 0 0 1px var(--border);
+      --shadow-elevated: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.45);
+      --shadow-overlay: 0 0 0 1px var(--border-strong), 0 20px 56px rgba(0, 0, 0, 0.65);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.55;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow: hidden;
+    }
+
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 0; background: none; padding: 0; }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+
+    svg {
+      display: block;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    ::selection { background: var(--primary); color: var(--on-primary); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--text-muted); }
+
+    /* ==========================================================================
+       Shell & Accounting Sidebar
+       ========================================================================== */
+    .shell {
+      display: flex;
+      height: 100dvh;
+      width: 100%;
+      direction: rtl;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .shell.collapsed { --sidebar-width: var(--sidebar-rail); }
+
+    .sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transition: width var(--duration-base) var(--ease), min-width var(--duration-base) var(--ease);
+      z-index: 50;
+      position: relative;
+    }
+
+    .sidebar-top {
+      padding: var(--s-4) var(--s-3) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      flex-shrink: 0;
+    }
+
+    .brandline {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      min-height: 40px;
+    }
+
+    .logo {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-dark);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      border: 1px solid var(--border-strong);
+      position: relative;
+    }
+
+    html[data-theme="dark"] .logo {
+      background: #ffffff;
+      color: #171717;
+      border-color: #ffffff;
+    }
+
+    .logo-dot {
+      position: absolute;
+      bottom: -2px;
+      left: -2px;
+      width: 10px;
+      height: 10px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface);
+    }
+
+    .brand-copy { flex: 1; min-width: 0; }
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      color: var(--text);
+    }
+    .brand-note {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .icon-btn.ghost { border-color: transparent; background: transparent; }
+    .icon-btn.ghost:hover { background: var(--surface-hover); border-color: var(--border); }
+    .icon-btn.mobile-close-btn { display: none; }
+
+    /* Context Card: Credit + Cloud Sync */
+    .sidebar-context {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      overflow: hidden;
+    }
+
+    .ctx-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: var(--s-2) var(--s-3);
+      min-height: 44px;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .ctx-row + .ctx-row { border-top: 1px solid var(--border); }
+    .ctx-row:hover { background: var(--surface-hover); }
+
+    .ctx-ico {
+      width: 28px;
+      height: 28px;
+      min-width: 28px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--primary-border);
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+    }
+
+    .ctx-ico.neutral {
+      border-color: var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .ctx-copy { flex: 1; min-width: 0; }
+    .ctx-copy small { display: block; font-size: 11px; color: var(--text-muted); line-height: 1.3; }
+    .ctx-copy strong {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cloud-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+
+    /* Sidebar Navigation (8 Real Accounting Groups) */
+    .sidebar-nav {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: var(--s-3);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .nav-back-wrap {
+      padding-bottom: var(--s-3);
+      margin-bottom: var(--s-3);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-section { margin-bottom: var(--s-4); }
+    .nav-section + .nav-section {
+      padding-top: var(--s-3);
+      border-top: 1px solid var(--border);
+    }
+
+    .nav-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      padding: 0 var(--s-2) var(--s-2);
+      white-space: nowrap;
+      letter-spacing: -0.01em;
+    }
+
+    .side-btn {
+      width: 100%;
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: 7px var(--s-3);
+      margin: 1px 0;
+      border: 1px solid transparent;
+      border-radius: var(--radius-lg);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .side-btn svg { width: 16px; height: 16px; }
+    .side-btn:hover { background: var(--surface-hover); color: var(--text); }
+
+    .side-btn.is-active {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 600;
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+
+    .side-btn.is-active svg { color: var(--primary); }
+    .side-btn .navtxt {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sidebar Footer */
+    .sidebar-footer {
+      padding: var(--s-3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-2);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .shift-quick-btn {
+      width: 100%;
+      min-height: 36px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s-2);
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .shift-quick-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .shift-quick-btn.is-active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .profile-btn {
+      width: 100%;
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: var(--s-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-elevated);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .profile-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+
+    .avatar {
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
+      border-radius: var(--radius-lg);
+      background: var(--primary);
+      color: var(--on-primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      position: relative;
+    }
+
+    .shift-dot {
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      width: 9px;
+      height: 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      border: 2px solid var(--surface-elevated);
+      display: none;
+    }
+
+    .shift-dot.active { display: block; }
+    .profile-copy { flex: 1; min-width: 0; }
+    .profile-copy strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .profile-copy small { display: block; font-size: 11px; color: var(--text-muted); }
+
+    /* Desktop Collapsed Rail */
+    @media (min-width: 770px) {
+      .shell.collapsed .sidebar-hidden,
+      .shell.collapsed .nav-section-title,
+      .shell.collapsed .ctx-copy,
+      .shell.collapsed .profile-copy,
+      .shell.collapsed .shift-label { display: none; }
+
+      .shell.collapsed .brandline { flex-direction: column; justify-content: center; gap: var(--s-2); }
+      .shell.collapsed .sidebar-top { padding: var(--s-3) var(--s-2); }
+      .shell.collapsed .ctx-row { justify-content: center; padding: var(--s-2) 0; }
+      .shell.collapsed .sidebar-nav { padding: var(--s-3) var(--s-2); }
+      .shell.collapsed .side-btn { justify-content: center; padding: 0; width: 44px; height: 42px; margin: 3px auto; }
+      .shell.collapsed .side-btn .navtxt { display: none; }
+      .shell.collapsed .shift-quick-btn { width: 44px; margin: 0 auto; padding: 0; }
+      .shell.collapsed .profile-btn { justify-content: center; padding: var(--s-1); border-color: transparent; background: transparent; }
+    }
+
+    /* ==========================================================================
+       App Frame & Topbar
+       ========================================================================== */
+    .appframe {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: var(--topbar-height);
+      min-height: var(--topbar-height);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      padding: 0 var(--s-6);
+      z-index: 40;
+    }
+
+    .top-start, .top-end { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 13px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumbs .sep { color: var(--border-strong); font-family: var(--font-mono); }
+    .breadcrumbs b { color: var(--text); font-weight: 600; }
+
+    .header-search {
+      height: 36px;
+      width: min(290px, 28vw);
+      min-width: 170px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      padding: 0 var(--s-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 13px;
+      text-align: right;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .header-search:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+    .header-search .search-placeholder { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1;
+      padding: 3px 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      color: var(--text-muted);
+      direction: ltr;
+      flex-shrink: 0;
+    }
+
+    .notif-anchor { position: relative; }
+    .notif-count-badge {
+      position: absolute;
+      top: -5px;
+      left: -6px;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-dark);
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--bg);
+      font-variant-numeric: tabular-nums;
+    }
+
+    html[data-theme="dark"] .notif-count-badge {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    /* Dropdowns */
+    .dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: 120;
+      min-width: 300px;
+      max-width: min(380px, calc(100vw - 24px));
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-elevated);
+      padding: var(--s-2);
+      display: none;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .dropdown.open { display: block; animation: popIn var(--duration-fast) var(--ease); }
+    @keyframes popIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .dropdown-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      padding: var(--s-2) var(--s-2) var(--s-3);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2);
+      border-radius: var(--radius-lg);
+      text-align: right;
+      transition: background var(--duration-fast) var(--ease);
+    }
+
+    .dropdown-item:hover { background: var(--surface-hover); }
+    .dropdown-item strong { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
+    .dropdown-item small { display: block; font-size: 11.5px; color: var(--text-muted); }
+
+    #profileDropdown {
+      top: auto;
+      bottom: calc(100% + 8px);
+      left: auto;
+      right: var(--s-3);
+      min-width: 240px;
+    }
+
+    /* ==========================================================================
+       Main Content & Components
+       ========================================================================== */
+    .page-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .page-content {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: var(--s-8) clamp(16px, 3vw, 40px) 144px;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-4);
+      margin-bottom: var(--s-5);
+      flex-wrap: wrap;
+    }
+
+    .page-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .live-dot { width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--primary); }
+
+    .page-header h1 {
+      font-size: clamp(24px, 2.4vw, 32px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text);
+    }
+
+    .page-header p { font-size: 13.5px; color: var(--text-muted); margin-top: var(--s-1); max-width: 680px; }
+    .page-actions { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+
+    /* Buttons & Pills */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--s-2);
+      min-height: 40px;
+      padding: 0 var(--s-4);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+    }
+
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn.soft { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .btn.soft:hover { background: rgba(41, 122, 58, 0.14); }
+    .btn.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .btn.warn:hover { filter: brightness(0.97); }
+    .btn.sm { min-height: 32px; padding: 0 var(--s-3); font-size: 12px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .pill.success { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
+    .pill.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+    .pill.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+
+    /* ==========================================================================
+       Filter & Period Control Strip
+       ========================================================================== */
+    .filter-bar {
+      background: var(--surface);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      padding: var(--s-4) var(--s-5);
+      margin-bottom: var(--s-6);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+    }
+
+    .filter-controls {
+      display: flex;
+      align-items: flex-end;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 210px;
+      flex: 1;
+    }
+
+    .field label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .control-input {
+      min-height: 40px;
+      padding: 0 var(--s-3);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      transition: border-color var(--duration-fast) var(--ease);
+    }
+
+    .control-input:hover { border-color: var(--border-strong); }
+
+    .filter-helper {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding-top: var(--s-2);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+    }
+
+    /* ==========================================================================
+       Hero Quick Report Card (#171717 · Architectural Grid + Crosshairs)
+       ========================================================================== */
+    .hero {
+      position: relative;
+      background-color: var(--surface-dark);
+      background-image:
+        linear-gradient(to left, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      color: #ffffff;
+      border: 1px solid #2b2b2b;
+      border-radius: var(--radius-xl);
+      padding: var(--s-6) var(--s-8);
+      margin-bottom: var(--s-4);
+      overflow: hidden;
+    }
+
+    .crosshair {
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.32);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 11px;
+      text-align: center;
+      user-select: none;
+    }
+    .crosshair.tr { top: 8px; right: 8px; }
+    .crosshair.tl { top: 8px; left: 8px; }
+    .crosshair.br { bottom: 8px; right: 8px; }
+    .crosshair.bl { bottom: 8px; left: 8px; }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: var(--s-8);
+      align-items: center;
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-kicker {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-3);
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(62, 166, 84, 0.16);
+      border: 1px solid rgba(62, 166, 84, 0.36);
+      color: #6ee787;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .hero-badge.neutral {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: #d4d4d4;
+    }
+
+    .hero-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: #b4b4b4;
+      margin-bottom: var(--s-1);
+    }
+
+    .hero-amount {
+      font-size: clamp(28px, 3vw, 38px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-amount small {
+      font-size: 14px;
+      font-weight: 400;
+      color: #a1a1a1;
+      margin-right: 6px;
+    }
+
+    .hero-sub {
+      font-size: 12.5px;
+      color: #a1a1a1;
+      margin-top: var(--s-2);
+      max-width: 520px;
+    }
+
+    .hero-meta {
+      display: flex;
+      align-items: center;
+      gap: var(--s-4);
+      margin-top: var(--s-4);
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: #d4d4d4;
+    }
+
+    .hero-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #6ee787;
+      font-weight: 600;
+    }
+
+    .hero-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+    /* Channel Breakdown (4 dark hairline tiles) */
+    .channel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+      padding-right: var(--s-6);
+    }
+
+    .channel-tile {
+      padding: var(--s-3) var(--s-4);
+      border-radius: var(--radius-lg);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .channel-tile.active {
+      background: rgba(62, 166, 84, 0.12);
+      border-color: rgba(62, 166, 84, 0.35);
+    }
+
+    .channel-tile span { font-size: 11.5px; color: #a1a1a1; }
+    .channel-tile strong {
+      font-size: 15px;
+      font-weight: 600;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Ledger Integrity Strip */
+    .integrity-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      padding: var(--s-3) var(--s-5);
+      border-radius: var(--radius-xl);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      margin-bottom: var(--s-6);
+    }
+
+    .integrity-status {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s-2);
+      color: var(--primary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .integrity-totals {
+      display: flex;
+      align-items: center;
+      gap: var(--s-5);
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==========================================================================
+       Alerts Grid (Fiscal Year + Provisional COGS)
+       ========================================================================== */
+    .alerts-grid {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: var(--s-4);
+      margin-bottom: var(--s-8);
+      align-items: stretch;
+    }
+
+    .alert-card {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      border-right: 3px solid var(--warn);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .alert-head {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--warn-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .alert-head-title {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .alert-head-title svg { color: var(--warn); }
+
+    .alert-body {
+      padding: var(--s-4) var(--s-5);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .alert-foot {
+      padding: var(--s-3) var(--s-5);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      flex-wrap: wrap;
+    }
+
+    .cogs-list {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .cogs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      padding: 9px var(--s-3);
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+
+    .cogs-row:last-child { border-bottom: 0; }
+    .cogs-row strong { color: var(--text); font-weight: 600; }
+
+    /* ==========================================================================
+       Section Head & Financial KPI Bento Grids (4 Balance Sheet + 3 P&L)
+       ========================================================================== */
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--s-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--s-4);
+    }
+
+    .section-head h2 {
+      font-size: 16.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .section-head p { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+
+    .kpi-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--s-4);
+      margin-bottom: var(--s-6);
+    }
+
+    .kpi-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s-4);
+      margin-bottom: var(--s-8);
+    }
+
+    .kpi {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      padding: var(--s-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+      min-width: 0;
+      transition: box-shadow var(--duration-fast) var(--ease);
+    }
+
+    .kpi:hover { box-shadow: 0 0 0 1px var(--border-strong); }
+    .kpi.highlight { background: var(--surface); }
+
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .kpi-ico {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .kpi-value {
+      font-size: clamp(19px, 1.65vw, 24px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-value small { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-right: 4px; }
+    .kpi-desc { font-size: 12px; color: var(--text-muted); line-height: 1.5; flex: 1; }
+
+    .kpi-foot {
+      padding-top: var(--s-3);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-2);
+    }
+
+    .kpi-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .kpi-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+    /* ==========================================================================
+       Lower Workbench: Recent Entries Table + Quick Actions Grid
+       ========================================================================== */
+    .workbench {
+      display: grid;
+      grid-template-columns: 1.25fr 0.85fr;
+      gap: var(--s-4);
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .panel-heading {
+      padding: var(--s-4) var(--s-5);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+    }
+
+    .panel-heading h3 { font-size: 14.5px; font-weight: 600; color: var(--text); }
+    .panel-heading p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .panel-body { padding: var(--s-5); }
+
+    .data-table-wrap { width: 100%; overflow-x: auto; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th, .data-table td {
+      padding: 12px var(--s-4);
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .data-table th {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+    }
+    .data-table tbody tr {
+      cursor: pointer;
+      transition: background var(--duration-fast) var(--ease);
+    }
+    .data-table tbody tr:hover { background: var(--surface-hover); }
+    .data-table tbody tr:last-child td { border-bottom: 0; }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-3);
+    }
+
+    .quick-tile {
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-3) var(--s-3);
+      min-height: 52px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface-elevated);
+      text-align: right;
+      transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
+    }
+
+    .quick-tile:hover { border-color: var(--text); background: var(--surface); }
+
+    .quick-ico {
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+    }
+
+    .quick-tile:hover .quick-ico {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+    }
+
+    .quick-tile strong { font-size: 12.5px; font-weight: 600; color: var(--text); flex: 1; }
+
+    /* Footer */
+    .footer-note {
+      margin-top: var(--s-8);
+      padding-top: var(--s-4);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       Command Palette & Floating Global AI Dock (Interruptible FLIP Morph)
+       ========================================================================== */
+    .search-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      background: rgba(23, 23, 23, 0.55);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 11vh var(--s-4) var(--s-5);
+    }
+    .search-overlay.open { display: flex; }
+    .search-modal {
+      width: min(580px, 100%);
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      overflow: hidden;
+    }
+    .searchbar { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); }
+    .searchbar input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 14px; color: var(--text); outline: none; }
+    .search-results { max-height: 48vh; overflow-y: auto; padding: var(--s-2); }
+    .search-result {
+      width: 100%;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      gap: var(--s-3);
+      padding: var(--s-2) var(--s-3);
+      border-radius: var(--radius-lg);
+      text-align: right;
+    }
+    .search-result:hover { background: var(--surface-hover); }
+
+    .ai-dock {
+      position: fixed;
+      bottom: var(--s-5);
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%);
+      width: min(580px, calc(100vw - var(--sidebar-width) - 32px));
+      z-index: 70;
+      background: var(--surface-elevated);
+      border-radius: 26px;
+      box-shadow: var(--shadow-overlay);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      direction: rtl;
+      will-change: width, height, border-radius;
+      transition: left var(--duration-base) var(--ease), box-shadow 240ms var(--ease);
+    }
+
+    .ai-dock.open {
+      width: min(740px, calc(100vw - var(--sidebar-width) - 32px));
+      border-radius: 12px;
+      padding: var(--s-3) var(--s-4);
+      box-shadow: 0 0 0 1px var(--border-strong), 0 22px 54px -14px rgba(0, 0, 0, 0.22);
+    }
+
+    .ai-top-wrap { display: none; margin-bottom: var(--s-2); }
+    .ai-dock.open .ai-top-wrap { display: block; }
+    .ai-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
+    .ai-top span { color: var(--text-muted); font-weight: 400; }
+    .ai-body { display: flex; align-items: center; gap: var(--s-2); flex-wrap: nowrap; width: 100%; }
+    .ai-dock.open .ai-body { flex-wrap: wrap; }
+    .ai-mark {
+      width: 34px; height: 34px; border-radius: var(--radius-pill);
+      background: var(--primary-soft); color: var(--primary);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .ai-dock.open .ai-mark { display: none; }
+    .ai-dock textarea {
+      flex: 1 1 auto; min-width: 0; height: 36px; min-height: 36px; max-height: 150px;
+      border: 0; resize: none; background: transparent; color: var(--text);
+      padding: 7px 0; font-size: 13px; white-space: nowrap; overflow: hidden; outline: none;
+    }
+    .ai-dock.open textarea { flex: 1 0 100%; height: 80px; white-space: pre-wrap; overflow-y: auto; resize: vertical; font-size: 13.5px; }
+    .ai-actions { display: flex; align-items: center; gap: var(--s-1); direction: ltr; flex-shrink: 0; }
+    .ai-dock.open .ai-actions { flex: 1 0 100%; justify-content: flex-start; padding-top: var(--s-2); border-top: 1px solid var(--border); }
+    .ai-send {
+      width: 40px; height: 40px; min-width: 40px; border-radius: var(--radius-pill);
+      background: var(--primary); color: var(--on-primary); display: grid; place-items: center;
+    }
+    .ai-send:hover { background: var(--primary-hover); }
+    .ai-mode-btn {
+      min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: var(--surface); color: var(--text-muted); font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 4px; direction: rtl;
+    }
+    .ai-open-only { display: none; }
+    .ai-dock.open .ai-open-only { display: inline-flex; }
+
+    .ai-transcript {
+      position: fixed;
+      bottom: 88px;
+      left: calc((100vw - var(--sidebar-width)) / 2);
+      transform: translateX(-50%) translateY(10px);
+      width: min(720px, calc(100vw - var(--sidebar-width) - 32px));
+      max-height: 50vh;
+      background: var(--surface-elevated);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-overlay);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 68;
+      direction: rtl;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms var(--ease), transform 260ms cubic-bezier(0.16, 1, 0.3, 1), bottom 280ms cubic-bezier(0.16, 1, 0.3, 1), visibility 220ms var(--ease);
+    }
+
+    .ai-transcript.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+    .ai-transcript.dock-expanded { bottom: 208px; }
+    .ai-transcript header {
+      padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600;
+    }
+    .ai-messages { padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); }
+    .msg { max-width: 86%; }
+    .msg.user { align-self: flex-start; }
+    .msg.assistant { align-self: flex-end; }
+    .msg-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .msg-text {
+      padding: var(--s-3) var(--s-4); border-radius: var(--radius-xl); border: 1px solid var(--border);
+      background: var(--surface); font-size: 13px; line-height: 1.65; white-space: pre-wrap;
+    }
+    .msg.user .msg-text { background: var(--primary-soft); border-color: var(--primary-border); }
+
+    .popover-backdrop, .mobile-shade { position: fixed; inset: 0; display: none; }
+    .popover-backdrop { z-index: 45; }
+    .popover-backdrop.open, .mobile-shade.open { display: block; }
+    .mobile-shade { z-index: 135; background: rgba(23, 23, 23, 0.55); }
+
+    .rail-tooltip {
+      position: fixed; z-index: 220; pointer-events: none; opacity: 0;
+      padding: 6px 10px; border-radius: var(--radius-lg); background: var(--surface-dark);
+      color: #ffffff; font-size: 12px; white-space: nowrap; box-shadow: var(--shadow-elevated);
+      transition: opacity var(--duration-fast) var(--ease);
+    }
+    .rail-tooltip.show { opacity: 1; }
+
+    .toast {
+      position: fixed; top: calc(var(--topbar-height) + 12px); left: var(--s-5); z-index: 200;
+      background: var(--surface-dark); color: #ffffff; border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-elevated); padding: var(--s-3) var(--s-4); font-size: 13px;
+      max-width: 380px; display: none;
+    }
+    .toast.show { display: flex; align-items: center; gap: var(--s-2); animation: popIn var(--duration-fast) var(--ease); }
+
+    /* ==========================================================================
+       Responsive Breakpoints
+       ========================================================================== */
+    @media (max-width: 1200px) {
+      .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .alerts-grid, .workbench { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; gap: var(--s-5); }
+      .channel-grid { border-right: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-right: 0; padding-top: var(--s-4); }
+      .kpi-grid-3 { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 769px) {
+      .shell, .shell.collapsed { --sidebar-width: 0px; }
+      .sidebar {
+        position: fixed; top: 0; right: 0; bottom: 0;
+        width: min(304px, calc(100vw - 44px)); min-width: 0;
+        transform: translateX(105%); transition: transform var(--duration-base) var(--ease); z-index: 140;
+      }
+      .sidebar.mobile-open { transform: translateX(0); box-shadow: var(--shadow-overlay); }
+      .icon-btn.mobile-close-btn { display: grid; }
+      .icon-btn, .btn, .side-btn, .quick-tile { min-height: 44px; }
+      .icon-btn { width: 44px; min-width: 44px; height: 44px; }
+      .topbar { padding: 0 var(--s-4); }
+      .header-search { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; }
+      .header-search .search-placeholder, .header-search .kbd { display: none; }
+      .ai-dock, .ai-dock.open, .ai-transcript { left: 50%; width: calc(100vw - 24px); }
+    }
+
+    @media (max-width: 600px) {
+      .page-content { padding: var(--s-5) var(--s-4) 132px; }
+      .kpi-grid-4, .quick-grid, .channel-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Inline SVG Sprite -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 9V5c0-1 1-2 2-2h13M15 13h6v5h-6a2 2 0 0 1 0-5z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 7a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 19 9 12l5 3 7-10M16 5h5v5"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 5v10l9 5 9-5V8m-9 5v10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M17 6v12M20 6v12"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM8 11h8m-8 4h8"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10h18M5 10v8M9 10v8M15 10v8M19 10v8M2 18h20M12 3 2 9h20z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.5 3 2 1 3-1 2 4-2.4 2v2l2.4 2-2 4-3-1-2 1-.5 3h-4l-.5-3-2-1-3 1-2-4 2.4-2v-2L2.5 9l2-4 3 1 2-1z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 10.5z"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 2M4 16l2 2a8 8 0 0 0 13-2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.8 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5zM4 18.5A2.5 2.5 0 0 1 6.5 16H20"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6M3 7v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H4v16h5m5-4 4-4-4-4m-7 4h11"/></symbol>
+  </svg>
+
+  <div class="shell" id="shell">
+    <!-- Redesigned Accounting Sidebar (Exact 8 Groups & 18 Real Items) -->
+    <aside class="sidebar" id="sidebar" aria-label="منوی حسابداری بیزامیز">
+      <div class="sidebar-top">
+        <div class="brandline">
+          <span class="logo" aria-hidden="true">ب<span class="logo-dot"></span></span>
+          <div class="brand-copy sidebar-hidden">
+            <div class="brand-name">bizamiz</div>
+            <small class="brand-note">ماژول حسابداری</small>
+          </div>
+          <button type="button" class="icon-btn ghost" id="themeButton" title="تغییر حالت روشن/تاریک" aria-label="تغییر حالت روشن/تاریک">
+            <svg width="16" height="16"><use href="#i-moon" /></svg>
+          </button>
+          <button type="button" class="icon-btn ghost mobile-close-btn" id="mobileSidebarClose" title="بستن منو" aria-label="بستن منو">
+            <svg width="16" height="16"><use href="#i-close" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-context" role="group" aria-label="اعتبار حساب و همگام‌سازی">
+          <a href="#/settings/billing" class="ctx-row" data-toast="مسیر اعتبار حساب: /settings/billing" aria-label="اعتبار حساب: ۹۹۹٬۱۵۰ تومان">
+            <span class="ctx-ico"><svg width="15" height="15"><use href="#i-wallet" /></svg></span>
+            <span class="ctx-copy">
+              <small>اعتبار حساب</small>
+              <strong class="num">۹۹۹٬۱۵۰ تومان</strong>
+            </span>
+          </a>
+          <a href="#/settings/cloud-sync" class="ctx-row" data-toast="وضعیت همگام‌سازی ابری متصل و فعال است (/settings/cloud-sync)" aria-label="همگام‌سازی ابر: متصل">
+            <span class="ctx-ico neutral"><svg width="15" height="15"><use href="#i-cloud" /></svg></span>
+            <span class="ctx-copy">
+              <small>همگام‌سازی ابر</small>
+              <strong>متصل و همگام</strong>
+            </span>
+            <span class="cloud-dot sidebar-hidden" aria-hidden="true"></span>
+          </a>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="منوی حسابداری"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="shift-quick-btn" id="shiftQuickBtn" aria-label="شروع شیفت">
+          <svg width="15" height="15"><use href="#i-clock" /></svg>
+          <span class="shift-label" id="shiftQuickText">شروع شیفت</span>
+        </button>
+
+        <button type="button" class="profile-btn" id="sidebarProfile" aria-haspopup="menu" aria-expanded="false" aria-label="میلاد دهقانی — مالک">
+          <span class="avatar" aria-hidden="true">م<span class="shift-dot" id="shiftDot"></span></span>
+          <span class="profile-copy">
+            <strong>میلاد دهقانی</strong>
+            <small id="shiftRole">مالک</small>
+          </span>
+          <svg width="14" height="14" class="muted sidebar-hidden"><use href="#i-chev" /></svg>
+        </button>
+
+        <div class="dropdown" id="profileDropdown" role="menu">
+          <div class="dropdown-head">
+            <span>میلاد دهقانی</span>
+            <span class="pill">مالک</span>
+          </div>
+          <button type="button" class="dropdown-item" data-toast="باز کردن پروفایل حساب کاربری">
+            <svg width="16" height="16"><use href="#i-user" /></svg>
+            <span><strong>پروفایل من</strong><small>اطلاعات و امنیت حساب</small></span>
+          </button>
+          <button type="button" class="dropdown-item" id="profileShiftToggle">
+            <svg width="16" height="16"><use href="#i-clock" /></svg>
+            <span><strong id="profileShiftText">شروع شیفت</strong><small>ثبت وضعیت شیفت کاری</small></span>
+          </button>
+          <button type="button" class="dropdown-item" data-toast="خروج از حساب در پیش‌نمایش غیرفعال است.">
+            <svg width="16" height="16"><use href="#i-logout" /></svg>
+            <span><strong>خروج از حساب</strong></span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="mobile-shade" id="mobileShade"></div>
+
+    <!-- Main Frame -->
+    <div class="appframe" id="appFrame">
+      <header class="topbar" aria-label="نوار بالایی حسابداری">
+        <div class="top-start">
+          <button type="button" class="icon-btn" id="sidebarToggle" title="باز و بسته کردن نوار کناری" aria-label="باز و بسته کردن نوار کناری">
+            <svg width="16" height="16"><use href="#i-layout" /></svg>
+          </button>
+          <div class="breadcrumbs" id="breadcrumb">
+            <span>میز کار</span>
+            <span class="sep">/</span>
+            <span>حسابداری</span>
+            <span class="sep">/</span>
+            <b>داشبورد حسابداری</b>
+          </div>
+        </div>
+
+        <div class="top-end">
+          <button type="button" class="header-search" id="globalSearchButton" aria-label="جستجو در حسابداری">
+            <svg width="15" height="15"><use href="#i-search" /></svg>
+            <span class="search-placeholder">جستجو در حسابداری، اسناد و اشخاص...</span>
+            <span class="kbd">Ctrl K</span>
+          </button>
+
+          <div class="notif-anchor">
+            <button type="button" class="icon-btn" id="notificationButton" aria-label="اعلان‌ها، ۷۴ خوانده‌نشده">
+              <svg width="16" height="16"><use href="#i-bell" /></svg>
+              <span class="notif-count-badge" id="notifBadge">۷۴</span>
+            </button>
+            <div class="dropdown" id="notificationDropdown" style="width:350px">
+              <div class="dropdown-head">
+                <span>اعلان‌ها <small class="muted" id="notifSub">۷۴ خوانده‌نشده</small></span>
+                <button type="button" class="btn sm" id="markAllRead">خواندن همه</button>
+              </div>
+              <div style="padding:6px 0">
+                <button type="button" class="dropdown-item" data-toast="سفارش ووکامرس #15557 در دفتر ثبت شد.">
+                  <svg width="15" height="15"><use href="#i-check" /></svg>
+                  <span><strong>سند فروش آنلاین #15557 ثبت شد</strong><small>۱۸٬۱۰۰٬۰۰۰ تومان · ۱۴۰۵/۰۹/۱۷</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-toast="۳ سفارش بدون بهای تمام‌شده نیازمند ثبت قیمت خرید هستند.">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-alert" /></svg>
+                  <span><strong>۳ سفارش بدون بهای تمام‌شده</strong><small>سود نمایش‌داده‌شده موقت است</small></span>
+                </button>
+                <button type="button" class="dropdown-item" data-toast="برای بستن حساب‌ها ابتدا سال مالی ۱۴۰۵ را تعریف کنید.">
+                  <svg width="15" height="15" style="color:var(--warn)"><use href="#i-calendar" /></svg>
+                  <span><strong>سال مالی ۱۴۰۵ تعریف نشده است</strong><small>۷ سند خارج از دورهٔ مالی تعریف‌شده</small></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Accounting Overview Scroll Area -->
+      <main class="page-scroll" id="pageScroll">
+        <div class="page-content" id="mainContent">
+          <!-- Page Header -->
+          <div class="page-header">
+            <div>
+              <div class="page-eyebrow">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>میز کار حسابداری</span>
+                <span class="muted">·</span>
+                <span class="num" id="lastSyncText">آخرین به‌روزرسانی موفق: ۱۴۰۵/۰۹/۱۷ ۲۰:۴۳</span>
+              </div>
+              <h1>حسابداری</h1>
+              <p>نمای مالی کسب‌وکار، وضعیت ترازنامه، هشدارهای بستن حساب و دسترسی مستقیم به همهٔ بخش‌های کاری از منوی کناری.</p>
+            </div>
+            <div class="page-actions">
+              <button type="button" class="btn primary" data-action="open-ai">
+                <svg width="15" height="15"><use href="#i-spark" /></svg>
+                از دستیار بپرس
+              </button>
+              <button type="button" class="btn" data-toast="راهنمای تعاملی داشبورد حسابداری باز می‌شود.">
+                <svg width="15" height="15"><use href="#i-book" /></svg>
+                آموزش داشبورد
+              </button>
+              <button type="button" class="btn" id="refreshBtn">
+                <svg width="15" height="15"><use href="#i-refresh" /></svg>
+                به‌روزرسانی
+              </button>
+            </div>
+          </div>
+
+          <!-- Filter & Fiscal Period Strip -->
+          <section class="filter-bar" aria-label="تنظیمات تاریخ مبنا و دوره مالی">
+            <div class="filter-controls">
+              <div class="field">
+                <label for="baseDateBtn">تاریخ مبنا (روز کاری کسب‌وکار)</label>
+                <button type="button" class="control-input" id="baseDateBtn" data-toast="تاریخ مبنای مانده‌ها: امروز کسب‌وکار (۱۴۰۵/۰۹/۱۷)">
+                  <span>امروز کسب‌وکار · <b class="num">۱۴۰۵/۰۹/۱۷</b></span>
+                  <svg width="15" height="15" class="muted"><use href="#i-calendar" /></svg>
+                </button>
+              </div>
+
+              <div class="field">
+                <label for="fiscalPeriodSelect">دورهٔ مالی (درآمد و هزینه)</label>
+                <select id="fiscalPeriodSelect" class="control-input">
+                  <option value="auto" selected>خودکار — سال مالیِ تاریخ مبنا</option>
+                  <option value="all">همهٔ دوره‌ها (بدون اسناد بستن)</option>
+                </select>
+              </div>
+            </div>
+            <div class="filter-helper">
+              <span>مانده‌ها در تاریخ مبنا و برای همهٔ شعب خوانده می‌شوند (دسترسی دفتر، کسب‌وکارگسترده است)؛ درآمد و هزینه برای دورهٔ مالی انتخاب‌شده و بدون اسناد بستن سال است.</span>
+              <span class="pill">واحد مبالغ: تومان</span>
+            </div>
+          </section>
+
+          <!-- Dark Hero Quick Report Card: فروش روز کاری جاری -->
+          <section class="hero" aria-label="گزارش سریع فروش روز کاری جاری">
+            <span class="crosshair tr" aria-hidden="true">+</span>
+            <span class="crosshair tl" aria-hidden="true">+</span>
+            <span class="crosshair br" aria-hidden="true">+</span>
+            <span class="crosshair bl" aria-hidden="true">+</span>
+
+            <div class="hero-grid">
+              <div>
+                <div class="hero-kicker">
+                  <span class="hero-badge"><svg width="12" height="12"><use href="#i-spark" /></svg> گزارش سریع</span>
+                  <span class="hero-badge neutral" id="heroShiftBadge">بدون شیفت</span>
+                  <span class="num" style="font-size:12px;color:#a1a1a1">از ۱۴۰۵/۰۹/۱۷ ۰۰:۰۰</span>
+                </div>
+                <div class="hero-title">فروش روز کاری جاری</div>
+                <div class="hero-amount">۱۸٬۱۰۰٬۰۰۰<small>تومان</small></div>
+                <p class="hero-sub">این شعبه، همهٔ کانال‌ها (صندوق و وب‌سایت)؛ این شعبه شیفت ثبت نمی‌کند، پس بازه همان روز کاری است.</p>
+                <div class="hero-meta">
+                  <span><strong style="color:#fff">۱</strong> سفارش تکمیل‌شده در این روز کاری</span>
+                  <button type="button" class="hero-link" data-toast="انتقال به گزارش سفارش‌های روز کاری (/accounting/reports?tab=shift-orders)">
+                    دیدن سفارش‌ها
+                    <svg width="14" height="14"><use href="#i-arrow-left" /></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="channel-grid" aria-label="تفکیک روش‌های پرداخت امروز">
+                <div class="channel-tile">
+                  <span>نقدی</span>
+                  <strong>۰ تومان</strong>
+                </div>
+                <div class="channel-tile">
+                  <span>کارتخوان</span>
+                  <strong>۰ تومان</strong>
+                </div>
+                <div class="channel-tile active">
+                  <span>آنلاین (وب‌سایت)</span>
+                  <strong>۱۸٬۱۰۰٬۰۰۰ تومان</strong>
+                </div>
+                <div class="channel-tile">
+                  <span>نسیه</span>
+                  <strong>۰ تومان</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Ledger Integrity Status Strip -->
+          <div class="integrity-bar" role="status">
+            <div class="integrity-status">
+              <svg width="16" height="16"><use href="#i-check" /></svg>
+              <span>دفتر متوازن است — ۷ سند و ۱۴ ردیف کنترل شد.</span>
+            </div>
+            <div class="integrity-totals">
+              <span>جمع بدهکار: <strong>۱۹۴٬۹۰۰٬۰۰۰ تومان</strong></span>
+              <span class="muted">·</span>
+              <span>جمع بستانکار: <strong>۱۹۴٬۹۰۰٬۰۰۰ تومان</strong></span>
+            </div>
+          </div>
+
+          <!-- Operational Alerts (2 Cards) -->
+          <div class="alerts-grid" aria-label="هشدارهای عملیاتی حسابداری">
+            <article class="alert-card">
+              <div class="alert-head">
+                <div class="alert-head-title">
+                  <svg width="17" height="17"><use href="#i-alert" /></svg>
+                  <span>دفتر هنوز برای بستن حساب‌ها آماده نیست</span>
+                </div>
+                <span class="pill warn">۷ سند خارج از دوره</span>
+              </div>
+              <div class="alert-body">
+                <p>هنوز هیچ سال مالی‌ای تعریف نشده است؛ بدون آن، دوره‌ها قابل بستن یا قفل نیستند و بستن حساب‌های سال ممکن نیست. برای شروع، سال مالی <strong style="color:var(--text)">۱۴۰۵</strong> را تعریف کنید.</p>
+                <p>۷ سند حسابداری از <span class="num" style="color:var(--text)">۱۴۰۵/۰۹/۰۴</span> تا <span class="num" style="color:var(--text)">۱۴۰۵/۰۹/۱۷</span> بیرون از همهٔ دوره‌های مالی تعریف‌شده است. این اسناد رد یا جابه‌جا نمی‌شوند و با تعریف سال مالی زیر پوشش دوره قرار می‌گیرند.</p>
+              </div>
+              <div class="alert-foot">
+                <button type="button" class="btn warn sm" data-toast="انتقال به بخش تعریف سال مالی در «دوره‌های مالی»">
+                  تعریف سال مالی در «دوره‌های مالی»
+                </button>
+                <button type="button" class="kpi-link" data-ask="چطور سال مالی ۱۴۰۵ را تعریف کنم و اسناد زیر پوشش بروند؟">
+                  راهنمایی با دستیار ←
+                </button>
+              </div>
+            </article>
+
+            <article class="alert-card">
+              <div class="alert-head">
+                <div class="alert-head-title">
+                  <svg width="17" height="17"><use href="#i-alert" /></svg>
+                  <span>سود نمایش‌داده‌شده موقت است</span>
+                </div>
+                <span class="pill warn">۳ سفارش بدون بهای تمام‌شده</span>
+              </div>
+              <div class="alert-body">
+                <p>۳ سفارش آنلاین (۳ ردیف، فروش خالص <strong style="color:var(--text)">۱۲۵٬۱۰۰٬۰۰۰ تومان</strong>) بدون بهای تمام‌شدهٔ ثبت‌شده فروخته شده‌اند؛ درآمد آن‌ها کامل ثبت شده ولی بهای تمام‌شدهٔ کالای فروش‌رفته نه.</p>
+                <div class="cogs-list">
+                  <div class="cogs-row">
+                    <div><strong>سفارش #۱٬۰۱۳٬۱۷۰</strong> <span class="mono muted" style="font-size:11px">woocommerce_order</span></div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="pill danger mono" style="font-size:10.5px">missing</span>
+                      <strong class="num">۱۸٬۱۰۰٬۰۰۰ تومان</strong>
+                      <button type="button" class="kpi-link" data-toast="مشاهده جزئیات سفارش #۱٬۰۱۳٬۱۷۰">دیدن سفارش</button>
+                    </div>
+                  </div>
+                  <div class="cogs-row">
+                    <div><strong>سفارش #۱٬۰۱۳٬۱۶۹</strong> <span class="mono muted" style="font-size:11px">woocommerce_order</span></div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="pill danger mono" style="font-size:10.5px">missing</span>
+                      <strong class="num">۳۸٬۰۰۰٬۰۰۰ تومان</strong>
+                      <button type="button" class="kpi-link" data-toast="مشاهده جزئیات سفارش #۱٬۰۱۳٬۱۶۹">دیدن سفارش</button>
+                    </div>
+                  </div>
+                  <div class="cogs-row">
+                    <div><strong>سفارش #۱٬۰۱۳٬۱۶۷</strong> <span class="mono muted" style="font-size:11px">woocommerce_order</span></div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="pill danger mono" style="font-size:10.5px">missing</span>
+                      <strong class="num">۶۹٬۰۰۰٬۰۰۰ تومان</strong>
+                      <button type="button" class="kpi-link" data-toast="مشاهده جزئیات سفارش #۱٬۰۱۳٬۱۶۷">دیدن سفارش</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="alert-foot">
+                <button type="button" class="btn primary sm" data-toast="انتقال به صفحه ثبت بهای خرید کالاها (/accounting/products/prices)">
+                  ثبت بهای خرید کالاها
+                </button>
+                <button type="button" class="kpi-link" data-ask="چرا سود نمایش‌داده‌شده موقت است و چطور اصلاحش کنم؟">
+                  توضیح دستیار ←
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Section 1: Balance Sheet KPIs (4 balanced cards) -->
+          <div class="section-head">
+            <div>
+              <h2>وضعیت ترازنامه‌ای</h2>
+              <p>مانده‌های ترازنامه‌ای برای همهٔ شعب تا تاریخ سند ۱۴۰۵/۰۹/۱۷</p>
+            </div>
+            <button type="button" class="btn sm" data-toast="باز کردن گزارش کامل تراز آزمایشی (/accounting/trial-balance)">
+              مشاهده تراز آزمایشی
+            </button>
+          </div>
+
+          <div class="kpi-grid-4">
+            <article class="kpi">
+              <div class="kpi-top">
+                <span>نقدینگی قابل استفاده</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-wallet" /></svg></span>
+              </div>
+              <div class="kpi-value">۰<small>تومان</small></div>
+              <p class="kpi-desc">صندوق ۰ تومان · بانک ۰ تومان · تنخواه ۰ تومان</p>
+              <div class="kpi-foot">
+                <span class="pill">نقد و بانک</span>
+                <button type="button" class="kpi-link" data-toast="ریز نقدینگی در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+              </div>
+            </article>
+
+            <article class="kpi highlight">
+              <div class="kpi-top">
+                <span>وجوه در راه (تسویه‌نشده)</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-bank" /></svg></span>
+              </div>
+              <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+              <p class="kpi-desc">کارتخوان، درگاه و پلتفرم‌های فروش؛ تا واریز به بانک قابل خرج نیست.</p>
+              <div class="kpi-foot">
+                <span class="pill warn">در انتظار تسویه</span>
+                <button type="button" class="kpi-link" data-toast="ریز وجوه در راه در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+              </div>
+            </article>
+
+            <article class="kpi">
+              <div class="kpi-top">
+                <span>دریافتنی از مشتریان</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-users" /></svg></span>
+              </div>
+              <div class="kpi-value">۰<small>تومان</small></div>
+              <p class="kpi-desc">۰ چک دریافتی باز</p>
+              <div class="kpi-foot">
+                <span class="pill success">تسویه‌شده</span>
+                <button type="button" class="kpi-link" data-toast="ریز دریافتنی‌ها در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+              </div>
+            </article>
+
+            <article class="kpi">
+              <div class="kpi-top">
+                <span>پرداختنی تجاری به تأمین‌کنندگان</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-bag" /></svg></span>
+              </div>
+              <div class="kpi-value">۰<small>تومان</small></div>
+              <p class="kpi-desc">۰ چک صادرشدهٔ باز</p>
+              <div class="kpi-foot">
+                <span class="pill success">بدون بدهی</span>
+                <button type="button" class="kpi-link" data-toast="ریز پرداختنی‌ها در تراز آزمایشی (/accounting/trial-balance)">تراز آزمایشی ←</button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Section 2: Income Statement KPIs (3 balanced cards) -->
+          <div class="section-head">
+            <div>
+              <h2>عملکرد درآمد و سود (زیان)</h2>
+              <p>درآمد و هزینهٔ همهٔ دورهٔ عملیاتی (بدون اسناد بستن سال)</p>
+            </div>
+            <span class="pill warn">سود موقت تا ثبت بهای تمام‌شده</span>
+          </div>
+
+          <div class="kpi-grid-3">
+            <article class="kpi">
+              <div class="kpi-top">
+                <span>درآمد (همهٔ دوره‌ها)</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-chart" /></svg></span>
+              </div>
+              <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+              <p class="kpi-desc">مجموع درآمد عملیاتی ثبت‌شده از کانال‌های فروش.</p>
+              <div class="kpi-foot">
+                <span class="pill success">درآمد کل</span>
+                <button type="button" class="kpi-link" data-toast="ریز درآمد در تراز آزمایشی (/accounting/trial-balance)">دیدن ریز در تراز آزمایشی ←</button>
+              </div>
+            </article>
+
+            <article class="kpi">
+              <div class="kpi-top">
+                <span>هزینه‌ها (همهٔ دوره‌ها)</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-clipboard" /></svg></span>
+              </div>
+              <div class="kpi-value">۰<small>تومان</small></div>
+              <p class="kpi-desc">هنوز سند هزینه‌ای در این بازه ثبت نشده است.</p>
+              <div class="kpi-foot">
+                <span class="pill">هزینه کل</span>
+                <button type="button" class="kpi-link" data-toast="ریز هزینه‌ها در تراز آزمایشی (/accounting/trial-balance)">دیدن ریز در تراز آزمایشی ←</button>
+              </div>
+            </article>
+
+            <article class="kpi highlight">
+              <div class="kpi-top">
+                <span>سود (زیان) خالص — موقت</span>
+                <span class="kpi-ico"><svg width="15" height="15"><use href="#i-spark" /></svg></span>
+              </div>
+              <div class="kpi-value">۱۹۴٬۹۰۰٬۰۰۰<small>تومان</small></div>
+              <p class="kpi-desc">بهای تمام‌شدهٔ بخشی از فروش‌ها ثبت نشده است.</p>
+              <div class="kpi-foot">
+                <span class="pill warn">موقت</span>
+                <button type="button" class="kpi-link" data-toast="ریز سود و زیان در تراز آزمایشی (/accounting/trial-balance)">دیدن ریز در تراز آزمایشی ←</button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Lower Workbench: Recent Entries + Quick Actions -->
+          <div class="workbench">
+            <section class="panel" aria-labelledby="recentEntriesTitle">
+              <div class="panel-heading">
+                <div>
+                  <h3 id="recentEntriesTitle">اسناد اخیر</h3>
+                  <p>پنج سند آخر ثبت‌شده، از جدیدترین</p>
+                </div>
+                <span class="pill">۵ سند اخیر</span>
+              </div>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">شرح سند</th>
+                      <th scope="col">منبع</th>
+                      <th scope="col">تاریخ</th>
+                      <th scope="col">مبلغ (تومان)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr data-toast="باز کردن سند: فروش آنلاین ووکامرس #15557 (۱۸٬۱۰۰٬۰۰۰ تومان)">
+                      <td><strong>فروش آنلاین ووکامرس #15557</strong></td>
+                      <td><span class="pill">سفارش ووکامرس</span></td>
+                      <td class="num muted">۱۴۰۵/۰۹/۱۷</td>
+                      <td class="num"><strong>۱۸٬۱۰۰٬۰۰۰</strong></td>
+                    </tr>
+                    <tr data-toast="باز کردن سند: فروش آنلاین ووکامرس #15502 (۳۸٬۰۰۰٬۰۰۰ تومان)">
+                      <td><strong>فروش آنلاین ووکامرس #15502</strong></td>
+                      <td><span class="pill">سفارش ووکامرس</span></td>
+                      <td class="num muted">۱۴۰۵/۰۹/۱۳</td>
+                      <td class="num"><strong>۳۸٬۰۰۰٬۰۰۰</strong></td>
+                    </tr>
+                    <tr data-toast="باز کردن سند: فروش آنلاین ووکامرس #15469 (۳۶٬۱۰۰٬۰۰۰ تومان)">
+                      <td><strong>فروش آنلاین ووکامرس #15469</strong></td>
+                      <td><span class="pill">سفارش ووکامرس</span></td>
+                      <td class="num muted">۱۴۰۵/۰۹/۱۲</td>
+                      <td class="num"><strong>۳۶٬۱۰۰٬۰۰۰</strong></td>
+                    </tr>
+                    <tr data-toast="باز کردن سند: فروش آنلاین ووکامرس #15466 (۶۹٬۰۰۰٬۰۰۰ تومان)">
+                      <td><strong>فروش آنلاین ووکامرس #15466</strong></td>
+                      <td><span class="pill">سفارش ووکامرس</span></td>
+                      <td class="num muted">۱۴۰۵/۰۹/۱۱</td>
+                      <td class="num"><strong>۶۹٬۰۰۰٬۰۰۰</strong></td>
+                    </tr>
+                    <tr data-toast="باز کردن سند: فروش آنلاین ووکامرس #15394 (۱۰٬۱۰۰٬۰۰۰ تومان)">
+                      <td><strong>فروش آنلاین ووکامرس #15394</strong></td>
+                      <td><span class="pill">سفارش ووکامرس</span></td>
+                      <td class="num muted">۱۴۰۵/۰۹/۰۹</td>
+                      <td class="num"><strong>۱۰٬۱۰۰٬۰۰۰</strong></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel" aria-labelledby="quickActionsTitle">
+              <div class="panel-heading">
+                <div>
+                  <h3 id="quickActionsTitle">دسترسی سریع · کارهای رایج</h3>
+                  <p>ورود مستقیم به عملیات پرکاربرد حسابداری</p>
+                </div>
+                <span class="pill">۸ ابزار</span>
+              </div>
+              <div class="panel-body">
+                <div class="quick-grid">
+                  <button type="button" class="quick-tile" data-toast="انتقال به اشخاص (/accounting/directory)">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-users" /></svg></span>
+                    <strong>اشخاص</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به حساب‌های دریافتنی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-wallet" /></svg></span>
+                    <strong>حساب‌های دریافتنی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به حساب‌های پرداختنی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-bag" /></svg></span>
+                    <strong>حساب‌های پرداختنی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="باز کردن فرم ثبت سند دستی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-plus" /></svg></span>
+                    <strong>ثبت سند دستی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به دفتر روزنامه">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-clipboard" /></svg></span>
+                    <strong>دفتر روزنامه</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به مدیریت چک‌ها">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-calendar" /></svg></span>
+                    <strong>چک‌ها</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به تطبیق بانکی">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-bank" /></svg></span>
+                    <strong>تطبیق بانکی</strong>
+                  </button>
+                  <button type="button" class="quick-tile" data-toast="انتقال به گزارش‌های مالی (/accounting/financial-reports)">
+                    <span class="quick-ico"><svg width="15" height="15"><use href="#i-chart" /></svg></span>
+                    <strong>گزارش‌های مالی</strong>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <footer class="footer-note">
+            <span>بیزامیز · داشبورد حسابداری V18 (طراحی مینیمال و فنی)</span>
+            <span class="num">۷ سند کنترل‌شده · تراز متوازن · ۱۴۰۵/۰۹/۱۷</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Overlays -->
+  <div class="popover-backdrop" id="popoverBackdrop"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Command Palette Search -->
+  <div class="search-overlay" id="searchOverlay" role="dialog" aria-modal="true" aria-label="جستجو در حسابداری">
+    <div class="search-modal">
+      <div class="searchbar">
+        <svg width="18" height="18" class="muted"><use href="#i-search" /></svg>
+        <input type="text" id="searchInput" autocomplete="off" placeholder="جستجو در بخش‌های حسابداری، اسناد و عملیات..." />
+        <button type="button" class="icon-btn ghost" id="searchClose" aria-label="بستن">
+          <svg width="16" height="16"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <!-- Floating AI Transcript -->
+  <div class="ai-transcript" id="aiTranscript" aria-label="رونوشت گفتگوی حسابداری">
+    <header>
+      <span>✦ دستیار هوشمند حسابداری</span>
+      <button type="button" class="icon-btn ghost" id="aiTranscriptHide" aria-label="بستن رونوشت">
+        <svg width="15" height="15"><use href="#i-close" /></svg>
+      </button>
+    </header>
+    <div class="ai-messages" id="aiMessages"></div>
+  </div>
+
+  <!-- Floating Global AI Dock (Interruptible FLIP Morph) -->
+  <form class="ai-dock" id="aiDock">
+    <div class="ai-top-wrap">
+      <div class="ai-top">
+        <strong>✦ دستیار هوشمند بیزامیز <span>· داشبورد حسابداری</span></strong>
+        <button type="button" class="icon-btn ghost" id="aiCollapse" aria-label="جمع کردن کادر گفتگو">
+          <svg width="15" height="15"><use href="#i-close" /></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ai-body">
+      <span class="ai-mark" aria-hidden="true"><svg width="15" height="15"><use href="#i-spark" /></svg></span>
+      <textarea id="aiPrompt" rows="1" aria-label="پیام به دستیار حسابداری" placeholder="درباره تراز، وجوه در راه یا سود موقت بپرسید..."></textarea>
+      <div class="ai-actions">
+        <button type="submit" class="ai-send" title="ارسال" aria-label="ارسال پیام">
+          <svg width="16" height="16"><use href="#i-send" /></svg>
+        </button>
+        <button type="button" class="ai-mode-btn" id="aiModeButton">
+          <svg width="13" height="13"><use href="#i-spark" /></svg>
+          <span id="aiModeText">خودکار</span>
+        </button>
+        <button type="button" class="ai-mode-btn ai-open-only" id="aiHistoryButton">
+          <svg width="13" height="13"><use href="#i-history" /></svg>
+          <span>گفتگوها</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <script>
+    'use strict';
+
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const icon = (n, sz = 16) => `<svg width="${sz}" height="${sz}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+    const storage = {
+      get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+    };
+    const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    /* Exact 8-Group Accounting Sidebar from mid.app.eshobe.com/accounting/overview */
+    const ACCOUNTING_NAV = [
+      {
+        title: 'میز کار',
+        items: [
+          ['داشبورد حسابداری', '/accounting/overview', 'grid']
+        ]
+      },
+      {
+        title: 'فروش و درآمد',
+        items: [
+          ['فروش و فاکتور', '/accounting/pos', 'clipboard']
+        ]
+      },
+      {
+        title: 'خرید و انبار',
+        items: [
+          ['خرید و انبار', '/accounting/inventory', 'bag'],
+          ['لیست محصولات', '/accounting/products', 'box'],
+          ['افزودن محصول', '/accounting/products/new', 'plus'],
+          ['ویژگی محصول', '/accounting/products/attributes', 'sliders'],
+          ['بارکد و برچسب محصولات', '/accounting/products/barcode-templates', 'barcode'],
+          ['گزارش‌ها', '/accounting/products/reports', 'chart']
+        ]
+      },
+      {
+        title: 'عملیات',
+        items: [
+          ['ساعت', '/accounting/watch', 'clock']
+        ]
+      },
+      {
+        title: 'اشخاص',
+        items: [
+          ['اشخاص', '/accounting/directory', 'users'],
+          ['مشتریان', '/accounting/directory?view=customers', 'users'],
+          ['تأمین‌کنندگان', '/accounting/directory?view=suppliers', 'bag']
+        ]
+      },
+      {
+        title: 'عملیات حسابداری',
+        items: [
+          ['فضای کار حسابداری', '/accounting/ledger', 'clipboard'],
+          ['حساب بانکی', '/accounting/financial-accounts?kind=bank', 'bank']
+        ]
+      },
+      {
+        title: 'گزارش و تحلیل',
+        items: [
+          ['گزارش‌های مالی', '/accounting/financial-reports', 'chart'],
+          ['گزارش‌های کسب‌وکار', '/accounting/reports', 'chart'],
+          ['رشد و بازاریابی', '/accounting/growth', 'spark']
+        ]
+      },
+      {
+        title: 'تنظیمات',
+        items: [
+          ['تنظیمات حسابداری', '/accounting/settings', 'settings']
+        ]
+      }
+    ];
+
+    const state = {
+      activePath: '/accounting/overview',
+      theme: storage.get('bizamiz-acc-theme') || 'light',
+      collapsed: storage.get('bizamiz-acc-sidebar') === '1',
+      shiftStarted: false,
+      aiModeIndex: 0,
+      aiThreads: []
+    };
+
+    const AI_MODES = ['خودکار', 'سریع', 'دقیق'];
+    const isMobile = () => window.matchMedia('(max-width: 769px)').matches;
+
+    function renderSidebar() {
+      let html = `<div class="nav-back-wrap">
+        <button type="button" class="side-btn" data-toast="بازگشت به میز کار اصلی (/dashboard)" aria-label="بازگشت به میز کار">
+          ${icon('arrow-right', 16)}<span class="navtxt">بازگشت به میز کار</span>
+        </button>
+      </div>`;
+
+      for (const group of ACCOUNTING_NAV) {
+        html += `<div class="nav-section"><div class="nav-section-title">${group.title}</div>`;
+        for (const [label, path, glyph] of group.items) {
+          const active = state.activePath === path;
+          html += `<button type="button" class="side-btn ${active ? 'is-active' : ''}" data-nav-path="${path}" data-nav-label="${label}" aria-label="${label}" ${active ? 'aria-current="page"' : ''}>
+            ${icon(glyph, 16)}<span class="navtxt">${label}</span>
+          </button>`;
+        }
+        html += '</div>';
+      }
+
+      $('#sidebarNav').innerHTML = html;
+    }
+
+    function setTheme(next) {
+      state.theme = next;
+      document.documentElement.dataset.theme = next;
+      $('#themeButton').innerHTML = icon(next === 'light' ? 'moon' : 'sun', 16);
+      storage.set('bizamiz-acc-theme', next);
+    }
+
+    function notify(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function closeAllPopovers() {
+      $$('.dropdown').forEach(d => d.classList.remove('open'));
+      $('#popoverBackdrop').classList.remove('open');
+    }
+
+    function toggleDropdown(id) {
+      const el = $('#' + id);
+      const was = el.classList.contains('open');
+      closeAllPopovers();
+      if (!was) {
+        el.classList.add('open');
+        $('#popoverBackdrop').classList.add('open');
+      }
+    }
+
+    function setMobileDrawer(open) {
+      if (!isMobile()) open = false;
+      $('#sidebar').classList.toggle('mobile-open', open);
+      $('#mobileShade').classList.toggle('open', open);
+      $('#appFrame').inert = isMobile() && open;
+    }
+
+    function toggleSidebar() {
+      if (isMobile()) {
+        setMobileDrawer(!$('#sidebar').classList.contains('mobile-open'));
+        return;
+      }
+      state.collapsed = !state.collapsed;
+      $('#shell').classList.toggle('collapsed', state.collapsed);
+      storage.set('bizamiz-acc-sidebar', state.collapsed ? '1' : '0');
+      hideRailTooltip();
+    }
+
+    function toggleShift() {
+      state.shiftStarted = !state.shiftStarted;
+      const text = state.shiftStarted ? 'پایان شیفت' : 'شروع شیفت';
+      $('#shiftQuickText').textContent = text;
+      $('#profileShiftText').textContent = text;
+      $('#shiftQuickBtn').classList.toggle('is-active', state.shiftStarted);
+      $('#shiftDot').classList.toggle('active', state.shiftStarted);
+      $('#shiftRole').textContent = state.shiftStarted ? 'مالک · در حال شیفت' : 'مالک';
+      $('#heroShiftBadge').textContent = state.shiftStarted ? 'شیفت فعال' : 'بدون شیفت';
+      closeAllPopovers();
+      notify(state.shiftStarted ? 'شیفت کاری شروع شد.' : 'شیفت کاری پایان یافت.');
+    }
+
+    /* Collapsed Rail Tooltips */
+    const railTip = document.createElement('div');
+    railTip.className = 'rail-tooltip';
+    document.body.appendChild(railTip);
+    const hideRailTooltip = () => railTip.classList.remove('show');
+    function showRailTooltip(el) {
+      if (isMobile() || !state.collapsed) return;
+      const text = el.getAttribute('aria-label') || el.getAttribute('title');
+      if (!text) return;
+      railTip.textContent = text;
+      railTip.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const sb = $('#sidebar').getBoundingClientRect();
+      const tr = railTip.getBoundingClientRect();
+      railTip.style.left = Math.max(8, sb.left - tr.width - 10) + 'px';
+      railTip.style.top = Math.max(8, Math.min(window.innerHeight - tr.height - 8, r.top + (r.height - tr.height) / 2)) + 'px';
+    }
+
+    /* Command Palette Search */
+    const searchItems = [
+      ...ACCOUNTING_NAV.flatMap(g => g.items.map(([label, path, glyph]) => ({ label, sub: g.title + ' · ' + path, path, glyph }))),
+      { label: 'سند فروش آنلاین ووکامرس #15557', sub: '۱۸٬۱۰۰٬۰۰۰ تومان · ۱۴۰۵/۰۹/۱۷', path: '/accounting/entries', glyph: 'clipboard' },
+      { label: 'ثبت بهای خرید کالاها (اصلاح سود موقت)', sub: '۳ سفارش بدون بهای تمام‌شده', path: '/accounting/products/prices', glyph: 'alert' }
+    ];
+
+    function renderSearch() {
+      const norm = s => s.toLocaleLowerCase('fa').replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+      const q = norm($('#searchInput').value.trim());
+      const hits = searchItems.filter(x => !q || norm(x.label + ' ' + x.sub).includes(q)).slice(0, 10);
+      $('#searchResults').innerHTML = hits.length
+        ? hits.map(x => `<button type="button" class="search-result" data-search-pick="${x.label}">
+            ${icon(x.glyph, 16)}
+            <div><strong style="display:block;font-size:13px">${x.label}</strong><small class="muted" style="font-size:11.5px">${x.sub}</small></div>
+          </button>`).join('')
+        : '<p class="muted" style="padding:24px;text-align:center">نتیجه‌ای پیدا نشد.</p>';
+    }
+
+    /* Interruptible WAAPI FLIP Morph for AI Dock */
+    let aiDockAnim = null;
+    let aiContentAnim = null;
+    function setAiDockOpen(open) {
+      const dock = $('#aiDock');
+      const transcript = $('#aiTranscript');
+      if (dock.classList.contains('open') === open) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof dock.animate !== 'function') {
+        dock.classList.toggle('open', open);
+        transcript.classList.toggle('dock-expanded', open);
+        return;
+      }
+      const before = dock.getBoundingClientRect();
+      const bs = getComputedStyle(dock);
+      const fromRadius = bs.borderRadius, fromPadding = bs.padding;
+      aiDockAnim?.cancel();
+      aiContentAnim?.cancel();
+
+      dock.classList.toggle('open', open);
+      transcript.classList.toggle('dock-expanded', open);
+
+      const after = dock.getBoundingClientRect();
+      const as = getComputedStyle(dock);
+      dock.style.overflow = 'hidden';
+      const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+      aiDockAnim = dock.animate(
+        [
+          { width: `${before.width}px`, height: `${before.height}px`, borderRadius: fromRadius, padding: fromPadding },
+          { width: `${after.width}px`, height: `${after.height}px`, borderRadius: as.borderRadius, padding: as.padding }
+        ],
+        { duration: open ? 300 : 230, easing }
+      );
+      const topEl = dock.querySelector('.ai-top-wrap');
+      if (open && topEl) {
+        aiContentAnim = topEl.animate(
+          [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 200, delay: 70, easing, fill: 'both' }
+        );
+      }
+      const done = () => { dock.style.overflow = ''; aiDockAnim = null; };
+      aiDockAnim.onfinish = done;
+      aiDockAnim.oncancel = done;
+    }
+
+    function accountingAiReply(prompt) {
+      const p = prompt.replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+      if (p.includes('سود') || p.includes('موقت') || p.includes('بها')) {
+        return 'دلیل موقت بودن سود خالص (۱۹۴٬۹۰۰٬۰۰۰ تومان):\n• ۳ سفارش آنلاین ووکامرس (#۱٬۰۱۳٬۱۷۰، #۱٬۰۱۳٬۱۶۹ و #۱٬۰۱۳٬۱۶۷) به مجموع ۱۲۵٬۱۰۰٬۰۰۰ تومان بدون بهای تمام‌شده (COGS) ثبت شده‌اند.\n• اقدام پیشنهادی: وارد «ثبت بهای خرید کالاها» شوید و قیمت خرید این کالاها را ثبت کنید تا سود واقعی محاسبه شود.';
+      }
+      if (p.includes('سال مالی') || p.includes('بستن') || p.includes('دوره')) {
+        return 'وضعیت سال مالی:\n• هنوز سال مالی ۱۴۰۵ تعریف نشده و ۷ سند بین ۱۴۰۵/۰۹/۰۴ تا ۱۴۰۵/۰۹/۱۷ بیرون از دورهٔ مالی هستند.\n• با تعریف سال مالی ۱۴۰۵ در بخش «دوره‌های مالی»، این ۷ سند بدون جابه‌جایی به شکل خودکار زیر پوشش قرار می‌گیرند.';
+      }
+      return 'خلاصه وضعیت حسابداری (۱۴۰۵/۰۹/۱۷):\n• تراز دفتر: متوازن (۷ سند، ۱۴ ردیف، ۱۹۴٬۹۰۰٬۰۰۰ تومان).\n• فروش روز کاری جاری: ۱۸٬۱۰۰٬۰۰۰ تومان (۱ سفارش آنلاین).\n• وجوه در راه تسویه‌نشده: ۱۹۴٬۹۰۰٬۰۰۰ تومان (نقدینگی قابل خرج فعلی: ۰ تومان).\n• ۲ اقدام اولویت‌دار: تعریف سال مالی ۱۴۰۵ و ثبت بهای خرید ۳ سفارش ووکامرس.';
+    }
+
+    function sendAi(text) {
+      const q = text.trim();
+      if (!q) return;
+      state.aiThreads.push({ role: 'user', text: q }, { role: 'assistant', text: accountingAiReply(q) });
+      $('#aiPrompt').value = '';
+      setAiDockOpen(false);
+      $('#aiTranscript').classList.add('show');
+      $('#aiMessages').innerHTML = state.aiThreads.map(m =>
+        `<div class="msg ${m.role}"><div class="msg-label">${m.role === 'user' ? 'شما' : '✦ دستیار حسابداری'}</div><div class="msg-text">${escapeHtml(m.text)}</div></div>`
+      ).join('');
+      $('#aiMessages').scrollTop = $('#aiMessages').scrollHeight;
+    }
+
+    /* Event Wiring */
+    document.addEventListener('click', e => {
+      const el = e.target.closest('button, a, tr[data-toast]');
+      if (!el) return;
+      if (el.dataset.navPath) {
+        state.activePath = el.dataset.navPath;
+        renderSidebar();
+        $('#breadcrumb').innerHTML = `<span>میز کار</span><span class="sep">/</span><span>حسابداری</span><span class="sep">/</span><b>${el.dataset.navLabel}</b>`;
+        if (isMobile()) setMobileDrawer(false);
+        if (el.dataset.navPath !== '/accounting/overview') {
+          notify(`مسیر فعال: ${el.dataset.navLabel} (${el.dataset.navPath})`);
+        }
+        return;
+      }
+      if (el.dataset.searchPick) {
+        $('#searchOverlay').classList.remove('open');
+        notify('انتخاب شد: ' + el.dataset.searchPick);
+        return;
+      }
+      if (el.dataset.ask) { sendAi(el.dataset.ask); return; }
+      if (el.dataset.action === 'open-ai') { setAiDockOpen(true); $('#aiPrompt').focus(); return; }
+      if (el.dataset.toast) { closeAllPopovers(); notify(el.dataset.toast); return; }
+    });
+
+    $('#sidebarToggle').addEventListener('click', toggleSidebar);
+    $('#mobileSidebarClose').addEventListener('click', () => setMobileDrawer(false));
+    $('#mobileShade').addEventListener('click', () => setMobileDrawer(false));
+    $('#themeButton').addEventListener('click', () => setTheme(state.theme === 'light' ? 'dark' : 'light'));
+    $('#shiftQuickBtn').addEventListener('click', toggleShift);
+    $('#profileShiftToggle').addEventListener('click', toggleShift);
+    $('#sidebarProfile').addEventListener('click', () => toggleDropdown('profileDropdown'));
+    $('#notificationButton').addEventListener('click', () => toggleDropdown('notificationDropdown'));
+    $('#popoverBackdrop').addEventListener('click', closeAllPopovers);
+
+    $('#markAllRead').addEventListener('click', () => {
+      $('#notifBadge').style.display = 'none';
+      $('#notifSub').textContent = '۰ خوانده‌نشده';
+      closeAllPopovers();
+      notify('همه اعلان‌ها خوانده شدند.');
+    });
+
+    $('#refreshBtn').addEventListener('click', () => {
+      notify('اطلاعات دفتر حسابداری با موفقیت به‌روزرسانی شد.');
+    });
+
+    $('#fiscalPeriodSelect').addEventListener('change', e => {
+      notify('دورهٔ مالی تغییر کرد: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    $('#globalSearchButton').addEventListener('click', () => {
+      closeAllPopovers();
+      $('#searchOverlay').classList.add('open');
+      $('#searchInput').value = '';
+      renderSearch();
+      $('#searchInput').focus();
+    });
+    $('#searchClose').addEventListener('click', () => $('#searchOverlay').classList.remove('open'));
+    $('#searchOverlay').addEventListener('click', e => { if (e.target.id === 'searchOverlay') $('#searchOverlay').classList.remove('open'); });
+    $('#searchInput').addEventListener('input', renderSearch);
+
+    $('#aiDock').addEventListener('submit', e => { e.preventDefault(); sendAi($('#aiPrompt').value); });
+    $('#aiPrompt').addEventListener('focus', () => setAiDockOpen(true));
+    $('#aiPrompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi($('#aiPrompt').value); } });
+    $('#aiCollapse').addEventListener('click', () => { $('#aiPrompt').blur(); setAiDockOpen(false); });
+    $('#aiTranscriptHide').addEventListener('click', () => $('#aiTranscript').classList.remove('show'));
+    $('#aiModeButton').addEventListener('click', () => {
+      state.aiModeIndex = (state.aiModeIndex + 1) % AI_MODES.length;
+      $('#aiModeText').textContent = AI_MODES[state.aiModeIndex];
+    });
+    $('#aiHistoryButton').addEventListener('click', () => $('#aiTranscript').classList.add('show'));
+
+    document.addEventListener('pointerdown', e => {
+      const dock = $('#aiDock');
+      if (!dock.classList.contains('open')) return;
+      if (dock.contains(e.target) || $('#aiTranscript').contains(e.target) || e.target.closest('[data-action="open-ai"]')) return;
+      if (!$('#aiPrompt').value.trim()) setAiDockOpen(false);
+    });
+
+    $('#sidebar').addEventListener('pointerover', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) showRailTooltip(t);
+    });
+    $('#sidebar').addEventListener('pointerout', e => {
+      const t = e.target.closest('.side-btn, .ctx-row, .shift-quick-btn, .profile-btn, #themeButton');
+      if (t && !t.contains(e.relatedTarget)) hideRailTooltip();
+    });
+    $('#sidebar').addEventListener('click', hideRailTooltip);
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        $('#globalSearchButton').click();
+      } else if (e.key === 'Escape') {
+        $('#searchOverlay').classList.remove('open');
+        closeAllPopovers();
+        setMobileDrawer(false);
+        $('#aiTranscript').classList.remove('show');
+        setAiDockOpen(false);
+      }
+    });
+
+    setTheme(state.theme);
+    $('#shell').classList.toggle('collapsed', state.collapsed);
+    renderSidebar();
+  </script>
+</body>
+</html>

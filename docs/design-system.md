@@ -810,6 +810,38 @@ shell** and their menu in the dashboard sidebar, rather than using an in-page
 `SectionNav`. That matches their information architecture and is deliberate —
 do not "fix" it into a rail.
 
+### The V19 accounting dialect (cockpit, orders, catalogue)
+
+The Accounting app's V19 surfaces — the cockpit (`/accounting/overview`), the
+orders queue and history, and the products catalogue board — are a **second,
+approved dialect** of this same system, built from
+`docs/design/bizamiz-{accounting,orders,orders-history,products}-v19.html`.
+They are not drift from the rules above; they are the accounting realm's own
+spelling of them:
+
+- **Tokens.** `src/app/dashboard/v18/tokens.css` under `.v18-root` supplies the
+  V19 palette: the green `--v18-primary`, the near-black `--v18-dark`, the
+  4px spacing scale and the 8px radius cap.
+- **Command header.** A two-row header — title + live sync pill + primary
+  actions, then the screen's context/filter controls — stands in for
+  `PageHeader` on these screens.
+- **Dark service bar.** A four-tile dark architectural strip (40px grid,
+  crosshair marks at the corners) summarising the screen. A tile may be a
+  button that applies the filter it counts; the active tile carries a
+  stronger border. The strip is the accounting cockpit's KPI vocabulary — it
+  is **not** a card family to copy onto CRM, Growth, Website Management or
+  settings pages.
+- **Accent.** On these surfaces the green primary and the dark selected chip
+  are the approved accent; the teal-brand / amber-selection rule in
+  §Colour roles continues to govern ordinary pages. Do not mix the two
+  accents inside one screen.
+- **Products catalogue (2026-12).** `ProductsListSection` renders that strip,
+  a chip row with live counts for its status filter, and sortable
+  `DataTable` headers through the pure `sortProducts`/`nextSortState`
+  helpers. `VariantSummary.updatedAt` is the real `items.updated_at` instant
+  and is rendered through `formatJalali`. One tile per status, one chip per
+  status, one sort per column — the same statuses everywhere.
+
 ### Before you call a screen complete
 
 Run these, and say in your summary which ones you actually ran:

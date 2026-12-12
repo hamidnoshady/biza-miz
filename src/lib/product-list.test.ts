@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildProductsCsv,
   isVariantParent,
+  nextSortState,
   normalizeListSearch,
   pageWindow,
   productKpis,
   productStatus,
+  sortProducts,
   variantMatchesNeedle,
   variantMatchesStatusFilter,
   variantSearchNeedles,
@@ -248,5 +250,58 @@ describe("buildProductsCsv", () => {
   it("is not fooled into treating a variant child as the family row", () => {
     expect(isVariantParent(row)).toBe(false);
     expect(isVariantParent(family)).toBe(true);
+  });
+});
+
+describe("sortProducts", () => {
+  const cheap = { ...row, name: "الف", sku: "1", unitPrice: 100, updatedAt: "2026-01-01T00:00:00.000Z" };
+  const expensive = { ...row, name: "ب", sku: "2", unitPrice: 900, updatedAt: "2026-03-01T00:00:00.000Z" };
+  const noPrice = { ...outOfStock, name: "ج", sku: "3", unitPrice: null, updatedAt: "2026-02-01T00:00:00.000Z" };
+  const noDate = { ...nonSellable, name: "د", sku: "4", unitPrice: 500, updatedAt: undefined };
+  const rows = [family, cheap, noPrice, expensive, noDate];
+
+  it("sorts price high-to-low and keeps missing prices last", () => {
+    const sorted = sortProducts(rows, "price", "desc");
+    expect(sorted.map((r) => r.sku)).toEqual(["2", "4", "1", "1014", "3"]);
+  });
+
+  it("sorts price low-to-high while still keeping missing prices last", () => {
+    const sorted = sortProducts(rows, "price", "asc");
+    expect(sorted.map((r) => r.sku)).toEqual(["1", "4", "2", "1014", "3"]);
+  });
+
+  it("sorts by status: family, in stock, out of stock, non-sellable", () => {
+    const sorted = sortProducts(rows, "status", "asc");
+    expect(sorted.map((r) => productStatus(r))).toEqual([
+      "family",
+      "in_stock",
+      "in_stock",
+      "out_of_stock",
+      "non_sellable",
+    ]);
+  });
+
+  it("sorts newest-first and keeps rows without a timestamp last", () => {
+    const sorted = sortProducts(rows, "updated", "desc");
+    expect(sorted.map((r) => r.sku)).toEqual(["2", "3", "1", "1014", "4"]);
+  });
+
+  it("is stable for equal values", () => {
+    const a = { ...cheap, sku: "a", unitPrice: 500 };
+    const b = { ...cheap, sku: "b", unitPrice: 500 };
+    expect(sortProducts([a, b], "price", "asc").map((r) => r.sku)).toEqual(["a", "b"]);
+  });
+});
+
+describe("nextSortState", () => {
+  it("flips the direction when the same column is clicked again", () => {
+    expect(nextSortState({ key: "price", direction: "desc" }, "price")).toEqual({ key: "price", direction: "asc" });
+    expect(nextSortState({ key: "name", direction: "asc" }, "name")).toEqual({ key: "name", direction: "desc" });
+  });
+
+  it("starts a new column at its natural direction", () => {
+    expect(nextSortState({ key: "updated", direction: "desc" }, "name")).toEqual({ key: "name", direction: "asc" });
+    expect(nextSortState({ key: "name", direction: "desc" }, "price")).toEqual({ key: "price", direction: "desc" });
+    expect(nextSortState({ key: "name", direction: "asc" }, "updated")).toEqual({ key: "updated", direction: "desc" });
   });
 });
