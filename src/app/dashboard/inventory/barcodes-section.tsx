@@ -9,7 +9,10 @@ import { toPersianDigits } from "@/lib/digits";
 import { barcodeEntryError, normalizeBarcode } from "@/lib/barcode";
 import { printLabel } from "@/lib/printing/client";
 import { useBusinessInfo } from "../use-business-info";
-import { SectionCard, StatusBadge } from "../page-chrome";
+import { StatusBadge } from "../page-chrome";
+import { useMoney } from "@/components/money/money-context";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
+import styles from "./v20/inventory-v20.module.css";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { api, Field, inputClass } from "../ui";
 import type { InventoryItem } from "./inventory-manager";
@@ -97,6 +100,7 @@ export function BarcodesSection({
   const [manageNotice, setManageNotice] = useState("");
   const [manageError, setManageError] = useState("");
   const businessInfo = useBusinessInfo();
+  const money = useMoney();
 
   const selected = items.find((i) => i.id === itemId);
   const anyBusy = busy || saving || minting || printingAll;
@@ -256,13 +260,9 @@ export function BarcodesSection({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">آماده‌سازی</p>
-            <h2 className="mt-1 font-semibold text-foreground">آماده‌سازی انبار برای شمارش</h2>
-          </div>
-        }
+      <InventoryPanel
+        eyebrow="بارکد و لیبل"
+        title="آماده‌سازی انبار برای شمارش"
         description="شمارش با بارکدخوان تنها برای اقلامی کار می‌کند که بارکد داشته باشند. اقلامی که هنوز بارکد ندارند در فهرست زیر می‌آیند؛ با یک دکمه برای همهٔ آن‌ها بارکد داخلی تولید کنید و سپس لیبل‌ها را چاپ و روی قفسه‌ها نصب کنید."
       >
         {pending === null ? (
@@ -331,15 +331,11 @@ export function BarcodesSection({
           </>
         )}
         <StatusLine notice={prepNotice} error={prepError} />
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">مدیریت بارکد</p>
-            <h2 className="mt-1 font-semibold text-foreground">بارکد یک قلم</h2>
-          </div>
-        }
+      <InventoryPanel
+        eyebrow="چاپ"
+        title="بارکد یک قلم"
         description="اگر بسته‌بندی تأمین‌کننده بارکد چاپی دارد، همان را ثبت کنید تا نیازی به لیبل تازه نباشد."
       >
         <Field label="قلم انبار">
@@ -439,8 +435,24 @@ export function BarcodesSection({
             هنوز بارکدی برای این قلم ثبت نشده است.
           </p>
         ) : null}
+        {selected && barcodes.length > 0 ? (
+          <div className={styles.labelSheet} aria-label="پیش‌نمایش لیبل">
+            <span className={styles.labelName}>{selected.name}</span>
+            <span className={styles.labelMeta}>
+              <span>{selected.unit}</span>
+              <span dir="ltr" className="font-mono">
+                {barcodes[0].code}
+              </span>
+            </span>
+            <span className={styles.barcodeStrip} aria-hidden="true" />
+            <span className={styles.labelMeta}>
+              <span>قیمت</span>
+              <span>{money.format(Number(selected.avg_cost))}</span>
+            </span>
+          </div>
+        ) : null}
         <StatusLine notice={manageNotice} error={manageError} />
-      </SectionCard>
+      </InventoryPanel>
     </div>
   );
 }

@@ -2,13 +2,16 @@
 
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { api, Field, inputClass } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Runner } from "./inventory-manager";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { LoadingSkeleton, StatusBadge } from "../page-chrome";
+import { InventoryEmpty, InventoryPanel } from "./v20/inventory-v20-ui";
 
 interface Transfer {
   id: string;
@@ -61,6 +64,7 @@ export function TransfersSection({
 }) {
   const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const loadTransfers = useCallback(() => {
     api<{ transfers: Transfer[] }>("/api/inventory/transfers").then(({ ok, data }) => {
@@ -76,10 +80,60 @@ export function TransfersSection({
   }, [loadTransfers]);
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <TransferForm locations={locations} busy={busy} run={run} onCreated={loadTransfers} />
-      <TransferList transfers={transfers} busy={busy} run={run} onChanged={loadTransfers} />
-    </div>
+    <>
+      <InventoryPanel
+        eyebrow="اقلام و عملیات"
+        title="انتقال بین انبارها"
+        description="انتقال دومرحله‌ای است: با ارسال، موجودی مبدأ کم می‌شود و با رسید، مقصد زیاد."
+        actions={
+          <V18Button
+            size="sm"
+            variant="primary"
+            icon={PlusIcon}
+            onClick={() => setCreateOpen(true)}
+          >
+            انتقال جدید
+          </V18Button>
+        }
+        flush
+      >
+        <TransferList transfers={transfers} busy={busy} run={run} onChanged={loadTransfers} />
+      </InventoryPanel>
+      <V18SlideOver
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="انتقال بین انبارها"
+        eyebrow="اقلام و عملیات"
+        description="تا رسید مقصد، اقلام در راه‌اند و در موجودی هیچ‌کدام از دو انبار حساب نمی‌شوند."
+        width="sm"
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <V18Button onClick={() => setCreateOpen(false)}>انصراف</V18Button>
+            <V18Button
+              type="submit"
+              form="transfer-form"
+              variant="primary"
+              busy={busy}
+              busyLabel="در حال ثبت…"
+            >
+              ثبت انتقال
+            </V18Button>
+          </div>
+        }
+      >
+        {createOpen ? (
+          <TransferForm
+            locations={locations}
+            busy={busy}
+            run={run}
+            onCreated={() => {
+              loadTransfers();
+              setCreateOpen(false);
+            }}
+          />
+        ) : null}
+      </V18SlideOver>
+    </>
   );
 }
 
@@ -279,16 +333,7 @@ function TransferForm({
   const canSubmit = Boolean(sourceId) && Boolean(destId) && !sameLocation && !busy;
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">عملیات انتقال</p>
-          <h2 className="mt-1 font-semibold text-foreground">ثبت انتقال بین انبارها</h2>
-        </div>
-      }
-      description="مواد اولیه را بین شعب جابه‌جا کنید؛ پس از ثبت، ابتدا «ارسال» و سپس «دریافت» ثبت می‌شود."
-    >
-      <form onSubmit={submit} className="space-y-4">
+      <form id="transfer-form" onSubmit={submit} className="space-y-4">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Field label="انبار مبدأ">
             <SearchableSelect
@@ -403,7 +448,6 @@ function TransferForm({
           </Button>
         </div>
       </form>
-    </SectionCard>
   );
 }
 
@@ -429,23 +473,15 @@ function TransferList({
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سوابق</p>
-          <h2 className="mt-1 font-semibold text-foreground">انتقال‌های اخیر</h2>
-        </div>
-      }
-      flush
-    >
+    <div>
       {transfers === null ? (
-        <div className="p-4 sm:p-5">
+        <div className="p-4">
           <LoadingSkeleton rows={4} label="در حال بارگذاری انتقال‌ها" />
         </div>
       ) : transfers.length === 0 ? (
-        <div className="p-4 sm:p-5">
-          <EmptyState>هنوز انتقالی بین انبارها ثبت نشده است.</EmptyState>
-        </div>
+        <InventoryEmpty title="هنوز انتقالی بین انبارها ثبت نشده است">
+          با «انتقال جدید» مبدأ و مقصد را انتخاب کنید.
+        </InventoryEmpty>
       ) : (
         <ul className="divide-y divide-border/80">
           {transfers.map((t) => (
@@ -496,6 +532,6 @@ function TransferList({
           ))}
         </ul>
       )}
-    </SectionCard>
+    </div>
   );
 }

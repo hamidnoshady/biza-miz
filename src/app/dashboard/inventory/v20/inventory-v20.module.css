@@ -1096,6 +1096,50 @@
   color: var(--v18-muted, #4d4d4d);
 }
 
+.labelSheet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(260px, 100%);
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--v18-border-strong, #d4d4d4);
+  border-radius: var(--v18-radius, 6px);
+  background: #ffffff;
+  color: #171717;
+  direction: rtl;
+}
+
+.labelName {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.labelMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: #4d4d4d;
+}
+
+.barcodeStrip {
+  height: 34px;
+  margin: 3px 0;
+  background-image: repeating-linear-gradient(
+    to right,
+    #171717 0,
+    #171717 2px,
+    transparent 2px,
+    transparent 4px,
+    #171717 4px,
+    #171717 5px,
+    transparent 5px,
+    transparent 8px
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .railItem,
   .chip,
