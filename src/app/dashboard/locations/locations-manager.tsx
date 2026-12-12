@@ -17,7 +17,7 @@ import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { JalaliDatePicker } from "../jalali-date-picker";
-import { BarChart } from "../charts";
+import { BizamizChart } from "@/components/charts/bizamiz-chart";
 import { ErrorBox, Field, InfoBox, PrimaryButton, SecondaryButton, api, errorMessageOrRaw, inputClass } from "../ui";
 import { EmptyState, SectionCard, StatusBadge } from "../page-chrome";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
@@ -206,7 +206,7 @@ function ComparisonCard() {
 
           <div>
             <h3 className="mb-2 text-sm font-medium text-muted-foreground">فروش دوره به تفکیک شعبه ({money.unitLabel})</h3>
-            <BarChart
+            <BizamizChart
               data={overview.locations.map((l) => ({
                 label: l.name,
                 // Rial (the storage unit) → the business's display unit, the
@@ -215,6 +215,13 @@ function ComparisonCard() {
                 // tenth of their true height.
                 value: money.toInput(l.total),
               }))}
+              type="horizontal-bar"
+              status={overview.locations.length === 0 ? "empty" : "ready"}
+              title="فروش دوره به تفکیک شعبه"
+              ariaLabel="فروش دوره به تفکیک شعبه"
+              height={220}
+              formatValue={(value) => toPersianDigits(Math.round(value).toLocaleString("en-US"))}
+              showLegend={false}
             />
           </div>
 

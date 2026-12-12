@@ -16,15 +16,33 @@
  */
 
 import { useId, useMemo, type ReactNode } from "react";
-import { Line } from "recharts";
+import { Cell, LabelList, Line, Pie, PieChart as RechartsPieChart } from "recharts";
 import { useReducedMotion } from "motion/react";
 import { ChevronDownIcon } from "lucide-react";
 import { EvilAreaChart } from "./evil/recharts-area-chart";
 import { EvilBarChart } from "./evil/recharts-bar-chart";
-import type { ChartConfig } from "./evil/recharts-chart";
+import { ChartContainer, type ChartConfig } from "./evil/recharts-chart";
 import { ChartTooltip } from "./evil/recharts-tooltip";
 import { cn } from "@/lib/utils";
 import { toPersianDigits } from "@/lib/digits";
+
+export { BizamizNumberCard } from "./bizamiz-number-card";
+export type { BizamizNumberCardProps } from "./bizamiz-number-card";
+
+/**
+ * The validated categorical palette from globals.css. Fixed hue order, never
+ * cycled: two wedges of a donut keep their identity across refreshes.
+ */
+const CATEGORICAL_PALETTE = [
+  "var(--color-chart-1)",
+  "var(--color-chart-2)",
+  "var(--color-chart-3)",
+  "var(--color-chart-4)",
+  "var(--color-chart-5)",
+  "var(--color-chart-6)",
+  "var(--color-chart-7)",
+  "var(--color-chart-8)",
+];
 
 export type BizamizChartStatus = "ready" | "loading" | "empty" | "error";
 
@@ -45,8 +63,11 @@ export interface BizamizChartSeries {
 
 export interface BizamizChartProps {
   data: BizamizChartPoint[];
-  /** `area` is the sales line/area view; `bar` is the column view. */
-  type?: "area" | "bar";
+  /**
+   * `area` is the sales line/area view; `bar` is the column view;
+   * `horizontal-bar` is the row view for long RTL entity labels.
+   */
+  type?: "area" | "bar" | "horizontal-bar";
   status?: BizamizChartStatus;
   title: string;
   subtitle?: string;
@@ -64,6 +85,11 @@ export interface BizamizChartProps {
   axisNote?: string;
   /** The compact table under the chart is on by default. */
   showTable?: boolean;
+  /**
+   * Fill the parent box instead of reserving `height`. Widget tiles use this
+   * so a resized tile keeps the chart inside its own frame.
+   */
+  fill?: boolean;
   footer?: ReactNode;
 }
 
@@ -138,6 +164,228 @@ function TooltipCard({
   );
 }
 
+/**
+ * A category tick for the horizontal bar. Long RTL entity names (branch,
+ * staff, product) get a clipped label with the full text in a native title,
+ * so the row keeps one label column instead of wrapping into the plot.
+ */
+function HorizontalBarTick({
+  x = 0,
+  y = 0,
+  payload,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: unknown };
+}) {
+  const label = String(payload?.value ?? "");
+  const clipped = label.length > 16 ? `${label.slice(0, 15)}…` : label;
+  return (
+    <text
+      x={x}
+      y={y}
+      dx={4}
+      dy={3}
+      textAnchor="end"
+      fill="var(--chart-axis, var(--muted-foreground))"
+      fontSize={10}
+    >
+      <title>{label}</title>
+      {clipped}
+    </text>
+  );
+}
+
+/**
+ * The value column of a horizontal row. The reversed RTL axis puts the bar's
+ * base on the right, so the label sits just past the bar's tip: to the left of
+ * it for a positive value, to the right for a negative one.
+ */
+function HorizontalBarValue({
+  x = 0,
+  y = 0,
+  width = 0,
+  height = 0,
+  value,
+  formatValue,
+}: {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  value?: number | string;
+  formatValue: (value: number) => string;
+}) {
+  const negative = Number(value) < 0;
+  // The reversed RTL axis reports the base as `x` and a signed `width`, so the
+  // bar's tip is always `x + width`. Persian is RTL: a label anchored at its
+  // logical start grows leftward, which is the value column for a positive bar.
+  const tip = x + width;
+  return (
+    <text
+      x={negative ? tip + 6 : tip - 6}
+      y={y + height / 2}
+      dy={3}
+      textAnchor={negative ? "end" : "start"}
+      fill="var(--chart-axis, var(--muted-foreground))"
+      fontSize={10}
+    >
+      {formatValue(Number(value ?? 0))}
+    </text>
+  );
+}
+
+function DonutTooltip({
+  active,
+  payload,
+  formatValue,
+  total,
+}: {
+  active?: boolean;
+  payload?: readonly { value?: number | string; payload?: BizamizChartPoint }[];
+  formatValue: (value: number) => string;
+  total: number;
+}) {
+  const point = payload?.[0]?.payload;
+  if (!active || !point) return <span className="p-4" />;
+  const value = Number(payload?.[0]?.value ?? point.value);
+  const percent = total > 0 ? (value / total) * 100 : 0;
+  return (
+    <div
+      dir="rtl"
+      className="grid min-w-40 gap-1.5 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-none"
+    >
+      <span className="text-muted-foreground">{point.label}</span>
+      <span className="flex items-center justify-between gap-5">
+        <strong className="font-mono tabular-nums text-foreground">{formatValue(value)}</strong>
+        <span className="tabular-nums text-muted-foreground">{toPersianDigits(Math.round(percent))}٪</span>
+      </span>
+    </div>
+  );
+}
+
+export interface BizamizDonutChartProps {
+  data: BizamizChartPoint[];
+  status?: BizamizChartStatus;
+  title: string;
+  subtitle?: string;
+  ariaLabel: string;
+  height?: number;
+  formatValue: (value: number) => string;
+  emptyText?: string;
+  errorText?: string;
+  className?: string;
+  showTable?: boolean;
+  /** Fill the parent box instead of reserving `height`. */
+  fill?: boolean;
+}
+
+/**
+ * The donut view.
+ *
+ * It is a separate surface, not `type: "donut"` on `BizamizChart`: a part of a
+ * whole has no current/previous series, and its legend carries a value and a
+ * Persian percentage per slice. The semantics of the old `PieChart` stay:
+ * the legend is always visible, a series with a negative value is not a part
+ * of a whole and falls back to the horizontal bar view, and a zero total is an
+ * empty state rather than an empty ring.
+ */
+export function BizamizDonutChart({
+  data,
+  status = "ready",
+  title,
+  subtitle,
+  ariaLabel,
+  height = 220,
+  formatValue,
+  emptyText = "در این بازه داده‌ای ثبت نشده است.",
+  errorText = "خواندن داده‌های این نمودار ممکن نشد.",
+  className,
+  showTable = true,
+  fill = false,
+}: BizamizDonutChartProps) {
+  const reducedMotion = useReducedMotion();
+  const total = useMemo(() => data.reduce((sum, point) => sum + point.value, 0), [data]);
+
+  if (status === "loading") return <LoadingChart height={height} fill={fill} />;
+  if (status === "error") return <EmptyState title="دریافت داده ناموفق بود" text={errorText} error fill={fill} />;
+  if (status === "empty" || data.length === 0) return <EmptyState title="داده‌ای برای نمایش نیست" text={emptyText} fill={fill} />;
+  if (data.some((point) => point.value < 0)) {
+    return (
+      <BizamizChart
+        data={data}
+        type="horizontal-bar"
+        status="ready"
+        title={title}
+        subtitle={subtitle}
+        ariaLabel={ariaLabel}
+        height={height}
+        formatValue={formatValue}
+        emptyText={emptyText}
+        errorText={errorText}
+        className={className}
+        showLegend={false}
+        showTable={showTable}
+        fill={fill}
+      />
+    );
+  }
+  if (total === 0) return <EmptyState title="داده‌ای برای نمایش نیست" text={emptyText} fill={fill} />;
+
+  const valueSeries: BizamizChartSeries[] = [{ key: "value", label: title, color: CATEGORICAL_PALETTE[0] }];
+  const slices = data.map((point, index) => ({
+    ...point,
+    color: CATEGORICAL_PALETTE[index % CATEGORICAL_PALETTE.length],
+    percent: total > 0 ? (point.value / total) * 100 : 0,
+  }));
+
+  return (
+    <div dir="rtl" className={cn("min-w-0", fill && "flex h-full min-h-0 flex-col", className)}>
+      <div className={cn("flex items-center gap-4", fill && "min-h-0 flex-1")} style={fill ? undefined : { maxHeight: height }}>
+        <div
+          className="relative shrink-0"
+          style={fill ? { height: "100%", maxHeight: 160, aspectRatio: "1 / 1" } : { width: 160, height: 160 }}
+        >
+          <ChartContainer config={{}} className="aspect-square! h-full w-full">
+            <RechartsPieChart accessibilityLayer>
+              <Pie
+                data={data}
+                dataKey="value"
+                nameKey="label"
+                innerRadius="55%"
+                outerRadius="88%"
+                stroke="var(--card)"
+                strokeWidth={2}
+                isAnimationActive={!reducedMotion}
+                animationDuration={500}
+              >
+                {slices.map((slice, index) => (
+                  <Cell key={`${slice.label}-${index}`} fill={slice.color} />
+                ))}
+              </Pie>
+              <ChartTooltip content={<DonutTooltip formatValue={formatValue} total={total} />} />
+            </RechartsPieChart>
+          </ChartContainer>
+        </div>
+        <ul className="min-h-0 min-w-0 flex-1 space-y-1 self-stretch overflow-y-auto pe-1 text-xs">
+          {slices.map((slice, index) => (
+            <li key={`${slice.label}-${index}`} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: slice.color }} />
+              <span className="truncate text-muted-foreground" title={slice.label}>{slice.label}</span>
+              <span className="ms-auto shrink-0 tabular-nums text-foreground">{formatValue(slice.value)}</span>
+              <span className="w-9 shrink-0 text-end tabular-nums text-muted-foreground">
+                {toPersianDigits(Math.round(slice.percent))}٪
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {subtitle ? <p className="mt-1 text-[10px] text-muted-foreground">{subtitle}</p> : null}
+      {showTable ? <DataTable data={data} series={valueSeries} formatValue={formatValue} labelHeader="مؤلفه" /> : null}
+    </div>
+  );
+}
+
 function Legend({ series, axisNote }: { series: BizamizChartSeries[]; axisNote?: string }) {
   if (series.length < 2 && !axisNote) return null;
   return (
@@ -161,10 +409,12 @@ function DataTable({
   data,
   series,
   formatValue,
+  labelHeader = "زمان",
 }: {
   data: BizamizChartPoint[];
   series: BizamizChartSeries[];
   formatValue: (value: number) => string;
+  labelHeader?: string;
 }) {
   if (!data.length) return null;
   return (
@@ -177,7 +427,7 @@ function DataTable({
         <table className="w-full border-collapse text-start">
           <thead>
             <tr>
-              <th scope="col" className="border-b border-border px-2 py-1 text-start font-semibold">زمان</th>
+              <th scope="col" className="border-b border-border px-2 py-1 text-start font-semibold">{labelHeader}</th>
               {series.map((item) => (
                 <th key={item.key} scope="col" className="border-b border-border px-2 py-1 text-end font-semibold">
                   {item.label}
@@ -205,11 +455,11 @@ function DataTable({
   );
 }
 
-function LoadingChart({ height }: { height: number }) {
+function LoadingChart({ height, fill = false }: { height: number; fill?: boolean }) {
   // A skeleton, not a spinner: reserve the same box the chart will fill.
   return (
-    <div dir="rtl" role="status" aria-label="بارگذاری نمودار" aria-busy="true" className="w-full">
-      <div className="flex items-end gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3" style={{ height }}>
+    <div dir="rtl" role="status" aria-label="بارگذاری نمودار" aria-busy="true" className={cn("w-full", fill && "h-full")}>
+      <div className="flex items-end gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3" style={fill ? { height: "100%" } : { height }}>
         {[38, 52, 44, 66, 58, 74, 48, 62, 70, 56, 80, 64].map((value, index) => (
           <span
             key={index}
@@ -223,9 +473,9 @@ function LoadingChart({ height }: { height: number }) {
   );
 }
 
-function EmptyState({ title, text, error }: { title: string; text: string; error?: boolean }) {
+function EmptyState({ title, text, error, fill = false }: { title: string; text: string; error?: boolean; fill?: boolean }) {
   return (
-    <div className={cn("flex h-full min-h-48 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border px-6 text-center", error && "border-destructive/40") }>
+    <div className={cn("flex h-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border px-6 text-center", fill ? "min-h-0" : "min-h-48", error && "border-destructive/40") }>
       <strong className="text-sm font-semibold text-foreground">{title}</strong>
       <p className="max-w-sm text-xs leading-6 text-muted-foreground">{text}</p>
     </div>
@@ -249,6 +499,7 @@ export function BizamizChart({
   showLegend = true,
   showTable = true,
   axisNote,
+  fill = false,
   footer,
 }: BizamizChartProps) {
   const chartId = useId().replace(/:/g, "");
@@ -260,12 +511,11 @@ export function BizamizChart({
   }, [series, hasPrevious]);
   const config = useMemo(() => configFor(resolvedSeries), [resolvedSeries]);
 
-  if (status === "loading") return <LoadingChart height={height} />;
-  if (status === "error") return <EmptyState title="دریافت داده ناموفق بود" text={errorText} error />;
-  if (status === "empty" || data.length === 0) return <EmptyState title="داده‌ای برای نمایش نیست" text={emptyText} />;
+  if (status === "loading") return <LoadingChart height={height} fill={fill} />;
+  if (status === "error") return <EmptyState title="دریافت داده ناموفق بود" text={errorText} error fill={fill} />;
+  if (status === "empty" || data.length === 0) return <EmptyState title="داده‌ای برای نمایش نیست" text={emptyText} fill={fill} />;
 
-  const animationType = reducedMotion ? "none" : "left-to-right";
-  const chartProps = {
+  const animationType = reducedMotion ? "none" : "left-to-right";  const chartProps = {
     accessibilityLayer: true,
     margin: { top: 12, right: 4, bottom: 2, left: 4 },
   };
@@ -283,17 +533,71 @@ export function BizamizChart({
   );
 
   return (
-    <div dir="rtl" className={cn("min-w-0", className)}>
-      {showLegend ? <Legend series={resolvedSeries} axisNote={axisNote} /> : null}
+    <div dir="rtl" className={cn("min-w-0", fill && "flex h-full min-h-0 flex-col", className)}>
+      {showLegend || axisNote ? <Legend series={showLegend ? resolvedSeries : []} axisNote={axisNote} /> : null}
       <div
-        className="relative w-full"
-        style={{ height }}
+        className={cn("relative w-full", fill && "min-h-0 flex-1")}
+        style={fill ? undefined : { height }}
         role="group"
         aria-label={ariaLabel}
         data-chart-title={title}
         data-chart-id={chartId}
       >
-        {type === "bar" ? (
+        {type === "horizontal-bar" ? (
+          // Horizontal rows read better than columns for long RTL entity
+          // labels: a label column, a growing bar and a value column, with the
+          // same tooltip, keyboard layer and data table as every other surface.
+          <div className="h-full overflow-y-auto" style={fill ? undefined : { height }}>
+            <div
+              className="relative w-full"
+              style={
+                fill
+                  ? { height: "100%", minHeight: Math.max(data.length * 26, 104) }
+                  : { height: Math.max(height, data.length * 26) }
+              }
+            >
+              <EvilBarChart
+                data={data as unknown as Record<string, unknown>[]}
+                config={config as ChartConfig}
+                layout="horizontal"
+                animationType={animationType}
+                chartProps={{ ...chartProps, margin: { top: 6, right: 4, bottom: 6, left: 130 } }}
+                className="evil-sales-chart aspect-auto! h-full"
+              >
+                <EvilBarChart.XAxis type="number" hide reversed />
+                <EvilBarChart.YAxis
+                  dataKey="label"
+                  orientation="right"
+                  width={104}
+                  interval={0}
+                  tick={<HorizontalBarTick />}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <EvilBarChart.Grid
+                  stroke="var(--chart-grid, var(--border))"
+                  strokeDasharray="4 5"
+                  vertical
+                  horizontal={false}
+                />
+                {tooltip}
+                <EvilBarChart.Bar
+                  dataKey="value"
+                  radius={5}
+                  barProps={{
+                    maxBarSize: 32,
+                    children: (
+                      <LabelList
+                        dataKey="value"
+                        content={<HorizontalBarValue formatValue={formatValue} />}
+                      />
+                    ),
+                  }}
+                />
+              </EvilBarChart>
+            </div>
+          </div>
+        ) : type === "bar" ? (
           <EvilBarChart
             data={data as unknown as Record<string, unknown>[]}
             config={config as ChartConfig}
