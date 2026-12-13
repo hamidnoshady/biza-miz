@@ -26,7 +26,8 @@ import { resetSiteProfileGate, runSiteProfileSync } from "../src/lib/site-profil
 import { EMPTY_SITE_PROFILE_STATE } from "../src/lib/site-profile";
 import { effectiveFeatures } from "../src/lib/features";
 import { effectiveAppAvailability } from "../src/lib/app-availability-service";
-import { setSetting, SETTING_KEYS } from "../src/lib/settings";
+import { getSetting, setSetting, SETTING_KEYS } from "../src/lib/settings";
+import { parseUiInteractionSettings } from "../src/lib/ui-interaction-settings";
 
 const rootDatabaseUrl = process.env.DATABASE_URL;
 if (!rootDatabaseUrl) throw new Error("DATABASE_URL is required for database integration tests");
@@ -1390,6 +1391,145 @@ describe("site profile", () => {
     await syncProfile();
     expect((await readDesktop("tax.config")).rows[0]?.value).toEqual({ defaultRate: 10 });
     expect((await readDesktop("pricing.config")).rows).toHaveLength(0);
+  });
+
+  it("brings the cloud's UI interaction policy to the till (issue #1448)", async () => {
+    const policy = {
+      version: 1,
+      paymentConfirmation: "confirm-dialog",
+      paymentHoldMs: 1000,
+      addOnMode: "buttons",
+      addOnHoldMs: 2000,
+      doubleTapEnabled: false,
+      doubleTapWindowMs: 300,
+    };
+    await onCentral(() =>
+      withTenant(biz.businessId, () =>
+        query(
+          `INSERT INTO settings (business_id, location_id, key, value)
+           VALUES ($1, NULL, 'ui.interaction.v1', $2::jsonb)
+           ON CONFLICT (business_id, location_id, key) DO UPDATE SET value = EXCLUDED.value`,
+          [biz.businessId, JSON.stringify(policy)],
+        ),
+      ),
+    );
+    await syncProfile();
+
+    // The till's own read path resolves this stored business row, so the POS no
+    // longer falls back to the installed hold/4000 ms defaults.
+    const resolved = await withTenant(biz.businessId, async () =>
+      parseUiInteractionSettings(await getSetting(biz.businessId, SETTING_KEYS.uiInteraction)),
+    );
+    expect(resolved).toEqual(policy);
+
+    // A malformed policy is refused as a whole, not landed and not half-applied.
+    await onCentral(() =>
+      withTenant(biz.businessId, () =>
+        query(
+          `UPDATE settings SET value = '{"version":1,"paymentConfirmation":"tap"}'::jsonb
+            WHERE business_id = $1 AND location_id IS NULL AND key = 'ui.interaction.v1'`,
+          [biz.businessId],
+        ),
+      ),
+    );
+    const refused = await syncProfile();
+    expect(refused.lastError).toBe("invalid_site_profile");
+    const kept = await withTenant(biz.businessId, async () =>
+      parseUiInteractionSettings(await getSetting(biz.businessId, SETTING_KEYS.uiInteraction)),
+    );
+    expect(kept).toEqual(policy);
+
+    // Restore the cloud and force a tick: the failure armed a backoff, and the
+    // later tests share this business.
+    await onCentral(() =>
+      withTenant(biz.businessId, () =>
+        query(
+          `UPDATE settings SET value = $2::jsonb
+            WHERE business_id = $1 AND location_id IS NULL AND key = 'ui.interaction.v1'`,
+          [biz.businessId, JSON.stringify(policy)],
+        ),
+      ),
+    );
+    const recovered = await withTenant(biz.businessId, () =>
+      runSiteProfileSync(biz.businessId, new Date(), { force: true }),
+    );
+    expect(recovered.lastError).toBeNull();
+  });
+
+  it("brings the cloud's order-control override, and clears a stale local branch row (issue #1459)", async () => {
+    const businessPolicy = {
+      cashierDiscountLimitPercent: 7,
+      wholeOrderVoidRequiresManager: true,
+      postKitchenChangeRequiresManager: true,
+    };
+    const branchPolicy = {
+      cashierDiscountLimitPercent: 3,
+      wholeOrderVoidRequiresManager: false,
+      postKitchenChangeRequiresManager: false,
+    };
+    const writeCloud = (locationId: string | null, value: unknown) =>
+      onCentral(() =>
+        withTenant(biz.businessId, () =>
+          query(
+            `INSERT INTO settings (business_id, location_id, key, value)
+             VALUES ($1, $2, 'orders.controls', $3::jsonb)
+             ON CONFLICT (business_id, location_id, key) DO UPDATE SET value = EXCLUDED.value`,
+            [biz.businessId, locationId, JSON.stringify(value)],
+          ),
+        ),
+      );
+    const deleteCloudBranch = () =>
+      onCentral(() =>
+        withTenant(biz.businessId, () =>
+          query("DELETE FROM settings WHERE business_id = $1 AND location_id = $2 AND key = 'orders.controls'", [
+            biz.businessId,
+            biz.locationId,
+          ]),
+        ),
+      );
+    const desktopRows = () =>
+      withTenant(biz.businessId, () =>
+        query<{ location_id: string | null; value: unknown }>(
+          "SELECT location_id, value FROM settings WHERE business_id = $1 AND key = 'orders.controls' ORDER BY location_id",
+          [biz.businessId],
+        ),
+      );
+
+    await writeCloud(null, businessPolicy);
+    await writeCloud(biz.locationId, branchPolicy);
+    await syncProfile();
+
+    let rows = (await desktopRows()).rows;
+    expect(rows.find((row) => row.location_id === null)?.value).toEqual(businessPolicy);
+    expect(rows.find((row) => row.location_id === biz.locationId)?.value).toEqual(branchPolicy);
+
+    // The cloud has no branch override any more: the branch row goes with it,
+    // rather than shadowing the cloud's business value forever.
+    await deleteCloudBranch();
+    await syncProfile();
+    rows = (await desktopRows()).rows;
+    expect(rows.filter((row) => row.location_id === biz.locationId)).toHaveLength(0);
+    expect(rows.find((row) => row.location_id === null)?.value).toEqual(businessPolicy);
+
+    // The stale-shadow case: a till that already holds a local branch row keeps
+    // it until the cloud's profile says there is no override — then the local
+    // row is deleted and the till resolves the cloud's business policy.
+    await withTenant(biz.businessId, () =>
+      query(
+        `INSERT INTO settings (business_id, location_id, key, value)
+         VALUES ($1, $2, 'orders.controls', $3::jsonb)
+         ON CONFLICT (business_id, location_id, key) DO UPDATE SET value = EXCLUDED.value`,
+        [biz.businessId, biz.locationId, JSON.stringify({ cashierDiscountLimitPercent: 1, wholeOrderVoidRequiresManager: false, postKitchenChangeRequiresManager: false })],
+      ),
+    );
+    await syncProfile();
+    rows = (await desktopRows()).rows;
+    expect(rows.filter((row) => row.location_id === biz.locationId)).toHaveLength(0);
+
+    const { GET } = await import("../src/app/api/settings/order-controls/route");
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ policy: businessPolicy, businessPolicy, hasBranchOverride: false });
   });
 
   it("brings the cloud's print behavior to the till at both scopes", async () => {

@@ -125,6 +125,26 @@ describe("pairing round trip", () => {
       seedChartOfAccounts: true,
     });
 
+    const uiInteractionPolicy = {
+      version: 1,
+      paymentConfirmation: "confirm-dialog",
+      paymentHoldMs: 1000,
+      addOnMode: "buttons",
+      addOnHoldMs: 2000,
+      doubleTapEnabled: false,
+      doubleTapWindowMs: 300,
+    };
+    const businessOrderControls = {
+      cashierDiscountLimitPercent: 7,
+      wholeOrderVoidRequiresManager: true,
+      postKitchenChangeRequiresManager: true,
+    };
+    const branchOrderControls = {
+      cashierDiscountLimitPercent: 3,
+      wholeOrderVoidRequiresManager: false,
+      postKitchenChangeRequiresManager: false,
+    };
+
     // A menu item, so the snapshot carries something beyond the skeleton.
     await withTenant(created.businessId, async () => {
       const { rows } = await query<{ id: string }>(
@@ -165,6 +185,23 @@ describe("pairing round trip", () => {
       await query(
         `INSERT INTO dining_tables (location_id, name, capacity) VALUES ($1, 'میز ۱', 4)`,
         [created.locationId],
+      );
+      // Issue #1448/#1459: the pairing bootstrap also carries the business's
+      // gesture policy and the branch's effective order-control policy.
+      await query(
+        `INSERT INTO settings (business_id, location_id, key, value)
+         VALUES ($1, NULL, 'ui.interaction.v1', $2::jsonb)`,
+        [created.businessId, JSON.stringify(uiInteractionPolicy)],
+      );
+      await query(
+        `INSERT INTO settings (business_id, location_id, key, value)
+         VALUES ($1, NULL, 'orders.controls', $2::jsonb)`,
+        [created.businessId, JSON.stringify(businessOrderControls)],
+      );
+      await query(
+        `INSERT INTO settings (business_id, location_id, key, value)
+         VALUES ($1, $2, 'orders.controls', $3::jsonb)`,
+        [created.businessId, created.locationId, JSON.stringify(branchOrderControls)],
       );
     });
 
@@ -226,6 +263,16 @@ describe("pairing round trip", () => {
     expect(summaries[0].state).toBe("code_already_redeemed");
 
     const snapshot = redeemed.snapshot;
+    expect(snapshot.settings.find((setting) => setting.key === "ui.interaction.v1")?.value).toEqual(
+      uiInteractionPolicy,
+    );
+    // One resolved policy: the branch override wins over the business fallback,
+    // and it travels as a business setting so older desktops still validate the
+    // snapshot's strict branch allowlist.
+    expect(snapshot.settings.find((setting) => setting.key === "orders.controls")?.value).toEqual(
+      branchOrderControls,
+    );
+    expect((snapshot.branchSettings ?? []).some((setting) => setting.key === "orders.controls")).toBe(false);
     expect(JSON.stringify(snapshot)).not.toContain("platformUserPasswordHash");
     expect(JSON.stringify(snapshot)).not.toContain("passwordHash");
     expect(snapshot.users.every((user) => !("pinHash" in user))).toBe(true);
@@ -276,6 +323,18 @@ describe("pairing round trip", () => {
         [applied.businessId],
       );
       expect(Number(accounts.rows[0].n)).toBeGreaterThan(0);
+
+      const operationalSettings = await query<{ key: string; value: unknown }>(
+        `SELECT key, value FROM settings
+          WHERE business_id = $1 AND location_id IS NULL AND key = ANY($2::text[])`,
+        [applied.businessId, ["ui.interaction.v1", "orders.controls"]],
+      );
+      expect(
+        operationalSettings.rows.find((row) => row.key === "ui.interaction.v1")?.value,
+      ).toEqual(uiInteractionPolicy);
+      expect(
+        operationalSettings.rows.find((row) => row.key === "orders.controls")?.value,
+      ).toEqual(branchOrderControls);
 
       const mode = await query<{
         value: { profile: string; pairedAt: string };
