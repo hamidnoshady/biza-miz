@@ -310,6 +310,7 @@ check( false !== strpos( $main_source, 'update_option( POS_CONNECTOR_DB_VERSION_
 check( false !== strpos( $main_source, 'POS_CONNECTOR_INSTALL_RETRY_SECONDS' ), 'a failed install is retried, but not on every request' );
 
 $queue_source = file_get_contents( $plugin_dir . 'includes/class-pos-queue.php' );
+$log_source   = file_get_contents( $plugin_dir . 'includes/class-pos-log.php' );
 check( 1 === preg_match( '/private static \$table_present = null;/', $queue_source ), 'the queue asks whether its table exists once per request' );
 check( 1 === substr_count( $queue_source, "SHOW TABLES LIKE" ), 'and keeps only one SHOW TABLES call in the class' );
 check( false !== strpos( $queue_source, 'KEY topic_remote_status (topic, remote_id, status)' ), 'the de-duplication read has an index of its own columns, in its own order' );
@@ -326,6 +327,31 @@ check( 1 === preg_match( '/function pos_connector_ensure_schedules\( \$force = f
 check( false !== strpos( $main_source, 'pos_connector_ensure_schedules( true );' ), 'activation forces it, so a fresh install is armed immediately' );
 
 require dirname( __DIR__ ) . '/pos-accounting-connector/includes/class-pos-queue.php';
+require dirname( __DIR__ ) . '/pos-accounting-connector/includes/class-pos-log.php';
+
+// --- #1206 UX-04: a selected retry is bounded, de-duplicated and failed-only ---
+same( array(), POS_Connector_Queue::normalize_retry_ids( array( 0, -3, 'x', '' ) ), 'nonsense selections normalize to nothing' );
+same( array( 2, 3 ), POS_Connector_Queue::normalize_retry_ids( array( 3, -1, 2, 2, 0 ) ), 'selected ids are positive, deduplicated and sorted' );
+same( array( 2 ), POS_Connector_Queue::normalize_retry_ids( array( array( 1 ), '2' ) ), 'a nested request value is ignored, not coerced' );
+same( 50, count( POS_Connector_Queue::normalize_retry_ids( range( 1, 500 ) ) ), 'a bulk selection is capped at fifty rows' );
+check( false !== strpos( $queue_source, "WHERE status = 'failed' AND id IN" ), 'retry selected only touches dead-letter rows' );
+check( false !== strpos( $queue_source, 'implode( \',\', array_fill( 0, count( $ids ), \'%d\' ) )' ), 'retry selected prepares one placeholder per selected id' );
+check( false !== strpos( $queue_source, 'function retry_ids(' ), 'the selected retry is its own bounded operation' );
+
+// --- #1206 UX-05/07: the diagnostics log is filtered and bounded ---------------
+same( 'error', POS_Connector_Log::normalize_filters( 'error', 'all', 'all' )['level'], 'a known severity survives' );
+same( 'all', POS_Connector_Log::normalize_filters( 'DROP TABLE', 'all', 'all' )['level'], 'an unknown severity falls back to all' );
+same( 'queue', POS_Connector_Log::normalize_filters( 'all', 'queue', 'all' )['domain'], 'a known action family survives' );
+same( 'all', POS_Connector_Log::normalize_filters( 'all', 'DROP TABLE', 'all' )['domain'], 'an unknown action family falls back to all' );
+same( '7d', POS_Connector_Log::normalize_filters( 'all', 'all', '7d' )['range'], 'a known range survives' );
+same( 'all', POS_Connector_Log::normalize_filters( 'all', 'all', 'forever' )['range'], 'an unknown range falls back to all' );
+check( '' !== POS_Connector_Log::normalize_filters( 'all', 'all', '1h' )['since'], 'a bounded range resolves to a UTC lower bound' );
+check( '' === POS_Connector_Log::normalize_filters( 'all', 'all', 'all' )['since'], 'the all range has no lower bound' );
+check( false !== strpos( $log_source, 'ORDER BY id DESC' ) && false !== strpos( $log_source, 'AND id < %d' ), 'the log pages by a keyset upper id' );
+check( false !== strpos( $log_source, 'LIMIT %d' ), 'a log page is always limited' );
+check( 500 === POS_Connector_Log::EXPORT_LIMIT, 'the support export is capped at five hundred rows' );
+check( false !== strpos( $log_source, 'function scrub_urls(' ), 'exported rows reuse the URL scrubber' );
+
 $legacy = '{"id":42}';
 check( $legacy === POS_Connector_Queue::unpack_payload( $legacy ), 'legacy pending JSON remains deliverable' );
 $json = json_encode( array( 'description' => str_repeat( 'WooCommerce product description. ', 400 ) ) );

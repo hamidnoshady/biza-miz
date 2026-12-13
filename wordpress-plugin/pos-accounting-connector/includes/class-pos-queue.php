@@ -672,6 +672,157 @@ class POS_Connector_Queue {
 	}
 
 	/**
+	 * The most failed rows one «retry selected» press may touch (#1206 UX-04).
+	 *
+	 * A bulk action is bounded like every other page on this screen: selecting
+	 * more than this is a mistake or an attack, and either way the server, not
+	 * the form, decides the ceiling.
+	 */
+	const RETRY_SELECTED_LIMIT = 50;
+
+	/**
+	 * Normalize a submitted selection to positive row ids, de-duplicated,
+	 * sorted and bounded. Pure, so the ceiling is testable without a database.
+	 *
+	 * @param mixed $ids Raw request value (usually `pos_queue_ids[]`).
+	 * @return int[]
+	 */
+	public static function normalize_retry_ids( $ids ) {
+		$out = array();
+		foreach ( (array) $ids as $id ) {
+			if ( ! is_scalar( $id ) ) {
+				// A nested array is not a row id; casting it would produce a
+				// warning and a meaningless `1`.
+				continue;
+			}
+			$id = (int) $id;
+			if ( $id > 0 ) {
+				$out[ $id ] = $id;
+			}
+			if ( count( $out ) >= self::RETRY_SELECTED_LIMIT ) {
+				break;
+			}
+		}
+		sort( $out, SORT_NUMERIC );
+		return array_values( $out );
+	}
+
+	/**
+	 * Retry exactly the failed rows an operator selected (#1206 UX-04).
+	 *
+	 * Only `failed` rows are eligible — the dead-letter state. A `pending` row
+	 * is already going to be tried, and a `sent` row is the proof that it
+	 * arrived; neither is a safe bulk-retry target. The delivery id is kept, so
+	 * the accounting system still deduplicates a re-send.
+	 *
+	 * @param mixed $ids Raw selected ids.
+	 * @return int Rows actually requeued (0 when none were eligible).
+	 */
+	public static function retry_ids( $ids ) {
+		$ids = self::normalize_retry_ids( $ids );
+		if ( empty( $ids ) || ! self::table_exists() ) {
+			return 0;
+		}
+		global $wpdb;
+		$table        = self::table_name();
+		$now          = current_time( 'mysql', true );
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$params       = array_merge( array( $now, $now ), $ids );
+		return (int) $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table}
+				    SET status = 'pending', attempts = 0, last_error = NULL, available_at = %s, updated_at = %s
+				  WHERE status = 'failed' AND id IN ({$placeholders})",
+				$params
+			)
+		);
+	}
+
+	/**
+	 * One bounded read for the status page: pending/deferred/failed totals and
+	 * the oldest row in each open state.
+	 *
+	 * The dashboard used to ask three questions of the same table (counts, the
+	 * deferred count, the oldest pending row) on every render. This answers
+	 * them in one grouped query; a status card must not cost a scan per figure
+	 * (#1206 UX-07).
+	 *
+	 * @return array{pending:int,failed:int,deferred:int,oldestPendingAt:string|null,oldestFailedAt:string|null}
+	 */
+	public static function open_summary() {
+		$out = array(
+			'pending'         => 0,
+			'failed'          => 0,
+			'deferred'        => 0,
+			'oldestPendingAt' => null,
+			'oldestFailedAt'  => null,
+		);
+		if ( ! self::table_exists() ) {
+			return $out;
+		}
+		global $wpdb;
+		$table = self::table_name();
+		$now   = current_time( 'mysql', true );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT status, COUNT(*) AS total, MIN(created_at) AS oldest,
+				        SUM(CASE WHEN status = 'pending' AND available_at > %s THEN 1 ELSE 0 END) AS deferred
+				   FROM {$table}
+				  WHERE status IN ('pending', 'failed')
+				  GROUP BY status",
+				$now
+			),
+			ARRAY_A
+		);
+		foreach ( (array) $rows as $row ) {
+			$status = (string) $row['status'];
+			if ( 'pending' === $status ) {
+				$out['pending']         = (int) $row['total'];
+				$out['deferred']        = (int) $row['deferred'];
+				$out['oldestPendingAt'] = $row['oldest'] ? (string) $row['oldest'] : null;
+			} elseif ( 'failed' === $status ) {
+				$out['failed']         = (int) $row['total'];
+				$out['oldestFailedAt'] = $row['oldest'] ? (string) $row['oldest'] : null;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Open rows grouped by topic, so the per-domain cards report their own
+	 * backlog instead of repeating the global total (#1206 UX-01).
+	 *
+	 * @return array<string,array{pending:int,failed:int,total:int}>
+	 */
+	public static function open_counts_by_topic() {
+		if ( ! self::table_exists() ) {
+			return array();
+		}
+		global $wpdb;
+		$table = self::table_name();
+		$rows  = $wpdb->get_results(
+			"SELECT topic, status, COUNT(*) AS total
+			   FROM {$table}
+			  WHERE status IN ('pending', 'failed')
+			  GROUP BY topic, status",
+			ARRAY_A
+		);
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$topic  = (string) $row['topic'];
+			$status = (string) $row['status'];
+			if ( ! isset( $out[ $topic ] ) ) {
+				$out[ $topic ] = array( 'pending' => 0, 'failed' => 0, 'total' => 0 );
+			}
+			if ( isset( $out[ $topic ][ $status ] ) ) {
+				$out[ $topic ][ $status ] = (int) $row['total'];
+				$out[ $topic ]['total']   += (int) $row['total'];
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * The oldest still-unsent row, for the backlog age in `doctor` and telemetry.
 	 *
 	 * Age is the whole point: a queue of five rows from ten minutes ago is an
@@ -863,6 +1014,9 @@ class POS_Connector_Queue {
 		$created = isset( $row['created_at'] ) ? strtotime( $row['created_at'] . ' UTC' ) : false;
 		$error   = isset( $row['last_error'] ) ? trim( (string) $row['last_error'] ) : '';
 		return array(
+			// The queue screen needs the row id to select a failed job for
+			// «retry selected» (#1206 UX-04); it is metadata, like the rest.
+			'id'        => isset( $row['id'] ) ? (int) $row['id'] : 0,
 			'topic'     => (string) $row['topic'],
 			'remoteId'  => (string) $row['remote_id'],
 			'status'    => (string) $row['status'],

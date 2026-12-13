@@ -1721,18 +1721,27 @@ class POS_Connector_Sync {
 	public static function run_resync_products( $force = false ) {
 		$settings = pos_connector_settings();
 		if ( empty( $settings['enabled'] ) || empty( $settings['sync_products'] ) ) {
-			return;
+			return array( 'queued' => 0, 'processing' => false, 'refused' => 'products_disabled' );
 		}
 		$gate = self::gate();
 		if ( true !== $gate['state'] ) {
-			return;
+			return array(
+				'queued'     => 0,
+				'processing' => false,
+				'refused'    => 'paused' === $gate['state'] ? 'paused_by_app' : 'gate_not_ok',
+			);
 		}
 		$settings = pos_connector_settings();
 		if ( empty( $settings['sync_products'] ) ) {
-			return;
+			return array( 'queued' => 0, 'processing' => false, 'refused' => 'products_disabled' );
 		}
-		self::export_products( null, false, $force );
+		$queued = self::export_products( null, false, $force );
 		pos_connector_update_settings( array( 'last_products_sweep_at' => current_time( 'mysql', true ) ) );
+		return array(
+			'queued'     => (int) $queued,
+			'processing' => ! empty( self::pending_product_exports() ),
+			'refused'    => '',
+		);
 	}
 
 	/**
@@ -1746,19 +1755,19 @@ class POS_Connector_Sync {
 	public static function run_resync_orders() {
 		$settings = pos_connector_settings();
 		if ( empty( $settings['enabled'] ) || empty( $settings['sync_orders'] ) ) {
-			return;
+			return null;
 		}
 		$gate = self::gate();
 		if ( true !== $gate['state'] ) {
-			return;
+			return null;
 		}
 		$settings = pos_connector_settings();
 		if ( empty( $settings['sync_orders'] ) ) {
-			return;
+			return null;
 		}
 		self::export_orders( (int) $settings['resync_orders_days'] );
 		pos_connector_update_settings( array( 'last_orders_sweep_at' => current_time( 'mysql', true ) ) );
-		self::run( $gate );
+		return self::run( $gate );
 	}
 
 	/**
@@ -3500,6 +3509,13 @@ class POS_Connector_Sync {
 				$state = self::product_export_step( $state, $sync_id );
 				if ( 'done' === $state['phase'] ) {
 					delete_option( $state_key );
+					self::finish_active_manual_job(
+						'products',
+						array(
+							'products'   => (int) $state['parents'],
+							'variations' => (int) $state['variations'],
+						)
+					);
 					break;
 				}
 				// The place is saved after every slice, so a request killed mid-run
@@ -3634,6 +3650,237 @@ class POS_Connector_Sync {
 		}
 	}
 
+	/** The five manual jobs a button may queue. */
+	const MANUAL_JOB_KINDS = array( 'sync', 'products', 'orders', 'customers', 'content' );
+
+	/**
+	 * The bounded record of the last press of each manual job (#1206 UX-03).
+	 *
+	 * One small map in the settings option, never a table: five kinds, five
+	 * records, no growth with the scheduler's cadence. Live export cursors
+	 * override the stored status on read, so a walk that outlives the cron event
+	 * that started it is still `processing` — not a stale "completed".
+	 *
+	 * @return array<string,array<string,mixed>>
+	 */
+	public static function manual_jobs() {
+		$settings = pos_connector_settings();
+		return isset( $settings['manual_jobs'] ) && is_array( $settings['manual_jobs'] ) ? $settings['manual_jobs'] : array();
+	}
+
+	/**
+	 * Record one transition of a manual job.
+	 *
+	 * `queued` while a job is already in flight is the same job, not a new
+	 * press: resetting its clock would make a double-click look like progress.
+	 * Every other transition stamps the one timestamp it means, and counts are
+	 * bounded so a bad caller cannot grow the option.
+	 *
+	 * @param string $kind   sync|products|orders|customers|content.
+	 * @param string $status queued|running|processing|completed|partial|failed.
+	 * @param array  $counts Verified counters (pushed, applied, products…).
+	 * @param string $error  Sanitized reason a terminal state is not `completed`.
+	 * @return void
+	 */
+	public static function note_manual_job( $kind, $status, array $counts = array(), $error = '' ) {
+		$kind     = (string) $kind;
+		$status   = (string) $status;
+		$statuses = array( 'queued', 'running', 'processing', 'completed', 'partial', 'failed', 'paused' );
+		if ( ! in_array( $kind, self::MANUAL_JOB_KINDS, true ) || ! in_array( $status, $statuses, true ) ) {
+			return;
+		}
+		$jobs    = self::manual_jobs();
+		$record  = isset( $jobs[ $kind ] ) && is_array( $jobs[ $kind ] ) ? $jobs[ $kind ] : array();
+		$current = isset( $record['status'] ) ? (string) $record['status'] : '';
+		if ( 'queued' === $status && in_array( $current, array( 'queued', 'running', 'processing' ), true ) ) {
+			return;
+		}
+		$now = current_time( 'mysql', true );
+		if ( 'queued' === $status ) {
+			// A press after a terminal record is a new job, with a new identity.
+			$record               = array( 'id' => wp_generate_uuid4() );
+			$record['queued_at']  = $now;
+		}
+		if ( empty( $record['id'] ) ) {
+			$record['id'] = wp_generate_uuid4();
+		}
+		if ( empty( $record['queued_at'] ) ) {
+			$record['queued_at'] = $now;
+		}
+		if ( 'running' === $status ) {
+			$record['started_at'] = $now;
+		}
+		if ( 'processing' === $status && empty( $record['started_at'] ) ) {
+			$record['started_at'] = $now;
+		}
+		if ( in_array( $status, array( 'completed', 'partial', 'failed', 'paused' ), true ) ) {
+			$record['completed_at'] = $now;
+		}
+		$clean = array();
+		foreach ( $counts as $key => $value ) {
+			$clean[ substr( (string) $key, 0, 20 ) ] = (int) $value;
+			if ( count( $clean ) >= 10 ) {
+				break;
+			}
+		}
+		$record['status'] = $status;
+		$record['counts'] = $clean;
+		$record['error']  = substr( (string) $error, 0, 200 );
+		$jobs[ $kind ]    = $record;
+		// Keep exactly the five kinds; an older build's extra key is dropped.
+		$jobs = array_intersect_key( $jobs, array_fill_keys( self::MANUAL_JOB_KINDS, true ) );
+		pos_connector_update_settings( array( 'manual_jobs' => $jobs ) );
+	}
+
+	/**
+	 * Close the manual record only if the job it belongs to is still active.
+	 *
+	 * The catalogue and content exports continue in their own cron events after
+	 * the manual job that started them has returned. When the walk finally
+	 * finishes, that continuation — not the button — is the thing that can
+	 * truthfully say «completed».
+	 *
+	 * @param string $kind   products|content.
+	 * @param array  $counts Verified counters from the finished walk.
+	 * @param string $error  Empty on success.
+	 * @return void
+	 */
+	public static function finish_active_manual_job( $kind, array $counts = array(), $error = '' ) {
+		$jobs    = self::manual_jobs();
+		$current = isset( $jobs[ $kind ]['status'] ) ? (string) $jobs[ $kind ]['status'] : '';
+		if ( ! in_array( $current, array( 'running', 'processing' ), true ) ) {
+			return;
+		}
+		self::note_manual_job( $kind, '' === $error ? 'completed' : 'failed', $counts, $error );
+	}
+
+	/**
+	 * The live evidence that a manual job is still processing, if there is any.
+	 *
+	 * These are the same cursors the sweeps themselves resume from; the screen
+	 * reads them rather than inventing a percentage. `counts` carries only what
+	 * is actually known — products/variations read, open customer exports — and
+	 * a walk with no total says so instead of showing `n/n`.
+	 *
+	 * @param string $kind sync|products|orders|customers|content.
+	 * @return array{counts:array<string,int>,detail:array<string,mixed>}|null
+	 */
+	public static function manual_job_processing( $kind ) {
+		switch ( (string) $kind ) {
+			case 'products':
+				$pending = self::pending_product_exports();
+				if ( empty( $pending ) ) {
+					return null;
+				}
+				$parents    = 0;
+				$variations = 0;
+				$fresh      = 0;
+				foreach ( $pending as $state ) {
+					// A state older than the max age is what the exporter itself
+					// treats as abandoned; reporting it as processing would keep a
+					// dead walk on screen forever.
+					$started = isset( $state['started_at'] ) ? (int) $state['started_at'] : 0;
+					if ( $started > 0 && ( time() - $started ) > self::PRODUCT_EXPORT_MAX_AGE_SECONDS ) {
+						continue;
+					}
+					++$fresh;
+					$parents    += isset( $state['parents'] ) ? (int) $state['parents'] : 0;
+					$variations += isset( $state['variations'] ) ? (int) $state['variations'] : 0;
+				}
+				if ( $fresh < 1 ) {
+					return null;
+				}
+				return array(
+					'counts' => array( 'products' => $parents, 'variations' => $variations, 'exports' => $fresh ),
+					'detail' => array( 'exports' => $fresh ),
+				);
+			case 'orders':
+				$cursor = POS_Connector_Export_Cursor::get( 'orders' );
+				if ( null === $cursor ) {
+					return null;
+				}
+				if ( ( time() - (int) ( isset( $cursor['updated_at'] ) ? $cursor['updated_at'] : 0 ) ) > POS_Connector_Export_Cursor::MAX_AGE_SECONDS ) {
+					return null;
+				}
+				return array(
+					'counts' => array(),
+					'detail' => array( 'boundary' => isset( $cursor['ts'] ) ? (int) $cursor['ts'] : 0 ),
+				);
+			case 'customers':
+				$open = self::open_customer_exports();
+				if ( $open < 1 ) {
+					return null;
+				}
+				return array( 'counts' => array( 'exports' => $open ), 'detail' => array( 'exports' => $open ) );
+			case 'content':
+				$cursor = POS_Connector_Export_Cursor::get( 'content' );
+				if ( null === $cursor ) {
+					return null;
+				}
+				if ( ( time() - (int) ( isset( $cursor['updated_at'] ) ? $cursor['updated_at'] : 0 ) ) > POS_Connector_Export_Cursor::MAX_AGE_SECONDS ) {
+					return null;
+				}
+				return array(
+					'counts' => array(),
+					'detail' => array(
+						'type'   => isset( $cursor['type'] ) ? (string) $cursor['type'] : '',
+						'cursor' => isset( $cursor['cursor'] ) ? (int) $cursor['cursor'] : 0,
+					),
+				);
+		}
+		return null;
+	}
+
+	/** How many persisted customer exports are still open (autoloaded counter). */
+	public static function open_customer_exports() {
+		return max( 0, (int) get_option( self::CUSTOMER_EXPORT_OPEN_OPTION, 0 ) );
+	}
+
+	/**
+	 * Finish a job that ran synchronously: the cycle's own verdict is the
+	 * result. A null stats means no cycle ran at all, which is a failure — not
+	 * an empty success.
+	 *
+	 * @param string     $kind  sync|orders|customers|content.
+	 * @param array|null $stats `run()`'s return value.
+	 * @return void
+	 */
+	private static function finish_manual_job( $kind, $stats ) {
+		$live = self::manual_job_processing( $kind );
+		if ( null !== $live ) {
+			self::note_manual_job( $kind, 'processing', $live['counts'] );
+			return;
+		}
+		if ( ! is_array( $stats ) ) {
+			self::note_manual_job( $kind, 'failed', array(), 'no_cycle' );
+			return;
+		}
+		if ( ! empty( $stats['paused'] ) ) {
+			self::note_manual_job( $kind, 'paused', array(), 'paused_by_app' );
+			return;
+		}
+		if ( ! empty( $stats['locked'] ) ) {
+			self::note_manual_job( $kind, 'partial', array(), 'run_locked' );
+			return;
+		}
+		$verdict = isset( $stats['verdict'] ) ? (string) $stats['verdict'] : '';
+		$ok      = in_array(
+			$verdict,
+			array( POS_Connector_Health::PHASE_OK, POS_Connector_Health::PHASE_EMPTY, POS_Connector_Health::PHASE_SKIPPED ),
+			true
+		);
+		$errors  = isset( $stats['errors'] ) && is_array( $stats['errors'] ) ? implode( ', ', array_map( 'strval', $stats['errors'] ) ) : '';
+		self::note_manual_job(
+			$kind,
+			$ok ? 'completed' : ( POS_Connector_Health::PHASE_PARTIAL === $verdict ? 'partial' : 'failed' ),
+			array(
+				'pushed'  => isset( $stats['pushed'] ) ? (int) $stats['pushed'] : 0,
+				'applied' => isset( $stats['applied'] ) ? (int) $stats['applied'] : 0,
+			),
+			$ok ? '' : $errors
+		);
+	}
+
 	/**
 	 * Run one queued button press (the callback of POS_CONNECTOR_CRON_MANUAL_JOB).
 	 *
@@ -3646,23 +3893,40 @@ class POS_Connector_Sync {
 		$kind     = (string) $kind;
 		$settings = pos_connector_settings();
 		if ( empty( $settings['enabled'] ) || ! pos_connector_woocommerce_active() ) {
+			self::note_manual_job( $kind, 'failed', array(), 'disabled' );
 			return;
 		}
+		self::note_manual_job( $kind, 'running' );
 		switch ( $kind ) {
 			case 'sync':
-				self::run();
+				self::finish_manual_job( 'sync', self::run() );
 				return;
 			case 'products':
-				self::run_resync_products( true );
+				$result = self::run_resync_products( true );
+				if ( ! empty( $result['refused'] ) ) {
+					self::note_manual_job(
+						'products',
+						'paused_by_app' === $result['refused'] ? 'paused' : 'failed',
+						array(),
+						(string) $result['refused']
+					);
+					return;
+				}
+				$live = self::manual_job_processing( 'products' );
+				if ( null !== $live ) {
+					self::note_manual_job( 'products', 'processing', $live['counts'] );
+					return;
+				}
+				self::note_manual_job( 'products', 'completed', array( 'products' => (int) $result['queued'] ) );
 				return;
 			case 'orders':
-				self::run_resync_orders();
+				self::finish_manual_job( 'orders', self::run_resync_orders() );
 				return;
 			case 'customers':
-				self::run_resync_customers();
+				self::finish_manual_job( 'customers', self::run_resync_customers() );
 				return;
 			case 'content':
-				self::run_resync_content();
+				self::finish_manual_job( 'content', self::run_resync_content() );
 				return;
 		}
 	}
@@ -3919,6 +4183,9 @@ class POS_Connector_Sync {
 			// Drained: the window is covered, so nothing is owed. (Clearing is
 			// also what keeps a completed sweep from resuming into itself.)
 			POS_Connector_Export_Cursor::clear( 'orders' );
+			// A manual «بازخوانی سفارش‌ها» that needed a later sweep can now
+			// truthfully close its record (#1206 UX-03).
+			self::finish_active_manual_job( 'orders', array( 'orders' => (int) $enqueued ) );
 		}
 
 		$sync_id = wp_generate_uuid4();
@@ -4016,6 +4283,8 @@ class POS_Connector_Sync {
 			return;
 		}
 		delete_option( self::CUSTOMER_EXPORT_OPEN_OPTION );
+		// The last open export of a manual «بازخوانی مشتریان» just finished.
+		self::finish_active_manual_job( 'customers', array( 'exports' => 0 ) );
 	}
 
 	/** Schedule one resumable slice without creating duplicate cron events. */
@@ -4269,6 +4538,7 @@ class POS_Connector_Sync {
 		}
 
 		POS_Connector_Export_Cursor::clear( 'content' );
+		self::finish_active_manual_job( 'content', array( 'content' => (int) $count ) );
 		// This marker is queued after every exported row. The outbound queue is
 		// FIFO, so the app only advances its content watermark after the whole
 		// snapshot in front of this marker has been accepted.
@@ -4504,33 +4774,33 @@ class POS_Connector_Sync {
 	public static function run_resync_customers() {
 		$settings = pos_connector_settings();
 		if ( empty( $settings['enabled'] ) || empty( $settings['sync_customers'] ) ) {
-			return;
+			return null;
 		}
 		$gate = self::gate();
 		if ( true !== $gate['state'] ) {
-			return;
+			return null;
 		}
 		$settings = pos_connector_settings();
 		if ( empty( $settings['sync_customers'] ) ) {
-			return;
+			return null;
 		}
 		self::export_customers();
 		pos_connector_update_settings( array( 'last_customers_sweep_at' => current_time( 'mysql', true ) ) );
-		self::run( $gate );
+		return self::run( $gate );
 	}
 
 	/** The content sweep: re-queue posts, pages and media. */
 	public static function run_resync_content() {
 		$settings = pos_connector_settings();
 		if ( empty( $settings['enabled'] ) ) {
-			return;
+			return null;
 		}
 		$gate = self::gate();
 		if ( true !== $gate['state'] ) {
-			return;
+			return null;
 		}
 		self::export_content();
 		pos_connector_update_settings( array( 'last_content_sweep_at' => current_time( 'mysql', true ) ) );
-		self::run( $gate );
+		return self::run( $gate );
 	}
 }

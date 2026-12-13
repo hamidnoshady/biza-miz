@@ -6,6 +6,7 @@ const admin = readFileSync("wordpress-plugin/pos-accounting-connector/includes/c
 const settings = readFileSync("wordpress-plugin/pos-accounting-connector/includes/class-pos-settings.php", "utf8");
 const sync = readFileSync("wordpress-plugin/pos-accounting-connector/includes/class-pos-sync.php", "utf8");
 const queue = readFileSync("wordpress-plugin/pos-accounting-connector/includes/class-pos-queue.php", "utf8");
+const log = readFileSync("wordpress-plugin/pos-accounting-connector/includes/class-pos-log.php", "utf8");
 const updater = readFileSync("wordpress-plugin/pos-accounting-connector/includes/class-pos-updater.php", "utf8");
 const workflow = readFileSync(".github/workflows/build-plugin-zip.yml", "utf8");
 
@@ -347,8 +348,87 @@ describe("WordPress local queue screen (issue #1206 UX-04)", () => {
     expect(admin).toContain('aria-current="page"');
   });
 
-  it("does not compute queue counts on screens that never show them", () => {
-    expect(admin).toContain("self::render_dashboard( $settings, POS_Connector_Queue::counts() )");
+  it("keeps queue counts lazy on screens that never show them", () => {
+    // The snapshot is the one place counts are read, and only for the four
+    // screens that draw them; the compact header on Connection/Updates/Torob
+    // still gets the scheduler signal without a queue scan (#1610's rule).
+    expect(admin).toContain("$full     = ! empty( $settings['base_url'] )");
+    expect(admin).toContain("in_array( $section, array( 'dashboard', 'synchronization', 'queue', 'diagnostics' ), true )");
+    expect(admin).toContain("if ( $full ) {");
+    expect(admin).toContain("self::render_dashboard( $settings, $snapshot )");
     expect(admin).not.toContain("self::render_queue( $counts )");
+  });
+
+  it("offers a bounded retry of selected failed rows", () => {
+    expect(admin).toContain("pos_queue_ids[]");
+    expect(admin).toContain("pos_connector_retry_selected");
+    expect(queue).toContain("function normalize_retry_ids(");
+    expect(queue).toContain("RETRY_SELECTED_LIMIT = 50");
+    expect(queue).toContain("WHERE status = 'failed' AND id IN");
+    expect(settings).toContain("pos_connector_retry_selected");
+  });
+});
+
+// Issue #1206 UX-01/03: the landing page is a console, not a wall of cards,
+// and a manual job's progress comes from records plus the live cursors the
+// sweeps already keep.
+describe("compact truthful status (issue #1206 UX-01)", () => {
+  it("renders one compact header, five status cards, one action panel and per-domain state", () => {
+    expect(admin).toContain("pos-hero--compact");
+    expect(admin).toContain("pos-status-grid");
+    expect(admin).toContain("pos-action-required");
+    expect(admin).toContain("function overall_health(");
+    expect(admin).toContain("function render_domain_health(");
+  });
+
+  it("labels missing telemetry instead of guessing", () => {
+    expect(admin).toContain("نامشخص");
+    expect(admin).toContain("شواهد مستقل ندارد");
+    expect(admin).toContain("یک صف خالی «اعمال شد» نیست");
+  });
+});
+
+describe("manual job progress (issue #1206 UX-03)", () => {
+  it("derives queued, running, processing and completed from records and live cursors", () => {
+    expect(sync).toContain("MANUAL_JOB_KINDS");
+    expect(sync).toContain("function note_manual_job(");
+    expect(sync).toContain("function manual_job_processing(");
+    expect(sync).toContain("function finish_active_manual_job(");
+    expect(admin).toContain("function job_action_button(");
+    expect(admin).toContain("disabled aria-disabled=\"true\"");
+  });
+
+  it("lets only the observing continuation close a chunked job", () => {
+    expect(sync).toContain("finish_active_manual_job(");
+    expect(sync).toContain("'products',");
+    expect(sync).toContain("'content',");
+  });
+});
+
+// Issue #1206 UX-05/07: the diagnostics log is a bounded, filtered read and
+// the support attachment is sanitized server-side.
+describe("filtered, sanitized diagnostics (issue #1206 UX-05/07)", () => {
+  it("pages and filters the event log on the server", () => {
+    expect(log).toContain("function normalize_filters(");
+    expect(log).toContain("function page(");
+    expect(log).toContain("ORDER BY id DESC");
+    expect(log).toContain("AND id < %d");
+    expect(admin).toContain("pos_log_level");
+    expect(admin).toContain("POS_Connector_Log::page( $before, POS_Connector_Log::PAGE_LIMIT");
+  });
+
+  it("exports a bounded, sanitized support report without the token", () => {
+    expect(settings).toContain("function build_diagnostics_report(");
+    expect(settings).toContain("function scrub_report(");
+    expect(settings).toContain("pos_connector_export_diagnostics");
+    expect(log).toContain("EXPORT_LIMIT = 500");
+    const body = settings.slice(settings.indexOf("function build_diagnostics_report("), settings.indexOf("function scrub_report("));
+    expect(body).not.toContain("'token'");
+  });
+
+  it("announces state and labels tables for assistive technology", () => {
+    expect(admin).toContain("aria-live");
+    expect(admin).toContain('scope="col"');
+    expect(admin).toContain('aria-current="page"');
   });
 });
