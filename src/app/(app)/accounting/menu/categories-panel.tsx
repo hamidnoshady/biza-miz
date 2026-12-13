@@ -42,6 +42,7 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { toPersianDigits } from "@/lib/digits";
 import type { RestaurantMenuData, RestaurantMenuCategory } from "@/lib/restaurant-menu";
 import type { Runner } from "./menu-workspace";
+import styles from "./menu-v19.module.css";
 
 export function CategoriesPanel({
   data,
@@ -104,55 +105,60 @@ export function CategoriesPanel({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {toPersianDigits(data.categories.length)} دسته در این شعبه
-        </p>
-        {canEdit ? (
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDialogError("");
-                setReorderOpen(true);
-              }}
-              disabled={data.categories.length < 2}
-            >
-              مرتب‌سازی
-            </Button>
-            <Button
-              onClick={() => {
-                setDialogError("");
-                setFormDialog({ mode: "create" });
-              }}
-            >
-              <PlusIcon className="size-4" data-icon="inline-start" />
-              افزودن دسته
-            </Button>
-          </div>
-        ) : null}
+    <div className="space-y-3">
+      <div className={styles.panelHead}>
+        <div>
+          <h2 className={styles.panelTitle}>دسته‌بندی‌های منو</h2>
+          <p className={styles.panelDesc}>
+            ترتیب نمایش دسته‌ها در صندوق فروش و منوی دیجیتال؛ دستهٔ غیرفعال از هر دو پنهان
+            می‌شود.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={styles.countPill}>
+            {toPersianDigits(data.categories.length)} دسته
+          </span>
+          {canEdit ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDialogError("");
+                  setReorderOpen(true);
+                }}
+                disabled={data.categories.length < 2}
+              >
+                مرتب‌سازی
+              </Button>
+              <Button
+                onClick={() => {
+                  setDialogError("");
+                  setFormDialog({ mode: "create" });
+                }}
+              >
+                <PlusIcon className="size-4" data-icon="inline-start" />
+                دسته جدید
+              </Button>
+            </>
+          ) : null}
+        </div>
       </div>
 
       {data.categories.length === 0 ? (
         <EmptyState title="هنوز دسته‌ای ثبت نشده است">
           {canEdit
-            ? "با «افزودن دسته» اولین دستهٔ منو را بسازید؛ آیتم‌ها به دسته تعلق می‌گیرند."
+            ? "با «دسته جدید» اولین دستهٔ منو را بسازید؛ آیتم‌ها به دسته تعلق می‌گیرند."
             : "برای این شعبه دسته‌ای ثبت نشده است."}
         </EmptyState>
       ) : (
         <DataTable caption="فهرست دسته‌های منو">
           <DataTableHead>
-            <tr>
-              <Th>نام دسته</Th>
-              <Th numeric>تعداد آیتم</Th>
-              <Th numeric>مالیات</Th>
-              <Th>وضعیت</Th>
-              <Th numeric>ترتیب</Th>
-              <Th>
-                <span className="sr-only">عملیات</span>
-              </Th>
-            </tr>
+            <Th>نام دسته</Th>
+            <Th numeric>تعداد آیتم‌ها</Th>
+            <Th numeric>ترتیب نمایش</Th>
+            <Th>
+              <span>وضعیت و ویرایش</span>
+            </Th>
           </DataTableHead>
           <DataTableBody>
             {data.categories.map((category, index) => {
@@ -162,62 +168,89 @@ export function CategoriesPanel({
                 <DataTableRow key={category.id}>
                   <Td>
                     <span className="font-medium">{category.name}</span>
+                    <span className={styles.metaLine}>
+                      مالیات: {toPersianDigits(category.taxRate)}٪
+                      {activeCount > 0 && category.isActive
+                        ? ` · ${toPersianDigits(activeCount)} آیتم فعال`
+                        : ""}
+                    </span>
                   </Td>
-                  <Td numeric>{toPersianDigits(totalCount)}</Td>
-                  <Td numeric>{toPersianDigits(category.taxRate)}٪</Td>
-                  <Td>
-                    <StatusBadge tone={category.isActive ? "positive" : "neutral"}>
-                      {category.isActive ? "فعال" : "غیرفعال"}
-                    </StatusBadge>
+                  <Td numeric>
+                    <span className={styles.optionChip}>
+                      {toPersianDigits(totalCount)} آیتم
+                    </span>
                   </Td>
-                  <Td numeric muted>{toPersianDigits(index + 1)}</Td>
+                  <Td numeric muted nowrap>
+                    اولویت {toPersianDigits(index + 1)}
+                  </Td>
                   <Td>
-                    {canEdit ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`عملیات ${category.name}`}
+                    <span className={styles.rowActions}>
+                      {canEdit ? (
+                        <>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={category.isActive}
+                            aria-label={`فعال بودن دسته ${category.name}`}
+                            className={styles.switchBtn}
+                            disabled={busy}
+                            onClick={() => {
+                              setDialogError("");
+                              setConfirmState({ kind: "toggle", category });
+                            }}
                           >
-                            <MoreHorizontalIcon className="size-5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-48">
-                          <DropdownMenuItem
-                            onSelect={() => {
+                            <span className={styles.switchTrack} aria-hidden="true">
+                              <span className={styles.switchThumb} />
+                            </span>
+                            <span>{category.isActive ? "فعال" : "غیرفعال"}</span>
+                          </button>
+                          <Button
+                            size="sm"
+                            onClick={() => {
                               setDialogError("");
                               setFormDialog({ mode: "edit", categoryId: category.id });
                             }}
                           >
                             ویرایش
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setDialogError("");
-                              setConfirmState({ kind: "toggle", category });
-                            }}
-                          >
-                            {category.isActive ? "غیرفعال کردن" : "فعال کردن"}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              setDialogError("");
-                              setConfirmState({ kind: "delete", category });
-                            }}
-                          >
-                            حذف
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : null}
-                    {canEdit && activeCount > 0 && category.isActive ? (
-                      <span className="sr-only">
-                        {toPersianDigits(activeCount)} آیتم فعال
-                      </span>
-                    ) : null}
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`عملیات ${category.name}`}
+                              >
+                                <MoreHorizontalIcon className="size-5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-48">
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setDialogError("");
+                                  setFormDialog({ mode: "edit", categoryId: category.id });
+                                }}
+                              >
+                                ویرایش نام و مالیات
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => {
+                                  setDialogError("");
+                                  setConfirmState({ kind: "delete", category });
+                                }}
+                              >
+                                حذف
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </>
+                      ) : (
+                        <StatusBadge tone={category.isActive ? "positive" : "neutral"}>
+                          {category.isActive ? "فعال" : "غیرفعال"}
+                        </StatusBadge>
+                      )}
+                    </span>
                   </Td>
                 </DataTableRow>
               );
