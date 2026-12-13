@@ -127,7 +127,7 @@ interface InventoryData {
   inventorySystem: "perpetual" | "periodic" | null;
 }
 
-interface StockLevelsTotals extends HeroLevelTotals {}
+type StockLevelsTotals = HeroLevelTotals;
 
 interface HeroExtras {
   wasteRial: string | null;
@@ -367,7 +367,7 @@ export function FoodServiceInventoryManager({
         // invented badge on a section whose number is not read.
         badge: item.key === "warehouses" && warehouses ? warehouses.length : null,
       })),
-    [tabs, warehouses, hero],
+    [tabs, warehouses],
   );
 
   if (!data) {

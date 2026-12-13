@@ -338,7 +338,6 @@ function ItemFormDrawer({
             />
             {imageMediaId ? (
               <span className="block size-20 overflow-hidden rounded-lg border border-border bg-muted">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={mediaFileUrl(imageMediaId)} alt={item?.name ?? ""} className="size-full object-cover" />
               </span>
             ) : null}
