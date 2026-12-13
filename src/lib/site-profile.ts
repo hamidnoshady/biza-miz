@@ -8,9 +8,11 @@
 import { createHash } from "node:crypto";
 import { isAppAvailabilityState, type AppAvailabilityRecord } from "./app-availability";
 import { APP_KEYS, type AppKey } from "./apps";
+import { DEFAULT_ORDER_CONTROL_POLICY, normalizeOrderControlPolicy } from "./order-controls";
 import { TIMEZONE_RE, timezoneIsResolvable } from "./platform-backup";
 import { parsePrintPolicy } from "./printing/behavior";
 import { nextAttemptAt } from "./sync-backoff";
+import { normalizeUiInteractionSettings } from "./ui-interaction-settings";
 import { isUuid } from "./uuid";
 
 export interface SiteProfileLocation {
@@ -35,6 +37,16 @@ export const SITE_PROFILE_SETTING_FIELDS = [
   "pricing",
   "orderControls",
   /*
+   * `orders.controls` has the same two scopes as `printing.behavior`: the
+   * branch's own override (`orderControlsBranch`, `location_id = <branch>`)
+   * wins, and the business row (`orderControls`, `location_id IS NULL`) is the
+   * fallback. They travel separately so the till resolves the policy the same
+   * way the cloud's own order-control screen does — including clearing a stale
+   * local branch row when the cloud has no override.
+   */
+  "orderControlsBranch",
+  "uiInteraction",
+  /*
    * `printing.behavior` is two scopes, not one: the cloud's print screen edits
    * the business defaults (`location_id IS NULL`) and this branch's overrides
    * (`location_id = <branch>`), and the till's own screen shows the same
@@ -49,6 +61,31 @@ export type SiteProfileSettingField = (typeof SITE_PROFILE_SETTING_FIELDS)[numbe
 
 /** Settings whose JSON is a `PrintPolicy` (src/lib/printing/behavior.ts), not free-form. */
 const PRINT_POLICY_SETTING_FIELDS: ReadonlySet<SiteProfileSettingField> = new Set(["printDefaults", "printBranch"]);
+
+/** Settings whose JSON is a `UiInteractionSettings` (src/lib/ui-interaction-settings.ts). */
+const UI_INTERACTION_SETTING_FIELDS: ReadonlySet<SiteProfileSettingField> = new Set(["uiInteraction"]);
+
+/** Settings whose JSON is an `OrderControlPolicy` (src/lib/order-controls.ts). */
+const ORDER_CONTROL_SETTING_FIELDS: ReadonlySet<SiteProfileSettingField> = new Set([
+  "orderControls",
+  "orderControlsBranch",
+]);
+const ORDER_CONTROL_KEYS = new Set([
+  "cashierDiscountLimitPercent",
+  "wholeOrderVoidRequiresManager",
+  "postKitchenChangeRequiresManager",
+]);
+
+/**
+ * A stored policy may predate a field (the till's own parse fills the missing
+ * ones with the installed defaults), but a value the order-control engine
+ * cannot read is not a policy: refuse it rather than land it.
+ */
+function validOrderControlPolicy(value: Record<string, unknown>): boolean {
+  if (Object.keys(value).some((key) => !ORDER_CONTROL_KEYS.has(key))) return false;
+  return normalizeOrderControlPolicy({ ...DEFAULT_ORDER_CONTROL_POLICY, ...value }) !== null;
+}
+
 export type SiteProfileSettings = Partial<
   Record<SiteProfileSettingField, Record<string, unknown> | null>
 >;
@@ -143,6 +180,9 @@ export function validateSiteProfile(raw: unknown): SiteProfile | null {
       // A policy the printer cannot read is not a policy: refuse it instead of
       // landing a row that silently turns automatic printing off.
       if (PRINT_POLICY_SETTING_FIELDS.has(field) && !parsePrintPolicy(value)) return null;
+      // Same rule for the operational gesture policy and the order controls.
+      if (UI_INTERACTION_SETTING_FIELDS.has(field) && !normalizeUiInteractionSettings(value)) return null;
+      if (ORDER_CONTROL_SETTING_FIELDS.has(field) && !validOrderControlPolicy(value)) return null;
       if (JSON.stringify(value).length > MAX_SITE_PROFILE_SETTING_BYTES) return null;
       settings[field] = value;
     }

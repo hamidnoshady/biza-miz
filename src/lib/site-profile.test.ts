@@ -25,6 +25,20 @@ const profile: SiteProfile = {
     tax: { defaultRate: 9 },
     pricing: { defaultMarginPercent: 35, overheadMode: "automatic" },
     orderControls: { cashierDiscountLimitPercent: 10 },
+    orderControlsBranch: {
+      cashierDiscountLimitPercent: 5,
+      wholeOrderVoidRequiresManager: false,
+      postKitchenChangeRequiresManager: true,
+    },
+    uiInteraction: {
+      version: 1,
+      paymentConfirmation: "confirm-dialog",
+      paymentHoldMs: 1000,
+      addOnMode: "buttons",
+      addOnHoldMs: 2000,
+      doubleTapEnabled: false,
+      doubleTapWindowMs: 300,
+    },
     printDefaults: { receipt: { mode: "manual", notifications: "failures" } },
     printBranch: { kitchen: { mode: "automatic", notifications: "all" } },
   },
@@ -81,6 +95,20 @@ describe("validateSiteProfile", () => {
       tax: { defaultRate: 9 },
       pricing: null,
       orderControls: { cashierDiscountLimitPercent: 10 },
+      orderControlsBranch: {
+        cashierDiscountLimitPercent: 5,
+        wholeOrderVoidRequiresManager: false,
+        postKitchenChangeRequiresManager: true,
+      },
+      uiInteraction: {
+        version: 1,
+        paymentConfirmation: "confirm-dialog",
+        paymentHoldMs: 1000,
+        addOnMode: "buttons",
+        addOnHoldMs: 2000,
+        doubleTapEnabled: false,
+        doubleTapWindowMs: 300,
+      },
       printDefaults: { receipt: { mode: "manual", notifications: "failures" } },
       printBranch: { kitchen: { mode: "automatic", notifications: "all" } },
     });
@@ -112,6 +140,59 @@ describe("validateSiteProfile", () => {
     for (const raw of bad) expect(validateSiteProfile(raw)).toBeNull();
   });
 
+  it("validates the UI interaction policy before it lands", () => {
+    expect(validateSiteProfile(profile)?.settings?.uiInteraction).toEqual(profile.settings!.uiInteraction);
+
+    const ui = profile.settings!.uiInteraction as Record<string, unknown>;
+    const bad = [
+      { ...ui, version: 2 },
+      { ...ui, paymentConfirmation: "tap" },
+      { ...ui, paymentHoldMs: 500 },
+      { ...ui, doubleTapWindowMs: 1000 },
+      { ...ui, unknown: true },
+      { ...ui, addOnMode: undefined },
+    ];
+    for (const uiInteraction of bad) {
+      expect(validateSiteProfile({ ...profile, settings: { uiInteraction } }), JSON.stringify(uiInteraction)).toBeNull();
+    }
+  });
+
+  it("validates the order-control policy at both scopes, accepting a legacy partial row", () => {
+    expect(
+      validateSiteProfile({ ...profile, settings: { orderControlsBranch: { cashierDiscountLimitPercent: 5 } } })
+        ?.settings?.orderControlsBranch,
+    ).toEqual({ cashierDiscountLimitPercent: 5 });
+    expect(
+      validateSiteProfile({ ...profile, settings: { orderControls: { cashierDiscountLimitPercent: 10 } } })?.settings
+        ?.orderControls,
+    ).toEqual({ cashierDiscountLimitPercent: 10 });
+
+    const bad = [
+      { cashierDiscountLimitPercent: 101 },
+      { cashierDiscountLimitPercent: "10" },
+      { wholeOrderVoidRequiresManager: "yes" },
+      { cashierDiscountLimitPercent: 10, unexpected: true },
+    ];
+    for (const policy of bad) {
+      expect(
+        validateSiteProfile({ ...profile, settings: { orderControls: policy } }),
+        `orderControls ${JSON.stringify(policy)}`,
+      ).toBeNull();
+      expect(
+        validateSiteProfile({ ...profile, settings: { orderControlsBranch: policy } }),
+        `orderControlsBranch ${JSON.stringify(policy)}`,
+      ).toBeNull();
+    }
+  });
+
+  it("accepts a payload from a cloud that predates the new fields, leaving them alone", () => {
+    const { uiInteraction: _ui, orderControlsBranch: _branch, ...legacySettings } = profile.settings!;
+    const validated = validateSiteProfile({ ...profile, settings: legacySettings });
+    expect(validated?.settings).toEqual(legacySettings);
+    expect(validated?.settings).not.toHaveProperty("uiInteraction");
+    expect(validated?.settings).not.toHaveProperty("orderControlsBranch");
+  });
+
   it("drops a setting field this desktop does not know, and keeps the rest", () => {
     const newer = { ...profile, settings: { ...profile.settings, loyalty: { earnRate: 1 } } };
     expect(validateSiteProfile(newer)?.settings).toEqual(profile.settings);
@@ -128,6 +209,18 @@ describe("siteProfileHash", () => {
   it("changes when a replicated setting changes", () => {
     const changedTax = { ...profile, settings: { ...profile.settings, tax: { defaultRate: 10 } } };
     expect(siteProfileHash(changedTax)).not.toBe(siteProfileHash(profile));
+  });
+
+  it("changes when either operational policy changes", () => {
+    const ui = profile.settings!.uiInteraction as Record<string, unknown>;
+    const branch = profile.settings!.orderControlsBranch as Record<string, unknown>;
+    const changedUi = { ...profile, settings: { ...profile.settings, uiInteraction: { ...ui, paymentHoldMs: 1200 } } };
+    const changedBranch = {
+      ...profile,
+      settings: { ...profile.settings, orderControlsBranch: { ...branch, postKitchenChangeRequiresManager: false } },
+    };
+    expect(siteProfileHash(changedUi)).not.toBe(siteProfileHash(profile));
+    expect(siteProfileHash(changedBranch)).not.toBe(siteProfileHash(profile));
   });
 });
 

@@ -936,7 +936,7 @@ export async function buildPairingSnapshot(
           WHERE business_id = $1
             AND ((location_id IS NULL AND key = ANY($2::text[]))
               OR (location_id = $3 AND key = ANY($4::text[])))`,
-      [businessId, SNAPSHOT_SETTING_KEYS, locationId, SNAPSHOT_BRANCH_SETTING_KEYS],
+      [businessId, SNAPSHOT_SETTING_KEYS, locationId, SNAPSHOT_BRANCH_QUERY_KEYS],
     ),
     effectiveFeatures(businessId),
   ]);
@@ -967,6 +967,18 @@ export async function buildPairingSnapshot(
       ? a
       : { id: a.id, parentCode: a.parentCode, code: a.code, name: a.name, type: a.type },
   );
+
+  const businessSettingRows = settingRes.rows.filter((s) => s.location_id == null);
+  const branchSettingRows = settingRes.rows.filter((s) => s.location_id === locationId);
+  // One effective `orders.controls` for the till: the branch override wins, the
+  // business row is the fallback. It travels as a business setting so the
+  // snapshot's branch allowlist — and an older desktop validating it — is
+  // unchanged. An absent policy is simply not sent.
+  const resolvedOrderControls =
+    branchSettingRows.find((s) => s.key === SETTING_KEYS.orderControls) ??
+    businessSettingRows.find((s) => s.key === SETTING_KEYS.orderControls);
+  const snapshotSettings = (rows: typeof settingRes.rows) =>
+    rows.filter((s) => s.key !== SETTING_KEYS.orderControls).map((s) => ({ key: s.key, value: s.value }));
 
   return {
     version,
@@ -1108,8 +1120,13 @@ export async function buildPairingSnapshot(
       opensDrawer: method.opens_drawer,
       requiresReference: method.requires_reference,
     })),
-    settings: settingRes.rows.filter((s) => s.location_id == null).map((s) => ({ key: s.key, value: s.value })),
-    branchSettings: settingRes.rows.filter((s) => s.location_id === locationId).map((s) => ({ key: s.key, value: s.value })),
+    settings: [
+      ...snapshotSettings(businessSettingRows),
+      ...(resolvedOrderControls
+        ? [{ key: SETTING_KEYS.orderControls, value: resolvedOrderControls.value }]
+        : []),
+    ],
+    branchSettings: snapshotSettings(branchSettingRows),
     dataClassification: PAIRING_DATA_CLASSIFICATION,
     features,
     syncToken,
@@ -1183,7 +1200,7 @@ const PAIRING_DATA_CLASSIFICATION = {
     "customers, CRM activity, loyalty, campaigns, coupons, and Growth/Marketing history",
     "website content, WooCommerce mappings/outbox, WordPress, Holoo, API/MCP, and other integration state",
     "media binaries and media-library history",
-    "continuous changes to bootstrap-only master data (users/permissions, F&B menus/recipes/prices, business settings, customers and CRM) after pairing; retail_catalogue brands, items, product attribute definitions and variant snapshots are continuously synchronized by the master feed",
+    "continuous changes to bootstrap-only master data (users/permissions, F&B menus/recipes/prices, business profile settings beyond the operational settings the site-profile tick carries, customers and CRM) after pairing; retail_catalogue brands, items, product attribute definitions and variant snapshots are continuously synchronized by the master feed",
   ],
 } satisfies PairingSnapshot["dataClassification"];
 
@@ -1199,5 +1216,16 @@ const SNAPSHOT_SETTING_KEYS = [
   SETTING_KEYS.costing,
   SETTING_KEYS.tax,
   SETTING_KEYS.pricing,
+  SETTING_KEYS.uiInteraction,
+  SETTING_KEYS.orderControls,
   "printing.behavior",
 ];
+
+/**
+ * Branch-scoped rows the snapshot reads. `orders.controls` is read at both
+ * scopes and sent as one *resolved* business setting below: a branch override
+ * wins, and the paired till must inherit the same effective policy. It is
+ * deliberately not copied as a branch row, so an older desktop's strict branch
+ * allowlist still accepts the snapshot.
+ */
+const SNAPSHOT_BRANCH_QUERY_KEYS = [...SNAPSHOT_BRANCH_SETTING_KEYS, SETTING_KEYS.orderControls];

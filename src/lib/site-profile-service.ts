@@ -33,16 +33,22 @@ const SITE_PROFILE_SETTING_KEYS: Record<SiteProfileSettingField, string> = {
   tax: SETTING_KEYS.tax,
   pricing: SETTING_KEYS.pricing,
   orderControls: SETTING_KEYS.orderControls,
+  orderControlsBranch: SETTING_KEYS.orderControls,
+  uiInteraction: SETTING_KEYS.uiInteraction,
   printDefaults: "printing.behavior",
   printBranch: "printing.behavior",
 };
 
 /**
- * Which fields are this branch's row rather than the business's. Only the
- * branch's print override is scoped; everything else is a business setting
- * (`location_id IS NULL`).
+ * Which fields are this branch's row rather than the business's. The branch's
+ * print and order-control overrides are scoped; everything else is a business
+ * setting (`location_id IS NULL`), including `orderControls`, which stays the
+ * fallback a branch override inherits from.
  */
-const SITE_PROFILE_BRANCH_SCOPED: ReadonlySet<SiteProfileSettingField> = new Set(["printBranch"]);
+const SITE_PROFILE_BRANCH_SCOPED: ReadonlySet<SiteProfileSettingField> = new Set([
+  "printBranch",
+  "orderControlsBranch",
+]);
 
 function settingRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
