@@ -14,7 +14,8 @@ import type {
   RecipeLink,
   Runner,
 } from "./inventory-manager";
-import { EmptyState, SectionCard } from "../page-chrome";
+import { EmptyState } from "../page-chrome";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
 
 export function RecipesSection({
   items,
@@ -119,13 +120,9 @@ function MenuItemRecipeCard({
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">دستورالعمل مصرف</p>
-          <h2 className="mt-1 font-semibold text-foreground">رسپی آیتم منو</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="دستورالعمل مصرف"
+      title="رسپی آیتم منو"
       description="هر آیتم منو چه موادی مصرف می‌کند و به چه مقداری."
     >
       <Field label="آیتم منو">
@@ -212,7 +209,7 @@ function MenuItemRecipeCard({
           </form>
         </>
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }
 
@@ -273,13 +270,9 @@ function ModifierRecipeCard({
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">دستورالعمل مصرف</p>
-          <h2 className="mt-1 font-semibold text-foreground">اثر افزودنی‌ها بر مصرف مواد</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="دستورالعمل مصرف"
+      title="اثر افزودنی‌ها بر مصرف مواد"
       description="عدد مثبت یعنی مصرف اضافه (مثلاً «شات اضافه»)، عدد منفی یعنی کاهش/جایگزینی مادهٔ پایه (مثلاً «شیر بادام» جایگزین شیر معمولی)."
     >
       <Field label="افزودنی">
@@ -371,6 +364,6 @@ function ModifierRecipeCard({
           </form>
         </>
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }

@@ -9,10 +9,13 @@ import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { expectedMaterialCost, productionUnitCost } from "@/lib/production";
 import { quantityText, rialText } from "@/lib/inventory-exact";
+import { FactoryIcon } from "lucide-react";
 import { api, Field, inputClass } from "../ui";
 import { Button } from "@/components/ui/button";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import type { InventoryItem, Runner } from "./inventory-manager";
-import { SectionCardSkeleton, SectionCard } from "../page-chrome";
+import { SectionCardSkeleton } from "../page-chrome";
+import { InventoryEmpty, InventoryPanel } from "./v20/inventory-v20-ui";
 
 /**
  * Scale a per-batch value by the batch count with Decimal, not float.
@@ -101,6 +104,7 @@ export function ProductionSection({
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [runOpen, setRunOpen] = useState(false);
 
   const load = useCallback(async () => {
     const [formulaResult, runResult] = await Promise.allSettled([
@@ -142,7 +146,44 @@ export function ProductionSection({
   return (
     <div className="space-y-4 sm:space-y-5">
       <FormulaCard items={items} formulas={formulas} busy={busy} run={runAndReload} />
-      <RunCard formulas={formulas} runs={runs} busy={busy} run={runAndReload} />
+      <RunCard
+        formulas={formulas}
+        runs={runs}
+        busy={busy}
+        run={runAndReload}
+        onNew={() => setRunOpen(true)}
+      />
+      <V18SlideOver
+        open={runOpen}
+        onClose={() => setRunOpen(false)}
+        title="ثبت تولید"
+        eyebrow="اقلام و عملیات"
+        description="مواد از انبار کم و قلم ساخته‌شده اضافه می‌شود؛ بهای آن از مواد مصرفی و هزینهٔ تبدیل می‌آید."
+        width="sm"
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <V18Button onClick={() => setRunOpen(false)}>انصراف</V18Button>
+            <V18Button
+              type="submit"
+              form="production-run-form"
+              variant="primary"
+              busy={busy}
+              busyLabel="در حال ثبت…"
+            >
+              ثبت تولید
+            </V18Button>
+          </div>
+        }
+      >
+        {runOpen ? (
+          <RunForm
+            formulas={formulas}
+            busy={busy}
+            run={runAndReload}
+            onDone={() => setRunOpen(false)}
+          />
+        ) : null}
+      </V18SlideOver>
     </div>
   );
 }
@@ -312,13 +353,9 @@ function FormulaCard({
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">تولید</p>
-          <h2 className="mt-1 font-semibold text-foreground">فرمول‌های تولید</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="تولید"
+      title="فرمول‌های تولید"
       description="برای کالاهایی که خودتان می‌سازید: یک بار پخت چه موادی مصرف می‌کند و چند واحد محصول می‌دهد. محصول به‌دست‌آمده مثل هر قلم انبار دیگری موجودی و بهای تمام‌شده دارد."
     >
 
@@ -558,7 +595,7 @@ function FormulaCard({
           </form>
         </>
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }
 
@@ -567,11 +604,56 @@ function RunCard({
   runs,
   busy,
   run,
+  onNew,
 }: {
   formulas: Formula[];
   runs: Run[];
   busy: boolean;
   run: Runner;
+  onNew: () => void;
+}) {
+  return (
+    <InventoryPanel
+      eyebrow="اقلام و عملیات"
+      title="تولید"
+      description="سفارش‌های تولید؛ بهای قلم ساخته‌شده از مواد مصرفی و هزینهٔ تبدیل می‌آید."
+      actions={
+        <V18Button
+          size="sm"
+          variant="primary"
+          icon={FactoryIcon}
+          onClick={onNew}
+          disabled={formulas.filter((f) => f.isActive && f.inputs.length > 0).length === 0}
+        >
+          ثبت تولید
+        </V18Button>
+      }
+      flush
+    >
+      <ul className="divide-y divide-border/80">
+        {runs.map((item) => (
+          <RunRow key={item.id} item={item} busy={busy} run={run} />
+        ))}
+        {runs.length === 0 ? (
+          <InventoryEmpty title="هنوز تولیدی ثبت نشده است">
+            از فرمول‌های فعال یک سفارش تولید بسازید.
+          </InventoryEmpty>
+        ) : null}
+      </ul>
+    </InventoryPanel>
+  );
+}
+
+function RunForm({
+  formulas,
+  busy,
+  run,
+  onDone,
+}: {
+  formulas: Formula[];
+  busy: boolean;
+  run: Runner;
+  onDone: () => void;
 }) {
   const money = useMoney();
   const [formulaId, setFormulaId] = useState("");
@@ -582,13 +664,8 @@ function RunCard({
 
   const selected = formulas.find((f) => f.id === formulaId) ?? null;
 
-  // Prefill the yield and the labour from the formula the moment one is picked,
-  // so the common case is one click and «ثبت» — the fields are there to be
-  // corrected when the tray came out differently, not filled in every time.
   function prefillFrom(formula: Formula, count: string) {
     setOutputQuantity(scaleByBatches(formula.outputQuantity, count));
-    // Conversion cost is whole Rial, so round to an integer before handing it
-    // to the money input; scaleByBatches returns "" for a not-yet-valid count.
     const scaledConversion = scaleByBatches(formula.conversionCostRial, count);
     if (scaledConversion) {
       setConversionCost(String(money.toInput(Math.round(Number(scaledConversion)))));
@@ -632,93 +709,69 @@ function RunCard({
         }),
       }),
     );
-    if (ok) setNote("");
+    if (ok) onDone();
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">عملیات تولید</p>
-          <h2 className="mt-1 font-semibold text-foreground">ثبت تولید</h2>
-        </div>
-      }
-      description="با ثبت تولید، مواد اولیه از انبار کم و محصول با بهای واقعی (مواد + هزینهٔ تبدیل) به انبار اضافه می‌شود. اگر مقدار به‌دست‌آمده با فرمول فرق داشت، همان مقدار واقعی را وارد کنید."
-    >
-
-      <form onSubmit={submit} className="mb-5 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Field label="فرمول">
-          <SearchableSelect
-            value={formulaId}
-            onChange={pickFormula}
-            options={[
-              { value: "", label: "فرمول را انتخاب کنید…" },
-              ...formulas
-                .filter((f) => f.isActive && f.inputs.length > 0)
-                .map((f) => ({
-                  value: f.id,
-                  label: f.name,
-                  searchString: [f.name, f.outputItemName].join(" "),
-                })),
-            ]}
-          />
-        </Field>
-        <Field label="تعداد بار پخت">
-          <PersianNumberInput
-            className={inputClass}
-            dir="ltr"
-            inputMode="decimal"
-            value={batches}
-            onChange={(e) => changeBatches(e.target.value)}
-            required
-          />
-        </Field>
-        <Field
-          label="مقدار واقعی تولیدشده"
-          hint={selected ? `به ${selected.outputUnit}` : "ابتدا فرمول را انتخاب کنید"}
-        >
-          <PersianNumberInput
-            className={inputClass}
-            dir="ltr"
-            inputMode="decimal"
-            value={outputQuantity}
-            onChange={(e) => setOutputQuantity(e.target.value)}
-            placeholder="مطابق فرمول"
-          />
-        </Field>
-        <Field label={`هزینهٔ تبدیل (${money.unitLabel})`} hint="دستمزد و سربار این بار پخت">
-          <PersianNumberInput
-            className={inputClass}
-            dir="ltr"
-            inputMode="numeric"
-            value={conversionCost}
-            onChange={(e) => setConversionCost(e.target.value)}
-            placeholder="اختیاری"
-          />
-        </Field>
-        <Field label="توضیح">
-          <input
-            className={inputClass}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="اختیاری"
-          />
-        </Field>
-        <div className="mb-4 flex items-end">
-          <Button type="submit" size="lg" className="w-full px-5 font-semibold" disabled={busy || !formulaId}>ثبت تولید</Button>
-        </div>
-      </form>
-
-      <h3 className="mb-2 text-sm font-semibold">تولیدهای اخیر</h3>
-      <ul className="divide-y divide-border rounded-lg border border-border">
-        {runs.map((item) => (
-          <RunRow key={item.id} item={item} busy={busy} run={run} />
-        ))}
-        {runs.length === 0 ? (
-          <li className="px-3 py-3 text-xs text-muted-foreground">هنوز تولیدی ثبت نشده است.</li>
-        ) : null}
-      </ul>
-    </SectionCard>
+    <form id="production-run-form" onSubmit={submit} className="space-y-3">
+      <Field label="فرمول">
+        <SearchableSelect
+          value={formulaId}
+          onChange={pickFormula}
+          options={[
+            { value: "", label: "فرمول را انتخاب کنید…" },
+            ...formulas
+              .filter((f) => f.isActive && f.inputs.length > 0)
+              .map((f) => ({
+                value: f.id,
+                label: f.name,
+                searchString: [f.name, f.outputItemName].join(" "),
+              })),
+          ]}
+        />
+      </Field>
+      <Field label="تعداد بار پخت">
+        <PersianNumberInput
+          className="v18-input"
+          dir="ltr"
+          inputMode="decimal"
+          value={batches}
+          onChange={(e) => changeBatches(e.target.value)}
+          required
+        />
+      </Field>
+      <Field
+        label="مقدار واقعی تولیدشده"
+        hint={selected ? `به ${selected.outputUnit}` : "ابتدا فرمول را انتخاب کنید"}
+      >
+        <PersianNumberInput
+          className="v18-input"
+          dir="ltr"
+          inputMode="decimal"
+          value={outputQuantity}
+          onChange={(e) => setOutputQuantity(e.target.value)}
+          placeholder="مطابق فرمول"
+        />
+      </Field>
+      <Field label={`هزینهٔ تبدیل (${money.unitLabel})`} hint="دستمزد و سربار این بار پخت">
+        <PersianNumberInput
+          className="v18-input"
+          dir="ltr"
+          inputMode="numeric"
+          value={conversionCost}
+          onChange={(e) => setConversionCost(e.target.value)}
+          placeholder="اختیاری"
+        />
+      </Field>
+      <Field label="توضیح">
+        <input
+          className="v18-input"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="اختیاری"
+        />
+      </Field>
+    </form>
   );
 }
 

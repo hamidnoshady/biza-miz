@@ -331,6 +331,7 @@ export function V18SlideOver({
   onClose,
   title,
   eyebrow,
+  description,
   children,
   footer,
   width = "md",
@@ -339,12 +340,16 @@ export function V18SlideOver({
   onClose: () => void;
   title: string;
   eyebrow?: string;
+  /** One line under the title — the inventory V20 drawers explain their rule here. */
+  description?: string;
   children: ReactNode;
   footer?: ReactNode;
-  width?: "md" | "lg";
+  /** `sm` is the inventory V20 500px drawer; the V19 operators use `md`/`lg`. */
+  width?: "sm" | "md" | "lg";
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   const previous = useRef<Element | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -359,6 +364,26 @@ export function V18SlideOver({
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
+        return;
+      }
+      // Keep Tab inside the open drawer. The page behind it is not inert, so
+      // the loop is what actually traps focus for keyboard users.
+      if (event.key !== "Tab" || !asideRef.current) return;
+      const focusable = Array.from(
+        asideRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((node) => node.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -382,15 +407,17 @@ export function V18SlideOver({
       }}
     >
       <aside
+        ref={asideRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`v18-slideover ${width === "lg" ? "is-lg" : ""}`}
+        className={`v18-slideover ${width === "lg" ? "is-lg" : width === "sm" ? "is-sm" : ""}`}
       >
         <header className="v18-slideover-head">
           <div className="min-w-0">
             {eyebrow ? <p className="v18-slideover-eyebrow">{eyebrow}</p> : null}
             <h2 id={titleId}>{title}</h2>
+            {description ? <p className="v18-slideover-sub">{description}</p> : null}
           </div>
           <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost" onClick={onClose} />
         </header>

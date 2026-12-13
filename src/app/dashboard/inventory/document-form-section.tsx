@@ -37,9 +37,11 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { toPersianDigits } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
-import { api, ErrorBox, Field, inputClass } from "../ui";
-import { LoadingSkeleton, SectionCard } from "../page-chrome";
+import { api, ErrorBox, Field } from "../ui";
+import { LoadingSkeleton } from "../page-chrome";
+import { V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { type Warehouse, warehouseErrorMessage } from "./warehouses-section";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
 
 type DocKind = "receipt" | "issue";
 
@@ -114,8 +116,39 @@ interface PostedSummary {
 }
 
 export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { onCreated: () => void; canAdjust?: boolean }) {
-  const money = useMoney();
   const canAdjust = canAdjustProp ?? true;
+  if (!canAdjust) {
+    return (
+      <InventoryPanel
+        eyebrow="سند انبار"
+        title="ثبت رسید انبار / حواله"
+        description="شما مجوز ثبت سند انبار را ندارید؛ فهرست اسناد را مشاهده کنید."
+      >
+        <p className="text-sm text-muted-foreground">
+          برای ثبت سند جدید با مدیر تماس بگیرید.
+        </p>
+      </InventoryPanel>
+    );
+  }
+  return (
+    <InventoryPanel
+      eyebrow="سند جدید"
+      title="ثبت رسید انبار / حواله"
+      description="اقلام را یکی‌یکی اضافه کنید؛ جمع سند خودکار محاسبه می‌شود. مقدار و بهای واحد لحظهٔ ثبت قطعی می‌شوند."
+    >
+      <DocumentForm onCreated={onCreated} />
+    </InventoryPanel>
+  );
+}
+
+/**
+ * The document form itself, shared by the full-width screen and the header's
+ * left-edge drawer. The posting rules, idempotency key and confirmation flow
+ * are the ones this file has always run.
+ */
+export function DocumentForm({ onCreated }: { onCreated: () => void }) {
+  const money = useMoney();
+  const canAdjust = true;
   const [kind, setKind] = useState<DocKind>("receipt");
   const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
   const [warehousesError, setWarehousesError] = useState<string | null>(null);
@@ -382,32 +415,8 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
     onCreated();
   }
 
-  if (!canAdjust) {
-    return (
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-            <h2 className="mt-1 font-semibold text-foreground">ثبت رسید انبار/حواله</h2>
-          </div>
-        }
-        description="شما مجوز ویرایش اسناد انبار را ندارید؛ فهرست اسناد را مشاهده کنید."
-      >
-        <p className="text-sm text-muted-foreground">برای ثبت سند جدید با مدیر تماس بگیرید.</p>
-      </SectionCard>
-    );
-  }
-
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-          <h2 className="mt-1 font-semibold text-foreground">ثبت رسید انبار/حواله</h2>
-        </div>
-      }
-      description="رسید انبار کالا را وارد انبار می‌کند و حواله انبار آن را خارج می‌کند؛ هر دو بلافاصله در موجودی و حسابداری ثبت می‌شوند. تأمین‌کننده در این سند فقط اطلاعاتی است و به حساب پرداختنی نمی‌رود؛ خرید واقعی از مسیر «خرید» ثبت می‌شود."
-    >
+    <div className="space-y-4">
       <ErrorBox>{error}</ErrorBox>
       {retryNotice ? (
         <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -483,14 +492,14 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
             </Field>
           ) : (
             <Field label="گیرنده/مقصد (اختیاری)">
-              <input className={inputClass} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="مثلاً: شعبه مرکزی" />
+              <input className="v18-input" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="مثلاً: شعبه مرکزی" />
             </Field>
           )}
           <Field label="شماره سند (اختیاری)">
-            <input className={inputClass} value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="شماره فاکتور یا حواله" />
+            <input className="v18-input" value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="شماره فاکتور یا حواله" />
           </Field>
           <Field label="یادداشت (اختیاری)">
-            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+            <input className="v18-input" value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>
 
@@ -525,7 +534,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
                   <span className="md:sr-only">مقدار</span>
                   <PersianNumberInput
-                    className={inputClass}
+                    className="v18-input"
                     dir="ltr"
                     inputMode="decimal"
                     value={line.quantity}
@@ -538,7 +547,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                   <label className="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
                     <span className="md:sr-only">قیمت واحد ({money.unitLabel})</span>
                     <PersianNumberInput
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       inputMode="numeric"
                       value={line.unitCost}
@@ -601,7 +610,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
       </form>
 
       {showConfirm ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
           <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-card p-5">
             <h3 className="text-sm font-semibold">تأیید ثبت سند</h3>
             <p className="mt-2 text-xs text-muted-foreground">موارد زیر ثبت خواهد شد؛ پس از ثبت قابل ویرایش نیست.</p>
@@ -624,7 +633,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
         </div>
       ) : null}
       {showNegativeConfirm ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
           <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-500/30 dark:bg-amber-950/20">
             <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">هشدار موجودی منفی</h3>
             <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">این حواله باعث می‌شود موجودی یک یا چند قلم منفی شود (بیش از موجودی فیزیکی). این حالت فقط با مجوز مدیریتی مجاز است و بعداً با رسید تسویه خواهد شد.</p>
@@ -639,6 +648,40 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
           </div>
         </div>
       ) : null}
-    </SectionCard>
+    </div>
+  );
+}
+
+/**
+ * The same form in the header's left-edge drawer. A posted سند closes the
+ * drawer and hands the new state back to the workspace.
+ */
+export function DocumentDrawer({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  return (
+    <V18SlideOver
+      open={open}
+      onClose={onClose}
+      title="ثبت رسید انبار / حواله"
+      eyebrow="سند جدید"
+      description="سند پس از ثبت، قطعی و غیرقابل ویرایش است؛ اصلاح با سند معکوس."
+      width="sm"
+    >
+      {open ? (
+        <DocumentForm
+          onCreated={() => {
+            onCreated();
+            onClose();
+          }}
+        />
+      ) : null}
+    </V18SlideOver>
   );
 }

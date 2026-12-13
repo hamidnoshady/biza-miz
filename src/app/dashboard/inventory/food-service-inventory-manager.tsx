@@ -1,14 +1,13 @@
 "use client";
 
 /**
- * The inventory workspace.
+ * The inventory workspace's V20 shell.
  *
- * Phase 42 reshaped the menu around the warehouse module's own terms — the
- * same order the module's screens follow: the warehouses themselves (list +
- * add), the warehouse stock level, the warehouse documents (register and
- * list), and the physical count (انبارگردانی). The pre-existing F&B
- * sections (items, recipes, production, suppliers, purchases, waste,
- * transfers, barcodes) keep their place under «اقلام و عملیات».
+ * The approved design (`docs/design/bizamiz-inventory-v20.html`) replaces the
+ * page-local tab strip with one section rail, adds the two-row command header
+ * and the dark inventory KPI strip, and keeps every screen on its real API.
+ * The rail is the only section switcher; the header's filters are the
+ * warehouse scope, the business date and the costing/unit/industry facts.
  */
 import {
   ArrowLeftRightIcon,
@@ -19,29 +18,29 @@ import {
   FactoryIcon,
   FilePlus2Icon,
   FileTextIcon,
-  LineChartIcon,
   PackageIcon,
+  RotateCwIcon,
   ShoppingCartIcon,
   Trash2Icon,
   TruckIcon,
   WarehouseIcon,
   type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
-import { Button } from "@/components/ui/button";
+import { V18Alert, V18Button } from "@/app/dashboard/v18/v18-ui";
+import { useMoney } from "@/components/money/money-context";
+import { formatJalali, jalaliToIsoDate, todayJalali } from "@/lib/jalali";
+import { INDUSTRY_LABELS, type Industry } from "@/lib/industries";
 import { PERMISSIONS } from "@/lib/permissions";
+import { api, ErrorBox } from "../ui";
 import {
   INVENTORY_TABS,
   INVENTORY_TAB_GROUPS,
   visibleInventoryTabs,
   type InventoryTabKey as TabKey,
 } from "./inventory-nav";
-
-import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { SectionNav } from "../section-nav";
-import { api, ErrorBox } from "../ui";
 import { ItemsSection } from "./items-section";
 import { ProductionSection } from "./production-section";
 import { RecipesSection } from "./recipes-section";
@@ -51,12 +50,21 @@ import { WasteSection } from "./waste-section";
 import { StockCountsSection } from "./stock-counts-section";
 import { BarcodesSection } from "./barcodes-section";
 import { TransfersSection } from "./transfers-section";
-import { WarehousesSection } from "./warehouses-section";
-import { DocumentFormSection } from "./document-form-section";
+import { WarehousesSection, type Warehouse } from "./warehouses-section";
+import { DocumentDrawer, DocumentFormSection } from "./document-form-section";
 import { DocumentsSection } from "./documents-section";
 import { StockSection } from "./stock-section";
+import { InventoryLedgerSection } from "./inventory-ledger-section";
 import { PeriodicClosingsSection } from "./periodic-closings-section";
-import styles from "./inventory-workspace.module.css";
+import {
+  InventoryCommandHeader,
+  InventoryHero,
+  InventorySectionRail,
+  type InventoryHeroFigure,
+  type InventorySectionDef,
+  type InventorySectionGroup,
+} from "./v20/inventory-v20-ui";
+import { aggregateHero, sharePercent, type HeroLevelTotals } from "./v20/inventory-hero";
 
 export interface InventoryItem {
   id: string;
@@ -76,17 +84,14 @@ export interface InventoryItem {
 }
 export interface Supplier {
   id: string;
-  /** This branch's own copy — the display value for a row no party was linked to. */
   name: string;
   phone: string | null;
   notes: string | null;
   is_active: boolean;
-  /** The shared party this alias points at, and its live identity (0137, `parties`). */
   partyId?: string | null;
   partyName?: string | null;
   partyPhone?: string | null;
   partyActive?: boolean | null;
-  /** `COALESCE(party, alias)` — what the row shows, resolved on the server. */
   displayName?: string | null;
   displayPhone?: string | null;
 }
@@ -122,9 +127,22 @@ interface InventoryData {
   inventorySystem: "perpetual" | "periodic" | null;
 }
 
-// The section list and the دائمی/ادواری visibility rule live framework-free
-// in inventory-nav.ts (unit-tested there); this component only dresses the
-// entries with their icons, the way accounting-manager keeps its own icon map.
+type StockLevelsTotals = HeroLevelTotals;
+
+interface HeroExtras {
+  wasteRial: string | null;
+  lastDocument: string | null;
+  lastCount: string | null;
+  openPurchases: number | null;
+}
+
+const EMPTY_EXTRAS: HeroExtras = {
+  wasteRial: null,
+  lastDocument: null,
+  lastCount: null,
+  openPurchases: null,
+};
+
 const TAB_ICONS: Record<TabKey, LucideIcon> = {
   warehouses: WarehouseIcon,
   stock: BoxesIcon,
@@ -132,6 +150,7 @@ const TAB_ICONS: Record<TabKey, LucideIcon> = {
   "periodic-closings": ClipboardCheckIcon,
   "documents-new": FilePlus2Icon,
   documents: FileTextIcon,
+  ledger: BookOpenIcon,
   items: PackageIcon,
   production: FactoryIcon,
   recipes: BookOpenIcon,
@@ -152,37 +171,51 @@ function visibleTabs(system: "perpetual" | "periodic" | null) {
   return TABS.filter((t) => visible.has(t.key));
 }
 
-const GROUPS = INVENTORY_TAB_GROUPS;
+const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = INVENTORY_TAB_GROUPS.map((group) => ({
+  label: group.label,
+  keys: group.keys,
+}));
 
 export function FoodServiceInventoryManager({
   role,
   permissions,
+  industry,
+  helpAction,
 }: {
   role: string;
-  /** The member's effective permission keys — the suppliers list's buttons follow them. */
   permissions?: readonly string[];
+  /** The business's trade — the header's industry pill is a real label, not «کافه». */
+  industry?: Industry;
+  /** The page's help control (a server-rendered button), in the header's action row. */
+  helpAction?: ReactNode;
 }) {
-  const [data, setData] = useState<InventoryData | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  // `?tab=` so another app can send a person to one section of this workspace (the
-  // shared party directory links here for a supplier's branch aliases); an unknown
-  // name is ignored rather than opening a section that does not exist.
+  const money = useMoney();
   const tabParam = useSearchParams().get("tab");
   const [tab, setTab] = useState<TabKey>(
     () => TABS.find((item) => item.key === tabParam)?.key ?? "warehouses",
   );
-  // The warehouse the «موجودی انبار» panel is pointed at; the warehouses list
-  // jumps here when a row is opened.
-  const [stockLocationId, setStockLocationId] = useState<string | null>(null);
+  const [sectionOpen, setSectionOpen] = useState(false);
+  const [data, setData] = useState<InventoryData | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
+  const [warehouseId, setWarehouseId] = useState("");
+  const [stockStatus, setStockStatus] = useState<"all" | "low" | "out" | "ok">("all");
+  const [businessDate, setBusinessDate] = useState<string | null>(null);
+  const [activeLocationName, setActiveLocationName] = useState<string | null>(null);
+  const [hero, setHero] = useState<ReturnType<typeof aggregateHero> | null>(null);
+  const [extras, setExtras] = useState<HeroExtras>(EMPTY_EXTRAS);
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [documentDrawerOpen, setDocumentDrawerOpen] = useState(false);
 
-  // An error from one tab shouldn't keep showing once the user has moved on
-  // to look at something else.
+  const canAdjust =
+    role === "owner" ||
+    role === "admin" ||
+    Boolean(permissions?.includes(PERMISSIONS.inventoryAdjust));
+
   useEffect(() => setError(""), [tab]);
 
-  // A deep link can point at a perpetual-only section while the workspace is
-  // periodic. Once the costing setting arrives, move to the first visible
-  // section instead of rendering content that the navigation cannot reach.
   useEffect(() => {
     if (data && !visibleTabs(data.inventorySystem).some((item) => item.key === tab)) {
       setTab("warehouses");
@@ -192,12 +225,111 @@ export function FoodServiceInventoryManager({
   const load = useCallback(() => {
     api<InventoryData & { error?: string }>("/api/inventory")
       .then(({ ok, data }) => {
-        if (ok) setData(data);
-        else setError(errorMessage(data.error));
+        if (ok) {
+          setData(data);
+          setSyncedAt(new Date());
+        } else setError(errorMessage(data.error));
       })
       .catch(() => setError("دریافت اطلاعات انبار ناموفق بود؛ دوباره تلاش کنید."));
   }, []);
   useEffect(load, [load]);
+
+  const loadSupport = useCallback(async () => {
+    const [warehouseResult, businessDayResult] = await Promise.all([
+      api<{ warehouses: Warehouse[] }>("/api/inventory/warehouses"),
+      api<{ businessDay?: { businessDate?: string }; locationName?: string }>(
+        "/api/business-day",
+      ),
+    ]);
+    const list = warehouseResult.ok ? warehouseResult.data.warehouses : [];
+    if (warehouseResult.ok) {
+      setWarehouses(list);
+      setWarehouseId((current) => current || list.find((w) => w.is_active)?.id || "");
+    }
+    if (businessDayResult.ok && businessDayResult.data.businessDay?.businessDate) {
+      setBusinessDate(businessDayResult.data.businessDay.businessDate);
+    }
+    if (businessDayResult.ok) {
+      setActiveLocationName(businessDayResult.data.locationName ?? null);
+    }
+
+    // The status split is only meaningful over the same set as the totals, so
+    // it is read from every active warehouse and dropped to «unknown» if any
+    // read fails — never shown as zero.
+    const active = list.filter((warehouse) => warehouse.is_active);
+    let levels: StockLevelsTotals[] | null = null;
+    if (active.length > 0) {
+      const results = await Promise.all(
+        active.map((warehouse) =>
+          api<{ totals: StockLevelsTotals }>(
+            `/api/inventory/stock-levels?locationId=${encodeURIComponent(warehouse.id)}`,
+          ),
+        ),
+      );
+      if (results.every((result) => result.ok && result.data.totals)) {
+        levels = results.map((result) => result.data.totals);
+      }
+    }
+    if (warehouseResult.ok) setHero(aggregateHero(list, levels));
+
+    const today = todayJalali();
+    const from = jalaliToIsoDate(today.jy, today.jm, 1);
+    const to = jalaliToIsoDate(today.jy, today.jm, today.jd);
+    const [waste, documents, counts, purchases] = await Promise.all([
+      api<{ totalCost?: number }>(
+        `/api/inventory/waste/analytics?from=${from}&to=${to}`,
+      ),
+      api<{
+        documents?: Array<{
+          kind: "receipt" | "issue";
+          voucher_number: string | null;
+          business_date: string;
+        }>;
+      }>("/api/inventory/warehouse-documents?limit=1"),
+      api<{
+        counts?: Array<{
+          counted_at: string;
+          shortage_value: string;
+          surplus_value: string;
+        }>;
+      }>("/api/inventory/stock-counts"),
+      api<{ pagination?: { total?: number } }>(
+        "/api/inventory/purchases?status=ordered",
+      ),
+    ]);
+
+    const latestDocument = documents.ok ? documents.data.documents?.[0] : undefined;
+    const latestCount = counts.ok ? counts.data.counts?.[0] : undefined;
+    const shortage = Number(latestCount?.shortage_value ?? 0);
+    const surplus = Number(latestCount?.surplus_value ?? 0);
+    setExtras({
+      wasteRial:
+        waste.ok && typeof waste.data.totalCost === "number"
+          ? String(Math.round(waste.data.totalCost))
+          : null,
+      lastDocument: latestDocument
+        ? `${latestDocument.kind === "receipt" ? "رسید" : "حواله"} ${
+            latestDocument.voucher_number ?? ""
+          } — ${formatJalali(latestDocument.business_date)}`.trim()
+        : null,
+      lastCount: latestCount
+        ? `${formatJalali(latestCount.counted_at)} — ${
+            shortage > 0
+              ? `کسری ${money.formatText(latestCount.shortage_value)}`
+              : surplus > 0
+                ? `اضافه ${money.formatText(latestCount.surplus_value)}`
+                : "بدون مغایرت"
+          }`
+        : null,
+      openPurchases: purchases.ok
+        ? (purchases.data.pagination?.total ?? null)
+        : null,
+    });
+  }, [money]);
+
+  useEffect(() => {
+    void loadSupport();
+  }, [loadSupport]);
 
   async function run(
     fn: () => Promise<{ ok: boolean; data: { error?: string } }>,
@@ -210,16 +342,33 @@ export function FoodServiceInventoryManager({
     if (!ok) {
       const message = errorMessage(data.error);
       setError(message);
-      // The workspace-level ErrorBox sits above the tab rail — off-screen once
-      // a section is scrolled into view. Sections that need the failure right
-      // where the action happened («ثبت خرید» deep in a long form) carry their
-      // own error box and pass it through here.
       onError?.(message);
       return false;
     }
     load();
+    void loadSupport();
     return true;
   }
+
+  function refresh() {
+    load();
+    void loadSupport();
+    setRefreshNonce((nonce) => nonce + 1);
+  }
+
+  const tabs = data ? visibleTabs(data.inventorySystem) : TABS;
+  const railSections = useMemo<ReadonlyArray<InventorySectionDef<TabKey>>>(
+    () =>
+      tabs.map((item) => ({
+        key: item.key,
+        label: item.label,
+        icon: item.icon,
+        // Only a figure this screen actually knows: the warehouse count. No
+        // invented badge on a section whose number is not read.
+        badge: item.key === "warehouses" && warehouses ? warehouses.length : null,
+      })),
+    [tabs, warehouses],
+  );
 
   if (!data) {
     return (
@@ -227,9 +376,7 @@ export function FoodServiceInventoryManager({
         {error ? (
           <div className="space-y-3">
             <ErrorBox>{error}</ErrorBox>
-            <Button type="button" variant="outline" onClick={load}>
-              تلاش دوباره
-            </Button>
+            <V18Button onClick={load}>تلاش دوباره</V18Button>
           </div>
         ) : (
           <LoadingSkeleton rows={3} />
@@ -238,117 +385,237 @@ export function FoodServiceInventoryManager({
     );
   }
 
-  const canSeeCentralReports = (permissions ?? []).includes(PERMISSIONS.reportsView) || (permissions ?? []).includes(PERMISSIONS.inventoryView);
+  const systemLabel =
+    data.inventorySystem === "periodic" ? "سیستم ادواری" : "سیستم دائمی · بهای دقیق";
+  const unitLabel = `واحد: ${money.unitLabel}`;
+  const industryLabel = `صنف: ${industry ? INDUSTRY_LABELS[industry] : "انبار"}`;
+  const figure: InventoryHeroFigure = {
+    valueText: hero ? money.formatText(hero.valueRial, { withUnit: false }) : null,
+    itemCount: hero?.itemCount ?? null,
+    warehouseCount: hero?.warehouseCount ?? null,
+    lowCount: hero?.lowCount ?? null,
+    outCount: hero?.outCount ?? null,
+    wasteText:
+      extras.wasteRial !== null
+        ? money.formatText(extras.wasteRial, { withUnit: false })
+        : null,
+    okPct: hero ? sharePercent(hero.okCount, hero.itemCount) : null,
+    lowPct: hero ? sharePercent(hero.lowCount, hero.itemCount) : null,
+    outPct: hero ? sharePercent(hero.outCount, hero.itemCount) : null,
+    asOf: businessDate ? formatJalali(businessDate) : null,
+    systemLabel: data.inventorySystem === "periodic" ? "ادواری" : "دائمی",
+    lastDocument: extras.lastDocument,
+    lastCount: extras.lastCount,
+    openPurchases: extras.openPurchases,
+  };
 
   return (
-    <div className={`${styles.workspace} min-w-0 space-y-4 sm:space-y-5`}>
-      {canSeeCentralReports ? (
-        <div className="rounded-xl border border-amber-200/60 bg-amber-50/60 px-3 py-2.5 text-xs leading-6 text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-100" dir="rtl">
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <LineChartIcon className="size-4" aria-hidden="true" />
-            گزارش‌های انبار
-          </span>
-          <span className="ms-1">
-            ارزش موجودی، ضایعات، تولید و خرید به تفکیک تأمین‌کننده در{" "}
-            <Link href="/accounting/reports" className="font-semibold underline underline-offset-2">
-              گزارش‌های حسابداری
-            </Link>{" "}
-            موجود است. این بخش گزارش خرده‌فروشی مبتنی بر <code dir="ltr">items/item_stock</code> را نمایش نمی‌دهد و موتور جداگانه‌ای ندارد.
-          </span>
-        </div>
-      ) : null}
+    <div className="v18-surface-root min-w-0">
+      <InventoryCommandHeader
+        title="انبار"
+        syncLabel={
+          syncedAt ? `آخرین به‌روزرسانی: ${formatJalali(syncedAt, { withTime: true })}` : null
+        }
+        actions={
+          <>
+            <V18Button
+              variant="primary"
+              icon={FilePlus2Icon}
+              onClick={() => setDocumentDrawerOpen(true)}
+              disabled={!canAdjust || data.inventorySystem === "periodic"}
+            >
+              ثبت رسید / حواله
+            </V18Button>
+            <V18Button icon={RotateCwIcon} onClick={refresh} busy={busy} busyLabel="در حال به‌روزرسانی…">
+              به‌روزرسانی
+            </V18Button>
+            {helpAction}
+          </>
+        }
+        businessDate={businessDate ? formatJalali(businessDate) : null}
+        warehouses={warehouses ?? []}
+        warehouseId={warehouseId}
+        onWarehouseChange={(value) => {
+          setWarehouseId(value);
+          if (value) {
+            setTab("stock");
+            setSectionOpen(true);
+          }
+        }}
+        systemLabel={systemLabel}
+        unitLabel={unitLabel}
+        industryLabel={industryLabel}
+      />
+
+      <InventoryHero
+        figure={figure}
+        unitLabel={money.unitLabel}
+        onLow={() => {
+          setStockStatus("low");
+          setTab("stock");
+          setSectionOpen(true);
+        }}
+        onOut={() => {
+          setStockStatus("out");
+          setTab("stock");
+          setSectionOpen(true);
+        }}
+      />
+
       <ErrorBox>{error}</ErrorBox>
 
-      <div data-tour-id="inventory.workspace">
-      <SectionNav
-        idPrefix="inventory"
-        label="بخش‌های انبار"
-        sections={visibleTabs(data.inventorySystem)}
-        groups={GROUPS}
-        variant="rail"
-        active={tab}
-        onChange={setTab}
-      >
-        {tab === "warehouses" ? (
-          <WarehousesSection
-            onOpenStock={(locationId) => {
-              setStockLocationId(locationId);
-              setTab("stock");
-            }}
-          />
-        ) : null}
-        {tab === "stock" ? <StockSection locationId={stockLocationId} /> : null}
-        {tab === "counts" ? (
-          <StockCountsSection items={data.items} busy={busy} run={run} />
-        ) : null}
-        {tab === "periodic-closings" ? (
-          <PeriodicClosingsSection items={data.items} busy={busy} run={run} />
-        ) : null}
-        {tab === "documents-new" ? (
-          <DocumentFormSection
-            canAdjust={role === "owner" || Boolean(permissions?.includes("inventory.adjust"))}
-            onCreated={() => {
-              load();
-              setTab("documents");
-            }}
-          />
-        ) : null}
-        {tab === "documents" ? <DocumentsSection /> : null}
-        {tab === "items" ? (
-          <ItemsSection items={data.items} busy={busy} run={run} />
-        ) : null}
-        {tab === "production" ? (
-          <ProductionSection items={data.items} busy={busy} run={run} />
-        ) : null}
-        {tab === "recipes" ? (
-          <RecipesSection
-            items={data.items}
-            menuItems={data.menuItems}
-            modifiers={data.modifiers}
-            recipes={data.recipes}
-            modifierRecipes={data.modifierRecipes}
-            busy={busy}
-            run={run}
-          />
-        ) : null}
-        {tab === "suppliers" ? (
-          <SuppliersSection
-            suppliers={data.suppliers}
-            busy={busy}
-            run={run}
-            role={role}
-            permissions={permissions}
-          />
-        ) : null}
-        {tab === "purchases" ? (
-          <PurchasesSection
-            items={data.items}
-            suppliers={data.suppliers}
-            busy={busy}
-            run={run}
-            inventorySystem={data.inventorySystem}
-            role={role}
-            permissions={permissions}
-          />
-        ) : null}
-        {tab === "waste" ? (
-          <WasteSection items={data.items} busy={busy} run={run} />
-        ) : null}
-        {tab === "transfers" ? (
-          <TransfersSection busy={busy} run={run} />
-        ) : null}
-        {tab === "barcodes" ? (
-          <BarcodesSection items={data.items} busy={busy} />
-        ) : null}
-      </SectionNav>
+      {!canAdjust ? (
+        <V18Alert tone="warn" title="حالت فقط مشاهده">
+          دکمه‌های ثبت و اصلاح غیرفعال‌اند و سمت سرور هم همان مجوز را الزام می‌کند.
+        </V18Alert>
+      ) : null}
+      {data.inventorySystem === "periodic" && tab !== "warehouses" && tab !== "stock" ? (
+        <V18Alert tone="info" title="سیستم ادواری">
+          انبارگردانی، ثبت رسید/حواله، تولید، ضایعات و انتقال پنهان می‌شوند و «بستن دوره»
+          جای آن‌ها را می‌گیرد. فهرست رسید و حواله‌های گذشته فقط خواندنی می‌ماند.
+        </V18Alert>
+      ) : null}
+
+      <div data-tour-id="inventory.workspace" className="mt-4">
+        <InventorySectionRail
+          idPrefix="inventory"
+          title="بخش‌های انبار"
+          description="انبارها، اسناد، اقلام و عملیات — همه در یک مسیر."
+          sections={railSections}
+          groups={GROUPS}
+          active={tab}
+          onChange={setTab}
+          open={sectionOpen}
+          onOpenChange={setSectionOpen}
+        >
+          <div key={refreshNonce}>
+            {tab === "warehouses" ? (
+              <WarehousesSection
+                onOpenStock={(locationId) => {
+                  setWarehouseId(locationId);
+                  setStockStatus("all");
+                  setTab("stock");
+                  setSectionOpen(true);
+                }}
+                onChanged={loadSupport}
+                canAdjust={canAdjust}
+              />
+            ) : null}
+            {tab === "stock" ? (
+              <StockSection
+                locationId={warehouseId}
+                onLocationChange={setWarehouseId}
+                warehouses={warehouses}
+                initialStatus={stockStatus}
+                onStatusChange={setStockStatus}
+              />
+            ) : null}
+            {tab === "counts" ? (
+              <StockCountsSection
+                items={data.items}
+                busy={busy}
+                run={run}
+                canAdjust={canAdjust}
+                locationName={activeLocationName}
+              />
+            ) : null}
+            {tab === "periodic-closings" ? (
+              <PeriodicClosingsSection items={data.items} busy={busy} run={run} />
+            ) : null}
+            {tab === "documents-new" ? (
+              <DocumentFormSection
+                canAdjust={canAdjust}
+                onCreated={() => {
+                  load();
+                  void loadSupport();
+                  setTab("documents");
+                }}
+              />
+            ) : null}
+            {tab === "documents" ? (
+              <DocumentsSection
+                onNewDocument={() => {
+                  setTab("documents-new");
+                  setSectionOpen(true);
+                }}
+              />
+            ) : null}
+            {tab === "ledger" ? <InventoryLedgerSection locationId={warehouseId} /> : null}
+            {tab === "items" ? (
+              <ItemsSection
+                items={data.items}
+                busy={busy}
+                run={run}
+                canAdjust={canAdjust}
+                onOpenBarcodes={() => {
+                  setTab("barcodes");
+                  setSectionOpen(true);
+                }}
+              />
+            ) : null}
+            {tab === "production" ? (
+              <ProductionSection items={data.items} busy={busy} run={run} />
+            ) : null}
+            {tab === "recipes" ? (
+              <RecipesSection
+                items={data.items}
+                menuItems={data.menuItems}
+                modifiers={data.modifiers}
+                recipes={data.recipes}
+                modifierRecipes={data.modifierRecipes}
+                busy={busy}
+                run={run}
+              />
+            ) : null}
+            {tab === "suppliers" ? (
+              <SuppliersSection
+                suppliers={data.suppliers}
+                busy={busy}
+                run={run}
+                locationName={activeLocationName}
+                canAdjust={canAdjust}
+              />
+            ) : null}
+            {tab === "purchases" ? (
+              <PurchasesSection
+                items={data.items}
+                suppliers={data.suppliers}
+                busy={busy}
+                run={run}
+                inventorySystem={data.inventorySystem}
+                role={role}
+                permissions={permissions}
+              />
+            ) : null}
+            {tab === "waste" ? (
+              <WasteSection items={data.items} busy={busy} run={run} />
+            ) : null}
+            {tab === "transfers" ? (
+              <TransfersSection busy={busy} run={run} />
+            ) : null}
+            {tab === "barcodes" ? (
+              <BarcodesSection items={data.items} busy={busy} />
+            ) : null}
+          </div>
+        </InventorySectionRail>
       </div>
+
+      <DocumentDrawer
+        open={documentDrawerOpen}
+        onClose={() => setDocumentDrawerOpen(false)}
+        onCreated={() => {
+          load();
+          void loadSupport();
+          setTab("documents");
+          setSectionOpen(true);
+        }}
+      />
     </div>
   );
 }
 
 export type Runner = (
   fn: () => Promise<{ ok: boolean; data: { error?: string } }>,
-  /** Also reported with the same mapped message the workspace ErrorBox shows. */
   onError?: (message: string) => void,
 ) => Promise<boolean>;
 
@@ -373,8 +640,6 @@ function errorMessage(code: string | undefined): string {
     purchase_received_cannot_edit:
       "خرید دریافت‌شده قابل ویرایش نیست؛ برای اصلاح از «برگشت به تأمین‌کننده» استفاده کنید.",
     invalid_supplier_return: "اطلاعات برگشت به تأمین‌کننده کامل نیست.",
-    // Codes the receive/return journal posting can surface from
-    // fiscal-periods.ts when the entry date falls in a closed period.
     fiscal_period_locked: "دورهٔ مالی این تاریخ قفل شده و ثبت سند در آن ممکن نیست.",
     fiscal_period_soft_closed:
       "دورهٔ مالی این تاریخ بستهٔ موقت است؛ برای ثبت در آن، مجوز «بستن دورهٔ مالی» لازم است.",
@@ -388,7 +653,6 @@ function errorMessage(code: string | undefined): string {
     supplier_return_lot_mismatch: "لایهٔ انتخاب‌شده متعلق به این ردیفِ خرید نیست.",
     quantity_underflow: "مقدار برگشت از موجودی باقی‌مانده بیشتر است.",
     purchase_cancelled_cannot_edit: "خرید لغوشده قابل ویرایش نیست.",
-    // Phase 29 — production
     output_item_not_found: "قلم انبارِ محصول پیدا نشد.",
     formula_name_taken: "فرمولی با این نام قبلاً ثبت شده است.",
     formula_not_found: "فرمول تولید پیدا نشد.",
@@ -408,21 +672,10 @@ function errorMessage(code: string | undefined): string {
       "کسری یکی از مواد این تولید با خرید بعدی تسویه شده است و برگشت آن ممکن نیست.",
     production_reversal_inconsistent:
       "برگشت این تولید با ارقام ثبت‌شده هم‌خوان نیست.",
-    // Guards these paths can surface but that had no Persian string, so they
-    // fell through to «خطای غیرمنتظره» instead of naming what actually failed.
     quantity_precision_exceeded: "مقدار بیش از ۹ رقم اعشار دارد؛ عدد را گرد کنید.",
-    // `invalid_quantity` is deliberately not repeated here: it is already
-    // mapped above, with a message that states the rule («بزرگ‌تر از صفر و
-    // حداکثر ۹ رقم اعشار») rather than only that something is wrong. A second
-    // key in the same object literal is a TS1117 error, and the duplicate — the
-    // vaguer of the two — is what silently won at runtime.
     invalid_rial: "مبلغ واردشده معتبر نیست.",
     periodic_system_unsupported:
       "این عملیات در سیستم ادواری در دسترس نیست؛ بهای تمام‌شده در «بستن دوره» محاسبه می‌شود.",
-    // Phase 42 — warehouse documents. `periodic_system_unsupported`,
-    // `quantity_precision_exceeded` and `invalid_quantity` are already mapped
-    // above and cover this path too; only the codes unique to رسید/حواله are
-    // added here (a repeated key is a TS1117 error, not an override).
     invalid_line:
       "یکی از سندها کامل نیست؛ قلم را انتخاب کنید و مقدار معتبر وارد کنید.",
     location_not_found: "انبار انتخاب‌شده پیدا نشد.",

@@ -182,7 +182,14 @@ export function AddWarehouseSection({ onCreated }: { onCreated?: () => void | Pr
 }
 
 /** «لیست انبارها» — the list tab of the retail «انبارها» group. */
-export function WarehouseListSection({ onOpenStock }: { onOpenStock: (locationId: string) => void }) {
+export function WarehouseListSection({
+  onOpenStock,
+  onCreate,
+}: {
+  onOpenStock: (locationId: string) => void;
+  /** Opens the create drawer; a create action always lives in the panel header. */
+  onCreate?: () => void;
+}) {
   const money = useMoney();
   const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -226,10 +233,18 @@ export function WarehouseListSection({ onOpenStock }: { onOpenStock: (locationId
       }
       description="هر انبار یک شعبه است؛ کالا، موجودی و سندهای انبار به آن تعلق دارند."
       actions={
-        <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCwIcon aria-hidden="true" className={loading ? "size-4 opacity-60" : "size-4"} />
-          بروزرسانی
-        </Button>
+        <>
+          <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCwIcon aria-hidden="true" className={loading ? "size-4 opacity-60" : "size-4"} />
+            بروزرسانی
+          </Button>
+          {onCreate ? (
+            <Button type="button" size="sm" onClick={onCreate}>
+              <PlusIcon aria-hidden="true" className="size-4" />
+              افزودن انبار
+            </Button>
+          ) : null}
+        </>
       }
       flush
     >

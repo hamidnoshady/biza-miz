@@ -14,6 +14,7 @@ export const INVENTORY_TABS = [
   { key: "periodic-closings", label: "بستن دوره (ادواری)" },
   { key: "documents-new", label: "ثبت رسید انبار/حواله" },
   { key: "documents", label: "رسید و حواله‌های انبار" },
+  { key: "ledger", label: "سند انبار" },
   { key: "items", label: "اقلام انبار" },
   { key: "production", label: "تولید" },
   { key: "recipes", label: "دستورالعمل مصرف" },
@@ -36,6 +37,7 @@ export const PERPETUAL_ONLY_TABS: readonly InventoryTabKey[] = [
   "counts",
   "documents-new",
   "documents",
+  "ledger",
   "production",
   "waste",
   "transfers",
@@ -49,7 +51,7 @@ export function visibleInventoryTabs(system: "perpetual" | "periodic" | null) {
 /** Headings over the entries; SectionNav drops keys the visible set omits. */
 export const INVENTORY_TAB_GROUPS = [
   { label: "انبارها", keys: ["warehouses", "stock", "counts", "periodic-closings"] as const },
-  { label: "سند انبار", keys: ["documents-new", "documents"] as const },
+  { label: "سند انبار", keys: ["documents-new", "documents", "ledger"] as const },
   {
     label: "اقلام و عملیات",
     keys: ["items", "production", "recipes", "suppliers", "purchases", "waste", "transfers", "barcodes"] as const,

@@ -1,5 +1,15 @@
 "use client";
 
+/**
+ * «انبارگردانی» — the V20 count register and its two drawers.
+ *
+ * The register lists the counts; «شمارش جدید» opens the approved 500px
+ * left-edge drawer with the scanner, the session tally and the note. A row
+ * opens the count's own drawer, where an uncorrected count can be amended or
+ * reversed. The counting rules are unchanged: a count *sets* the quantity, a
+ * shortage and a surplus post separately, and a posted count is corrected by
+ * reversal.
+ */
 import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
 
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
@@ -13,16 +23,30 @@ import {
 } from "react";
 import Decimal from "decimal.js";
 import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { useInventorySearch } from "@/lib/inventory-search";
-import { api, errorMessage, Field, inputClass } from "../ui";
-import { Button } from "@/components/ui/button";
+import { api, ErrorBox, Field } from "../ui";
 import { CountScanField, type ScanMatch } from "./count-scan-field";
 import { VisionCountPanel } from "./vision-count-panel";
 import type { InventoryItem, Runner } from "./inventory-manager";
-import { overlayPanelClass, SectionCard, EmptyState, StatusBadge } from "../page-chrome";
+import { StatusBadge } from "../page-chrome";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableHead,
+  DataTableRow,
+  Td,
+  Th,
+} from "@/app/dashboard/data-table";
+import {
+  InventoryEmpty,
+  InventoryPanel,
+  InventorySectionTitle,
+  InventoryStat,
+} from "./v20/inventory-v20-ui";
 
 interface StockCount {
   id: string;
@@ -32,7 +56,6 @@ interface StockCount {
   line_count: string | number;
   shortage_value: string;
   surplus_value: string;
-  /** A reversal remains in the audit trail but cannot be edited again. */
   reversed: boolean;
 }
 
@@ -77,59 +100,237 @@ function countError(code: string | undefined): string {
     stock_count_reversal_inconsistent:
       "اصلاح این شمارش با سوابق موجودی ناسازگار است.",
   };
-  return map[code ?? ""] ?? errorMessage(code);
+  return map[code ?? ""] ?? "خطای غیرمنتظره. دوباره تلاش کنید.";
 }
 
 export function StockCountsSection({
   items,
   busy,
   run,
+  canAdjust = true,
+  locationName,
 }: {
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
+  /** The active branch's name — the register is the active branch's own. */
+  locationName?: string | null;
 }) {
   const money = useMoney();
   const [counts, setCounts] = useState<StockCount[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [note, setNote] = useState("");
-  const [countedQty, setCountedQty] = useState<Record<string, string>>({});
-  const [searchQuery, setSearchQuery] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  /** Items reached by the scanner or the camera counter this session, newest
-   *  first — pinned above the full list so a warehouse of thousands stays
-   *  legible while counting. */
-  const [scannedIds, setScannedIds] = useState<string[]>([]);
-  /** Which of the session items were reached by the camera counter — drives
-   *  the row's source chip («دوربین») next to the scanner-reached ones. */
-  const [cameraCountedIds, setCameraCountedIds] = useState<Set<string>>(new Set());
-  const countedQtyRef = useRef<Record<string, string>>({});
+  const [creating, setCreating] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const loadCounts = useCallback(() => {
     setLoadError("");
     api<{ counts: StockCount[]; error?: string }>("/api/inventory/stock-counts")
       .then(({ ok, data }) => {
         if (ok) setCounts(data.counts);
-        else setLoadError(errorMessage(data.error));
+        else setLoadError(countError(data.error));
       })
       .catch(() => setLoadError("دریافت سوابق شمارش ناموفق بود؛ دوباره تلاش کنید."));
   }, []);
   useEffect(loadCounts, [loadCounts]);
 
   const activeItems = useMemo(() => items.filter((i) => i.is_active), [items]);
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-  const visibleItems = useInventorySearch(activeItems, deferredSearchQuery);
-  // Avoid mounting thousands of editable inputs on a phone. Search narrows the
-  // catalogue first; the cap is only a rendering guard, never a submission
-  // limit (scanned and already-entered lines remain in the tally).
-  const renderedItems = visibleItems.slice(0, 200);
+  const detailReversed = counts?.find((count) => count.id === detailId)?.reversed ?? false;
 
-  const activeIds = useMemo(() => new Set(activeItems.map((i) => i.id)), [activeItems]);
+  return (
+    <>
+      <InventoryPanel
+        eyebrow="انبارگردانی"
+        title="شمارش و اصلاح موجودی"
+        description="شمارش مقدار را تعیین می‌کند؛ کسری و اضافه هر یک سند جدا دارند و با هم ته‌نشین نمی‌شوند."
+        actions={
+          <V18Button
+            size="sm"
+            variant="primary"
+            icon={PlusIcon}
+            onClick={() => setCreating(true)}
+            disabled={!canAdjust}
+          >
+            شمارش جدید
+          </V18Button>
+        }
+        flush
+      >
+        {loadError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
+            <p role="alert" className="text-sm text-destructive">
+              {loadError}
+            </p>
+            <V18Button size="sm" onClick={loadCounts}>
+              تلاش دوباره
+            </V18Button>
+          </div>
+        ) : null}
+
+        {counts === null ? (
+          <div className="p-4">
+            <LoadingSkeleton rows={3} label="در حال بارگذاری سوابق شمارش" />
+          </div>
+        ) : counts.length === 0 ? (
+          <InventoryEmpty title="هنوز شمارشی ثبت نشده است">
+            شمارش را از دکمهٔ «شمارش جدید» شروع کنید.
+          </InventoryEmpty>
+        ) : (
+          <>
+            <DataTable
+              caption="سوابق انبارگردانی"
+              className="hidden border-0 md:block"
+              tableClassName="min-w-[720px]"
+            >
+              <DataTableHead>
+                <Th>تاریخ</Th>
+                <Th>انبار و ثبت‌کننده</Th>
+                <Th numeric>اقلام</Th>
+                <Th numeric>مغایرت</Th>
+                <Th>وضعیت</Th>
+              </DataTableHead>
+              <DataTableBody>
+                {counts.map((count) => (
+                  <DataTableRow key={count.id} onClick={() => setDetailId(count.id)}>
+                    <Td className="tabular-nums">{formatJalali(count.counted_at)}</Td>
+                    <Td>
+                      {locationName ?? "شعبهٔ فعال"}
+                      <span className="cell-sub block text-xs text-muted-foreground">
+                        {count.counted_by_name ?? "—"}
+                        {count.note ? ` · ${count.note}` : ""}
+                      </span>
+                    </Td>
+                    <Td numeric>{toPersianDigits(count.line_count)}</Td>
+                    <Td numeric>
+                      {Number(count.shortage_value) > 0
+                        ? `کسری ${money.formatText(count.shortage_value)}`
+                        : "بدون کسری"}
+                      <span className="cell-sub block text-xs text-muted-foreground">
+                        {Number(count.surplus_value) > 0
+                          ? `اضافه ${money.formatText(count.surplus_value)}`
+                          : "بدون اضافه"}
+                      </span>
+                    </Td>
+                    <Td>
+                      {count.reversed ? (
+                        <StatusBadge tone="neutral">اصلاح‌شده</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="positive">ثبت‌شده</StatusBadge>
+                      )}
+                    </Td>
+                  </DataTableRow>
+                ))}
+              </DataTableBody>
+            </DataTable>
+
+            <div className="divide-y divide-border/80 md:hidden">
+              {counts.map((count) => (
+                <button
+                  key={count.id}
+                  type="button"
+                  onClick={() => setDetailId(count.id)}
+                  className="block w-full space-y-2 p-4 text-start"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        {formatJalali(count.counted_at)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {locationName ?? "شعبهٔ فعال"} · {toPersianDigits(count.line_count)} قلم
+                      </p>
+                    </div>
+                    {count.reversed ? (
+                      <StatusBadge tone="neutral">اصلاح‌شده</StatusBadge>
+                    ) : (
+                      <StatusBadge tone="positive">ثبت‌شده</StatusBadge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <p className="text-muted-foreground">کسری</p>
+                      <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {Number(count.shortage_value) > 0 ? money.formatText(count.shortage_value) : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">اضافه</p>
+                      <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {Number(count.surplus_value) > 0 ? money.formatText(count.surplus_value) : "—"}
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </InventoryPanel>
+
+      <NewCountDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        items={activeItems}
+        busy={busy}
+        run={run}
+        onDone={() => {
+          setCreating(false);
+          loadCounts();
+        }}
+      />
+
+      {detailId ? (
+        <CountDetailDrawer
+          countId={detailId}
+          reversed={detailReversed}
+          activeItems={activeItems}
+          onClose={() => setDetailId(null)}
+          onChanged={loadCounts}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NewCountDrawer({
+  open,
+  onClose,
+  items,
+  busy,
+  run,
+  onDone,
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: InventoryItem[];
+  busy: boolean;
+  run: Runner;
+  onDone: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const [countedQty, setCountedQty] = useState<Record<string, string>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [scannedIds, setScannedIds] = useState<string[]>([]);
+  const [cameraCountedIds, setCameraCountedIds] = useState<Set<string>>(new Set());
+  const countedQtyRef = useRef<Record<string, string>>({});
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setNote("");
+    setCountedQty({});
+    setScannedIds([]);
+    setCameraCountedIds(new Set());
+    setSearchQuery("");
+    setError("");
+  }, [open]);
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const visibleItems = useInventorySearch(items, deferredSearchQuery);
+  const renderedItems = visibleItems.slice(0, 200);
+  const activeIds = useMemo(() => new Set(items.map((i) => i.id)), [items]);
   const isCountable = useCallback((id: string) => activeIds.has(id), [activeIds]);
 
-  // Scanning the same barcode twice means "two of them", so a scan *adds* to
-  // the tally rather than replacing it. Decimal, not float: a store room
-  // counted in kg would otherwise drift (0.1 + 0.2) after a few hundred reads.
   const handleScan = useCallback((match: ScanMatch, qty: number) => {
     setScannedIds((prev) =>
       prev.includes(match.inventoryItemId) ? prev : [match.inventoryItemId, ...prev],
@@ -141,9 +342,6 @@ export function StockCountsSection({
     });
   }, []);
 
-  /** A confirmed visual count lands in the same tally as a scan: add by
-   *  default, replace when the operator re-counted a shelf they had already
-   *  partly scanned. Same Decimal discipline as handleScan. */
   const handleVisionApply = useCallback(
     (inventoryItemId: string, qty: string, mode: "add" | "replace") => {
       const value = new Decimal(qty);
@@ -166,9 +364,6 @@ export function StockCountsSection({
     (inventoryItemId: string) => countedQtyRef.current[inventoryItemId],
     [],
   );
-
-  // The scan field reads the tally back after the parent state settles; a ref
-  // keeps that read stable so the callback identity never churns per keystroke.
   useEffect(() => {
     countedQtyRef.current = countedQty;
   }, [countedQty]);
@@ -176,310 +371,233 @@ export function StockCountsSection({
   const scannedItems = useMemo(
     () =>
       scannedIds
-        .map((id) => activeItems.find((i) => i.id === id))
+        .map((id) => items.find((i) => i.id === id))
         .filter((i): i is InventoryItem => Boolean(i)),
-    [scannedIds, activeItems],
+    [scannedIds, items],
   );
-
-  /** How many items currently carry a count — drives the submit summary. */
   const tallyLines = useMemo(
-    () => activeItems.filter((i) => countedQty[i.id]?.trim()).length,
-    [activeItems, countedQty],
+    () => items.filter((i) => countedQty[i.id]?.trim()).length,
+    [items, countedQty],
   );
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const lines = activeItems
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const lines = items
       .filter((i) => countedQty[i.id]?.trim())
       .map((i) => ({
         inventoryItemId: i.id,
         countedQty: countedQty[i.id].trim(),
       }));
-    if (lines.length === 0) return;
-
-    const ok = await run(() =>
-      api("/api/inventory/stock-counts", {
-        method: "POST",
-        body: JSON.stringify({ note, lines }),
-      }),
-    );
-    if (ok) {
-      setNote("");
-      setCountedQty({});
-      setScannedIds([]);
-      setCameraCountedIds(new Set());
-      loadCounts();
+    if (lines.length === 0) {
+      setError("حداقل یک قلم را برای شمارش وارد کنید.");
+      return;
     }
+    const ok = await run(
+      () =>
+        api("/api/inventory/stock-counts", {
+          method: "POST",
+          body: JSON.stringify({ note, lines }),
+        }),
+      setError,
+    );
+    if (ok) onDone();
+  }
+
+  function bump(id: string, delta: 1 | -1) {
+    setCountedQty((prev) => {
+      const current = prev[id]?.trim();
+      const base =
+        current && Number.isFinite(Number(current)) ? new Decimal(current) : new Decimal(0);
+      return {
+        ...prev,
+        [id]: (delta > 0 ? base.plus(1) : Decimal.max(base.minus(1), 0)).toFixed(),
+      };
+    });
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">عملیات شمارش</p>
-            <h2 className="mt-1 font-semibold text-foreground">شمارش فیزیکی انبار</h2>
-          </div>
-        }
-        description="فقط اقلامی که مقدار شمارش‌شده برایشان وارد شود ثبت می‌شوند؛ اختلاف با موجودی سیستم به‌صورت خودکار به‌عنوان اصلاحیه ثبت می‌شود."
-      >
-        <form onSubmit={submit} className="space-y-3">
-          <CountScanField
-            onScan={handleScan}
-            isCountable={isCountable}
-            runningTotal={runningTotal}
-          />
-          {scannedItems.length > 0 ? (
-            <div className="rounded-lg border border-border">
-              <div className="flex items-center justify-between px-3 py-2 text-xs font-medium">
-                <span>شمارش‌شده در این نشست ({toPersianDigits(scannedItems.length)})</span>
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                  onClick={() => {
-                    setScannedIds([]);
-                    setCameraCountedIds(new Set());
-                    setCountedQty((prev) => {
-                      const next = { ...prev };
-                      for (const id of scannedIds) delete next[id];
-                      return next;
-                    });
-                  }}
-                >
-                  پاک کردن شمارش‌های این نشست
-                </button>
-              </div>
-              <ul className="divide-y divide-border border-t border-border">
-                {scannedItems.map((i) => (
-                  <li
-                    key={i.id}
-                    className="flex min-w-0 flex-col gap-2 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <span className="min-w-0 break-words">
-                      {i.name}{" "}
-                      {cameraCountedIds.has(i.id) ? (
-                        <StatusBadge tone="active">دوربین</StatusBadge>
-                      ) : null}{" "}
-                      <span className="text-xs text-muted-foreground">
-                        (موجودی سیستم: {formatQuantity(i.stock)} {i.unit})
-                      </span>
-                    </span>
-                    <div className="flex min-w-0 items-end gap-1.5">
-                      <button
-                        type="button"
-                        className="flex min-h-[3.25rem] min-w-11 items-center justify-center rounded-lg border border-border px-3 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
-                        onClick={() =>
-                          setCountedQty((prev) => {
-                            const current = prev[i.id]?.trim();
-                            const base =
-                              current && Number.isFinite(Number(current))
-                                ? new Decimal(current)
-                                : new Decimal(0);
-                            return { ...prev, [i.id]: Decimal.max(base.minus(1), 0).toFixed() };
-                          })
-                        }
-                        aria-label={`کم کردن یک واحد از شمارش ${i.name}`}
-                      >
-                        −
-                      </button>
-                      <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium sm:w-36 sm:flex-none">
-                        <span>مقدار شمارش‌شده</span>
-                        <PersianNumberInput
-                          className={inputClass}
-                          dir="ltr"
-                          inputMode="decimal"
-                          allowNegative={false}
-                          value={countedQty[i.id] ?? ""}
-                          onChange={(e) =>
-                            setCountedQty((prev) => ({ ...prev, [i.id]: e.target.value }))
-                          }
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="flex min-h-[3.25rem] min-w-11 items-center justify-center rounded-lg border border-border px-3 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
-                        onClick={() =>
-                          setCountedQty((prev) => {
-                            const current = prev[i.id]?.trim();
-                            const base =
-                              current && Number.isFinite(Number(current))
-                                ? new Decimal(current)
-                                : new Decimal(0);
-                            return { ...prev, [i.id]: base.plus(1).toFixed() };
-                          })
-                        }
-                        aria-label={`اضافه کردن یک واحد به شمارش ${i.name}`}
-                      >
-                        +
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <Field label="یادداشت">
-            <input
-              className={inputClass}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="اختیاری"
-            />
-          </Field>
-          <Field label="جستجو">
-            <div className="relative">
-              <SearchIcon
-                className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                className={`${inputClass} ps-9`}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="نام یا کد قلم…"
-              />
-            </div>
-          </Field>
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {renderedItems.map((i) => (
-              <li
-                key={i.id}
-                className="flex min-w-0 flex-col gap-2 px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-              >
-                <span className="min-w-0 break-words">
-                  {i.name}{" "}
-                  {countedQty[i.id]?.trim() ? (
-                    <StatusBadge tone="active">
-                      شمارش‌شده: {formatQuantity(countedQty[i.id])}
-                    </StatusBadge>
-                  ) : null}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    (موجودی سیستم: {formatQuantity(i.stock)} {i.unit})
-                  </span>
-                </span>
-                <label className="grid w-full gap-1 text-xs font-medium sm:w-40">
-                  <span>مقدار شمارش‌شده</span>
-                  <PersianNumberInput
-                    className={inputClass}
-                    dir="ltr"
-                    inputMode="decimal"
-                    allowNegative={false}
-                    value={countedQty[i.id] ?? ""}
-                    onChange={(e) =>
-                      setCountedQty((prev) => ({
-                        ...prev,
-                        [i.id]: e.target.value,
-                      }))
-                    }
-                  />
-                </label>
-              </li>
-            ))}
-          </ul>
-          {visibleItems.length > renderedItems.length ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">
-              {toPersianDigits(String(visibleItems.length - renderedItems.length))} قلم دیگر پیدا شد؛ جستجو را دقیق‌تر کنید تا ویرایش آن‌ها سریع بماند.
-            </p>
-          ) : null}
-          {visibleItems.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-muted-foreground">
-              {searchQuery.trim()
-                ? "قلمی با این جستجو یافت نشد."
-                : "قلم فعالی برای شمارش موجود نیست."}
-            </p>
-          ) : null}
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
-              {tallyLines > 0
-                ? `${toPersianDigits(tallyLines)} قلم آمادهٔ ثبت است.`
-                : "هنوز قلمی شمارش نشده است."}
-            </p>
-            <Button
-              type="submit"
-              size="lg"
-              className="flex-1 px-5 font-semibold sm:flex-none"
-              disabled={busy || tallyLines === 0}
-            >
-              ثبت شمارش
-            </Button>
-          </div>
-        </form>
-      </SectionCard>
-
-      <VisionCountPanel items={activeItems} run={run} onApply={handleVisionApply} />
-
-      {loadError ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
-          <p role="alert" className="text-sm text-destructive">
-            {loadError}
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={loadCounts}>
-            تلاش دوباره
-          </Button>
+    <V18SlideOver
+      open={open}
+      onClose={onClose}
+      title="انبارگردانی جدید"
+      eyebrow="انبارگردانی"
+      description="شمارش، مقدار را «تعیین» می‌کند، نه اینکه اختلاف را اضافه کند؛ بهای واحد تغییر نمی‌کند."
+      width="sm"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <V18Button onClick={onClose}>انصراف</V18Button>
+          <V18Button
+            type="submit"
+            form="new-count-form"
+            variant="primary"
+            busy={busy}
+            busyLabel="در حال ثبت…"
+            disabled={tallyLines === 0}
+          >
+            ثبت شمارش
+          </V18Button>
         </div>
-      ) : null}
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سوابق شمارش</p>
-            <h2 className="mt-1 font-semibold text-foreground">شمارش‌های اخیر</h2>
-          </div>
-        }
-        description="برای دیدن اقلام هر شمارش روی آن بزنید؛ شمارش برگشت‌نخورده را می‌توانید اصلاح یا حذف کنید."
-        flush
-      >
-        <ul className="divide-y divide-border/80">
-          {counts === null ? (
-            <li className="p-3">
-              <LoadingSkeleton rows={3} />
-            </li>
-          ) : (
-            counts.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => setEditingId(c.id)}
-                  className="flex min-w-0 w-full flex-col gap-2 px-4 py-3 text-start text-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/40 dark:focus-visible:ring-amber-400/40 sm:flex-row sm:items-center sm:justify-between"
+      }
+    >
+      <form id="new-count-form" onSubmit={submit} className="space-y-3">
+        <ErrorBox>{error}</ErrorBox>
+        <CountScanField onScan={handleScan} isCountable={isCountable} runningTotal={runningTotal} />
+        {scannedItems.length > 0 ? (
+          <div className="rounded-lg border border-border">
+            <div className="flex items-center justify-between px-3 py-2 text-xs font-medium">
+              <span>شمارش‌شده در این نشست ({toPersianDigits(scannedItems.length)})</span>
+              <button
+                type="button"
+                className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() => {
+                  setScannedIds([]);
+                  setCameraCountedIds(new Set());
+                  setCountedQty((prev) => {
+                    const next = { ...prev };
+                    for (const id of scannedIds) delete next[id];
+                    return next;
+                  });
+                }}
+              >
+                پاک کردن شمارش‌های این نشست
+              </button>
+            </div>
+            <ul className="divide-y divide-border border-t border-border">
+              {scannedItems.map((i) => (
+                <li
+                  key={i.id}
+                  className="flex min-w-0 flex-col gap-2 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <span className="min-w-0 break-words font-medium">
-                    {toPersianDigits(c.line_count)} قلم{" "}
-                    {c.note ? `— ${c.note}` : ""}
-                    {c.reversed ? <StatusBadge tone="neutral">برگشت‌خورده</StatusBadge> : null}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    <span className="block sm:inline">
-                      {c.counted_by_name ?? ""} — {formatJalali(c.counted_at)}
-                    </span>
-                    <span className="mt-1 block sm:ms-2 sm:mt-0 sm:inline">
-                      کسری {money.formatText(c.shortage_value)} · اضافه {money.formatText(c.surplus_value)}
+                  <span className="min-w-0 break-words">
+                    {i.name}{" "}
+                    {cameraCountedIds.has(i.id) ? (
+                      <StatusBadge tone="active">دوربین</StatusBadge>
+                    ) : null}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      (موجودی سیستم: {formatQuantity(i.stock)} {i.unit})
                     </span>
                   </span>
-                </button>
-              </li>
-            ))
-          )}
-          {counts?.length === 0 ? (
-            <li className="p-3">
-              <EmptyState>هنوز شمارشی ثبت نشده است؛ با اسکنر، دوربین یا ورود دستی شروع کنید.</EmptyState>
-            </li>
-          ) : null}
-        </ul>
-      </SectionCard>
+                  <div className="flex min-w-0 items-end gap-1.5">
+                    <button
+                      type="button"
+                      className="flex min-h-[3.25rem] min-w-11 items-center justify-center rounded-lg border border-border px-3 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                      onClick={() => bump(i.id, -1)}
+                      aria-label={`کم کردن یک واحد از شمارش ${i.name}`}
+                    >
+                      −
+                    </button>
+                    <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium sm:w-36 sm:flex-none">
+                      <span>مقدار شمارش‌شده</span>
+                      <PersianNumberInput
+                        className="v18-input"
+                        dir="ltr"
+                        inputMode="decimal"
+                        allowNegative={false}
+                        value={countedQty[i.id] ?? ""}
+                        onChange={(e) =>
+                          setCountedQty((prev) => ({ ...prev, [i.id]: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="flex min-h-[3.25rem] min-w-11 items-center justify-center rounded-lg border border-border px-3 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                      onClick={() => bump(i.id, 1)}
+                      aria-label={`اضافه کردن یک واحد به شمارش ${i.name}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
-      {editingId ? (
-        <StockCountModal
-          countId={editingId}
-          reversed={counts?.find((count) => count.id === editingId)?.reversed ?? false}
-          activeItems={activeItems}
-          onClose={() => setEditingId(null)}
-          onChanged={loadCounts}
-        />
-      ) : null}
-    </div>
+        <Field label="یادداشت شمارش">
+          <input
+            className="v18-input"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="اختیاری"
+          />
+        </Field>
+
+        <div className="relative">
+          <SearchIcon
+            className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            className="v18-input ps-9"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="جستجوی نام یا کد قلم…"
+            aria-label="جستجوی اقلام برای شمارش"
+          />
+        </div>
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {renderedItems.map((i) => (
+            <li
+              key={i.id}
+              className="flex min-w-0 flex-col gap-2 px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+            >
+              <span className="min-w-0 break-words">
+                {i.name}{" "}
+                {countedQty[i.id]?.trim() ? (
+                  <StatusBadge tone="active">
+                    شمارش‌شده: {formatQuantity(countedQty[i.id])}
+                  </StatusBadge>
+                ) : null}{" "}
+                <span className="text-xs text-muted-foreground">
+                  (موجودی سیستم: {formatQuantity(i.stock)} {i.unit})
+                </span>
+              </span>
+              <label className="grid w-full gap-1 text-xs font-medium sm:w-40">
+                <span>مقدار شمارش‌شده</span>
+                <PersianNumberInput
+                  className="v18-input"
+                  dir="ltr"
+                  inputMode="decimal"
+                  allowNegative={false}
+                  value={countedQty[i.id] ?? ""}
+                  onChange={(e) =>
+                    setCountedQty((prev) => ({
+                      ...prev,
+                      [i.id]: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+            </li>
+          ))}
+        </ul>
+        {visibleItems.length > renderedItems.length ? (
+          <p className="text-xs text-muted-foreground">
+            {toPersianDigits(String(visibleItems.length - renderedItems.length))} قلم دیگر پیدا شد؛ جستجو را دقیق‌تر کنید.
+          </p>
+        ) : null}
+        {visibleItems.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {searchQuery.trim()
+              ? "قلمی با این جستجو یافت نشد."
+              : "قلم فعالی برای شمارش موجود نیست."}
+          </p>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          {tallyLines > 0
+            ? `${toPersianDigits(tallyLines)} قلم آمادهٔ ثبت است.`
+            : "هنوز قلمی شمارش نشده است."}
+        </p>
+      </form>
+
+      <InventorySectionTitle icon={PlusIcon}>شمارش تصویری</InventorySectionTitle>
+      <VisionCountPanel items={items} run={run} onApply={handleVisionApply} />
+    </V18SlideOver>
   );
 }
 
-function StockCountModal({
+function CountDetailDrawer({
   countId,
   reversed,
   activeItems,
@@ -521,14 +639,6 @@ function StockCountModal({
       })
       .catch(() => setError("دریافت جزئیات شمارش ناموفق بود؛ دوباره تلاش کنید."));
   }, [countId]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const deferredAddQuery = useDeferredValue(addQuery);
   const searchResults = useInventorySearch(activeItems, deferredAddQuery);
@@ -614,196 +724,194 @@ function StockCountModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="stock-count-modal-heading"
-        className={`${overlayPanelClass} max-h-[88vh] w-full max-w-2xl overflow-y-auto p-4 sm:max-h-[80vh] sm:p-5`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-4">
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">جزئیات شمارش</p>
-            <h3
-              id="stock-count-modal-heading"
-              className="mt-1 text-lg font-bold"
-            >
-              {detail
-                ? `${formatJalali(detail.countedAt)}${detail.countedByName ? ` — ${detail.countedByName}` : ""}`
-                : "…"}
-            </h3>
+    <V18SlideOver
+      open
+      onClose={onClose}
+      title={
+        detail
+          ? `جزئیات انبارگردانی — ${formatJalali(detail.countedAt)}`
+          : "جزئیات انبارگردانی"
+      }
+      eyebrow={detail?.countedByName ?? undefined}
+      description={
+        detail ? `${toPersianDigits(detail.lines.length)} قلم شمارش‌شده` : undefined
+      }
+      width="sm"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <V18Button onClick={onClose}>بستن</V18Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isReadOnly ? (
+              <V18Button variant="danger" onClick={remove} busy={busy} busyLabel="در حال حذف…">
+                حذف شمارش
+              </V18Button>
+            ) : null}
+            {!isReadOnly ? (
+              <V18Button variant="primary" onClick={save} busy={busy} busyLabel="در حال ذخیره…">
+                ذخیره تغییرات
+              </V18Button>
+            ) : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 rounded-lg border border-border px-3 py-1 text-sm font-medium text-muted-foreground"
-          >
-            بستن
-          </button>
-        </header>
-
-        {detail === null ? (
-          error ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-            >
-              {error}
-            </p>
-          ) : (
-            <LoadingSkeleton rows={4} />
-          )
+        </div>
+      }
+    >
+      {detail === null ? (
+        error ? (
+          <ErrorBox>{error}</ErrorBox>
         ) : (
-          <div className="space-y-4">
-            {error ? (
-              <p
-                role="alert"
-                className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-              >
-                {error}
-              </p>
-            ) : null}
-            {isReadOnly ? (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                این شمارش قبلاً برگشت خورده است و فقط برای مشاهده نمایش داده می‌شود.
-              </p>
-            ) : null}
+          <LoadingSkeleton rows={4} />
+        )
+      ) : (
+        <div className="space-y-4">
+          <ErrorBox>{error}</ErrorBox>
+          {isReadOnly ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              این شمارش قبلاً برگشت خورده است و فقط برای مشاهده نمایش داده می‌شود.
+            </p>
+          ) : null}
 
-            <Field label="یادداشت">
-              <input
-                className={inputClass}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="اختیاری"
-                disabled={isReadOnly || busy}
-              />
-            </Field>
+          <div className="statGrid">
+            <InventoryStat label="اقلام" value={toPersianDigits(detail.lines.length)} />
+            <InventoryStat
+              label="کسری"
+              value={money.formatText(
+                detail.lines
+                  .reduce((sum, l) => sum + (Number(l.variance) < 0 ? Number(l.varianceValue) : 0), 0)
+                  .toString(),
+              )}
+            />
+            <InventoryStat
+              label="اضافه"
+              value={money.formatText(
+                detail.lines
+                  .reduce((sum, l) => sum + (Number(l.variance) > 0 ? Number(l.varianceValue) : 0), 0)
+                  .toString(),
+              )}
+            />
+          </div>
 
-            <div>
-              <p className="mb-2 text-sm font-medium">اقلام شمارش‌شده</p>
-              {draftLines.length === 0 && addedItemIds.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
-                  قلمی باقی نمانده است؛ ذخیرهٔ این تغییرات یعنی حذف کامل شمارش.
-                </p>
-              ) : (
-                <ul className="divide-y divide-border rounded-lg border border-border">
-                  {draftLines.map((l) => (
-                    <li
-                      key={l.id}
-                      className="flex flex-col gap-2 px-3 py-3 text-sm"
-                    >
+          <Field label="یادداشت">
+            <input
+              className="v18-input"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="اختیاری"
+              disabled={isReadOnly || busy}
+            />
+          </Field>
+
+          <div>
+            <InventorySectionTitle>اقلام شمارش‌شده</InventorySectionTitle>
+            {draftLines.length === 0 && addedItemIds.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
+                قلمی باقی نمانده است؛ ذخیرهٔ این تغییرات یعنی حذف کامل شمارش.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {draftLines.map((l) => (
+                  <li key={l.id} className="flex flex-col gap-2 px-3 py-3 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 break-words">
+                        {l.itemName}{" "}
+                        <span className="text-xs text-muted-foreground">
+                          (موجودی سیستم: {formatQuantity(l.systemQty)} {l.unit})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => dropLine(l.inventoryItemId)}
+                        disabled={isReadOnly || busy}
+                        className="rounded-lg border border-border p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                        aria-label={`حذف ${l.itemName} از شمارش`}
+                      >
+                        <XIcon className="size-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:grid-cols-3">
+                      <label className="grid gap-1">
+                        <span>مقدار شمارش‌شده</span>
+                        <PersianNumberInput
+                          className="v18-input"
+                          dir="ltr"
+                          inputMode="decimal"
+                          value={draft[l.inventoryItemId] ?? ""}
+                          onChange={(e) => setQty(l.inventoryItemId, e.target.value)}
+                          allowNegative={false}
+                          disabled={isReadOnly || busy}
+                        />
+                      </label>
+                      <span>
+                        اختلاف:{" "}
+                        <span className="font-medium text-foreground">
+                          {formatQuantity(l.variance)}
+                        </span>
+                      </span>
+                      {l.varianceValue !== "0" ? (
+                        <span>
+                          ارزش اختلاف:{" "}
+                          <span className="font-medium text-foreground">
+                            {money.formatText(l.varianceValue)}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+                {addedItemIds.map((id) => {
+                  const item = itemById.get(id);
+                  if (!item) return null;
+                  return (
+                    <li key={id} className="flex flex-col gap-2 px-3 py-3 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <span className="min-w-0 break-words">
-                          {l.itemName}{" "}
+                          {item.name}{" "}
                           <span className="text-xs text-muted-foreground">
-                            (موجودی سیستم: {formatQuantity(l.systemQty)}{" "}
-                            {l.unit})
+                            (موجودی سیستم: {formatQuantity(item.stock)} {item.unit})
                           </span>
                         </span>
                         <button
                           type="button"
-                          onClick={() => dropLine(l.inventoryItemId)}
+                          onClick={() => dropLine(id)}
                           disabled={isReadOnly || busy}
                           className="rounded-lg border border-border p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                          aria-label={`حذف ${l.itemName} از شمارش`}
+                          aria-label={`حذف ${item.name} از شمارش`}
                         >
                           <XIcon className="size-4" aria-hidden="true" />
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-                        <label className="grid gap-1">
-                          <span>مقدار شمارش‌شده</span>
-                          <PersianNumberInput
-                            className={inputClass}
-                            dir="ltr"
-                            inputMode="decimal"
-                            value={draft[l.inventoryItemId] ?? ""}
-                            onChange={(e) =>
-                              setQty(l.inventoryItemId, e.target.value)
-                            }
-                            allowNegative={false}
-                            disabled={isReadOnly || busy}
-                          />
-                        </label>
-                        <span>
-                          اختلاف:{" "}
-                          <span className="font-medium text-foreground">
-                            {formatQuantity(l.variance)}
-                          </span>
-                        </span>
-                        {l.varianceValue !== "0" ? (
-                          <span>
-                            ارزش اختلاف:{" "}
-                            <span className="font-medium text-foreground">
-                              {money.formatText(l.varianceValue)}
-                            </span>
-                          </span>
-                        ) : null}
-                      </div>
+                      <label className="grid w-full gap-1 text-xs font-medium sm:w-40">
+                        <span>مقدار شمارش‌شده</span>
+                        <PersianNumberInput
+                          className="v18-input"
+                          dir="ltr"
+                          inputMode="decimal"
+                          value={draft[id] ?? ""}
+                          onChange={(e) => setQty(id, e.target.value)}
+                          allowNegative={false}
+                          disabled={isReadOnly || busy}
+                        />
+                      </label>
                     </li>
-                  ))}
-                  {addedItemIds.map((id) => {
-                    const item = itemById.get(id);
-                    if (!item) return null;
-                    return (
-                      <li
-                        key={id}
-                        className="flex flex-col gap-2 px-3 py-3 text-sm"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="min-w-0 break-words">
-                            {item.name}{" "}
-                            <span className="text-xs text-muted-foreground">
-                              (موجودی سیستم: {formatQuantity(item.stock)}{" "}
-                              {item.unit})
-                            </span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => dropLine(id)}
-                            disabled={isReadOnly || busy}
-                            className="rounded-lg border border-border p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                            aria-label={`حذف ${item.name} از شمارش`}
-                          >
-                            <XIcon className="size-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                        <label className="grid w-full gap-1 text-xs font-medium sm:w-40">
-                          <span>مقدار شمارش‌شده</span>
-                          <PersianNumberInput
-                            className={inputClass}
-                            dir="ltr"
-                            inputMode="decimal"
-                            value={draft[id] ?? ""}
-                            onChange={(e) => setQty(id, e.target.value)}
-                            allowNegative={false}
-                            disabled={isReadOnly || busy}
-                          />
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
 
+          {!isReadOnly ? (
             <div>
-              <p className="mb-2 text-sm font-medium">افزودن قلم</p>
+              <InventorySectionTitle>افزودن قلم</InventorySectionTitle>
               <div className="relative mb-2">
                 <SearchIcon
                   className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <input
-                  className={`${inputClass} ps-9`}
+                  className="v18-input ps-9"
                   value={addQuery}
                   onChange={(e) => setAddQuery(e.target.value)}
                   placeholder="نام یا کد قلم…"
-                  disabled={isReadOnly || busy}
+                  disabled={busy}
                 />
               </div>
               {addableItems.length > 0 ? (
@@ -813,13 +921,10 @@ function StockCountModal({
                       <button
                         type="button"
                         onClick={() => setQty(i.id, "")}
-                        disabled={isReadOnly || busy}
+                        disabled={busy}
                         className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-muted/40 disabled:opacity-50"
                       >
-                        <PlusIcon
-                          className="size-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
+                        <PlusIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span className="min-w-0 break-words">
                           {i.name}{" "}
                           <span className="text-xs text-muted-foreground">
@@ -832,23 +937,9 @@ function StockCountModal({
                 </ul>
               ) : null}
             </div>
-
-            <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-              <Button type="button" size="lg" className="w-full px-5 font-semibold" onClick={save} disabled={busy || isReadOnly}>
-                {busy ? "در حال ذخیره…" : "ذخیره تغییرات"}
-              </Button>
-              <button
-                type="button"
-                onClick={remove}
-                disabled={busy || isReadOnly}
-                className="rounded-xl border border-destructive/40 px-5 py-2.5 font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-              >
-                حذف شمارش
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-    </div>
+          ) : null}
+        </div>
+      )}
+    </V18SlideOver>
   );
 }

@@ -1,33 +1,34 @@
 "use client";
 
 /**
- * The retail adapter for the unified inventory workspace (خرید و انبار).
+ * The retail adapter of the V20 inventory workspace.
  *
- * Phase 42b reshapes the menu around the warehouse module's own terms — the
- * same order the F&B module adopted in Phase 42, implemented on the RETAIL
- * stock model (items/item_stock/item_batches): the warehouses themselves
- * (add + list), the warehouse documents (register and list), then the levels,
- * the count (انبارگردانی) and the pre-existing retail operations (خرید،
- * حواله بازگشت، گزارش) — extracted into sections, not rebuilt.
+ * Retail keeps its own `items`/`item_stock` model, so every panel still reads
+ * the `/api/stock/*` endpoints. The shell is the approved V20 one — two-row
+ * command header, dark KPI strip, one section rail — and the 10 destinations
+ * are the retail design's list: stock, warehouses, receipt/issue, documents,
+ * items, counts, opening stock, purchases, returns, reports.
  */
 import {
   BoxesIcon,
   ClipboardCheckIcon,
   FilePlus2Icon,
   FileTextIcon,
-  PlusIcon,
+  LineChartIcon,
+  PackageIcon,
+  PackageOpenIcon,
   ShoppingCartIcon,
   Undo2Icon,
-  LineChartIcon,
   WarehouseIcon,
-  PackageOpenIcon,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { SectionNav } from "../section-nav";
-import { Button } from "@/components/ui/button";
-import { api, errorMessage, ErrorBox } from "../ui";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { LoadingSkeleton } from "../page-chrome";
+import { api, errorMessage, ErrorBox } from "../ui";
+import { useMoney } from "@/components/money/money-context";
+import { formatJalali } from "@/lib/jalali";
 import {
   StockCountSection,
   type CountableItem,
@@ -43,87 +44,113 @@ import { PurchasesSection } from "../stock/purchases-section";
 import { ReturnsSection } from "../stock/returns-section";
 import { ReportsSection } from "../stock/reports-section";
 import { OpeningStockSection } from "../stock/opening-stock-section";
+import { RetailItemsSection } from "./retail-items-section";
+import {
+  RETAIL_INVENTORY_TAB_GROUPS,
+  RETAIL_INVENTORY_TABS,
+  type RetailInventoryTabKey,
+} from "./retail-nav";
+import {
+  InventoryCommandHeader,
+  InventoryHero,
+  InventorySectionRail,
+  type InventoryHeroFigure,
+  type InventorySectionDef,
+  type InventorySectionGroup,
+} from "./v20/inventory-v20-ui";
+import { aggregateHero, sharePercent } from "./v20/inventory-hero";
 
-const TABS = [
-  { key: "warehouse-new", label: "افزودن انبار", icon: PlusIcon },
-  { key: "warehouses", label: "لیست انبارها", icon: WarehouseIcon },
-  { key: "document-new", label: "ثبت رسید انبار/حواله", icon: FilePlus2Icon },
-  { key: "documents", label: "رسید و حواله‌های انبار", icon: FileTextIcon },
-  { key: "stock-levels", label: "موجودی انبار", icon: BoxesIcon },
-  { key: "counts", label: "انبارگردانی", icon: ClipboardCheckIcon },
-  // GH #1567 F2 — reviewed opening stock (drafts from the product form/imports).
-  { key: "opening-stock", label: "موجودی افتتاحیه", icon: PackageOpenIcon },
-  { key: "purchases", label: "خرید", icon: ShoppingCartIcon },
-  { key: "returns", label: "حواله بازگشت", icon: Undo2Icon },
-  { key: "reports", label: "گزارش", icon: LineChartIcon },
-] as const;
-type TabKey = (typeof TABS)[number]["key"];
+const TAB_ICONS: Record<RetailInventoryTabKey, LucideIcon> = {
+  "stock-levels": BoxesIcon,
+  warehouses: WarehouseIcon,
+  "document-new": FilePlus2Icon,
+  documents: FileTextIcon,
+  items: PackageIcon,
+  counts: ClipboardCheckIcon,
+  "opening-stock": PackageOpenIcon,
+  purchases: ShoppingCartIcon,
+  returns: Undo2Icon,
+  reports: LineChartIcon,
+};
 
-const GROUPS = [
-  { label: "انبارها", keys: ["warehouse-new", "warehouses"] as const },
-  { label: "سند انبار", keys: ["document-new", "documents"] as const },
-  {
-    label: "اقلام و عملیات",
-    keys: [
-      "stock-levels",
-      "counts",
-      "opening-stock",
-      "purchases",
-      "returns",
-      "reports",
-    ] as const,
-  },
-];
+type TabKey = RetailInventoryTabKey;
+const TABS = RETAIL_INVENTORY_TABS.map((tab) => ({ ...tab, icon: TAB_ICONS[tab.key] }));
+
+const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = RETAIL_INVENTORY_TAB_GROUPS.map(
+  (label) => ({
+    label,
+    keys: RETAIL_INVENTORY_TABS.filter((tab) => tab.group === label).map((tab) => tab.key),
+  }),
+);
+
+interface RetailWarehouse {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  is_active: boolean;
+  item_count: string;
+  stock_value_rial: string;
+  low_stock_count: string;
+  last_movement_at: string | null;
+}
 
 export function RetailInventoryManager({
   role,
   permissions,
 }: {
-  /** The signed-in member — the «خرید» section's mutation controls follow `purchases.manage` (issue #915). */
   role?: string;
   permissions?: readonly string[];
 }) {
-  // `?tab=` so another screen can send a person straight to one section of
-  // this workspace; an unknown name is ignored rather than opening a section
-  // that does not exist.
+  const money = useMoney();
   const tabParam = useSearchParams().get("tab");
   const [tab, setTab] = useState<TabKey>(
-    () => TABS.find((item) => item.key === tabParam)?.key ?? "warehouses",
+    () => TABS.find((item) => item.key === tabParam)?.key ?? "stock-levels",
   );
-  // The warehouse the «موجودی انبار» panel is pointed at; the warehouses list
-  // jumps here when a row is opened.
-  const [stockLocationId, setStockLocationId] = useState<string | null>(null);
-  const [warehouses, setWarehouses] = useState<Array<{ id: string; name: string }> | null>(null);
-  // The count section counts the branch's own items; every other section
-  // fetches its own data, so this load never blocks the rail.
+  const [sectionOpen, setSectionOpen] = useState(false);
+  const [warehouses, setWarehouses] = useState<RetailWarehouse[]>([]);
+  const [stockLocationId, setStockLocationId] = useState("");
   const [countItems, setCountItems] = useState<CountableItem[] | null>(null);
-  const [countDone, setCountDone] = useState("");
+  const [done, setDone] = useState("");
   const [error, setError] = useState("");
+  const [businessDate, setBusinessDate] = useState<string | null>(null);
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
 
-  // An error from one tab shouldn't keep showing once the user has moved on
-  // to look at something else.
   useEffect(() => {
     setError("");
-    setCountDone("");
+    setDone("");
   }, [tab]);
 
   const loadWarehouses = useCallback(() => {
-    api<{ warehouses: Array<{ id: string; name: string }> }>("/api/stock/warehouses")
+    api<{ warehouses: RetailWarehouse[] }>("/api/stock/warehouses")
       .then(({ ok, data }) => {
-        if (ok && Array.isArray((data as unknown as { warehouses?: unknown }).warehouses)) {
-          setWarehouses((data as unknown as { warehouses: Array<{ id: string; name: string }> }).warehouses);
-        } else if (ok) {
-          // Fallback: try legacy shape
-          setWarehouses([]);
-        }
+        if (!ok) return;
+        setWarehouses(data.warehouses ?? []);
+        setStockLocationId((current) => current || data.warehouses?.find((w) => w.is_active)?.id || "");
+        setSyncedAt(new Date());
       })
-      .catch(() => setWarehouses([]));
+      .catch(() => undefined);
   }, []);
   useEffect(loadWarehouses, [loadWarehouses]);
 
+  useEffect(() => {
+    api<{ businessDay?: { businessDate?: string } }>("/api/business-day")
+      .then(({ ok, data }) => {
+        if (ok && data.businessDay?.businessDate) setBusinessDate(data.businessDay.businessDate);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const loadItems = useCallback(() => {
-    const qs = stockLocationId ? `?locationId=${encodeURIComponent(stockLocationId)}` : "";
-    api<{ items: CountableItem[]; error?: string }>(`/api/stock/items${qs}`)
+    if (!stockLocationId) {
+      setCountItems([]);
+      return;
+    }
+    api<{ items: CountableItem[]; error?: string }>(
+      `/api/stock/items?locationId=${encodeURIComponent(stockLocationId)}`,
+    )
       .then(({ ok, data }) => {
         if (ok) setCountItems(data.items);
         else {
@@ -138,78 +165,175 @@ export function RetailInventoryManager({
   }, [stockLocationId]);
   useEffect(loadItems, [loadItems]);
 
-  return (
-    <div className="min-w-0 space-y-4 sm:space-y-5">
-      <ErrorBox>{error}</ErrorBox>
-      {tab === "counts" && error ? (
-        <Button type="button" variant="outline" onClick={loadItems}>
-          تلاش دوباره برای دریافت اقلام
-        </Button>
-      ) : null}
-      {countDone ? (
-        <p className="text-xs text-emerald-700 dark:text-emerald-300">
-          {countDone}
-        </p>
-      ) : null}
+  const hero = aggregateHero(
+    warehouses.map((warehouse) => ({
+      id: warehouse.id,
+      is_active: warehouse.is_active,
+      item_count: warehouse.item_count,
+      stock_value_rial: warehouse.stock_value_rial,
+      low_stock_count: warehouse.low_stock_count,
+    })),
+    null,
+  );
+  const figure: InventoryHeroFigure = {
+    valueText: money.formatText(hero.valueRial, { withUnit: false }),
+    itemCount: hero.itemCount,
+    warehouseCount: hero.warehouseCount,
+    lowCount: hero.lowCount,
+    outCount: null,
+    wasteText: null,
+    okPct: sharePercent(hero.okCount, hero.itemCount),
+    lowPct: sharePercent(hero.lowCount, hero.itemCount),
+    outPct: null,
+    asOf: businessDate ? formatJalali(businessDate) : null,
+    systemLabel: "کالا",
+    lastDocument: null,
+    lastCount: null,
+    openPurchases: null,
+  };
 
-      <div data-tour-id="inventory.workspace">
-      <SectionNav
-        idPrefix="stock"
-        label="بخش‌های خرید و انبار"
-        sections={TABS}
-        groups={GROUPS}
-        variant="rail"
-        active={tab}
-        onChange={setTab}
-      >
-        {tab === "warehouse-new" ? <AddWarehouseSection /> : null}
-        {tab === "warehouses" ? (
-          <WarehouseListSection
-            onOpenStock={(locationId) => {
-              setStockLocationId(locationId);
-              setTab("stock-levels");
-            }}
-          />
-        ) : null}
-        {tab === "document-new" ? (
-          <DocumentFormSection
-            onCreated={() => {
-              // Same follow-through as the F&B shell: a posted سند lands the
-              // user on the list that now holds it, with fresh item stock.
-              loadItems();
-              setTab("documents");
-            }}
-          />
-        ) : null}
-        {tab === "documents" ? <DocumentsSection /> : null}
-        {tab === "stock-levels" ? (
-          <StockLevelsSection locationId={stockLocationId} />
-        ) : null}
-        {tab === "counts" ? (
-          countItems === null ? (
-            <LoadingSkeleton
-              rows={4}
-              label="در حال بارگذاری اقلام برای انبارگردانی"
-            />
-          ) : (
-            <StockCountSection
-              items={countItems}
-              onDone={setCountDone}
-              onError={setError}
-              reload={loadItems}
-              permissions={permissions}
-              warehouses={warehouses ?? undefined}
-              selectedWarehouseId={stockLocationId}
-              onWarehouseChange={setStockLocationId}
-            />
-          )
-        ) : null}
-        {tab === "purchases" ? <PurchasesSection role={role} permissions={permissions} /> : null}
-        {tab === "opening-stock" ? <OpeningStockSection /> : null}
-        {tab === "returns" ? <ReturnsSection /> : null}
-        {tab === "reports" ? <ReportsSection /> : null}
-      </SectionNav>
+  const railSections: ReadonlyArray<InventorySectionDef<TabKey>> = TABS.map((item) => ({
+    key: item.key,
+    label: item.label,
+    icon: item.icon as LucideIcon,
+    badge: item.key === "warehouses" ? warehouses.length || null : null,
+  }));
+
+  return (
+    <div className="v18-surface-root min-w-0">
+      <InventoryCommandHeader
+        title="انبار"
+        syncLabel={
+          syncedAt ? `آخرین به‌روزرسانی: ${formatJalali(syncedAt, { withTime: true })}` : null
+        }
+        actions={
+          <>
+            <V18Button
+              variant="primary"
+              icon={FilePlus2Icon}
+              onClick={() => {
+                setTab("document-new");
+                setSectionOpen(true);
+              }}
+            >
+              ثبت رسید / حواله
+            </V18Button>
+            <V18Button
+              onClick={() => {
+                loadWarehouses();
+                loadItems();
+                setRefreshNonce((nonce) => nonce + 1);
+              }}
+            >
+              به‌روزرسانی
+            </V18Button>
+          </>
+        }
+        businessDate={businessDate ? formatJalali(businessDate) : null}
+        warehouses={warehouses}
+        warehouseId={stockLocationId}
+        onWarehouseChange={(value) => {
+          setStockLocationId(value);
+          if (value) {
+            setTab("stock-levels");
+            setSectionOpen(true);
+          }
+        }}
+        systemLabel="موجودی کالا"
+        unitLabel={`واحد: ${money.unitLabel}`}
+        industryLabel="صنف: فروشگاه"
+      />
+
+      <InventoryHero
+        figure={figure}
+        unitLabel={money.unitLabel}
+        onLow={() => {
+          setTab("stock-levels");
+          setSectionOpen(true);
+        }}
+      />
+
+      <ErrorBox>{error}</ErrorBox>
+      {done ? <p className="text-xs text-emerald-700 dark:text-emerald-300">{done}</p> : null}
+
+      <div data-tour-id="inventory.workspace" className="mt-4">
+        <InventorySectionRail
+          idPrefix="stock"
+          title="بخش‌های خرید و انبار"
+          description="موجودی، اسناد، کالاها و عملیات خرید و برگشت."
+          sections={railSections}
+          groups={GROUPS}
+          active={tab}
+          onChange={setTab}
+          open={sectionOpen}
+          onOpenChange={setSectionOpen}
+        >
+          <div key={refreshNonce}>
+            {tab === "stock-levels" ? (
+              <StockLevelsSection locationId={stockLocationId} />
+            ) : null}
+            {tab === "warehouses" ? (
+              <WarehouseListSection
+                onCreate={() => setCreateOpen(true)}
+                onOpenStock={(locationId) => {
+                  setStockLocationId(locationId);
+                  setTab("stock-levels");
+                  setSectionOpen(true);
+                }}
+              />
+            ) : null}
+            {tab === "document-new" ? (
+              <DocumentFormSection
+                onCreated={() => {
+                  loadItems();
+                  setTab("documents");
+                }}
+              />
+            ) : null}
+            {tab === "documents" ? <DocumentsSection /> : null}
+            {tab === "items" ? <RetailItemsSection locationId={stockLocationId} /> : null}
+            {tab === "counts" ? (
+              countItems === null ? (
+                <LoadingSkeleton rows={4} label="در حال بارگذاری اقلام برای انبارگردانی" />
+              ) : (
+                <StockCountSection
+                  items={countItems}
+                  onDone={setDone}
+                  onError={setError}
+                  reload={loadItems}
+                  permissions={permissions}
+                  warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
+                  selectedWarehouseId={stockLocationId}
+                  onWarehouseChange={(id) => setStockLocationId(id ?? "")}
+                />
+              )
+            ) : null}
+            {tab === "purchases" ? <PurchasesSection role={role} permissions={permissions} /> : null}
+            {tab === "opening-stock" ? <OpeningStockSection /> : null}
+            {tab === "returns" ? <ReturnsSection /> : null}
+            {tab === "reports" ? <ReportsSection /> : null}
+          </div>
+        </InventorySectionRail>
       </div>
+
+      <V18SlideOver
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="افزودن انبار"
+        eyebrow="انبارها"
+        description="هر انبار یک شعبهٔ مستقل است؛ نام باید یکتا باشد."
+        width="sm"
+      >
+        {createOpen ? (
+          <AddWarehouseSection
+            onCreated={() => {
+              setCreateOpen(false);
+              loadWarehouses();
+              setRefreshNonce((nonce) => nonce + 1);
+            }}
+          />
+        ) : null}
+      </V18SlideOver>
     </div>
   );
 }

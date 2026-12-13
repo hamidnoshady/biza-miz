@@ -330,12 +330,12 @@ export function StockLevelsSection({
           <input
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            placeholder="فیلتر دسته (collection)…"
+            placeholder="فیلتر دسته…"
             className="w-40 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
             aria-label="فیلتر دسته"
           />
           <select value={valuationFilter} onChange={(e) => setValuationFilter(e.target.value as "all" | "valued" | "missing")} className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs">
-            <option value="all">همه — valuation completeness</option>
+            <option value="all">همه — وضعیت ارزش‌گذاری</option>
             <option value="valued">ارزش‌دار</option>
             <option value="missing">بدون بها (بها نامشخص)</option>
           </select>

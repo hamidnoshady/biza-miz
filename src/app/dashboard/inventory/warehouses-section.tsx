@@ -1,22 +1,22 @@
 "use client";
 
 /**
- * Phase 42 — «لیست انبارها».
+ * «لیست انبارها» — the V20 warehouse directory.
  *
- * Warehouses are the business's locations. This view deliberately owns the
- * complete list experience instead of relying on the branch settings page:
- * stock summaries, low-stock visibility, a quick search, status filtering and
- * a direct way to open a warehouse's stock.
+ * Warehouses are the business's locations. The list owns the complete
+ * experience: stock summaries, low-stock visibility, search, status filtering
+ * and a direct way to open a warehouse's stock. «افزودن انبار» lives in the
+ * panel header and opens the approved 500px left-edge drawer; there is no
+ * create form loose under the fields.
  */
-import { PlusIcon, RefreshCwIcon } from "lucide-react";
+import { PlusIcon, RotateCwIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { api, ErrorBox, Field, inputClass } from "../ui";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
-import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
+import { LoadingSkeleton, StatusBadge } from "../page-chrome";
 import {
   DataTable,
   DataTableBody,
@@ -25,6 +25,13 @@ import {
   Td,
   Th,
 } from "../data-table";
+import {
+  InventoryChip,
+  InventoryEmpty,
+  InventoryPanel,
+  InventorySearch,
+  InventoryToolbar,
+} from "./v20/inventory-v20-ui";
 
 export interface WarehouseSupplier {
   id: string;
@@ -79,7 +86,6 @@ const FILTERS: Array<{ key: WarehouseStatusFilter; label: string }> = [
   { key: "inactive", label: "غیرفعال" },
 ];
 
-
 function warehouseMatches(warehouse: Warehouse, search: string, status: WarehouseStatusFilter): boolean {
   if (status !== "all" && (status === "active") !== warehouse.is_active) return false;
   const term = search.trim().toLocaleLowerCase("fa");
@@ -123,15 +129,25 @@ function WarehouseStats({ warehouse }: { warehouse: Warehouse }) {
   );
 }
 
-export function WarehousesSection({ onOpenStock }: { onOpenStock: (locationId: string) => void }) {
+export function WarehousesSection({
+  onOpenStock,
+  onChanged,
+  canAdjust = true,
+}: {
+  onOpenStock: (locationId: string) => void;
+  /** Lets the workspace shell refresh the header's warehouse scope and KPI strip. */
+  onChanged?: () => void | Promise<void>;
+  canAdjust?: boolean;
+}) {
   const money = useMoney();
   const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<WarehouseStatusFilter>("all");
+  const [createOpen, setCreateOpen] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (notify = false) => {
     setLoading(true);
     setError("");
     try {
@@ -141,12 +157,13 @@ export function WarehousesSection({ onOpenStock }: { onOpenStock: (locationId: s
         return;
       }
       setWarehouses(result.data.warehouses);
+      if (notify) await onChanged?.();
     } catch {
       setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onChanged]);
 
   useEffect(() => {
     void load();
@@ -158,81 +175,100 @@ export function WarehousesSection({ onOpenStock }: { onOpenStock: (locationId: s
   );
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <AddWarehouseForm onCreated={load} />
-      <ErrorBox>{error && warehouses !== null ? error : ""}</ErrorBox>
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">انبارها</p>
-            <h2 className="mt-1 font-semibold text-foreground">لیست انبارها</h2>
-          </div>
-        }
-        description="هر انبار یک شعبه است؛ موجودی و سندهای انبار به آن تعلق دارند."
-        actions={
-          <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCwIcon aria-hidden="true" className={loading ? "size-4 opacity-60" : "size-4"} />
-            بروزرسانی
-          </Button>
-        }
-        flush
-      >
-        {warehouses === null && loading ? (
-          <div className="p-4 sm:p-5">
-            <LoadingSkeleton rows={4} label="در حال بارگذاری انبارها" />
-          </div>
-        ) : warehouses === null ? (
-          <div className="p-4 sm:p-5">
-            <ErrorBox>{error || "خواندن فهرست انبارها انجام نشد."}</ErrorBox>
-            <Button type="button" variant="outline" onClick={() => void load()}>
+    <InventoryPanel
+      eyebrow="انبارها"
+      title="لیست انبارها"
+      description="همهٔ انبارهای کسب‌وکار با موجودی، کمبود و وضعیت فعال در یک نگاه."
+      actions={
+        <>
+          <V18Button size="sm" icon={RotateCwIcon} onClick={() => void load(true)} busy={loading} busyLabel="در حال به‌روزرسانی…">
+            به‌روزرسانی
+          </V18Button>
+          <V18Button
+            size="sm"
+            variant="primary"
+            icon={PlusIcon}
+            onClick={() => setCreateOpen(true)}
+            disabled={!canAdjust}
+          >
+            افزودن انبار
+          </V18Button>
+        </>
+      }
+      flush
+    >
+      {warehouses === null && loading ? (
+        <div className="p-4">
+          <LoadingSkeleton rows={4} label="در حال بارگذاری انبارها" />
+        </div>
+      ) : warehouses === null ? (
+        <div className="p-4">
+          <ErrorBox>{error || "خواندن فهرست انبارها انجام نشد."}</ErrorBox>
+          <div className="mt-2">
+            <V18Button size="sm" onClick={() => void load(true)}>
               تلاش دوباره
-            </Button>
+            </V18Button>
           </div>
-        ) : (
-          <>
-            <div className="flex flex-col gap-3 border-b border-border/80 p-4 sm:flex-row sm:items-center sm:px-5">
-              <SearchField
-                value={search}
-                onChange={setSearch}
-                placeholder="جستجوی نام، آدرس یا تلفن…"
-                label="جستجو در انبارها"
-                className="flex-1"
-              />
-              <FilterChipRow label="فیلتر وضعیت انبار" className="shrink-0">
-                {FILTERS.map((filter) => (
-                  <FilterChip
-                    key={filter.key}
-                    selected={status === filter.key}
-                    onClick={() => setStatus(filter.key)}
-                  >
-                    {filter.label}
-                  </FilterChip>
-                ))}
-              </FilterChipRow>
-              <p className="shrink-0 text-xs text-muted-foreground" aria-live="polite">
-                {toPersianDigits(String(visibleWarehouses.length))} انبار
-              </p>
-            </div>
-            {warehouses.length === 0 ? (
-              <div className="p-4 sm:p-5">
-                <EmptyState>هنوز انباری ثبت نشده است. با فرم بالای صفحه اولین انبار را بسازید.</EmptyState>
-              </div>
-            ) : visibleWarehouses.length === 0 ? (
-              <div className="p-4 sm:p-5">
-                <EmptyState>انباری با این جستجو یا فیلتر پیدا نشد.</EmptyState>
-                <div className="mt-3 text-center">
-                  <Button type="button" variant="outline" size="sm" onClick={() => { setSearch(""); setStatus("all"); }}>
-                    حذف فیلترها
-                  </Button>
-                </div>
-              </div>
-            ) : (
+        </div>
+      ) : (
+        <>
+          <InventoryToolbar
+            start={
               <>
-                <DataTable
-                  caption="فهرست انبارها با موجودی و وضعیت"
-                  className="hidden border-0 md:block"
-                  tableClassName="min-w-[720px]"
+                <InventorySearch
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="جستجوی نام، آدرس یا تلفن…"
+                  label="جستجو در انبارها"
+                />
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="فیلتر وضعیت انبار">
+                  {FILTERS.map((filter) => (
+                    <InventoryChip
+                      key={filter.key}
+                      selected={status === filter.key}
+                      onClick={() => setStatus(filter.key)}
+                    >
+                      {filter.label}
+                    </InventoryChip>
+                  ))}
+                </div>
+              </>
+            }
+            end={<span>{toPersianDigits(String(visibleWarehouses.length))} انبار</span>}
+          />
+          {error ? (
+            <div className="px-4 pt-3">
+              <ErrorBox>{error}</ErrorBox>
+            </div>
+          ) : null}
+          {warehouses.length === 0 ? (
+            <InventoryEmpty title="هنوز انباری ثبت نشده است">
+              اولین انبار را بسازید تا موجودی و اسناد به آن تعلق بگیرد.
+            </InventoryEmpty>
+          ) : visibleWarehouses.length === 0 ? (
+            <InventoryEmpty
+              title="انباری با این جستجو یا فیلتر پیدا نشد"
+              action={
+                <V18Button
+                  size="sm"
+                  onClick={() => {
+                    setSearch("");
+                    setStatus("all");
+                  }}
                 >
+                  حذف فیلترها
+                </V18Button>
+              }
+            >
+              فیلترها یا جستجو را پاک کنید.
+            </InventoryEmpty>
+          ) : (
+            <>
+              <DataTable
+                caption="فهرست انبارها با موجودی و وضعیت"
+                className="hidden border-0 md:block"
+                tableClassName="min-w-[720px]"
+              >
                   <DataTableHead>
                     <Th className="sm:px-5">انبار</Th>
                     <Th numeric>اقلام</Th>
@@ -273,52 +309,74 @@ export function WarehousesSection({ onOpenStock }: { onOpenStock: (locationId: s
                       </DataTableRow>
                     ))}
                   </DataTableBody>
-                </DataTable>
-                <div className="divide-y divide-border/80 md:hidden">
-                  {visibleWarehouses.map((warehouse) => (
-                    <article key={warehouse.id} className="space-y-3 p-4">
-                      <div className="flex min-w-0 items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <button type="button" onClick={() => onOpenStock(warehouse.id)} className="max-w-full truncate text-start font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring focus-visible:ring-amber-400/40">
-                            {warehouse.name}
-                          </button>
-                          <WarehouseDetails warehouse={warehouse} />
-                        </div>
-                        <WarehouseStatus warehouse={warehouse} />
-                      </div>
-                      <WarehouseStats warehouse={warehouse} />
-                      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                        <span>{warehouse.last_movement_at ? `آخرین تغییر: ${formatJalali(warehouse.last_movement_at)}` : "هنوز تغییری ثبت نشده است"}</span>
-                        <button type="button" onClick={() => onOpenStock(warehouse.id)} className="min-h-10 shrink-0 rounded-lg px-3 font-semibold text-amber-800 underline-offset-4 hover:bg-amber-50 hover:underline dark:text-amber-300 dark:hover:bg-amber-500/10">
-                          مشاهده موجودی
+              </DataTable>
+              <div className="divide-y divide-border/80 md:hidden">
+                {visibleWarehouses.map((warehouse) => (
+                  <article key={warehouse.id} className="space-y-3 p-4">
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <button type="button" onClick={() => onOpenStock(warehouse.id)} className="max-w-full truncate text-start font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring focus-visible:ring-amber-400/40">
+                          {warehouse.name}
                         </button>
+                        <WarehouseDetails warehouse={warehouse} />
                       </div>
-                    </article>
-                  ))}
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </SectionCard>
-    </div>
+                      <WarehouseStatus warehouse={warehouse} />
+                    </div>
+                    <WarehouseStats warehouse={warehouse} />
+                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <span>{warehouse.last_movement_at ? `آخرین تغییر: ${formatJalali(warehouse.last_movement_at)}` : "هنوز تغییری ثبت نشده است"}</span>
+                      <button type="button" onClick={() => onOpenStock(warehouse.id)} className="min-h-10 shrink-0 rounded-lg px-3 font-semibold text-amber-800 underline-offset-4 hover:bg-amber-50 hover:underline dark:text-amber-300 dark:hover:bg-amber-500/10">
+                        مشاهده موجودی
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      <AddWarehouseDrawer
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={async () => {
+          setCreateOpen(false);
+          await load(true);
+        }}
+      />
+    </InventoryPanel>
   );
 }
 
-function AddWarehouseForm({ onCreated }: { onCreated: () => void | Promise<void> }) {
+function AddWarehouseDrawer({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void | Promise<void>;
+}) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setAddress("");
+    setPhone("");
+    setError("");
+  }, [open]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
     setError("");
-    setDone("");
     try {
       const result = await api("/api/inventory/warehouses", {
         method: "POST",
@@ -328,10 +386,6 @@ function AddWarehouseForm({ onCreated }: { onCreated: () => void | Promise<void>
         setError(warehouseErrorMessage((result.data as { error?: string }).error));
         return;
       }
-      setName("");
-      setAddress("");
-      setPhone("");
-      setDone("انبار با موفقیت افزوده شد.");
       await onCreated();
     } catch {
       setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید.");
@@ -341,34 +395,47 @@ function AddWarehouseForm({ onCreated }: { onCreated: () => void | Promise<void>
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">انبارها</p>
-          <h2 className="mt-1 font-semibold text-foreground">افزودن انبار</h2>
+    <V18SlideOver
+      open={open}
+      onClose={onClose}
+      title="افزودن انبار"
+      eyebrow="انبارها"
+      description="هر انبار یک شعبهٔ مستقل است؛ نام باید یکتا باشد."
+      width="sm"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <V18Button onClick={onClose}>انصراف</V18Button>
+          <V18Button
+            type="submit"
+            form="warehouse-create-form"
+            variant="primary"
+            busy={busy}
+            busyLabel="در حال ثبت…"
+          >
+            ثبت انبار
+          </V18Button>
         </div>
       }
-      description="نام انبار را بنویسید؛ آدرس و تلفن اختیاری است."
     >
-      <ErrorBox>{error}</ErrorBox>
-      {done ? <p className="mb-3 text-xs text-emerald-700 dark:text-emerald-300" role="status">{done}</p> : null}
-      <form onSubmit={submit} className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <form id="warehouse-create-form" onSubmit={submit} className="space-y-3">
+        <ErrorBox>{error}</ErrorBox>
         <Field label="نام انبار">
           <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً: انبار مرکزی" maxLength={80} autoComplete="organization" required />
         </Field>
-        <Field label="آدرس (اختیاری)">
-          <input className={inputClass} value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} autoComplete="street-address" />
+        <Field label="آدرس (اطلاعاتی)">
+          <input className={inputClass} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="نشانی انبار" maxLength={500} autoComplete="street-address" />
         </Field>
-        <Field label="تلفن (اختیاری)">
+        <Field label="تلفن (اطلاعاتی)">
           <input className={inputClass} dir="ltr" inputMode="tel" value={phone} onChange={(event) => setPhone(toLatinDigits(event.target.value))} placeholder="۰۲۱…" maxLength={32} autoComplete="tel" />
         </Field>
-        <div className="flex items-end sm:col-span-2">
-          <Button type="submit" disabled={busy || !name.trim()} size="lg" className="w-full px-5 font-semibold">
-            <PlusIcon aria-hidden="true" className="size-4" />
-            {busy ? "در حال افزودن…" : "افزودن انبار"}
-          </Button>
-        </div>
+        <p className="text-[11px] leading-6 text-muted-foreground">
+          نام تکراری پذیرفته نیست و انبار غیرفعال در فرم‌های سند نمایش داده نمی‌شود.
+        </p>
+        {/* Keeps the browser's implicit submit available to assistive tech. */}
+        <button type="submit" className="sr-only">
+          ثبت انبار
+        </button>
       </form>
-    </SectionCard>
+    </V18SlideOver>
   );
 }

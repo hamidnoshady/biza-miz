@@ -19,24 +19,27 @@ const retailForm = readFileSync(join(STOCK_DIR, "document-form-section.tsx"), "u
 const fnbList = readFileSync(join(INVENTORY_DIR, "documents-section.tsx"), "utf8");
 const fnbForm = readFileSync(join(INVENTORY_DIR, "document-form-section.tsx"), "utf8");
 
-describe("the detail dialog's width", () => {
-  // DialogContent's base class ends in `max-w-[calc(100%-2rem)] … sm:max-w-sm`.
-  // An unprefixed `max-w-2xl` merges away the *mobile* margin (tailwind-merge
-  // keeps the later class) while `sm:max-w-sm` still wins on desktop — the
-  // exact inversion of what the override wants. Only `sm:max-w-2xl` widens
-  // the dialog from sm up and leaves the phone layout alone.
-  it("both lists override with sm:max-w-2xl, never a bare max-w-2xl", () => {
-    for (const [name, content] of [
-      ["stock/documents-section.tsx", retailList],
-      ["inventory/documents-section.tsx", fnbList],
-    ] as const) {
-      expect(content, `${name} must widen the dialog with sm:max-w-2xl`).toMatch(
-        /DialogContent className="sm:max-w-2xl"/,
-      );
-      expect(content, `${name} regrew the unprefixed max-w-2xl override`).not.toMatch(
-        /DialogContent className="max-w-2xl"/,
-      );
-    }
+describe("the detail width", () => {
+  // The retail register still uses DialogContent, whose base class ends in
+  // `max-w-[calc(100%-2rem)] … sm:max-w-sm`. An unprefixed `max-w-2xl` merges
+  // away the *mobile* margin (tailwind-merge keeps the later class) while
+  // `sm:max-w-sm` still wins on desktop — the exact inversion of what the
+  // override wants. Only `sm:max-w-2xl` widens it from sm up and leaves the
+  // phone layout alone. The F&B register's approved V20 detail is the shared
+  // 500px left-edge slide-over.
+  it("keeps the retail dialog at sm:max-w-2xl and the F&B detail in the V20 drawer", () => {
+    expect(retailList, "stock/documents-section.tsx must widen the dialog with sm:max-w-2xl").toMatch(
+      /DialogContent className="sm:max-w-2xl"/,
+    );
+    expect(retailList, "stock/documents-section.tsx regrew the unprefixed max-w-2xl override").not.toMatch(
+      /DialogContent className="max-w-2xl"/,
+    );
+    expect(fnbList, "inventory/documents-section.tsx must use the V20 slide-over").toMatch(
+      /<V18SlideOver/,
+    );
+    expect(fnbList, "inventory/documents-section.tsx must not keep the old dialog").not.toMatch(
+      /DialogContent/,
+    );
   });
 });
 
@@ -64,15 +67,19 @@ describe("the retail line editor (ثبت رسید انبار/حواله)", () =>
 });
 
 describe("keyboard access to the document rows", () => {
-  it("both lists open the detail dialog on Space as well as Enter", () => {
-    for (const [name, content] of [
-      ["stock/documents-section.tsx", retailList],
-      ["inventory/documents-section.tsx", fnbList],
-    ] as const) {
-      expect(content, `${name} must handle the Space key`).toMatch(
-        /e\.key === "Enter" \|\| e\.key === " "/,
-      );
-    }
+  it("both lists open the detail on Space as well as Enter", () => {
+    // The retail register carries its own key handler; the F&B register makes
+    // each row a `DataTableRow` with `onClick`, and that shared row already
+    // turns Enter/Space on the focused row into a click.
+    expect(retailList, "stock/documents-section.tsx must handle the Space key").toMatch(
+      /e\.key === "Enter" \|\| e\.key === " "/,
+    );
+    expect(fnbList, "inventory/documents-section.tsx must use the shared row").toMatch(
+      /<DataTableRow/,
+    );
+    expect(fnbList, "inventory/documents-section.tsx must open on row click").toMatch(
+      /onClick=\{\(\) => openDetail\(doc\.id\)\}/,
+    );
   });
 });
 
