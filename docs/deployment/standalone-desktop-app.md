@@ -112,6 +112,57 @@ re-runs and a fresh install (nothing to move) is a no-op. A move failure
 the next launch, and a partially-migrated entry never causes data loss —
 the source is only removed after a successful copy.
 
+### Saved businesses (multi-business profiles, #1571/ESH-222)
+
+One installation may hold several independent businesses. A profile is **its
+own data root**, not a second tenant in one local database, so the canonical
+`Configuration/ Data/ Backup/ Logs/` layout above and everything under it —
+PostgreSQL cluster, generated secrets, instance identity, certificates,
+pairing/device credentials, backups and logs — is per business. Only one local
+backend is ever running: «تغییر کسب‌وکار» stops the current one and relaunches
+into the saved-business picker, so no background sync tick of the old business
+can outlive the switch.
+
+- `business-profiles.json` at the installation root is a **non-secret index**
+  (stable UUID, display metadata, validated business id/subdomain/Cloud origin,
+  mode, last used). The record schema is closed and refuses any
+  credential-shaped key; passwords, tokens and keys stay in the profile's own
+  encrypted `config.json` or database.
+- `businesses/<profile-uuid>/` is the profile's data root. The till window runs
+  in `persist:profile-<uuid>` and the CloudPane in `persist:cloud-<uuid>`, so a
+  removed or switched business's cookies and storage are neither shared nor
+  reused. The legacy profile keeps Electron's default session so an existing
+  install stays signed in through the upgrade; no other profile may use it.
+  Removing a business also clears both partitions' storage.
+- A **legacy single-business install** is imported as the first profile.
+  `planLegacyImport` treats real business evidence (a readable config, a
+  `pgdata` directory, or backup content) as legacy data — not the empty
+  `Configuration/ Data/ Backup/` folders the folder-layout bootstrap creates or
+  the shell's own `Logs/desktop.log` — so a fresh install starts as an ordinary
+  empty profile.
+- **Migration is resumable and reversible.** Before the first folder move the
+  shell writes `.business-profile-migration.json` (the profile record, the
+  planned folders and the ones already moved) and updates it after every move.
+  It writes the registry last. A process killed mid-import resumes into the
+  **same** profile on the next launch instead of orphaning folders under a new
+  UUID; any reported move failure moves the already-moved folders back, removes
+  the half-made profile root and deletes the journal. A journal this build
+  cannot validate fails closed and touches nothing. If the shell recreated
+  `Logs/` on the next launch, the live copy stays at the root and the moved
+  legacy log is kept in the profile. An unfinished Section-8 folder-layout
+  migration (real data still at the flat root) is reported the same way instead
+  of starting an empty profile beside it; the next launch retries the layout
+  move.
+- A profile that will not start can return to the picker from the startup
+  failure dialog when more than one business exists; its data was never touched.
+
+The packaged Windows Hybrid/Full Offline acceptance is still the release gate
+for these paths (`npm run desktop:acceptance`, which needs an installed
+`electron/dist/win-unpacked/Bizamiz.exe`); the unit and failure-injection
+coverage is in `src/lib/desktop-profile-registry.test.ts`,
+`desktop-profile-manager.test.ts`, `desktop-config.test.ts` and
+`desktop-shell-hardening.test.ts`.
+
 The in-app **Setup wizard → Backup destination** step and the packaged app's
 own first-run prompt both call through to the same `evaluateFolder` check —
 disk-space and a real write/read/delete round trip — via

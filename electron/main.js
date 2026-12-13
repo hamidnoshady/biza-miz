@@ -72,6 +72,25 @@ if (process.defaultApp && process.argv.length >= 2) {
   app.setAsDefaultProtocolClient(LOGIN_PROTOCOL);
 }
 
+/**
+ * The Electron session partition the till window runs in (#1571).
+ *
+ * Cookies are scoped to a host, not a port, so two saved businesses that
+ * persisted the same loopback port would otherwise share one cookie jar in
+ * `session.defaultSession`. Every profile that is not the imported legacy
+ * install gets its own persistent partition. The legacy profile keeps the
+ * default session so an existing install keeps its signed-in local session
+ * across the upgrade; it is still isolated, because the registry refuses a
+ * second legacy profile.
+ */
+function appSessionPartition(profile) {
+  if (profile?.source === "legacy") return null;
+  const safe = String(profile?.id ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return safe ? `persist:profile-${safe}` : null;
+}
+
 /** The one link shape the app accepts; everything else in argv is ignored. */
 function cloudLoginLink(argv) {
   for (const raw of argv ?? []) {
@@ -113,6 +132,8 @@ function runDesktopShell() {
   // One CloudPane partition per business, so its cloud cookies and storage are
   // never the ones the next business's pane loads.
   let cloudPartitionName = CLOUD_PARTITION;
+  // The till window's own session partition (null = the legacy default session).
+  let appSessionPartitionName = null;
   // A login link that arrived before the till window existed (a cold start from the browser).
   let pendingLoginLink = cloudLoginLink(process.argv);
   // One Windows notification per discovered version, so an available update is
@@ -195,7 +216,10 @@ function runDesktopShell() {
     } catch {
       appOrigin = null;
     }
-    installPermissionHandlers(session.defaultSession, { appOrigin });
+    const windowSession = appSessionPartitionName
+      ? session.fromPartition(appSessionPartitionName)
+      : session.defaultSession;
+    installPermissionHandlers(windowSession, { appOrigin });
     installPermissionHandlers(session.fromPartition(cloudPartitionName), { appOrigin: null });
 
     mainWindow = new BrowserWindow({
@@ -206,6 +230,7 @@ function runDesktopShell() {
       title: brandName(app.getLocale()),
       autoHideMenuBar: true,
       webPreferences: {
+        ...(appSessionPartitionName ? { partition: appSessionPartitionName } : {}),
         preload: path.join(__dirname, "preload.js"),
         contextIsolation: true,
         nodeIntegration: false,
@@ -630,6 +655,7 @@ function runDesktopShell() {
     // handlers and the crash supervisor already use.
     backend = profileManager.backend;
     cloudPartitionName = cloudPartition(profile.id);
+    appSessionPartitionName = appSessionPartition(profile);
     const certificates = createCertificateManager(state.userDataDir, logger);
     firewall = new FirewallManager(logger);
     gateway = new GatewayManager({ backend, certificateManager: certificates, logger });
@@ -668,6 +694,33 @@ function runDesktopShell() {
         detail: error?.message || String(error),
       });
     }
+  }
+
+  /**
+   * Remove a deleted business's browser state from this computer (#1571).
+   *
+   * The profile directory holds its data, but Electron keeps each persistent
+   * partition under the installation root, so deleting the profile alone would
+   * leave the removed business's local session cookie and its cloud pane
+   * cookies behind. Best-effort: the removal has already committed, and a
+   * cookie-store error must not report a failed deletion.
+   */
+  async function clearRemovedProfileStorage(profile) {
+    const partition = appSessionPartition(profile);
+    const targets = [
+      partition ? session.fromPartition(partition) : session.defaultSession,
+      session.fromPartition(cloudPartition(profile.id)),
+    ];
+    await Promise.all(
+      targets.map((target) =>
+        target.clearStorageData().catch((error) => {
+          logger?.warn?.("Removed business session data could not be cleared", {
+            profileId: profile.id,
+            detail: error?.message || String(error),
+          });
+        }),
+      ),
+    );
   }
 
   function applyPublishedIdentityUnsafe(profile, instanceId) {
@@ -787,14 +840,31 @@ function runDesktopShell() {
     // Issue #984 — the companion exists precisely for this moment: the main
     // app is down, but the standalone diagnostics companion can still run.
     const companion = companionStatus();
+    // #1571 — a multi-business install can always get back to its picker: the
+    // previous business was stopped cleanly and its data is untouched, so a
+    // target that will not start must not strand the owner in a retry loop.
+    let multiBusiness = false;
+    try {
+      const current = installRoot ? readRegistry(installRoot) : null;
+      multiBusiness = (current?.registry?.profiles.length ?? 0) > 1;
+    } catch {}
+    const buttons = [
+      "Retry",
+      "Open logs",
+      companion.installed ? "Open support companion" : "Support companion (not installed)",
+      ...(multiBusiness ? ["Choose another business"] : []),
+      "Exit",
+    ];
+    const switchIndex = multiBusiness ? 3 : -1;
+    const exitIndex = buttons.length - 1;
     const result = await dialog.showMessageBox({
       type: "error",
       title: byLocale(app.getLocale(), { fa: `${brandName("fa")} اجرا نشد`, en: `${BRAND_NAME_EN} could not start` }),
       message: `Startup failed at: ${stage}`,
       detail: `${error?.message || "Unknown startup error"}\n\nYour business data was not deleted. Diagnostic log:\n${logger.path}`,
-      buttons: ["Retry", "Open logs", companion.installed ? "Open support companion" : "Support companion (not installed)", "Exit"],
+      buttons,
       defaultId: 0,
-      cancelId: 3,
+      cancelId: exitIndex,
       noLink: true,
     });
     if (result.response === 1) {
@@ -815,6 +885,7 @@ function runDesktopShell() {
       }
       return showStartupFailure(error, { logged: true });
     }
+    if (switchIndex !== -1 && result.response === switchIndex) return "switch";
     return result.response === 0 ? "retry" : "exit";
   }
 
@@ -1010,6 +1081,7 @@ function runDesktopShell() {
         } catch (error) {
           logger.error("Removing a desktop business profile's local data failed", error);
         }
+        await clearRemovedProfileStorage(removed.removed);
         logger.info("Removed a desktop business profile from this computer", { profileId: outcome.profileId });
         continue;
       }
@@ -1047,6 +1119,15 @@ function runDesktopShell() {
         if (choice === "exit") {
           quitting = true;
           app.exit(1);
+          return;
+        }
+        if (choice === "switch") {
+          // The failed target's data was never touched. Relaunching reopens the
+          // picker (more than one saved business), where the previous working
+          // business can be chosen; nothing of this one is adopted by another.
+          quitting = true;
+          app.relaunch();
+          app.exit(0);
           return;
         }
         // "retry" is the only other answer: inspection actions are handled

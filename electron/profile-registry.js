@@ -60,6 +60,17 @@ const REGISTRY_FORMAT = "bizamiz-desktop-business-profiles";
 const REGISTRY_SCHEMA_VERSION = 1;
 /** Profile data directories live here, one UUID-named child per business. */
 const PROFILES_DIRNAME = "businesses";
+/**
+ * Written before the first folder move and updated after each one, so a
+ * legacy import that is killed mid-way resumes into the *same* profile instead
+ * of orphaning the folders it already moved under a new UUID on the next launch.
+ * Deleted only after the registry has named that profile.
+ */
+const MIGRATION_JOURNAL_FILENAME = ".business-profile-migration.json";
+const MIGRATION_JOURNAL_FORMAT = "bizamiz-desktop-profile-migration";
+const MIGRATION_JOURNAL_VERSION = 1;
+/** The canonical folders a legacy install may have, in migration order. */
+const LEGACY_ENTRY_NAMES = Object.freeze(["Configuration", "Data", "Backup", "Logs"]);
 /** A desktop is a till, not a multi-tenant cloud: this is a sanity ceiling, not a product limit. */
 const MAX_PROFILES = 20;
 const MAX_LABEL_LENGTH = 120;
@@ -267,6 +278,11 @@ function validateRegistry(raw) {
     seen.add(profile.id);
     profiles.push(profile);
   }
+  // A legacy single-business install is imported at most once. More than one
+  // `source: "legacy"` record could mean two profiles claim Electron's default
+  // session, which is exactly the cookie jar the legacy profile is allowed to
+  // keep for upgrade continuity.
+  if (profiles.filter((profile) => profile.source === "legacy").length > 1) return null;
 
   const pointer = (value) => (isProfileId(value) && seen.has(value) ? value : null);
   return {
@@ -482,6 +498,70 @@ function selectProfile(registry, profileId, now = new Date()) {
   };
 }
 
+/** The canonical legacy folders, whether or not they currently exist. */
+function legacyEntries(paths) {
+  return [
+    { key: "configuration", name: "Configuration", source: paths.configDir },
+    { key: "data", name: "Data", source: paths.dataDir },
+    { key: "backup", name: "Backup", source: paths.backupDir },
+    { key: "logs", name: "Logs", source: paths.logsDir },
+  ];
+}
+
+function directoryHasEntries(directory, fsImpl) {
+  try {
+    return fsImpl.readdirSync(directory).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the canonical folders hold an actual business, rather than the empty
+ * `Configuration/ Data/ Backup/` directories `migrateLegacyLayout()` creates on
+ * every install's first launch or the shell's own `Logs/desktop.log` (written
+ * before a business is chosen). Treating those as legacy data made a brand-new
+ * install import four empty folders as a `source: "legacy"` profile.
+ */
+function hasLegacyBusinessData(paths, fsImpl) {
+  try {
+    if (fsImpl.existsSync(paths.configPath) || fsImpl.existsSync(paths.configBackupPath)) return true;
+    if (fsImpl.existsSync(paths.pgDataDir)) return true;
+  } catch {
+    return false;
+  }
+  // A pre-restore dump is real business data even if the config was already
+  // moved by an interrupted import.
+  return directoryHasEntries(paths.backupDir, fsImpl);
+}
+
+/**
+ * Pre-Section-8 entries still sitting at the installation root **without**
+ * their canonical counterpart. The shell's own `Logs/` is deliberately not
+ * one: `createLogger` writes it on every launch, before a business is chosen
+ * (and Windows treats `logs`/`Logs` as the same entry), so it is never evidence
+ * of unfinished folder-layout migration. When both copies exist the canonical
+ * one is authoritative — `migrateLegacyLayout()` deliberately leaves such a
+ * pair for an operator instead of guessing — so that case does not block an
+ * import.
+ */
+function hasFlatLegacyData(installRoot, fsImpl) {
+  const root = path.resolve(installRoot);
+  const paths = computePaths(installRoot);
+  return [
+    { flat: "config.json", canonical: paths.configPath },
+    { flat: "pgdata", canonical: paths.pgDataDir },
+    { flat: "gateway-certificates", canonical: paths.certificatesDir },
+    { flat: "emergency-backups", canonical: paths.emergencyBackupDir },
+  ].some(({ flat, canonical }) => {
+    try {
+      return fsImpl.existsSync(path.join(root, flat)) && !fsImpl.existsSync(canonical);
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * Which canonical folders of an existing single-business install would be moved
  * into a profile. Runs *after* `app-paths.js`'s `migrateLegacyLayout`, so the
@@ -489,13 +569,17 @@ function selectProfile(registry, profileId, now = new Date()) {
  */
 function planLegacyImport(installRoot, registry, fsImpl = fs) {
   if (registry.profiles.length > 0) return { needed: false, reason: "registry_has_profiles" };
+  // A failed `migrateLegacyLayout()` leaves real data at the flat paths while
+  // some canonical folders may already exist. Creating a fresh profile here
+  // would start an empty database (or a cluster without its config) and strand
+  // the old business behind it; let the caller report the unfinished migration
+  // and retry the layout move instead.
+  if (hasFlatLegacyData(installRoot, fsImpl)) {
+    return { needed: false, reason: "folder_layout_incomplete" };
+  }
   const paths = computePaths(installRoot);
-  const entries = [
-    { key: "configuration", name: "Configuration", source: paths.configDir },
-    { key: "data", name: "Data", source: paths.dataDir },
-    { key: "backup", name: "Backup", source: paths.backupDir },
-    { key: "logs", name: "Logs", source: paths.logsDir },
-  ].filter((entry) => {
+  if (!hasLegacyBusinessData(paths, fsImpl)) return { needed: false, reason: "no_legacy_data" };
+  const entries = legacyEntries(paths).filter((entry) => {
     try {
       return fsImpl.existsSync(entry.source);
     } catch {
@@ -511,12 +595,82 @@ function planLegacyImport(installRoot, registry, fsImpl = fs) {
   };
 }
 
-function moveBackSafely(entry, targetRoot, fsImpl) {
+function migrationJournalPath(installRoot) {
+  return path.join(path.resolve(installRoot), MIGRATION_JOURNAL_FILENAME);
+}
+
+/** The canonical legacy folder a journal entry names. */
+function legacyEntryPath(installRoot, name) {
+  const entry = legacyEntries(computePaths(installRoot)).find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`Unknown legacy desktop folder: ${String(name)}`);
+  return entry.source;
+}
+
+/**
+ * The closed journal schema. It names non-secret facts only: the profile the
+ * first attempt created (so a resumed run keeps its UUID and label), the
+ * folders it planned to move, and the ones it has already moved.
+ */
+function validateMigrationJournal(raw) {
+  if (!isRecord(raw)) return null;
+  if (raw.format !== MIGRATION_JOURNAL_FORMAT || raw.version !== MIGRATION_JOURNAL_VERSION) return null;
+  const profile = validateProfile(raw.profile);
+  if (!profile || profile.source !== "legacy") return null;
+  if (!Array.isArray(raw.entries) || raw.entries.length === 0) return null;
+  if (!Array.isArray(raw.moved)) return null;
+  const entries = [];
+  for (const name of raw.entries) {
+    if (typeof name !== "string" || !LEGACY_ENTRY_NAMES.includes(name) || entries.includes(name)) return null;
+    entries.push(name);
+  }
+  const moved = [];
+  for (const name of raw.moved) {
+    if (typeof name !== "string" || !entries.includes(name) || moved.includes(name)) return null;
+    moved.push(name);
+  }
+  return {
+    format: MIGRATION_JOURNAL_FORMAT,
+    version: MIGRATION_JOURNAL_VERSION,
+    profile,
+    entries,
+    moved,
+  };
+}
+
+function readMigrationJournal(installRoot, fsImpl = fs) {
+  const file = migrationJournalPath(installRoot);
   try {
-    moveEntry(path.join(targetRoot, entry.name), entry.source, fsImpl);
-    return null;
-  } catch (error) {
-    return { key: entry.key, error: error?.message || String(error) };
+    if (!fsImpl.existsSync(file)) return { state: "missing", journal: null, file };
+    const journal = validateMigrationJournal(JSON.parse(fsImpl.readFileSync(file, "utf8")));
+    return journal ? { state: "ok", journal, file } : { state: "invalid", journal: null, file };
+  } catch {
+    return { state: "invalid", journal: null, file };
+  }
+}
+
+function writeMigrationJournal(installRoot, journal, fsImpl = fs) {
+  const validated = validateMigrationJournal(journal);
+  if (!validated) throw new Error("Refusing to write an invalid desktop profile migration journal.");
+  const file = migrationJournalPath(installRoot);
+  fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  try {
+    fsImpl.writeFileSync(temporary, `${JSON.stringify(validated, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fsImpl.renameSync(temporary, file);
+  } finally {
+    try {
+      fsImpl.rmSync(temporary, { force: true });
+    } catch {}
+  }
+  return validated;
+}
+
+function clearMigrationJournal(installRoot, fsImpl = fs) {
+  try {
+    fsImpl.rmSync(migrationJournalPath(installRoot), { force: true });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -536,42 +690,146 @@ function moveBackSafely(entry, targetRoot, fsImpl) {
  */
 function importLegacyInstall(options) {
   const { installRoot, registry, fsImpl = fs, now = new Date(), displayName } = options;
+  if (registry.profiles.length > 0) return { ok: true, imported: false, reason: "registry_has_profiles" };
+
+  const journalRead = readMigrationJournal(installRoot, fsImpl);
+  if (journalRead.state === "invalid") {
+    // Fail closed: moving folders without knowing what a previous attempt
+    // already did is how one business ends up split across two profile roots.
+    return {
+      ok: false,
+      imported: false,
+      reason: "migration_journal_invalid",
+      error: `${journalRead.file} is not a migration this build can resume.`,
+    };
+  }
+
   const plan = planLegacyImport(installRoot, registry, fsImpl);
-  if (!plan.needed) return { ok: true, imported: false, reason: plan.reason };
+  let journal = journalRead.journal;
+  if (!journal && plan.reason === "folder_layout_incomplete") {
+    // Refuse to create an empty profile over a half-moved legacy install. The
+    // caller shows this as a failed import and exits, leaving every folder
+    // untouched; the next launch retries `migrateLegacyLayout()`.
+    return {
+      ok: false,
+      imported: false,
+      reason: plan.reason,
+      error: "The existing install has not finished moving into the Configuration/Data/Backup/Logs layout.",
+    };
+  }
+  if (!journal && !plan.needed) return { ok: true, imported: false, reason: plan.reason };
 
-  const profile = createProfile(
-    {
-      displayName: normalizeLabel(displayName) || "کسب‌وکار این نصب",
-      businessName: normalizeLabel(displayName) || null,
-      source: "legacy",
-    },
-    now,
-  );
-  const targetRoot = profileDataDir(installRoot, profile.id);
-
-  const moved = [];
-  try {
-    for (const entry of plan.entries) {
-      fsImpl.mkdirSync(targetRoot, { recursive: true });
-      moveEntry(entry.source, path.join(targetRoot, entry.name), fsImpl);
-      moved.push(entry);
+  if (!journal) {
+    const profile = createProfile(
+      {
+        displayName: normalizeLabel(displayName) || "کسب‌وکار این نصب",
+        businessName: normalizeLabel(displayName) || null,
+        source: "legacy",
+      },
+      now,
+    );
+    try {
+      journal = writeMigrationJournal(
+        installRoot,
+        {
+          format: MIGRATION_JOURNAL_FORMAT,
+          version: MIGRATION_JOURNAL_VERSION,
+          profile,
+          entries: plan.entries.map((entry) => entry.name),
+          moved: [],
+        },
+        fsImpl,
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        imported: false,
+        reason: "move_failed",
+        error: error?.message || String(error),
+        rolledBack: true,
+        rollbackFailures: [],
+      };
     }
-    const added = addProfile(registry, { ...profile, id: profile.id }, now);
+  }
+
+  const targetRoot = profileDataDir(installRoot, journal.profile.id);
+  const moved = journal.moved.slice();
+  try {
+    for (const name of journal.entries) {
+      const source = legacyEntryPath(installRoot, name);
+      const target = path.join(targetRoot, name);
+      const sourceExists = fsImpl.existsSync(source);
+      const targetExists = fsImpl.existsSync(target);
+      if (!sourceExists) {
+        if (targetExists && !moved.includes(name)) moved.push(name);
+        continue;
+      }
+      if (targetExists) {
+        // The shell's own logger recreates `<installRoot>/Logs` on a launch
+        // after a crashed import. The moved copy is the legacy one; leave the
+        // live recreated folder where it is. Any other both-sides case means
+        // two copies of business data, which must not be guessed at.
+        if (name === "Logs") {
+          if (!moved.includes(name)) moved.push(name);
+          continue;
+        }
+        throw new Error(`migration_conflict:${name}`);
+      }
+      fsImpl.mkdirSync(targetRoot, { recursive: true });
+      moveEntry(source, target, fsImpl);
+      if (!moved.includes(name)) moved.push(name);
+      journal = writeMigrationJournal(installRoot, { ...journal, moved }, fsImpl);
+    }
+
+    // Rebuild from the journal's profile, so a resumed attempt keeps the UUID,
+    // label and creation time the first attempt recorded.
+    const profileNow = new Date(journal.profile.createdAt);
+    const added = addProfile(
+      registry,
+      { ...journal.profile, id: journal.profile.id },
+      Number.isNaN(profileNow.getTime()) ? now : profileNow,
+    );
     if (!added.ok) throw new Error(`profile_registry_refused:${added.error}`);
     const registryNext = writeRegistry(installRoot, added.registry, fsImpl);
+    clearMigrationJournal(installRoot, fsImpl);
     return {
       ok: true,
       imported: true,
       profile: added.profile,
       registry: registryNext,
       targetRoot,
-      moved: moved.map((entry) => entry.name),
+      moved,
     };
   } catch (error) {
-    const rollbackFailures = moved.map((entry) => moveBackSafely(entry, targetRoot, fsImpl)).filter(Boolean);
-    if (rollbackFailures.length === 0) {
+    const rollbackFailures = [];
+    const stillMoved = [];
+    for (const name of moved.slice().reverse()) {
+      const source = legacyEntryPath(installRoot, name);
+      const target = path.join(targetRoot, name);
+      try {
+        if (!fsImpl.existsSync(target)) continue;
+        if (fsImpl.existsSync(source)) {
+          // Something recreated the legacy path after this folder moved (the
+          // shell's Logs on the next launch). The recreated copy is live, so
+          // discard the moved duplicate instead of refusing the rollback.
+          fsImpl.rmSync(target, { recursive: true, force: true });
+          continue;
+        }
+        moveEntry(target, source, fsImpl);
+      } catch (moveError) {
+        stillMoved.push(name);
+        rollbackFailures.push({ name, error: moveError?.message || String(moveError) });
+      }
+    }
+    if (stillMoved.length === 0) {
       try {
         fsImpl.rmSync(targetRoot, { recursive: true, force: true });
+      } catch {}
+      clearMigrationJournal(installRoot, fsImpl);
+    } else {
+      // A future launch resumes forward from what is still in the profile root.
+      try {
+        writeMigrationJournal(installRoot, { ...journal, moved: stillMoved }, fsImpl);
       } catch {}
     }
     return {
@@ -579,7 +837,7 @@ function importLegacyInstall(options) {
       imported: false,
       reason: "move_failed",
       error: error?.message || String(error),
-      rolledBack: rollbackFailures.length === 0,
+      rolledBack: stillMoved.length === 0,
       rollbackFailures,
     };
   }
@@ -615,8 +873,12 @@ module.exports = {
   REGISTRY_FORMAT,
   REGISTRY_SCHEMA_VERSION,
   MAX_PROFILES,
+  MIGRATION_JOURNAL_FILENAME,
+  MIGRATION_JOURNAL_FORMAT,
+  MIGRATION_JOURNAL_VERSION,
   isProfileId,
   registryPath,
+  migrationJournalPath,
   profileDataDir,
   emptyRegistry,
   validateProfile,
