@@ -45,6 +45,7 @@ import {
   type AgencyBriefAction,
   type AgencyBriefStatus,
 } from "@/lib/agency-brief";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { api, ErrorBox, Field, InfoBox, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "@/app/dashboard/ui";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
@@ -795,11 +796,10 @@ export function BriefsSection({
                 {frozen ? (
                   <div className={inputClass}>{formatDate(draft.startDate || null)}</div>
                 ) : (
-                  <input
+                  <JalaliDatePicker
                     className={inputClass}
-                    type="date"
                     value={draft.startDate}
-                    onChange={(event) => setDraft((c) => ({ ...c, startDate: event.target.value }))}
+                    onChange={(iso) => setDraft((c) => ({ ...c, startDate: iso }))}
                   />
                 )}
               </Field>
@@ -807,11 +807,10 @@ export function BriefsSection({
                 {frozen ? (
                   <div className={inputClass}>{formatDate(draft.deliveryDate || null)}</div>
                 ) : (
-                  <input
+                  <JalaliDatePicker
                     className={inputClass}
-                    type="date"
                     value={draft.deliveryDate}
-                    onChange={(event) => setDraft((c) => ({ ...c, deliveryDate: event.target.value }))}
+                    onChange={(iso) => setDraft((c) => ({ ...c, deliveryDate: iso }))}
                   />
                 )}
               </Field>

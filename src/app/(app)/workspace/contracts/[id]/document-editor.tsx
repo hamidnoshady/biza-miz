@@ -43,6 +43,7 @@ import {
   UndoIcon,
 } from "lucide-react";
 import { LoadingSkeleton, SectionCard } from "@/app/dashboard/page-chrome";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { ErrorBox, Field, InfoBox, PrimaryButton, SecondaryButton, api, inputClass } from "@/app/dashboard/ui";
 import { ContractDocumentSheet } from "@/components/contracts/contract-document-sheet";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
@@ -1077,9 +1078,9 @@ function BlockInspector({
             <input className={inputClass} value={block.caption} disabled={!canEdit}
               onChange={(event) => onChange({ caption: event.target.value })} />
           </Field>
-          <Field label="تاریخ اولین قسط" hint="تقویم ورودی مرورگر؛ تاریخ در سند با تقویم شمسی چاپ می‌شود.">
-            <input type="date" className={inputClass} value={block.startDate} disabled={!canEdit}
-              onChange={(event) => onChange({ startDate: event.target.value })} />
+          <Field label="تاریخ اولین قسط" hint="تاریخ با تقویم شمسی انتخاب می‌شود و در سند هم شمسی چاپ می‌شود.">
+            <JalaliDatePicker className={inputClass} value={block.startDate} disabled={!canEdit}
+              onChange={(iso) => onChange({ startDate: iso })} />
           </Field>
           <Field label="تکرار">
             <select className={inputClass} value={block.intervalMonths} disabled={!canEdit}

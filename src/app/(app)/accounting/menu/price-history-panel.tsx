@@ -25,6 +25,7 @@ import {
 } from "@/app/dashboard/data-table";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { SearchField } from "@/app/dashboard/filters";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { ErrorBox, api, inputClass } from "@/app/dashboard/ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
@@ -193,22 +194,20 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
           ) : null}
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">از تاریخ</label>
-            <input
-              type="date"
+            <JalaliDatePicker
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={setFrom}
               className={`${inputClass} w-40`}
-              aria-label="از تاریخ"
+              ariaLabel="از تاریخ"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">تا تاریخ</label>
-            <input
-              type="date"
+            <JalaliDatePicker
               value={to}
-              onChange={(event) => setTo(event.target.value)}
+              onChange={setTo}
               className={`${inputClass} w-40`}
-              aria-label="تا تاریخ"
+              ariaLabel="تا تاریخ"
             />
           </div>
           {filtersActive ? (

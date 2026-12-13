@@ -60,6 +60,7 @@ import {
   errorMessage,
   inputClass,
 } from "@/app/dashboard/ui";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { EmptyState, LoadingSkeleton, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
@@ -705,12 +706,11 @@ export function ClientCostsSection({
                 />
               </Field>
               <Field label="تاریخ پرداخت">
-                <input
-                  type="date"
+                <JalaliDatePicker
                   value={draft.spentOn}
-                  onChange={(event) => set({ spentOn: event.target.value })}
+                  onChange={(iso) => set({ spentOn: iso })}
                   className={inputClass}
-                  aria-label="تاریخ پرداخت"
+                  ariaLabel="تاریخ پرداخت"
                 />
               </Field>
             </div>

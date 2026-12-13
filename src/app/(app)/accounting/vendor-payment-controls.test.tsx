@@ -1,6 +1,29 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/app/dashboard/jalali-date-picker", () => ({
+  JalaliDatePicker: ({
+    value,
+    onChange,
+    disabled,
+    ariaLabel,
+  }: {
+    value: string;
+    onChange: (iso: string) => void;
+    disabled?: boolean;
+    ariaLabel?: string;
+  }) => (
+    <input
+      data-testid="jalali-date-picker"
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
+
 import { VendorPaymentControls, type VendorPaymentCost } from "./vendor-payment-controls";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -25,6 +48,8 @@ describe("vendor payment controls", () => {
   it("sends the selected cost, date and method without inventing another expense", async () => {
     const fetcher = mockApi({ settlement: { settlementNumber: "VS-001" } }); const changed = vi.fn();
     render(<VendorPaymentControls costs={[cost]} onChanged={changed} />);
+    expect(screen.getByTestId("jalali-date-picker")).toBeTruthy();
+    expect(document.querySelector('input[type="date"]')).toBeNull();
     fireEvent.change(screen.getByLabelText("تاریخ پرداخت یا برگشت"), { target: { value: "2026-11-06" } });
     fireEvent.change(screen.getByLabelText("هزینهٔ قابل پرداخت"), { target: { value: cost.id } });
     fireEvent.click(screen.getByRole("button", { name: "ثبت پرداخت به فروشنده" }));
