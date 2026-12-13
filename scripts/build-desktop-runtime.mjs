@@ -85,6 +85,9 @@ async function compile(entryPoint, outfile, extraDefine = {}) {
     // already stages the real package into the runtime's node_modules — so
     // leaving the require unbundled resolves correctly at run time, which is
     // exactly how the reports PDF route has always used it.
+    // `@aws-sdk/client-s3` is the same shape: unzipper 0.12.5 optionally
+    // requires it inside its S3 open() path, which this product never calls,
+    // so the require stays unbundled and is only resolved if it is ever used.
     external: [
       "next",
       "next/*",
@@ -92,6 +95,7 @@ async function compile(entryPoint, outfile, extraDefine = {}) {
       "bufferutil",
       "utf-8-validate",
       "playwright-core",
+      "@aws-sdk/client-s3",
     ],
     logLevel: "warning",
     logOverride: { "empty-import-meta": "silent" },

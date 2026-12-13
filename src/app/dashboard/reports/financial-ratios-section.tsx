@@ -43,7 +43,7 @@ import {
 import { ErrorBox, Field, InfoBox, api } from "../ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { FilterChip, FilterChipRow } from "../filters";
-import { LineChart } from "../charts";
+import { BizamizChart } from "@/components/charts/bizamiz-chart";
 import { BusinessDayRangePresets } from "./business-day-range";
 import { ExportButtons } from "./export-buttons";
 import { DrillDownPanel, type DrillDownTarget } from "./drill-down-panel";
@@ -733,10 +733,16 @@ export function FinancialRatiosSection({
                   </FilterChipRow>
                   {trendPoints.length >= 2 && trendKey ? (
                     <figure className="mt-4" aria-label={`روند ${trendLabel ?? trendKey}`}>
-                      <LineChart
+                      <BizamizChart
                         data={trendPoints}
+                        type="area"
+                        status="ready"
+                        title={trendLabel ?? trendKey}
+                        ariaLabel={`روند ${trendLabel ?? trendKey}`}
                         height={260}
                         formatValue={(value) => formatRatioValue(value, ratioUnit(trendKey))}
+                        formatAxis={(value) => formatRatioValue(value, ratioUnit(trendKey))}
+                        showLegend={false}
                       />
                       <figcaption className="mt-2 text-xs text-muted-foreground">
                         {trendLabel} — {toPersianDigits(trendPoints.length)} دوره از{" "}
