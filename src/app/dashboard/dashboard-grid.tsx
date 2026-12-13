@@ -15,10 +15,18 @@ import { formatJalali } from "@/lib/jalali";
 import { cn } from "@/lib/utils";
 import { cardClass, LoadingSkeleton } from "@/app/dashboard/page-chrome";
 import { api, ErrorBox, Field, inputClass } from "./ui";
-import { BarChart, LineChart, NumberCard, PieChart, type ChartDatum, type ChartValueFormatter } from "./charts";
+import {
+  BizamizChart,
+  BizamizDonutChart,
+  BizamizNumberCard,
+  type BizamizChartPoint,
+  type BizamizChartStatus,
+} from "@/components/charts/bizamiz-chart";
 import type { Role } from "@/lib/auth-edge";
 
 type ChartType = "line" | "bar" | "pie" | "number";
+type ChartDatum = BizamizChartPoint;
+type ChartValueFormatter = (value: number) => string;
 
 type LayoutTarget = { scope: "personal" } | { scope: "role-default"; role: Role };
 
@@ -129,17 +137,44 @@ function WidgetBody({ widget, canExplain }: { widget: WidgetRow; canExplain: boo
     );
   }
 
+  const title = widget.title ?? widget.report_name;
+  const status: BizamizChartStatus = data.length === 0 ? "empty" : "ready";
   const chart = widget.chart_type === "number" ? (
-    <NumberCard
-      label={widget.title ?? widget.report_name}
+    <BizamizNumberCard
+      label={title}
       value={formatValue(data.reduce((sum, row) => sum + row.value, 0))}
     />
   ) : widget.chart_type === "line" ? (
-    <LineChart data={data} formatValue={formatValue} />
+    <BizamizChart
+      data={data}
+      type="area"
+      status={status}
+      title={title}
+      ariaLabel={title}
+      formatValue={formatValue}
+      fill
+      showLegend={false}
+    />
   ) : widget.chart_type === "pie" ? (
-    <PieChart data={data} formatValue={formatValue} />
+    <BizamizDonutChart
+      data={data}
+      status={status}
+      title={title}
+      ariaLabel={title}
+      formatValue={formatValue}
+      fill
+    />
   ) : (
-    <BarChart data={data} formatValue={formatValue} />
+    <BizamizChart
+      data={data}
+      type="horizontal-bar"
+      status={status}
+      title={title}
+      ariaLabel={title}
+      formatValue={formatValue}
+      fill
+      showLegend={false}
+    />
   );
 
   return (

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MoneyProvider } from "@/components/money/money-context";
 import { formatMoney } from "@/lib/money";
 import { formatJalali } from "@/lib/jalali";
@@ -60,10 +60,14 @@ describe("platform report presentation", () => {
   it("does not turn a negative measure into a positive pie slice", () => {
     const { container } = render(<ChartPreview chartType="pie" label="سود و زیان" data={[{ label: "زیان", value: -100 }, { label: "سود", value: 300 }]} />);
     expect(screen.getByRole("figure", { name: "سود و زیان" })).toBeTruthy();
-    expect(container.querySelector("svg path")).toBeNull();
-    const loss = screen.getByTitle(/زیان: /);
-    expect(loss.getAttribute("style")).toContain("left: 0%");
-    expect(loss.getAttribute("style")).toContain("width: 25%");
-    expect(screen.getByTitle(/سود: /).getAttribute("style")).toContain("left: 25%");
+    // A signed series is not a part of a whole: the donut draws no slice and
+    // falls back to the horizontal bar view over the same rows.
+    expect(container.querySelector(".recharts-pie-sector")).toBeNull();
+    expect(container.querySelector(".recharts-bar-rectangle")).not.toBeNull();
+    // Both signed values stay readable in the accessible table.
+    const table = container.querySelector("table");
+    expect(table).not.toBeNull();
+    expect(within(table as HTMLElement).getByText("-۱۰۰")).toBeTruthy();
+    expect(within(table as HTMLElement).getByText("۳۰۰")).toBeTruthy();
   });
 });
