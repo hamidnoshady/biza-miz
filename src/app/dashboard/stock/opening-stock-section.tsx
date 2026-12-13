@@ -18,7 +18,8 @@ import { useMoney } from "@/components/money/money-context";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
+import { InventoryPanel, InventoryStat } from "../inventory/v20/inventory-v20-ui";
 import { api, ErrorBox, InfoBox, inputClass } from "../ui";
 
 interface DocumentSummary {
@@ -189,8 +190,31 @@ export function OpeningStockSection() {
     <div className="min-w-0 space-y-4">
       <ErrorBox>{error}</ErrorBox>
       {done ? <InfoBox>{done}</InfoBox> : null}
-      <SectionCard
-        title="موجودی افتتاحیه"
+      {documents && documents.length > 0 ? (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <InventoryStat
+            label="ارزش ثبت‌شدهٔ موجودی اول دوره"
+            value={money.formatText(
+              String(
+                Math.round(
+                  documents
+                    .filter((doc) => doc.status === "posted")
+                    .reduce((sum, doc) => sum + Number(doc.totalValue ?? "0"), 0),
+                ),
+              ),
+            )}
+            hint={`${toPersianDigits(String(documents.filter((doc) => doc.status === "posted").length))} سند ثبت‌شده`}
+          />
+          <InventoryStat
+            label="پیش‌نویس‌های در انتظار بازبینی"
+            value={toPersianDigits(String(documents.filter((doc) => doc.status === "draft").length))}
+            hint="پس از تأیید، موجودی و سند حسابداری با هم ثبت می‌شوند."
+          />
+        </div>
+      ) : null}
+      <InventoryPanel
+        eyebrow="آغاز دوره"
+        title="موجودی اول دوره"
         description="موجودی اولیهٔ کالاها پیش از ورود به انبار و دفاتر اینجا بازبینی و ثبت می‌شود."
         actions={
           <Button type="button" variant="outline" size="sm" onClick={loadDocuments}>
@@ -231,10 +255,11 @@ export function OpeningStockSection() {
             </DataTableBody>
           </DataTable>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
       {selected && preview ? (
-        <SectionCard
+        <InventoryPanel
+          eyebrow="بازبینی"
           title={`بازبینی سند — ${STATUS_LABELS[preview.document.status]}`}
           description={`بدهکار حساب ${toPersianDigits(preview.inventoryAccountCode)} (موجودی کالا) / بستانکار ${toPersianDigits(preview.equityAccountCode)} (تراز افتتاحیه) — تاریخ ${formatJalali(preview.document.cutoverDate)}`}
         >
@@ -310,7 +335,7 @@ export function OpeningStockSection() {
               </Button>
             </div>
           ) : null}
-        </SectionCard>
+        </InventoryPanel>
       ) : null}
     </div>
   );

@@ -18,6 +18,7 @@ import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { api } from "../ui";
 import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { InventoryPanel, InventoryStat } from "../inventory/v20/inventory-v20-ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th, DataTableFoot } from "@/app/dashboard/data-table";
 import type { Warehouse } from "./warehouses-section";
 import { toCsv, sheetsToXlsxBuffer } from "@/lib/data-transfer/codecs";
@@ -397,7 +398,8 @@ export function ReportsSection() {
 
   return (
     <div className="min-w-0 space-y-4" dir="rtl">
-      <SectionCard
+      <InventoryPanel
+        eyebrow="تحلیل موجودی"
         title="تنظیمات گزارش"
         description={
           applied
@@ -553,24 +555,25 @@ export function ReportsSection() {
         ) : null}
 
         {loading ? <p className="mt-2 text-xs text-muted-foreground">در حال به‌روزرسانی…</p> : null}
-      </SectionCard>
+      </InventoryPanel>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SectionCard title="خلاصه کمبود" bodyClassName="text-center">
-          <p className="text-2xl font-bold tabular-nums">{toPersianDigits(String(lowTotal))}</p>
-          <p className="text-xs text-muted-foreground">قلم {low?.summary.outCount ? `· ${toPersianDigits(String(low?.summary.outCount))} تمام‌شده` : ""} {low?.summary.lowCount ? `· ${toPersianDigits(String(low?.summary.lowCount))} زیر نقطه` : ""}</p>
-          {lowMissingCost > 0 ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{toPersianDigits(String(lowMissingCost))} ردیف بدون بهای تمام‌شده</p> : null}
-        </SectionCard>
-        <SectionCard title="خلاصه راکد" bodyClassName="text-center">
-          <p className="text-2xl font-bold tabular-nums">{toPersianDigits(String(deadTotal))}</p>
-          <p className="text-xs text-muted-foreground">قلم راکد در {toPersianDigits(String(days))} روز · cutoff {applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}</p>
-          {deadMissingCost > 0 ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{toPersianDigits(String(deadMissingCost))} ردیف بدون بهای تمام‌شده</p> : null}
-        </SectionCard>
-        <SectionCard title="ارزش خوابیده (راکد)" bodyClassName="text-center">
-          <p className="text-lg font-semibold tabular-nums">{money.formatText(deadValuedText ?? "0")}</p>
-          <p className="text-xs text-muted-foreground">جمع ارزش راکد (ریال → {money.unitLabel}) · exact valueRialText</p>
-        </SectionCard>
-        <SectionCard title="اقدامات — خروجی کل فیلتر" bodyClassName="space-y-2">
+        <InventoryStat
+          label="خلاصه کمبود"
+          value={toPersianDigits(String(lowTotal))}
+          hint={`${low ? `${toPersianDigits(String(low.summary.outCount ?? 0))} تمام‌شده · ${toPersianDigits(String(low.summary.lowCount ?? 0))} زیر نقطه` : "قلم زیر نقطهٔ سفارش"}${lowMissingCost > 0 ? ` · ${toPersianDigits(String(lowMissingCost))} بدون بها` : ""}`}
+        />
+        <InventoryStat
+          label="خلاصه راکد"
+          value={toPersianDigits(String(deadTotal))}
+          hint={`قلم راکد در ${toPersianDigits(String(days))} روز · cutoff ${applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}${deadMissingCost > 0 ? ` · ${toPersianDigits(String(deadMissingCost))} بدون بها` : ""}`}
+        />
+        <InventoryStat
+          label="ارزش خوابیده (راکد)"
+          value={money.formatText(deadValuedText ?? "0")}
+          hint={`جمع ارزش راکد (ریال → ${money.unitLabel}) · exact valueRialText`}
+        />
+        <InventoryPanel eyebrow="خروجی" title="اقدامات — خروجی کل فیلتر">
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => exportCsv("low")} disabled={exporting !== null || !low?.rows.length} aria-label="CSV کمبود — کل فیلتر">
               <DownloadIcon className="size-4" aria-hidden="true" />
@@ -590,14 +593,14 @@ export function ReportsSection() {
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">خروجی‌ها تمام نتیجهٔ فیلترشده (نه فقط صفحهٔ جاری) را با valueRialText دقیق صادر می‌کنند؛ برچسب «کل فیلتر» vs «صفحه جاری» در نام فایل.</p>
-        </SectionCard>
+        </InventoryPanel>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard
+        <InventoryPanel
+          eyebrow="تحلیل موجودی"
           title={`کمبود موجودی${severity !== "all" ? ` (${severity === "out" ? "تمام‌شده" : "کم‌موجودی"})` : ""}`}
           description={selectedWarehouse ? `انبار: ${selectedWarehouse.name}` : undefined}
-          bodyClassName="space-y-3"
         >
           {error && !low ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-center text-sm text-destructive">
@@ -646,7 +649,6 @@ export function ReportsSection() {
                         <div className="flex flex-col gap-1">
                           <Link href={`/accounting/inventory?tab=stock-levels&warehouse=${locationId ?? ""}`} className="underline">موجودی انبار</Link>
                           <Link href={`/accounting/inventory?tab=documents&search=${encodeURIComponent(r.sku ?? r.itemName)}`} className="underline">اسناد مرتبط</Link>
-                          <Link href={`/dashboard/stock/stock-levels-section?item=${r.itemId}`} className="underline">گزارش حرکت</Link>
                         </div>
                       </Td>
                     </DataTableRow>
@@ -679,12 +681,12 @@ export function ReportsSection() {
               ) : null}
             </div>
           )}
-        </SectionCard>
+        </InventoryPanel>
 
-        <SectionCard
+        <InventoryPanel
+          eyebrow="تحلیل موجودی"
           title={`کالای راکد (${toPersianDigits(String(days))} روز بدون فروش)`}
           description={selectedWarehouse ? `انبار: ${selectedWarehouse.name} · cutoff ${applied?.cutoff ? formatJalali(applied.cutoff) : "—"}` : undefined}
-          bodyClassName="space-y-3"
         >
           {error && !dead ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-center text-sm text-destructive">
@@ -763,10 +765,10 @@ export function ReportsSection() {
               ) : null}
             </div>
           )}
-        </SectionCard>
+        </InventoryPanel>
       </div>
 
-      <SectionCard title="راهنمای گزارش و پیوندها" bodyClassName="space-y-2 text-xs leading-6 text-muted-foreground">
+      <InventoryPanel eyebrow="راهنما" title="راهنمای گزارش و پیوندها">
         <p>
           <strong className="text-foreground">کمبود:</strong> شامل کالاهای فعالِ قابل فروش (جز والد تنوع) با موجودی صفر (فاقد ردیف item_stock → ۰) یا کمتر/مساوی نقطهٔ سفارش مثبت. کالاهای وزنی/سریالی و اقلام غیرفعال نیز در شمارش/ارزش لحاظ یا در سطل مجزای برچسب‌دار گزارش می‌شوند — حذف خاموش ندارند.
         </p>
@@ -789,7 +791,7 @@ export function ReportsSection() {
             اسناد انبار
           </Link>
           <span>·</span>
-          <Link href={`/accounting/inventory?tab=stock-counts`} className="underline">گزارش حرکت انبار</Link>
+          <Link href={`/accounting/inventory?tab=counts`} className="underline">گزارش حرکت انبار</Link>
           <span>·</span>
           <span>چاپ با Ctrl+P؛ خروجی CSV/XLSX کل فیلتر (نه فقط صفحهٔ جاری) را با برچسب «کل فیلتر» صادر می‌کند.</span>
         </p>
@@ -798,17 +800,17 @@ export function ReportsSection() {
             اعمال‌شده: انبار <span className="font-medium text-foreground">{selectedWarehouse?.name ?? applied.locationId ?? "—"}</span> · بازهٔ راکد {toPersianDigits(String(applied.daysApplied))} روز · cutoff {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ مرجع {toPersianDigits(formatJalali(applied.todayIso))} · دسته: {applied.category ?? "—"} · ارزش‌گذاری: {applied.valuation ?? "همه"} · جستجو: {applied.search ?? "—"} · شامل غیرفعال: {applied.includeInactive ? "بله" : "خیر"}
           </p>
         ) : null}
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard title="صنایع غذایی (F&B)" bodyClassName="text-xs text-muted-foreground">
-        <p>
+      <InventoryPanel eyebrow="دامنهٔ گزارش" title="صنایع غذایی (F&B)">
+        <p className="text-xs text-muted-foreground">
           گزارش‌های انبار غذایی (ارزش موجودی، ضایعات، تولید، خرید به تفکیک تأمین‌کننده) در{" "}
           <Link href="/accounting/reports" className="font-medium text-foreground underline">
             گزارش‌های حسابداری
           </Link>{" "}
           موجود است؛ این بخش گزارش خرده‌فروشی مبتنی بر <code dir="ltr">items/item_stock</code> را نمایش می‌دهد و موتور گزارش جداگانه‌ای ایجاد نمی‌کند.
         </p>
-      </SectionCard>
+      </InventoryPanel>
     </div>
   );
 }

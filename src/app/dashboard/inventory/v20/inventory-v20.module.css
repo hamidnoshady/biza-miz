@@ -987,6 +987,23 @@
   color: var(--v18-muted, #4d4d4d);
 }
 
+button.statCard {
+  cursor: pointer;
+  text-align: start;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+
+button.statCard:hover {
+  border-color: var(--v18-border-strong, #d4d4d4);
+  background: var(--v18-bg, #ffffff);
+}
+
+button.statCard[aria-pressed="true"] {
+  border-color: var(--v18-dark, #171717);
+  box-shadow: inset 0 0 0 1px var(--v18-dark, #171717);
+  background: var(--v18-elevated, #ffffff);
+}
+
 .metaGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

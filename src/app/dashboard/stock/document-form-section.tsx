@@ -40,7 +40,8 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
 import { api, ErrorBox, Field, inputClass } from "../ui";
-import { LoadingSkeleton, SectionCard } from "../page-chrome";
+import { LoadingSkeleton } from "../page-chrome";
+import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { type Warehouse, warehouseErrorMessage } from "./warehouses-section";
 
@@ -461,28 +462,20 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
 
   if (!canAdjust) {
     return (
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-            <h2 className="mt-1 font-semibold text-foreground">ثبت رسید انبار/حواله</h2>
-          </div>
-        }
+      <InventoryPanel
+        eyebrow="سند انبار"
+        title="ثبت رسید انبار/حواله"
         description="شما مجوز ویرایش اسناد انبار را ندارید؛ فهرست اسناد را مشاهده کنید."
       >
         <p className="text-sm text-muted-foreground">برای ثبت سند با مدیر تماس بگیرید.</p>
-      </SectionCard>
+      </InventoryPanel>
     );
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-          <h2 className="mt-1 font-semibold text-foreground">ثبت رسید انبار/حواله</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="سند انبار"
+      title="ثبت رسید انبار/حواله"
       description="رسید انبار کالا را (بدون خرید) وارد انبار می‌کند و حواله انبار آن را (بدون فروش یا برگشت) خارج می‌کند؛ هر دو بلافاصله در موجودی و حسابداری ثبت می‌شوند."
     >
       <ErrorBox>{error}</ErrorBox>
@@ -757,6 +750,6 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
           </div>
         </div>
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }
