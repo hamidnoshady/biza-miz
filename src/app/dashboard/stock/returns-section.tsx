@@ -36,7 +36,8 @@ import { useMoney } from "@/components/money/money-context";
 import { MediaPickerDialog, type PickedMedia } from "../media/media-picker";
 import { api, ErrorBox, errorMessage, Field, InfoBox, inputClass } from "../ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
-import { EmptyState, LoadingSkeleton, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, SectionCardSkeleton, StatusBadge } from "../page-chrome";
+import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import printStyles from "./returns-print.module.css";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
 
@@ -631,15 +632,15 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
 
   if (canWrite === false) {
     return (
-      <SectionCard title="حواله بازگشت جدید">
+      <InventoryPanel eyebrow="برگشت کالا" title="حواله بازگشت جدید">
         <InfoBox>ثبت حواله بازگشت نیازمند دسترسی «اصلاح انبار» است؛ دفتر حواله‌های ثبت‌شده را در ادامه می‌بینید.</InfoBox>
-      </SectionCard>
+      </InventoryPanel>
     );
   }
 
   if (itemsFailed || listsFailed) {
     return (
-      <SectionCard title="حواله بازگشت جدید">
+      <InventoryPanel eyebrow="برگشت کالا" title="حواله بازگشت جدید">
         <EmptyState>
           <span className="block">دریافت اطلاعات لازم برای فرم (کالاها، خریدها، تأمین‌کنندگان) ناموفق بود.</span>
           <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
@@ -647,12 +648,13 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
             تلاش دوباره
           </Button>
         </EmptyState>
-      </SectionCard>
+      </InventoryPanel>
     );
   }
 
   return (
-    <SectionCard
+    <InventoryPanel
+      eyebrow="برگشت کالا"
       title="حواله بازگشت جدید"
       description="برگشت کالا به تأمین‌کننده با تسویهٔ مشخص. ثبت قطعی است؛ مالیات و تخفیف خرید در دادهٔ مبنا ذخیره نشده و محاسبه/معکوس نمی‌شود."
     >
@@ -969,7 +971,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
           </Button>
         </div>
       </div>
-    </SectionCard>
+    </InventoryPanel>
   );
 }
 
@@ -1270,7 +1272,8 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
 
   return (
     <div className="space-y-4">
-      <SectionCard
+      <InventoryPanel
+        eyebrow="اقلام و عملیات"
         title="دفتر حواله‌های بازگشت"
         description="حواله‌های ثبت‌شده با تأمین‌کننده، خرید مبنا، انبار، مبلغ و روش تسویه. برای جزئیات، سند و چاپ، یک ردیف را باز کنید."
         actions={
@@ -1320,9 +1323,9 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
           </div>
         </div>
         {exportError ? <p className="mt-2 text-xs text-destructive">{exportError}</p> : null}
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard flush>
+      <InventoryPanel flush>
         {rows === null ? (
           <div className="p-4 sm:p-5">
             <LoadingSkeleton rows={5} label="در حال بارگذاری حواله‌های بازگشت" />
@@ -1417,7 +1420,7 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
             </div>
           </div>
         ) : null}
-      </SectionCard>
+      </InventoryPanel>
 
       <Dialog
         open={detailId !== null}

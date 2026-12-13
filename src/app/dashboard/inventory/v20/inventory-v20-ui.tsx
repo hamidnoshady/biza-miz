@@ -166,18 +166,37 @@ export function InventoryStat({
   label,
   value,
   hint,
+  selected = false,
+  onClick,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
+  /** The amber "this is the current scope" wash, for a pickable stat card. */
+  selected?: boolean;
+  /** Makes the card a button (the retail warehouse scope strip). */
+  onClick?: () => void;
 }) {
-  return (
-    <div className={styles.statCard}>
+  const body = (
+    <>
       <small>{label}</small>
       <strong>{value}</strong>
       {hint ? <span>{hint}</span> : null}
-    </div>
+    </>
   );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={`${styles.statCard} text-start outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40`}
+        aria-pressed={selected}
+        onClick={onClick}
+      >
+        {body}
+      </button>
+    );
+  }
+  return <div className={styles.statCard}>{body}</div>;
 }
 
 export function InventoryMetaGrid({

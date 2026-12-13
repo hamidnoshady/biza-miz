@@ -9,7 +9,8 @@ import { CameraScanTrigger } from "@/components/scanner/camera-barcode-scanner";
 import { formatPersianNumber, formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge, overlayPanelClass } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge, overlayPanelClass } from "../page-chrome";
+import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import { api, Field, inputClass } from "../ui";
 import styles from "../inventory/inventory-workspace.module.css";
 
@@ -381,8 +382,9 @@ export function StockCountSection({
           ) : null}
         </div>
       ) : null}
-      <SectionCard
-        title="انبارگردانی"
+      <InventoryPanel
+        eyebrow="انبارگردانی"
+        title="شمارش و اصلاح موجودی"
         description="بارکد هر کالا را اسکن کنید؛ مقدار شمارش‌شده جمع می‌شود. پس از ثبت، موجودی سیستم برابر مقدار شمارش‌شده می‌شود و اختلاف به‌عنوان کسری یا اضافهٔ انبارگردانی در دفتر ثبت می‌گردد."
       >
         {isReadOnly ? (
@@ -581,9 +583,10 @@ export function StockCountSection({
         <p className="mt-1 text-xs text-muted-foreground">
           شمارش به‌روزرسانی‌های هم‌زمان (فروش/رسید) را در لحظهٔ ثبت با موجودیِ فعلی می‌سنجد؛ در صورت تعارض پیش‌نمایش را تازه کنید.
         </p>
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard
+      <InventoryPanel
+        eyebrow="سوابق"
         title="انبارگردانی‌های اخیر"
         description="یک انبارگردانی ثبت‌شده ویرایش نمی‌شود؛ برای اصلاح، آن را برگشت بزنید و شمارش تازه ثبت کنید."
       >
@@ -634,7 +637,7 @@ export function StockCountSection({
             ))}
           </ul>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
       {detailId ? <ItemCountDetailModal countId={detailId} onClose={() => setDetailId(null)} canAdjust={canAdjust} /> : null}
     </div>

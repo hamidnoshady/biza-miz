@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * Phase 42b — «موجودی انبار»: the per-warehouse stock level on the RETAIL
- * model. One row per active sellable item of the selected warehouse:
- * quantity and running cost from `item_stock` (for a batch-tracked item, the
- * 0078 rollup of its batches), value = quantity × cost, and a low/out badge
- * from the item's reorder point. Search and the status chips filter
- * client-side over the warehouse's items; the footer totals (units and
- * value) come from the server.
+ * «موجودی انبار» on the RETAIL model, in the approved V20 panel dialect.
+ *
+ * One row per active sellable item of the selected warehouse: quantity and
+ * running cost from `item_stock` (for a batch-tracked item, the 0078 rollup of
+ * its batches), value = quantity × cost, and a low/out badge from the item's
+ * reorder point. The warehouse cards above the table are the approved scope
+ * strip; search and the counted status chips filter client-side; the footer
+ * totals (units and value) come from the server.
  */
 import {
   useCallback,
@@ -16,19 +17,14 @@ import {
   useState,
   useDeferredValue,
 } from "react";
-import { RotateCwIcon, SearchIcon, XIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { RotateCwIcon } from "lucide-react";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { normalizePosSearchText } from "@/lib/pos-selection";
 import { useMoney } from "@/components/money/money-context";
-import { api, ErrorBox, inputClass } from "../ui";
-import {
-  EmptyState,
-  LoadingSkeleton,
-  SectionCard,
-  StatusBadge,
-} from "../page-chrome";
+import { api, ErrorBox } from "../ui";
+import { LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { type Warehouse, warehouseErrorMessage } from "./warehouses-section";
 import {
   DataTable,
@@ -39,6 +35,15 @@ import {
   Td,
   Th,
 } from "@/app/dashboard/data-table";
+import {
+  InventoryChip,
+  InventoryEmpty,
+  InventoryPanel,
+  InventorySearch,
+  InventoryStat,
+  InventoryToolbar,
+  toFa,
+} from "../inventory/v20/inventory-v20-ui";
 
 interface StockItem {
   id: string;
@@ -70,13 +75,7 @@ interface StockLevelsResponse {
 }
 
 type StatusFilter = "all" | "low" | "out" | "ok";
-
-const chipClass = (active: boolean) =>
-  `min-h-[44px] rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40 ${
-    active
-      ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 font-semibold text-amber-950 dark:text-amber-200 shadow-[0_1px_2px_rgb(120_53_15/0.08)]"
-      : "border-border bg-card text-foreground  hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 hover:text-foreground dark:hover:text-stone-100"
-  }`;
+type SortKey = "name" | "qty" | "status" | "unitCost" | "value";
 
 const STATUS_META: Record<
   "out" | "low" | "ok",
@@ -94,10 +93,14 @@ const TRACKING_LABELS: Record<string, string> = {
   weight: "وزنی",
 };
 
+const STATUS_ORDER: Record<StockItem["level"], number> = { out: 0, low: 1, ok: 2 };
+
 export function StockLevelsSection({
   locationId: controlledLocationId,
+  onLocationChange,
 }: {
   locationId?: string | null;
+  onLocationChange?: (locationId: string) => void;
 }) {
   const money = useMoney();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -110,6 +113,7 @@ export function StockLevelsSection({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [valuationFilter, setValuationFilter] = useState<"all" | "valued" | "missing">("all");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "status", dir: 1 });
 
   const loadWarehouses = useCallback(() => {
     api<{ warehouses: Warehouse[]; error?: string }>(
@@ -138,6 +142,14 @@ export function StockLevelsSection({
       if (active) setLocationId(active.id);
     }
   }, [warehouses, locationId]);
+
+  const chooseWarehouse = useCallback(
+    (id: string) => {
+      setLocationId(id);
+      onLocationChange?.(id);
+    },
+    [onLocationChange],
+  );
 
   const loadStock = useCallback(() => {
     if (!locationId) {
@@ -190,6 +202,7 @@ export function StockLevelsSection({
       const searchable = [
         item.name,
         item.sku ?? "",
+        item.category ?? "",
         TRACKING_LABELS[item.tracking] ?? item.tracking,
       ]
         .filter(Boolean)
@@ -201,280 +214,320 @@ export function StockLevelsSection({
   // ⚡ Bolt: Use deferred search query to prevent UI blocking on slow text inputs.
   // Re-uses pre-computed searchable text for fast `.includes()` checking.
   const visibleItems = useMemo(() => {
-    if (!normalizedItems) return [];
     const normalizedQuery = normalizePosSearchText(deferredSearch);
-    return normalizedItems
+    const filtered = normalizedItems
       .filter(({ item, searchableText }) => {
         if (statusFilter !== "all" && item.level !== statusFilter) return false;
         if (!normalizedQuery) return true;
         return searchableText.includes(normalizedQuery);
       })
       .map(({ item }) => item);
-  }, [normalizedItems, deferredSearch, statusFilter]);
+
+    const direction = sort.dir;
+    return [...filtered].sort((a, b) => {
+      switch (sort.key) {
+        case "name":
+          return a.name.localeCompare(b.name, "fa") * direction;
+        case "qty":
+          return (Number(a.quantity) - Number(b.quantity)) * direction;
+        case "status":
+          return (STATUS_ORDER[a.level] - STATUS_ORDER[b.level]) * direction;
+        case "unitCost":
+          return ((a.unitCost ?? -1) - (b.unitCost ?? -1)) * direction;
+        case "value":
+          return (a.valueRial - b.valueRial) * direction;
+      }
+    });
+  }, [normalizedItems, deferredSearch, statusFilter, sort]);
 
   const selectedWarehouse = useMemo(
     () => warehouses.find((w) => w.id === locationId) ?? null,
     [warehouses, locationId],
   );
 
-  return (
-    <div className="space-y-4 sm:space-y-5">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-              انبارها
-            </p>
-            <h2 className="mt-1 font-semibold text-foreground">موجودی انبار</h2>
-          </div>
-        }
-        description="موجودی هر کالا در انبار انتخاب‌شده؛ برای کالای بچ‌محور، جمع موجودی بچ‌های آن است."
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadStock}
-            disabled={loading || !locationId}
-            className="gap-1.5"
-            aria-label="به‌روزرسانی موجودی"
-          >
-            <RotateCwIcon
-              className={`size-3.5 ${loading ? "opacity-60" : ""}`}
-              aria-hidden="true"
-            />
-            <span>{loading ? "در حال بارگذاری…" : "به‌روزرسانی"}</span>
-          </Button>
-        }
-      >
-        <ErrorBox>{error}</ErrorBox>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-64">
-            <SearchableSelect
-              value={locationId}
-              onChange={setLocationId}
-              options={[
-                { value: "", label: "انبار را انتخاب کنید…" },
-                ...warehouses.map((w) => ({
-                  value: w.id,
-                  label: w.is_active ? w.name : `${w.name} (غیرفعال)`,
-                })),
-              ]}
-              ariaLabel="انتخاب انبار"
-            />
-          </div>
-          <div className="relative min-w-[200px] flex-1">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              className={`${inputClass} ps-9 pe-8`}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="جستجوی نام، کد یا ردیابی کالا…"
-              aria-label="جستجوی کالا"
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="absolute end-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
-                aria-label="پاک کردن جستجو"
-                title="پاک کردن جستجو"
-              >
-                <XIcon className="size-3.5" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-        </div>
+  const statusChips: Array<{ key: StatusFilter; label: string }> = [
+    { key: "all", label: "همه" },
+    { key: "low", label: "کم‌موجودی" },
+    { key: "out", label: "ناموجود" },
+    { key: "ok", label: "کافی" },
+  ];
 
-        <div
-          className="mt-3 flex flex-wrap gap-2"
-          role="group"
-          aria-label="فیلتر وضعیت موجودی"
+  const sortHeader = (key: SortKey, label: string, numeric = false) => {
+    const active = sort.key === key;
+    return (
+      <Th numeric={numeric} aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+        <button
+          type="button"
+          className="inline-flex w-full items-center gap-1 text-inherit"
+          onClick={() =>
+            setSort((current) =>
+              current.key === key
+                ? { key, dir: current.dir === 1 ? -1 : 1 }
+                : { key, dir: 1 },
+            )
+          }
         >
-          <button
-            type="button"
-            className={chipClass(statusFilter === "all")}
-            aria-pressed={statusFilter === "all"}
-            onClick={() => setStatusFilter("all")}
-          >
-            همه {data ? `(${toPersianDigits(String(counts.all))})` : ""}
-          </button>
-          <button
-            type="button"
-            className={chipClass(statusFilter === "low")}
-            aria-pressed={statusFilter === "low"}
-            onClick={() => setStatusFilter("low")}
-          >
-            کم‌موجودی {data ? `(${toPersianDigits(String(counts.low))})` : ""}
-          </button>
-          <button
-            type="button"
-            className={chipClass(statusFilter === "out")}
-            aria-pressed={statusFilter === "out"}
-            onClick={() => setStatusFilter("out")}
-          >
-            ناموجود {data ? `(${toPersianDigits(String(counts.out))})` : ""}
-          </button>
-          <button
-            type="button"
-            className={chipClass(statusFilter === "ok")}
-            aria-pressed={statusFilter === "ok"}
-            onClick={() => setStatusFilter("ok")}
-          >
-            کافی {data ? `(${toPersianDigits(String(counts.ok))})` : ""}
-          </button>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <input
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            placeholder="فیلتر دسته…"
-            className="w-40 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
-            aria-label="فیلتر دسته"
-          />
-          <select value={valuationFilter} onChange={(e) => setValuationFilter(e.target.value as "all" | "valued" | "missing")} className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs">
-            <option value="all">همه — وضعیت ارزش‌گذاری</option>
-            <option value="valued">ارزش‌دار</option>
-            <option value="missing">بدون بها (بها نامشخص)</option>
-          </select>
-        </div>
-      </SectionCard>
+          <span>{label}</span>
+          <span aria-hidden="true" className="text-[10px] opacity-70">
+            {active ? (sort.dir === 1 ? "▲" : "▼") : "↕"}
+          </span>
+        </button>
+      </Th>
+    );
+  };
 
-      <SectionCard flush>
-        {!locationId ? (
-          <div className="p-4 sm:p-5">
-            <EmptyState>
-              {warehouses.length === 0
-                ? "هنوز انباری ثبت نشده است. از بخش «افزودن انبار» اولین انبار را بسازید."
-                : "برای مشاهده موجودی، یک انبار انتخاب کنید."}
-            </EmptyState>
-          </div>
-        ) : loading && !data ? (
-          <div className="p-4 sm:p-5">
-            <LoadingSkeleton
-              rows={5}
-              label={`در حال بارگذاری موجودی${selectedWarehouse?.name ? ` انبار ${selectedWarehouse.name}` : ""}`}
+  return (
+    <InventoryPanel
+      eyebrow="انبارها"
+      title="موجودی انبار"
+      description="موجودی هر کالا در انبار انتخاب‌شده؛ برای کالای بچ‌محور، جمع موجودی بچ‌های آن است."
+      actions={
+        <V18Button
+          size="sm"
+          icon={RotateCwIcon}
+          onClick={loadStock}
+          busy={loading}
+          busyLabel="در حال بارگذاری…"
+          disabled={!locationId}
+        >
+          به‌روزرسانی
+        </V18Button>
+      }
+      footer={
+        data ? (
+          <>
+            <span>
+              {visibleItems.length !== data.items.length
+                ? `نمایش ${toPersianDigits(String(visibleItems.length))} از ${toPersianDigits(String(data.totals.count))} کالا`
+                : `${toPersianDigits(String(data.totals.count))} کالا`}
+              {counts.low > 0 ? ` · ${toPersianDigits(String(counts.low))} کم‌موجودی` : ""}
+              {counts.out > 0 ? ` · ${toPersianDigits(String(counts.out))} ناموجود` : ""}
+            </span>
+            <span className="tabular-nums">
+              جمع واحدها: {formatQuantity(data.totals.totalUnits)} · جمع ارزش:{" "}
+              <span className="font-semibold text-foreground">
+                {money.format(Number(data.totals.totalValueRial))}
+              </span>
+            </span>
+          </>
+        ) : undefined
+      }
+      flush
+    >
+      {warehouses.length > 0 ? (
+        <div className="grid gap-2 border-b border-border/80 p-3 sm:grid-cols-2 lg:grid-cols-3">
+          {warehouses.map((warehouse) => (
+            <InventoryStat
+              key={warehouse.id}
+              label={warehouse.is_active ? warehouse.name : `${warehouse.name} (غیرفعال)`}
+              value={money.format(Number(warehouse.stock_value_rial))}
+              hint={
+                Number(warehouse.low_stock_count) > 0
+                  ? `${toFa(warehouse.low_stock_count)} قلم کم‌موجودی · ${toFa(warehouse.item_count)} قلم`
+                  : `${toFa(warehouse.item_count)} قلم · بدون کمبود`
+              }
+              selected={warehouse.id === locationId}
+              onClick={() => chooseWarehouse(warehouse.id)}
             />
+          ))}
+        </div>
+      ) : null}
+
+      <InventoryToolbar
+        start={
+          <>
+            <div className="w-full sm:w-56">
+              <SearchableSelect
+                value={locationId}
+                onChange={chooseWarehouse}
+                options={[
+                  { value: "", label: "انبار را انتخاب کنید…" },
+                  ...warehouses.map((w) => ({
+                    value: w.id,
+                    label: w.is_active ? w.name : `${w.name} (غیرفعال)`,
+                  })),
+                ]}
+                ariaLabel="انتخاب انبار"
+              />
+            </div>
+            <InventorySearch
+              value={search}
+              onChange={setSearch}
+              placeholder="جستجوی نام، کد یا ردیابی کالا…"
+              label="جستجوی کالا"
+            />
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="فیلتر وضعیت موجودی">
+              {statusChips.map((chip) => (
+                <InventoryChip
+                  key={chip.key}
+                  selected={statusFilter === chip.key}
+                  onClick={() => setStatusFilter(chip.key)}
+                  count={data ? counts[chip.key] : undefined}
+                >
+                  {chip.label}
+                </InventoryChip>
+              ))}
+            </div>
+          </>
+        }
+        end={
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              placeholder="فیلتر دسته…"
+              className="w-36 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+              aria-label="فیلتر دسته"
+            />
+            <select
+              value={valuationFilter}
+              onChange={(e) => setValuationFilter(e.target.value as "all" | "valued" | "missing")}
+              className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+              aria-label="فیلتر وضعیت ارزش‌گذاری"
+            >
+              <option value="all">همه — وضعیت ارزش‌گذاری</option>
+              <option value="valued">ارزش‌دار</option>
+              <option value="missing">بدون بها (بها نامشخص)</option>
+            </select>
           </div>
-        ) : data && data.items.length === 0 ? (
-          <div className="p-4 sm:p-5">
-            <EmptyState>
-              این انبار کالایی ندارد. از صفحهٔ مدیریت کالاهای صنف، کالا اضافه
-              کنید.
-            </EmptyState>
-          </div>
-        ) : visibleItems.length === 0 ? (
-          <div className="p-4 sm:p-5">
-            <EmptyState>کالایی با این فیلترها پیدا نشد.</EmptyState>
-          </div>
-        ) : (
-          <DataTable
-            caption="موجودی کالاها و نقطه سفارش"
-            tableClassName="min-w-[760px]"
-          >
-            <DataTableHead>
-              <Th>کالا</Th>
-              <Th>دسته</Th>
-              <Th>ردیابی</Th>
-              <Th>موجودی و نقطه سفارش</Th>
-              <Th numeric>بهای تمام‌شده</Th>
-              <Th numeric>ارزش کل — exact</Th>
-              <Th>وضعیت / بها</Th>
-              <Th>پیوندها</Th>
-            </DataTableHead>
-            <DataTableBody>
-              {visibleItems.map((item) => (
-                <DataTableRow key={item.id}>
-                  <Td className="sm:px-5">
-                    <span className="font-medium text-foreground">
-                      {item.name}
-                    </span>
+        }
+      />
+
+      {error ? (
+        <div className="px-4 pt-3">
+          <ErrorBox>{error}</ErrorBox>
+        </div>
+      ) : null}
+
+      {!locationId ? (
+        <InventoryEmpty title="برای مشاهده موجودی، یک انبار انتخاب کنید">
+          {warehouses.length === 0
+            ? "هنوز انباری ثبت نشده است. از بخش «لیست انبارها» اولین انبار را بسازید."
+            : "انبار را از انتخابگر بالا برگزینید."}
+        </InventoryEmpty>
+      ) : loading && !data ? (
+        <div className="p-4">
+          <LoadingSkeleton
+            rows={6}
+            label={`در حال بارگذاری موجودی${selectedWarehouse?.name ? ` انبار ${selectedWarehouse.name}` : ""}`}
+          />
+        </div>
+      ) : data && data.items.length === 0 ? (
+        <InventoryEmpty title="این انبار کالایی ندارد">
+          از صفحهٔ مدیریت کالاهای صنف، کالا اضافه کنید.
+        </InventoryEmpty>
+      ) : visibleItems.length === 0 ? (
+        <InventoryEmpty
+          title="کالایی با این فیلترها پیدا نشد"
+          action={
+            <V18Button
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setStatusFilter("all");
+                setCategoryFilter("");
+                setValuationFilter("all");
+              }}
+            >
+              حذف فیلترها
+            </V18Button>
+          }
+        >
+          فیلترها یا جستجو را پاک کنید.
+        </InventoryEmpty>
+      ) : (
+        <DataTable
+          frame={false}
+          caption="موجودی کالاها و نقطه سفارش"
+          tableClassName="min-w-[720px]"
+        >
+          <DataTableHead>
+            {sortHeader("name", "قلم")}
+            {sortHeader("qty", "موجودی / آستانه", true)}
+            {sortHeader("status", "وضعیت")}
+            {sortHeader("unitCost", "بهای واحد", true)}
+            {sortHeader("value", "ارزش کل", true)}
+          </DataTableHead>
+          <DataTableBody>
+            {visibleItems.map((item) => (
+              <DataTableRow key={item.id}>
+                <Td>
+                  <span className="block font-medium text-foreground">{item.name}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
                     {item.sku ? (
-                      <span className="ms-2 inline-block rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground"
+                      >
                         {item.sku}
                       </span>
                     ) : null}
-                  </Td>
-                  <Td muted className="text-xs">{(item as unknown as { category?: string | null }).category ?? "—"}</Td>
-                  <Td muted className="text-xs">
+                    {item.sku ? " · " : ""}
                     {TRACKING_LABELS[item.tracking] ?? item.tracking}
-                  </Td>
-                  <Td nowrap className="tabular-nums">
-                    <div className="font-medium text-foreground">
-                      {formatQuantity(item.quantity)}
-                    </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {Number(item.reorderPoint) > 0
-                        ? `نقطه سفارش: ${formatQuantity(item.reorderPoint)}`
-                        : "یادآوری سفارش خاموش"}
-                    </div>
-                  </Td>
-                  <Td numeric nowrap muted>
-                    {(item as unknown as { hasMissingCost?: boolean }).hasMissingCost
-                      ? <span className="text-amber-700 dark:text-amber-300">بها نامشخص</span>
-                      : item.unitCost == null || item.unitCost === 0
-                        ? Number(item.quantity) > 0
-                          ? "بها ثبت نشده"
-                          : "—"
-                        : money.format(item.unitCost)}
-                  </Td>
-                  <Td numeric nowrap className="font-semibold">
-                    {(item as unknown as { hasMissingCost?: boolean }).hasMissingCost ? <span className="text-amber-700 dark:text-amber-300">نامشخص</span> : money.formatText(String((item as unknown as { valueRialText?: string }).valueRialText ?? item.valueRial))}
-                  </Td>
-                  <Td className="sm:pe-5">
-                    <StatusBadge tone={STATUS_META[item.level].tone}>
-                      {STATUS_META[item.level].label}
-                    </StatusBadge>
-                    {(item as unknown as { hasMissingCost?: boolean }).hasMissingCost ? <span className="ms-1 text-xs text-amber-700 dark:text-amber-300">بها نامشخص</span> : null}
-                  </Td>
-                  <Td className="text-xs">
-                    <div className="flex flex-col gap-1">
-                      <a href={`/accounting/inventory?tab=documents&search=${encodeURIComponent(item.sku ?? item.name)}`} className="underline">اسناد مرتبط</a>
-                      <a href={`/accounting/inventory?tab=stock-levels&warehouse=${encodeURIComponent(locationId)}&search=${encodeURIComponent(item.name)}`} className="underline">حرکت انبار</a>
-                    </div>
-                  </Td>
-                </DataTableRow>
-              ))}
-            </DataTableBody>
-            {data ? (
-              <DataTableFoot className="text-xs sm:text-sm">
-                <tr>
-                  <Td muted className="font-semibold sm:px-5">
-                    {visibleItems.length !== data.items.length
-                      ? `نمایش ${toPersianDigits(String(visibleItems.length))} از ${toPersianDigits(String(data.totals.count))} کالا`
-                      : `${toPersianDigits(String(data.totals.count))} کالا`}
-                    {counts.low > 0
-                      ? ` · ${toPersianDigits(String(counts.low))} کم‌موجودی`
-                      : ""}
-                    {counts.out > 0
-                      ? ` · ${toPersianDigits(String(counts.out))} ناموجود`
-                      : ""}
-                  </Td>
-                  <Td muted className="text-xs sm:px-5">
-                    جمع واحدها:
-                  </Td>
-                  <Td numeric nowrap className="font-semibold">
-                    {formatQuantity(data.totals.totalUnits)}
-                  </Td>
-                  <Td muted className="text-xs sm:px-5">
-                    جمع ارزش:
-                  </Td>
-                  <Td
-                    colSpan={2}
-                    numeric
-                    nowrap
-                    className="font-semibold sm:pe-5"
-                  >
-                    {money.format(Number(data.totals.totalValueRial))}
-                  </Td>
-                </tr>
-              </DataTableFoot>
-            ) : null}
-          </DataTable>
-        )}
-      </SectionCard>
-    </div>
+                    {item.category ? ` · ${item.category}` : ""}
+                  </span>
+                </Td>
+                <Td numeric nowrap className="tabular-nums">
+                  <div className="font-medium text-foreground">
+                    {formatQuantity(item.quantity)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    {Number(item.reorderPoint) > 0
+                      ? `حداقل: ${formatQuantity(item.reorderPoint)}`
+                      : "یادآوری سفارش خاموش"}
+                  </div>
+                </Td>
+                <Td>
+                  <StatusBadge tone={STATUS_META[item.level].tone}>
+                    {STATUS_META[item.level].label}
+                  </StatusBadge>
+                  {item.hasMissingCost ? (
+                    <span className="ms-1 text-xs text-amber-700 dark:text-amber-300">
+                      بها نامشخص
+                    </span>
+                  ) : null}
+                </Td>
+                <Td numeric nowrap muted>
+                  {item.hasMissingCost ? (
+                    <span className="text-amber-700 dark:text-amber-300">بها نامشخص</span>
+                  ) : item.unitCost == null || item.unitCost === 0 ? (
+                    Number(item.quantity) > 0 ? "بها ثبت نشده" : "—"
+                  ) : (
+                    money.format(item.unitCost)
+                  )}
+                </Td>
+                <Td numeric nowrap className="font-semibold">
+                  {item.hasMissingCost ? (
+                    <span className="text-amber-700 dark:text-amber-300">نامشخص</span>
+                  ) : (
+                    money.formatText(String(item.valueRialText ?? item.valueRial))
+                  )}
+                </Td>
+              </DataTableRow>
+            ))}
+          </DataTableBody>
+          {data ? (
+            <DataTableFoot className="text-xs sm:text-sm">
+              <tr>
+                <Td muted className="font-semibold">
+                  {visibleItems.length !== data.items.length
+                    ? `نمایش ${toPersianDigits(String(visibleItems.length))} از ${toPersianDigits(String(data.totals.count))} کالا`
+                    : `${toPersianDigits(String(data.totals.count))} کالا`}
+                </Td>
+                <Td numeric nowrap className="font-semibold">
+                  {formatQuantity(data.totals.totalUnits)}
+                </Td>
+                <Td muted colSpan={2}>
+                  جمع ارزش:
+                </Td>
+                <Td numeric nowrap className="font-semibold">
+                  {money.format(Number(data.totals.totalValueRial))}
+                </Td>
+              </tr>
+            </DataTableFoot>
+          ) : null}
+        </DataTable>
+      )}
+    </InventoryPanel>
   );
 }

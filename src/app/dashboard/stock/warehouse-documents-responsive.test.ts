@@ -20,19 +20,17 @@ const fnbList = readFileSync(join(INVENTORY_DIR, "documents-section.tsx"), "utf8
 const fnbForm = readFileSync(join(INVENTORY_DIR, "document-form-section.tsx"), "utf8");
 
 describe("the detail width", () => {
-  // The retail register still uses DialogContent, whose base class ends in
-  // `max-w-[calc(100%-2rem)] … sm:max-w-sm`. An unprefixed `max-w-2xl` merges
-  // away the *mobile* margin (tailwind-merge keeps the later class) while
-  // `sm:max-w-sm` still wins on desktop — the exact inversion of what the
-  // override wants. Only `sm:max-w-2xl` widens it from sm up and leaves the
-  // phone layout alone. The F&B register's approved V20 detail is the shared
-  // 500px left-edge slide-over.
-  it("keeps the retail dialog at sm:max-w-2xl and the F&B detail in the V20 drawer", () => {
-    expect(retailList, "stock/documents-section.tsx must widen the dialog with sm:max-w-2xl").toMatch(
-      /DialogContent className="sm:max-w-2xl"/,
+  // Both registers' approved V20 detail is the shared 500px left-edge
+  // slide-over. The retail register used a centered `DialogContent` with a
+  // `sm:max-w-2xl` override; the parity pass moved it to the same drawer as the
+  // F&B register, so neither can regrow a center modal or the inverted width
+  // class the old override carried.
+  it("keeps both registers' detail in the shared V20 drawer", () => {
+    expect(retailList, "stock/documents-section.tsx must use the V20 slide-over").toMatch(
+      /<V18SlideOver/,
     );
-    expect(retailList, "stock/documents-section.tsx regrew the unprefixed max-w-2xl override").not.toMatch(
-      /DialogContent className="max-w-2xl"/,
+    expect(retailList, "stock/documents-section.tsx must not keep the old dialog").not.toMatch(
+      /DialogContent/,
     );
     expect(fnbList, "inventory/documents-section.tsx must use the V20 slide-over").toMatch(
       /<V18SlideOver/,
