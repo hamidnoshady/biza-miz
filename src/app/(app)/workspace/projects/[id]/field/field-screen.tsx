@@ -43,6 +43,7 @@ import {
   TruckIcon,
   XIcon,
 } from "lucide-react";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { SectionCardSkeleton, overlayPanelClass } from "@/app/dashboard/page-chrome";
 import { api, ErrorBox, Field, inputClass, PrimaryButton, SecondaryButton } from "@/app/dashboard/ui";
 import { toPersianDigits } from "@/lib/digits";
@@ -1028,8 +1029,8 @@ function RfiSheet({
       <Field label="متن پرسش">
         <textarea className={`${inputClass} min-h-24`} value={question} onChange={(event) => setQuestion(event.target.value)} />
       </Field>
-      <Field label="مهلت پاسخ (میلادی)">
-        <input type="date" className={`${inputClass} tabular-nums`} value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+      <Field label="مهلت پاسخ (شمسی)">
+        <JalaliDatePicker className={`${inputClass} tabular-nums`} value={dueDate} onChange={setDueDate} />
       </Field>
       <SheetFooter
         busy={busy}
@@ -1270,12 +1271,11 @@ function DeliverySheet({
               ))}
             </select>
           </Field>
-          <Field label="تاریخ تحویل (میلادی)">
-            <input
-              type="date"
+          <Field label="تاریخ تحویل (شمسی)">
+            <JalaliDatePicker
               className={`${inputClass} tabular-nums`}
               value={deliveredOn}
-              onChange={(event) => setDeliveredOn(event.target.value)}
+              onChange={setDeliveredOn}
             />
           </Field>
           <Field label="توضیح">

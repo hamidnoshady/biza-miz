@@ -71,6 +71,7 @@ import {
 } from "@/app/dashboard/ui";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -866,14 +867,11 @@ export function ProposalsSection({
                 {frozen ? (
                   <div className={inputClass}>{formatDate(draft.validUntil || null)}</div>
                 ) : (
-                  <input
+                  <JalaliDatePicker
                     className={inputClass}
-                    type="date"
                     value={draft.validUntil}
-                    onChange={(event) =>
-                      setDraft((c) => ({ ...c, validUntil: event.target.value }))
-                    }
-                    aria-label="تاریخ پایان اعتبار پیشنهاد"
+                    onChange={(iso) => setDraft((c) => ({ ...c, validUntil: iso }))}
+                    ariaLabel="تاریخ پایان اعتبار پیشنهاد"
                   />
                 )}
               </Field>

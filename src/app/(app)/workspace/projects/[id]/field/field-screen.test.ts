@@ -95,8 +95,9 @@ describe("«حالت کارگاه» — the field screen", () => {
   it("lets the screen read the date the API already formatted (§25's Shamsi rule)", () => {
     expect(SCREEN).toContain("board.todayJalali");
     expect(SCREEN).toContain("dateJalali");
-    // …and sends the Gregorian date the database stores.
+    // …and sends the Gregorian date the database stores, chosen on a Jalali picker.
     expect(SCREEN).toContain("logDate: board.today");
-    expect(SCREEN).toContain('type="date"');
+    expect(SCREEN).toContain("JalaliDatePicker");
+    expect(SCREEN).not.toContain('type="date"');
   });
 });

@@ -49,6 +49,25 @@ vi.mock("./supplier-party-picker", () => ({
     <button type="button" onClick={() => onPick("dddddddd-dddd-4ddd-8ddd-dddddddddddd", "رسانه ثبت‌شده")}>انتخاب تأمین‌کننده ثبت‌شده</button>,
 }));
 
+vi.mock("@/app/dashboard/jalali-date-picker", () => ({
+  JalaliDatePicker: ({
+    value,
+    onChange,
+    ariaLabel,
+  }: {
+    value: string;
+    onChange: (iso: string) => void;
+    ariaLabel?: string;
+  }) => (
+    <input
+      data-testid="jalali-date-picker"
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}));
+
 import { ClientCostsSection } from "./client-costs-section";
 import { toPersianDigits } from "@/lib/digits";
 
@@ -217,10 +236,13 @@ describe("ClientCostsSection — recording a cost", () => {
     await user.type(screen.getByPlaceholderText("مثلاً خرید فضای تبلیغاتی آبان"), "پرداخت چاپ بنر");
     await user.type(screen.getByLabelText("مبلغ به ریال"), "5000000");
     await user.type(screen.getByLabelText("تاریخ پرداخت"), "2026-10-05");
+    expect(screen.getByTestId("jalali-date-picker")).toBeTruthy();
+    expect(document.querySelector('input[type="date"]')).toBeNull();
     await user.click(screen.getByText("ثبت و صدور سند"));
 
     await waitFor(() => expect(writes.length).toBe(1));
     const body = JSON.parse(writes[0].body) as Record<string, unknown>;
+    expect(body.spentOn).toBe("2026-10-05");
     // The absence *is* the assertion: the service resolves the policy, and a screen
     // that sent an account would be inferring the treatment from the row.
     expect("presentation" in body).toBe(false);

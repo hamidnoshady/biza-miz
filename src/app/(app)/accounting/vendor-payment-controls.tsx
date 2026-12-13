@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { SectionCard } from "@/app/dashboard/page-chrome";
 import { api, ErrorBox, InfoBox, Field, inputClass, PrimaryButton } from "@/app/dashboard/ui";
 import { useMoney } from "@/components/money/money-context";
@@ -21,7 +22,7 @@ const ERRORS: Record<string, string> = {
   settlement_already_reversed: "این پرداخت قبلاً برگشت خورده است.",
   settlement_not_posted: "سند در دفتر ثبت نشد؛ هیچ تغییری انجام نشد.",
   settlement_not_found: "پرداخت پیدا نشد یا به این کسب‌وکار تعلق ندارد.",
-  invalid_date: "تاریخ معتبر میلادی را با انتخابگر تاریخ وارد کنید.",
+  invalid_date: "تاریخ معتبر را با انتخابگر تاریخ وارد کنید.",
   fiscal_period_locked: "دورهٔ مالی بسته است؛ تاریخ یک دورهٔ باز را انتخاب کنید.",
 };
 
@@ -69,7 +70,7 @@ export function VendorPaymentControls({ costs, onChanged }: {
       <p className="text-sm text-muted-foreground">پرداخت بدهی به فروشنده، مستقل از بازدریافت از کارفرماست. فقط هزینه‌های ثبت‌شده با روش پرداختنی و نام فروشنده قابل پرداخت‌اند. فهرست محدود به هزینه‌های بارگذاری‌شده است.</p>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {notice ? <InfoBox>{toPersianDigits(notice)}</InfoBox> : null}
-      <Field label="تاریخ پرداخت یا برگشت"><input type="date" className={inputClass} value={date} onChange={e => setDate(e.target.value)} disabled={busy} /></Field>
+      <Field label="تاریخ پرداخت یا برگشت"><JalaliDatePicker className={inputClass} value={date} onChange={setDate} disabled={busy} /></Field>
       <Field label="هزینهٔ قابل پرداخت"><select className={inputClass} value={costId} onChange={e => setCostId(e.target.value)} disabled={busy}>
         <option value="">انتخاب هزینه</option>
         {eligible.map(c => <option key={c.id} value={c.id}>{toPersianDigits(c.costNumber)} — {c.vendorName} — {money.format(c.amountRial, { withUnit: true })}</option>)}

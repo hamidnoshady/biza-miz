@@ -82,6 +82,7 @@ import {
 import { api, ErrorBox, Field, InfoBox, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "@/app/dashboard/ui";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
+import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -277,7 +278,7 @@ function draftOf(campaign: CampaignWire, money: { toInput: (value: number) => nu
     title: campaign.title,
     objective: campaign.objective,
     channels: [...campaign.channels],
-    // Gregorian ISO, as the input's `type="date"` wants and as the database stores.
+    // Gregorian ISO — the picker's value contract, and what the database stores.
     // Displayed Jalali everywhere else — the two are different jobs and mixing them
     // is how a date stops being a date.
     startDate: campaign.startDate ?? "",
@@ -833,23 +834,21 @@ export function ClientCampaignsSection({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="تاریخ آغاز">
-                <input
+                <JalaliDatePicker
                   className={inputClass}
-                  type="date"
                   value={draft.startDate}
                   disabled={closed}
-                  onChange={(event) => patchDraft({ startDate: event.target.value })}
-                  aria-label="تاریخ آغاز کمپین"
+                  onChange={(iso) => patchDraft({ startDate: iso })}
+                  ariaLabel="تاریخ آغاز کمپین"
                 />
               </Field>
               <Field label="تاریخ پایان">
-                <input
+                <JalaliDatePicker
                   className={inputClass}
-                  type="date"
                   value={draft.endDate}
                   disabled={closed}
-                  onChange={(event) => patchDraft({ endDate: event.target.value })}
-                  aria-label="تاریخ پایان کمپین"
+                  onChange={(iso) => patchDraft({ endDate: iso })}
+                  ariaLabel="تاریخ پایان کمپین"
                 />
               </Field>
             </div>
