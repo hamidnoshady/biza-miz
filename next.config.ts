@@ -61,7 +61,14 @@ const nextConfig: NextConfig = {
    * ships prebuilt native bindings; webpack should never try to trace/bundle
    * those, same reasoning as unpdf/pdfjs-dist above.
    */
-  serverExternalPackages: ["unpdf", "pdfjs-dist", "sharp"],
+  /**
+   * `unzipper` (the xlsx zip reader behind exceljs in the data-transfer codecs)
+   * 0.12.5 optionally requires `@aws-sdk/client-s3` for its S3 open() path.
+   * Nothing here installs that SDK, so a bundled build fails on resolution even
+   * though the import is never taken. Keep the package external and let Node
+   * resolve it at runtime, same reasoning as unpdf above.
+   */
+  serverExternalPackages: ["unpdf", "pdfjs-dist", "sharp", "unzipper"],
   /**
    * Legacy AI settings bookmarks. The current platform control plane has real
    * subpages under /platform/ai (including the active prompt-version console
