@@ -63,6 +63,18 @@ const nextConfig: NextConfig = {
    */
   serverExternalPackages: ["unpdf", "pdfjs-dist", "sharp"],
   /**
+   * `unzipper` (the xlsx zip reader behind exceljs in the data-transfer codecs)
+   * 0.12.5 optionally requires `@aws-sdk/client-s3` for its S3 open() path, and
+   * nothing here installs that SDK, so a bundled build failed on resolution.
+   * Alias the specifier away: this product never opens s3:// URLs, and keeping
+   * unzipper bundled (rather than external) keeps the desktop installer inside
+   * its release size gate.
+   */
+  webpack: (config) => {
+    config.resolve.alias = { ...config.resolve.alias, "@aws-sdk/client-s3": false };
+    return config;
+  },
+  /**
    * Legacy AI settings bookmarks. The current platform control plane has real
    * subpages under /platform/ai (including the active prompt-version console
    * at /platform/ai/prompts); only the former standalone gateway page and
