@@ -69,6 +69,16 @@ export function TabBar<K extends string>({
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {tabs.map((tab, index) => {
           const isActive = active === tab.key;
+          /**
+           * The count is supplementary: it belongs in the tab's **description**,
+           * never in its accessible name. Appending it to the name turned
+           * «دسته‌ها» into «دسته‌ها ۳» and broke every exact-name contract
+           * (media e2e run 49140064143 waited for the tab by «دسته‌ها»).
+           */
+          const countId =
+            typeof tab.count === "number"
+              ? `${idPrefix}-tab-count-${tab.key}`
+              : undefined;
           return (
             <button
               key={tab.key}
@@ -78,7 +88,9 @@ export function TabBar<K extends string>({
               id={`${idPrefix}-tab-${tab.key}`}
               type="button"
               role="tab"
+              aria-label={tab.label}
               aria-selected={isActive}
+              aria-describedby={countId}
               tabIndex={isActive ? 0 : -1}
               aria-controls={`${idPrefix}-tabpanel`}
               onClick={() => onChange(tab.key)}
@@ -100,8 +112,16 @@ export function TabBar<K extends string>({
               <span className="inline-flex items-center justify-center gap-1.5">
                 {tab.label}
                 {typeof tab.count === "number" ? (
-                  <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 text-xs tabular-nums">
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 rounded-full bg-foreground/10 px-1.5 text-xs tabular-nums"
+                  >
                     {toPersianDigits(String(tab.count))}
+                  </span>
+                ) : null}
+                {countId ? (
+                  <span id={countId} className="sr-only">
+                    {toPersianDigits(String(tab.count))} مورد
                   </span>
                 ) : null}
               </span>
