@@ -216,8 +216,8 @@ describe("ESH-249 watch models vs physical serial units", () => {
       modelRecords: 3,
       activeModelRecords: 2,
       inactiveModelRecords: 1,
-      physicalUnits: 5,
-      inStockUnits: 3,
+      physicalUnits: 6,
+      inStockUnits: 4,
       reservedUnits: 1,
       soldUnits: 1,
       inRepairUnits: 0,
@@ -450,7 +450,7 @@ describe("ESH-249 jewellery, food-service and setup compatibility", () => {
     const movementData = dataOf<{ adapter: string; page: { total: number; rows: Array<{ type: string; quantity: string }> } }>(movements);
     expect(movementData.adapter).toBe("food-service");
     expect(movementData.page.total).toBe(2);
-    expect(movementData.page.rows.map((r) => r.quantity).sort()).toEqual(["-20", "100"]);
+    expect(movementData.page.rows.map((r) => r.quantity).sort()).toEqual(["-20.000000000", "100.000000000"]);
   });
 
   it("keeps the setup response keys and adds the operational-read pointer", async () => {

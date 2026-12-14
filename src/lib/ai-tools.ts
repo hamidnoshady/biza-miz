@@ -1825,7 +1825,16 @@ export async function runReadTool(
     let resolved = locationId;
     if (resolved === undefined) {
       const branch = await branchLocationForRead();
-      if (branch === undefined) return { ok: false, result: noBranchAccess };
+      if (branch === undefined) {
+        // Keep the consent refusal's specific message ("requested branch is
+        // not in this connection's consented list") instead of collapsing it
+        // into the generic "no branch assigned" sentence.
+        if (consentRestricted) {
+          const consented = await pinnedLocation(businessId, args, mcpScope);
+          if (!consented.ok) return { ok: false, result: { ok: false, data: { error: consented.error } } };
+        }
+        return { ok: false, result: noBranchAccess };
+      }
       resolved = branch ?? (await primaryLocationId(businessId));
     }
     if (!resolved) return { ok: false, result: noBranchAccess };
