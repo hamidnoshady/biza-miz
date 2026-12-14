@@ -63,6 +63,17 @@ RUN JWT_SECRET=build-time-placeholder-not-used-at-runtime \
 # directory creation defensive for source/export variants that omit assets.
 RUN mkdir -p public
 
+# Keep the build cache and the Electron-only standalone tree out of the runtime
+# image. `npm run build` leaves ~4 GiB of webpack cache in `.next/cache`, and
+# `output: "standalone"` stages a second traced copy of the server plus its
+# node_modules in `.next/standalone` that only
+# scripts/build-desktop-runtime.mjs consumes — from a host checkout, never from
+# this image (`tsx server.ts` reads `.next/required-server-files.json` and
+# `.next/server` directly). Copying either one was the difference between this
+# image weighing 8.26 GB and 3.01 GB. Removing them here, in the builder stage,
+# means the bytes never enter a runner layer at all.
+RUN rm -rf .next/cache .next/standalone
+
 # ---- prod-deps: strip dev dependencies out of the already-installed tree ----
 # Deliberately not a second `npm ci --omit=dev`: that would re-resolve and
 # re-download the ~36 production packages a second time for no reason, since
