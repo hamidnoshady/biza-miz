@@ -690,6 +690,12 @@ function pos_connector_settings() {
 		'last_customers_sweep_at'  => '',
 		'last_content_sweep_at'    => '',
 		'last_run_stats'           => array(),
+		// #1206 UX-03 — the last press of each manual job, bounded to the five
+		// kinds. `queued → running → completed/partial/failed`, with the counts
+		// the job actually verified. Live export cursors override it on read, so
+		// a resumed catalogue/content/order walk is reported as processing even
+		// after the cron event that started it has finished.
+		'manual_jobs'              => array(),
 		// Issue #1076 — one pending page request for the plugin-local queue,
 		// answered on the next handshake and then cleared.
 		'local_queue_page_request' => array(),
