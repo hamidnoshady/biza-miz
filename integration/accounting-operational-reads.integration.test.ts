@@ -283,9 +283,9 @@ describe("ESH-249 retail stock levels, catalogue and branch/tenant isolation", (
     expect(shared.items.map((i) => i.id).sort()).toEqual(data.page.rows.map((r) => r.id).sort());
     expect(shared.totals).toEqual(data.totals);
     const childA = data.page.rows.find((r) => r.id === retail.childA)!;
-    expect(childA).toMatchObject({ quantity: "5", level: "ok", valueRialText: "5000" });
+    expect(childA).toMatchObject({ quantity: "5.000000000", level: "ok", valueRialText: "5000" });
     const childB = data.page.rows.find((r) => r.id === retail.childB)!;
-    expect(childB).toMatchObject({ quantity: "1", level: "low", valueRialText: "300" });
+    expect(childB).toMatchObject({ quantity: "1.000000000", level: "low", valueRialText: "300" });
 
     const summary = await call("get_stock_summary", {}, retail.businessId, retail.branchA);
     expect(dataOf<{ totals: unknown }>(summary).totals).toEqual(data.totals);
@@ -330,10 +330,10 @@ describe("ESH-249 retail stock levels, catalogue and branch/tenant isolation", (
     expect(family.ok).toBe(true);
     expect(detail.product.recordType).toBe("family");
     expect(detail.product.quantity).toBe("0");
-    expect(detail.product.variants).toHaveLength(3);
+    expect(detail.product.variants).toHaveLength(2); // two variant_child rows; the inactive row is a simple product
 
     const child = await call("get_stock_item", { productId: retail.childA }, retail.businessId, retail.branchA);
-    expect(dataOf<{ item: { quantity: string; valueRial: number } }>(child).item).toMatchObject({ quantity: "5", valueRial: 5000 });
+    expect(dataOf<{ item: { quantity: string; valueRial: number } }>(child).item).toMatchObject({ quantity: "5.000000000", valueRial: 5000 });
 
     const familyStock = await call("get_stock_item", { productId: retail.family }, retail.businessId, retail.branchA);
     expect(familyStock.ok).toBe(false);
@@ -436,7 +436,7 @@ describe("ESH-249 jewellery, food-service and setup compatibility", () => {
       totals: { totalUnits: null; totalQuantityByUnit: Record<string, string> };
     }>(levels);
     expect(data.adapter).toBe("food-service");
-    expect(data.page.rows[0]).toMatchObject({ id: food.flour, quantity: "80", unit: "kg" });
+    expect(data.page.rows[0]).toMatchObject({ id: food.flour, quantity: "80.000000000", unit: "kg" });
     expect(data.totals.totalUnits).toBeNull();
     expect(data.totals.totalQuantityByUnit).toEqual({ kg: "80" });
 

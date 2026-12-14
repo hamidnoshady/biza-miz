@@ -149,7 +149,9 @@ export async function listOperationalProducts(
 
   if (adapter === "watch") {
     const models = await watchModelRows(ctx.locationId);
-    const filtered = models.filter((m) => matchesWatch(m, listQuery));
+    const filtered = models
+      .filter((m) => matchesWatch(m, listQuery))
+      .map((m) => ({ ...m, recordType: "watch_model" }));
     const units = await listSerialUnits(ctx.locationId);
     const unitCounts = countSerialUnits(units);
     const counts = {
