@@ -201,7 +201,7 @@ export async function listOperationalProducts(
   }
 
   // food-service
-  const rows = await listMenuProductRows(ctx.locationId, listQuery);
+  const rows = await listMenuProductRows(ctx, listQuery);
   const counts = await menuCounts(ctx.locationId);
   return {
     ...base,
