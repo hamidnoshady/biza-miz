@@ -15,11 +15,7 @@
  * module accepts a person, business or membership id from the request.
  */
 import { query, withoutTenantScope, withoutTenantScopeTransaction } from "./db";
-import {
-  ENABLED_INDUSTRIES,
-  INDUSTRY_LABELS,
-  type Industry,
-} from "./industries";
+import { ENABLED_INDUSTRIES, type Industry } from "./industries";
 import { isStoredLogo, type BusinessLogo } from "./business-logo";
 import {
   issueEmailVerification,
@@ -44,6 +40,10 @@ import {
 import { SETTING_KEYS, setSetting } from "./settings";
 import { maskPhoneE164 } from "./phone-otp";
 import { recordSignupEvent } from "./iam/signup-events";
+import {
+  isIndustryVisibleForSignup,
+  loadPublicSignupIndustries,
+} from "./iam/signup-industries";
 
 export const ONBOARDING_STEPS = ["industry", "basics", "logo", "profile"] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
@@ -78,6 +78,13 @@ export interface OnboardingState {
   draft: OnboardingDraft;
   /** The canonical list, labels included, so the client never hardcodes a copy. */
   industries: Array<{ key: Industry; label: string }>;
+  /**
+   * Issue #1578 — whether the saved draft's type is still offered in public
+   * signup. `false` means a Superadmin hid it after the person chose it; the
+   * wizard sends them back to the industry step and the server refuses to
+   * provision the stale choice.
+   */
+  industryVisible: boolean;
   membershipsExist: boolean;
   provisioned: boolean;
 }
@@ -107,6 +114,7 @@ export type SaveStepResult =
         | "invalid_step"
         | "industry_required"
         | "invalid_industry"
+        | "industry_hidden"
         | "invalid_business_name"
         | "invalid_location_name"
         | "field_too_long"
@@ -136,6 +144,7 @@ export type SubmitResult =
         | "not_started"
         | "memberships_exist"
         | "invalid_industry"
+        | "industry_hidden"
         | "missing_business_name"
         | "invalid_logo"
         | "email_taken"
@@ -234,6 +243,11 @@ export async function loadOnboardingState(
       readDraft(platformUserId),
       hasNationalId(platformUserId),
     ]);
+    const draft = draftFromRow(draftRow);
+    // Issue #1578 — the wizard's list is the public catalogue, not the whole
+    // registry. A type hidden after the draft was saved stays in the draft, so
+    // `industryVisible` lets the wizard send the person back to choose again.
+    const industries = await loadPublicSignupIndustries();
 
     return {
       identity: {
@@ -243,8 +257,10 @@ export async function loadOnboardingState(
         emailVerified: identity.email !== null && identity.email_verified_at !== null,
         hasNationalId: identified,
       },
-      draft: draftFromRow(draftRow),
-      industries: ENABLED_INDUSTRIES.map((key) => ({ key, label: INDUSTRY_LABELS[key] })),
+      draft,
+      industries,
+      industryVisible:
+        draft.industry === null || industries.some((item) => item.key === draft.industry),
       membershipsExist: Number(membershipRows[0]?.n ?? 0) > 0,
       provisioned: Boolean(draftRow?.provisioned_business_id),
     };
@@ -273,6 +289,9 @@ export async function saveOnboardingStep(
     if (input.step === "industry") {
       const industry = text(input.industry);
       if (!isEnabledIndustry(industry)) return { ok: false as const, error: "invalid_industry" as const };
+      if (!(await isIndustryVisibleForSignup(industry))) {
+        return { ok: false as const, error: "industry_hidden" as const };
+      }
       await query(
         `INSERT INTO platform_onboarding_drafts (platform_user_id, industry, completed_steps)
          VALUES ($1, $2, ARRAY['industry']::text[])
@@ -295,6 +314,9 @@ export async function saveOnboardingStep(
         ? current.industry
         : null;
       if (!industry) return { ok: false as const, error: "industry_required" as const };
+      if (!(await isIndustryVisibleForSignup(industry))) {
+        return { ok: false as const, error: "industry_hidden" as const };
+      }
 
       const businessName = text(input.businessName);
       const locationName = text(input.locationName);
@@ -598,6 +620,15 @@ export async function submitOnboarding(
 
     if (!isEnabledIndustry(draft.industry)) {
       return { ok: false as const, error: "invalid_industry" as const };
+    }
+    // Issue #1578 — re-check inside the provisioning transaction. A type the
+    // Superadmin hid after the draft was saved must not create a business.
+    if (
+      !(await isIndustryVisibleForSignup(draft.industry, {
+        query: (sql, params) => client.query(sql, params),
+      }))
+    ) {
+      return { ok: false as const, error: "industry_hidden" as const };
     }
     if (!text(draft.business_name)) {
       return { ok: false as const, error: "missing_business_name" as const };

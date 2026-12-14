@@ -119,7 +119,9 @@ function stepError(result: SaveStepFailure): NextResponse {
   const status =
     result.error === "identity_missing"
       ? 401
-      : result.error === "email_taken" || result.error === "national_id_taken"
+      : result.error === "email_taken" ||
+          result.error === "national_id_taken" ||
+          result.error === "industry_hidden"
         ? 409
         : result.error === "encryption_unavailable"
           ? 503
@@ -174,7 +176,8 @@ async function submit(request: Request, platformUserId: string): Promise<NextRes
         ? 401
         : result.error === "not_started" ||
             result.error === "memberships_exist" ||
-            result.error === "email_taken"
+            result.error === "email_taken" ||
+            result.error === "industry_hidden"
           ? 409
           : 400;
     const body =
