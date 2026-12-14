@@ -169,8 +169,9 @@ describe("desktop client-reference manifest compaction", () => {
     // The installer baseline moved 175 -> 176 MiB on owner instruction (2026-11-25,
     // PR #1563) for the first measured crossing of the release baseline, then
     // 176 -> 177 MiB on owner instruction (2026-11-29, PR #1612) when the reward-ledger
-    // surface pushed the packaged installer just over the line — see the budget comment
-    // in the workflow for both measurements.
-    expect(workflow).toContain("if ($exe.Length -gt 177MB)");
+    // surface pushed the packaged installer just over the line, then 177 -> 300 MiB on
+    // Hamid's explicit instruction for PR #1670 after the Windows job failed at 177.9 MiB
+    // compressed — see the budget comment in the workflow for the measurements.
+    expect(workflow).toContain("if ($exe.Length -gt 300MB)");
   });
 });

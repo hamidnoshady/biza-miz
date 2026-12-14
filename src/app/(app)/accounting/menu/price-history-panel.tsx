@@ -27,6 +27,7 @@ import { EmptyState, LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-c
 import { SearchField } from "@/app/dashboard/filters";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { ErrorBox, api, inputClass } from "@/app/dashboard/ui";
+import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
@@ -35,6 +36,7 @@ import { PRICE_CHANGE_SOURCES, PRICE_SOURCE_LABELS } from "@/lib/menu-price-sour
 import type { PriceChangeSource } from "@/lib/menu-price-sources";
 import type { PriceHistoryRow } from "@/lib/menu-price-service";
 import type { RestaurantMenuData } from "@/lib/restaurant-menu";
+import styles from "./menu-v19.module.css";
 
 interface MemberOption {
   id: string;
@@ -152,7 +154,20 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      <div className={styles.panelHead}>
+        <div>
+          <h2 className={styles.panelTitle}>تاریخچه تغییرات قیمت منو</h2>
+          <p className={styles.panelDesc}>
+            گزارش ممیزی تمام تغییرات قیمت با تاریخ و ساعت شمسی؛ هر تغییر از تب «آیتم‌ها» بلافاصله
+            اینجا ثبت می‌شود.
+          </p>
+        </div>
+        {rows ? (
+          <span className={styles.countPill}>{toPersianDigits(String(rows.length))} ثبت</span>
+        ) : null}
+      </div>
+
       {/* Filters */}
       <div className="space-y-2.5">
         <SearchField
@@ -211,13 +226,9 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
             />
           </div>
           {filtersActive ? (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="h-10 rounded-xl border border-amber-200 bg-amber-100 px-3 text-sm font-medium text-amber-950 transition-colors hover:bg-amber-200/70 focus-visible:outline-none focus-visible:ring focus-visible:ring-amber-400/40 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-200"
-            >
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
               پاک‌کردن فیلترها
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -240,27 +251,22 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
           <div className="hidden md:block">
             <DataTable caption="تاریخچهٔ تغییرات قیمت منو">
               <DataTableHead>
-                <tr>
-                  <Th>آیتم</Th>
-                  <Th numeric>قیمت قبلی</Th>
-                  <Th numeric>قیمت جدید</Th>
-                  <Th numeric>تغییر</Th>
-                  <Th>منبع</Th>
-                  <Th>تغییردهنده</Th>
-                  <Th>تاریخ و ساعت</Th>
-                  <Th>دلیل</Th>
-                </tr>
+                <Th>آیتم</Th>
+                <Th numeric>قیمت قبلی</Th>
+                <Th numeric>قیمت جدید</Th>
+                <Th numeric>تغییر</Th>
+                <Th>منبع</Th>
+                <Th>تاریخ و ساعت شمسی</Th>
               </DataTableHead>
               <DataTableBody>
                 {rows.map((row) => (
                   <DataTableRow key={row.id}>
                     <Td>
                       <span className="block truncate font-medium">{row.itemName}</span>
-                      {row.categoryName ? (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {row.categoryName}
-                        </span>
-                      ) : null}
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {row.categoryName ? `${row.categoryName} · ` : ""}
+                        {row.reason ?? "بدون دلیل ثبت‌شده"}
+                      </span>
                     </Td>
                     <Td numeric muted>{money.format(row.oldPriceRial)}</Td>
                     <Td numeric>{money.format(row.newPriceRial)}</Td>
@@ -272,12 +278,11 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
                         {PRICE_SOURCE_LABELS[row.source]}
                       </StatusBadge>
                     </Td>
-                    <Td muted>{row.changedByName ?? "—"}</Td>
-                    <Td nowrap muted>{formatJalali(row.changedAt, { withTime: true })}</Td>
-                    <Td muted>
-                      <span className="block max-w-40 truncate" title={row.reason ?? ""}>
-                        {row.reason ?? "—"}
+                    <Td nowrap muted>
+                      <span className="block tabular-nums">
+                        {formatJalali(row.changedAt, { withTime: true })}
                       </span>
+                      <span className="block text-xs">{row.changedByName ?? "—"}</span>
                     </Td>
                   </DataTableRow>
                 ))}
