@@ -50,6 +50,22 @@ import { mcpWriteRegistryEntry } from "./registry";
 import { appServiceActivationState, appServiceCommercialRestriction } from "../service-activation/app-gate-service";
 import { workspaceAccessFor } from "../workspace-access";
 import { SERVICE_UNPAID_ERROR, serviceGateDecision } from "../service-activation/app-gate";
+import { isAppAvailable } from "../app-availability-service";
+
+/**
+ * ESH-249 — apps whose operational parity reads are unavailable right now.
+ * Accounting owns the catalogue and stock work areas (POS and Accounting are
+ * one app key for availability). A failed availability read hides the parity
+ * reads (fail closed for them only; existing read tools are untouched).
+ */
+async function unavailableOperationalReadApps(businessId: string): Promise<ReadonlySet<string>> {
+  try {
+    const usable = await isAppAvailable(businessId, "accounting");
+    return usable ? new Set<string>() : new Set<string>(["accounting", "pos"]);
+  } catch {
+    return new Set<string>(["accounting", "pos"]);
+  }
+}
 
 async function resolveTenantIndustry(businessId: string): Promise<Industry> {
   try {
@@ -258,10 +274,12 @@ async function callTool(
   const workspaceAvailable = (
     await workspaceAccessFor(auth.businessId, auth.permissions)
   ).available;
+  const unavailableApps = await unavailableOperationalReadApps(auth.businessId);
   const tool = findMcpTool(name, auth.scopes, auth.permissions, auth.grants, {
     industry,
     writeMode: auth.writeMode,
     workspaceAvailable,
+    unavailableApps,
   });
   if (!tool) {
     // "You may not" and "no such thing" are different answers and a model
@@ -507,11 +525,12 @@ export async function dispatchMcpMessage(
       const workspaceAvailable = (
         await workspaceAccessFor(auth.businessId, auth.permissions)
       ).available;
+      const unavailableApps = await unavailableOperationalReadApps(auth.businessId);
       const allTools = mcpToolCatalogue(
         auth.scopes,
         auth.permissions,
         auth.grants,
-        { industry, writeMode: auth.writeMode, workspaceAvailable },
+        { industry, writeMode: auth.writeMode, workspaceAvailable, unavailableApps },
       ).map((tool) => tool.descriptor);
       const page = paginateMcpTools(allTools, params.cursor);
       if (!page.ok) {
