@@ -22,6 +22,13 @@
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toPersianDigits } from "@/lib/digits";
+import type { Industry } from "@/lib/industries";
+import {
+  filterSignupIndustryEntries,
+  previewSignupIndustryEntries,
+  type SignupIndustryCatalog,
+  type SignupIndustryCatalogEntry,
+} from "@/lib/iam/signup-industry-policy";
 import {
   api,
   Button,
@@ -80,6 +87,8 @@ interface SignupData {
   environmentGateEnabled: boolean;
   funnel: Funnel;
   sms: SmsHealth;
+  /** Issue #1578 — every canonical business type with its visibility state. */
+  industries: SignupIndustryCatalog;
 }
 
 interface AccountSummary {
@@ -158,18 +167,43 @@ export default function PlatformSignupPage() {
   const [reason, setReason] = useState("");
   const [contact, setContact] = useState<AccountContact | null>(null);
 
-  const load = useCallback(async () => {
-    const result = await api<SignupData & { error?: string }>("/api/platform/signup");
-    if (!result.ok) {
-      setLoadError(errorText(result.data.error));
-      return;
-    }
-    setLoadError(null);
-    setData(result.data);
-    setEnabled(result.data.controls?.publicSignupEnabled ?? result.data.gate.enabled);
-    setMaintenance(result.data.controls?.maintenanceMode ?? false);
-    setMessage(result.data.controls?.maintenanceMessage ?? "");
-  }, []);
+  // Issue #1578 — business-type visibility draft, search and bulk confirm.
+  const [visibilityDraft, setVisibilityDraft] = useState<
+    Partial<Record<Industry, boolean>>
+  >({});
+  const [industryQuery, setIndustryQuery] = useState("");
+  const [industryBusy, setIndustryBusy] = useState(false);
+  const [industryError, setIndustryError] = useState<string | null>(null);
+  const [industryNotice, setIndustryNotice] = useState<string | null>(null);
+  const [pendingBulk, setPendingBulk] = useState<"show" | "hide" | null>(null);
+
+  const applyData = useCallback(
+    (next: SignupData, resetVisibility: boolean) => {
+      setData(next);
+      setEnabled(next.controls?.publicSignupEnabled ?? next.gate.enabled);
+      setMaintenance(next.controls?.maintenanceMode ?? false);
+      setMessage(next.controls?.maintenanceMessage ?? "");
+      if (resetVisibility) {
+        const draft: Partial<Record<Industry, boolean>> = {};
+        for (const entry of next.industries.industries) draft[entry.key] = entry.ownVisible;
+        setVisibilityDraft(draft);
+      }
+    },
+    [],
+  );
+
+  const load = useCallback(
+    async (resetVisibility = true) => {
+      const result = await api<SignupData & { error?: string }>("/api/platform/signup");
+      if (!result.ok) {
+        setLoadError(errorText(result.data.error));
+        return;
+      }
+      setLoadError(null);
+      applyData(result.data, resetVisibility);
+    },
+    [applyData],
+  );
 
   useEffect(() => {
     void load();
@@ -197,7 +231,67 @@ export default function PlatformSignupPage() {
       return;
     }
     setNotice("تنظیمات ثبت‌نام ذخیره و در تاریخچهٔ رویدادها ثبت شد.");
-    await load();
+    // Keep any unsaved business-type draft; saving the global control does not
+    // change the visibility catalogue.
+    await load(false);
+  }
+
+  async function saveIndustries() {
+    if (!data) return;
+    const catalog = data.industries;
+    const dirty = catalog.industries.filter(
+      (entry) =>
+        (visibilityDraft[entry.key] ?? entry.ownVisible) !== entry.ownVisible,
+    );
+    if (dirty.length === 0) return;
+
+    setIndustryBusy(true);
+    setIndustryError(null);
+    setIndustryNotice(null);
+    const result = await api<{
+      ok?: boolean;
+      industries?: SignupIndustryCatalog;
+      error?: string;
+    }>("/api/platform/signup/industries", {
+      method: "PUT",
+      body: JSON.stringify({
+        updates: dirty.map((entry) => ({
+          industry: entry.key,
+          visible: visibilityDraft[entry.key] ?? entry.ownVisible,
+        })),
+      }),
+    });
+    setIndustryBusy(false);
+    if (!result.ok || !result.data.ok) {
+      setIndustryError(errorText(result.data.error));
+      return;
+    }
+    if (result.data.industries) {
+      const nextCatalog = result.data.industries;
+      setData({ ...data, industries: nextCatalog });
+      const nextDraft: Partial<Record<Industry, boolean>> = {};
+      for (const entry of nextCatalog.industries) nextDraft[entry.key] = entry.ownVisible;
+      setVisibilityDraft(nextDraft);
+    } else {
+      await load(false);
+    }
+    setIndustryNotice("نمایش نوع‌های کسب‌وکار ذخیره و در تاریخچهٔ رویدادها ثبت شد.");
+  }
+
+  function toggleIndustry(industry: Industry, visible: boolean) {
+    setVisibilityDraft((current) => ({ ...current, [industry]: visible }));
+    setIndustryError(null);
+    setIndustryNotice(null);
+  }
+
+  function applyBulk() {
+    if (!data || !pendingBulk) return;
+    const next: Partial<Record<Industry, boolean>> = {};
+    for (const entry of data.industries.industries) next[entry.key] = pendingBulk === "show";
+    setVisibilityDraft(next);
+    setPendingBulk(null);
+    setIndustryError(null);
+    setIndustryNotice(null);
   }
 
   async function searchAccount(event: FormEvent) {
@@ -259,6 +353,15 @@ export default function PlatformSignupPage() {
 
   const gateLabel = GATE_LABELS[data.gate.reason];
   const smsLabel = SMS_LABELS[data.sms.status];
+  const catalog = data.industries;
+  const entries = catalog.industries;
+  const visibilityOf = (entry: SignupIndustryCatalogEntry) =>
+    visibilityDraft[entry.key] ?? entry.ownVisible;
+  const dirtyCount = entries.filter((entry) => visibilityOf(entry) !== entry.ownVisible).length;
+  const draftVisibleCount = entries.filter((entry) => visibilityOf(entry)).length;
+  const filteredEntries = filterSignupIndustryEntries(entries, industryQuery);
+  const previewEntries = previewSignupIndustryEntries(entries, visibilityDraft);
+  const emptyCatalogBlocked = draftVisibleCount === 0 && data.gate.enabled;
   const totals = data.funnel.totals;
   const countOf = (event: string) => totals.find((row) => row.event === event)?.count ?? 0;
   const requested = countOf("otp_requested");
@@ -357,6 +460,212 @@ export default function PlatformSignupPage() {
             )}
           </div>
         </form>
+      </Card>
+
+      <Card title="نمایش نوع کسب‌وکار در ثبت‌نام عمومی">
+        <p className="text-xs leading-6 text-muted-foreground">
+          نوع‌های پنهان از فهرست ثبت‌نام عمومی حذف می‌شوند و ثبت مستقیم آن‌ها در سرور رد می‌شود.
+          کسب‌وکارهای موجود و ساخت کسب‌وکار از کنسول مدیریت تحت تأثیر قرار نمی‌گیرند. نوع‌های جدید
+          به‌صورت پیش‌فرض نمایش داده می‌شوند.
+        </p>
+        {!catalog.readable ? (
+          <div className="mt-3">
+            <InfoBox>
+              تصمیم‌های ذخیره‌شدهٔ نمایش نوع کسب‌وکار خوانده نشد؛ همهٔ نوع‌ها به‌صورت پیش‌فرض نمایش داده می‌شوند.
+            </InfoBox>
+          </div>
+        ) : null}
+        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <Field label="جست‌وجوی نوع کسب‌وکار">
+            <input
+              className={inputClass}
+              value={industryQuery}
+              onChange={(event) => setIndustryQuery(event.target.value)}
+              placeholder="نام، دسته یا شناسهٔ نوع..."
+              autoComplete="off"
+            />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setPendingBulk("show")}
+              disabled={!canManage || industryBusy}
+            >
+              نمایش همه
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setPendingBulk("hide")}
+              disabled={!canManage || industryBusy}
+            >
+              پنهان‌کردن همه
+            </Button>
+          </div>
+        </div>
+        <p className="mt-2 text-xs leading-6 text-muted-foreground">
+          پیش‌نویس: {toPersianDigits(String(draftVisibleCount))} از{" "}
+          {toPersianDigits(String(entries.length))} نوع نمایش داده می‌شود • ذخیره‌شده:{" "}
+          {toPersianDigits(String(catalog.visible))} از {toPersianDigits(String(catalog.total))} •
+          وضعیت «مؤثر» با وضعیت هر نوع یکسان است (این فهرست سلسله‌مراتب ندارد).
+        </p>
+        {pendingBulk ? (
+          <div
+            role="alertdialog"
+            aria-labelledby="signup-industry-bulk-title"
+            className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3"
+          >
+            <p id="signup-industry-bulk-title" className="text-sm font-medium text-foreground">
+              {pendingBulk === "show"
+                ? `همهٔ ${toPersianDigits(String(entries.length))} نوع کسب‌وکار در ثبت‌نام عمومی نمایش داده شوند؟`
+                : "همهٔ نوع‌های کسب‌وکار از ثبت‌نام عمومی پنهان شوند؟"}
+            </p>
+            <p className="mt-1 text-xs leading-6 text-muted-foreground">
+              این تغییر فقط با دکمهٔ «ذخیرهٔ نمایش نوع‌ها» اعمال می‌شود.
+              {pendingBulk === "hide" && data.gate.enabled
+                ? " چون ثبت‌نام عمومی باز است، پنهان‌کردن همه تا زمانی که یک نوع را نمایان نکنید ذخیره نمی‌شود."
+                : ""}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button onClick={applyBulk}>تأیید</Button>
+              <Button variant="ghost" onClick={() => setPendingBulk(null)}>
+                انصراف
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {industryError ? (
+          <div className="mt-3">
+            <ErrorBox>{industryError}</ErrorBox>
+          </div>
+        ) : null}
+        {industryNotice ? (
+          <div className="mt-3">
+            <InfoBox>{industryNotice}</InfoBox>
+          </div>
+        ) : null}
+        <div className="mt-3 overflow-x-auto">
+          {filteredEntries.length === 0 ? (
+            <EmptyState
+              title="نوعی با این جست‌وجو پیدا نشد."
+              hint="عبارت دیگری را امتحان کنید یا جست‌وجو را پاک کنید."
+            />
+          ) : (
+            <table className="w-full min-w-[38rem] text-sm">
+              <thead className="text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-2 pe-3 text-start font-medium">نوع کسب‌وکار</th>
+                  <th className="py-2 pe-3 text-start font-medium">دسته</th>
+                  <th className="py-2 pe-3 text-start font-medium">نمایش عمومی</th>
+                  <th className="py-2 pe-3 text-start font-medium">وضعیت مؤثر</th>
+                  <th className="py-2 text-start font-medium">آخرین تغییر</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEntries.map((entry) => {
+                  const visible = visibilityOf(entry);
+                  return (
+                    <tr key={entry.key} className="border-t border-border">
+                      <td className="py-2 pe-3">
+                        <span className="font-medium text-foreground">{entry.label}</span>
+                        <span dir="ltr" className="ms-2 text-xs text-muted-foreground">
+                          {entry.key}
+                        </span>
+                      </td>
+                      <td className="py-2 pe-3 text-muted-foreground">{entry.familyLabel}</td>
+                      <td className="py-2 pe-3">
+                        <label className="inline-flex cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            aria-checked={visible}
+                            aria-label={`نمایش ${entry.label} در ثبت‌نام عمومی`}
+                            checked={visible}
+                            disabled={!canManage || industryBusy}
+                            onChange={(event) => toggleIndustry(entry.key, event.target.checked)}
+                            className="size-4 accent-emerald-600"
+                          />
+                          <span>{visible ? "نمایش" : "پنهان"}</span>
+                        </label>
+                      </td>
+                      <td className="py-2 pe-3">
+                        <span
+                          className={
+                            visible
+                              ? "rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-300"
+                              : "rounded-full border border-red-500/30 bg-red-500/15 px-2.5 py-0.5 text-xs text-red-700 dark:text-red-300"
+                          }
+                        >
+                          {visible ? "مؤثر: نمایش" : "مؤثر: پنهان"}
+                        </span>
+                        {!entry.configured && visible === entry.ownVisible ? (
+                          <span className="ms-1 text-xs text-muted-foreground">(پیش‌فرض)</span>
+                        ) : null}
+                        {visible !== entry.ownVisible ? (
+                          <span className="ms-1 text-xs text-amber-700 dark:text-amber-300">
+                            (ذخیره‌نشده)
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-2 text-xs text-muted-foreground">
+                        {entry.updatedAt
+                          ? `${fmtDate(entry.updatedAt)}${
+                              entry.updatedByName ? ` — ${entry.updatedByName}` : ""
+                            }`
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs leading-6 text-muted-foreground">
+            {!canManage
+              ? "برای تغییر نمایش نوع‌ها، دسترسی مدیریت ثبت‌نام لازم است."
+              : emptyCatalogBlocked
+                ? "ثبت‌نام عمومی باز است؛ پیش از ذخیره باید حداقل یک نوع کسب‌وکار نمایش داده شود."
+                : dirtyCount > 0
+                  ? `${toPersianDigits(String(dirtyCount))} تغییر آمادهٔ ذخیره است.`
+                  : "تغییری برای ذخیره وجود ندارد."}
+          </p>
+          {canManage ? (
+            <Button
+              type="button"
+              onClick={() => void saveIndustries()}
+              disabled={industryBusy || dirtyCount === 0 || emptyCatalogBlocked}
+            >
+              {industryBusy ? "در حال ذخیره…" : "ذخیرهٔ نمایش نوع‌ها"}
+            </Button>
+          ) : null}
+        </div>
+        <div className="mt-4 border-t border-border pt-3">
+          <h3 className="text-xs font-semibold text-muted-foreground">پیش‌نمایش ثبت‌نام عمومی</h3>
+          {previewEntries.length === 0 ? (
+            <div className="mt-2">
+              <EmptyState
+                title="هیچ نوعی در ثبت‌نام عمومی نمایش داده نمی‌شود."
+                hint="تا وقتی ثبت‌نام عمومی باز است، فهرست نباید خالی بماند."
+              />
+            </div>
+          ) : (
+            <ul
+              className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+              aria-label="پیش‌نمایش نوع‌های کسب‌وکار در ثبت‌نام عمومی"
+            >
+              {previewEntries.map((entry) => (
+                <li
+                  key={entry.key}
+                  className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm"
+                >
+                  <span aria-hidden="true" className="size-3 rounded-full border border-border" />
+                  <span>{entry.label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </Card>
 
       <Card title="سرویس پیامک ورود">
