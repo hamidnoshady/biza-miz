@@ -84,6 +84,12 @@ export class MediaAssetProtectedError extends Error {
   }
 }
 
+function uploadAbortedError(): Error {
+  const error = new Error("upload_aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 // ---------------------------------------------------------------------------
 // Config (the platform_media_config singleton + dual-read fallback)
 // ---------------------------------------------------------------------------
@@ -503,6 +509,34 @@ async function acquireMediaMigrationLock(): Promise<{ release: () => Promise<voi
   };
 }
 
+/**
+ * True only while an exclusive migration/rollback session lock is actually
+ * held. `platform_media_config.migration_state` survives a crashed process as
+ * `'migrating'`; this distinguishes that stale history from live work.
+ */
+export async function isMediaMigrationLockHeld(): Promise<boolean> {
+  try {
+    return await withoutTenantScope("platform", async () => {
+      const { rows } = await query<{ held: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1
+             FROM pg_locks
+            WHERE locktype = 'advisory'
+              AND granted
+              AND mode = 'ExclusiveLock'
+              AND objsubid = 1
+              AND classid = (((hashtextextended($1::text, 0) >> 32) & 4294967295))::oid
+              AND objid = ((hashtextextended($1::text, 0) & 4294967295))::oid
+         ) AS held`,
+        [MEDIA_MIGRATION_LOCK],
+      );
+      return rows[0]?.held === true;
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function migrateMediaStorage(input: {
   actorEmail: string;
   adminId: string | null;
@@ -711,7 +745,17 @@ async function migrateMediaStorageLocked(input: {
       client.release();
     }
 
-    await withoutTenantScope("platform", () => publishMediaPrices(input.target, input.adminId));
+    // The cutover has committed: target objects and the switched configuration
+    // are now the live system of record. Post-cutover bookkeeping must never
+    // enter the copy-failure cleanup below.
+    try {
+      await withoutTenantScope("platform", () => publishMediaPrices(input.target, input.adminId));
+    } catch (error) {
+      console.error(
+        "[media] post-cutover price publication failed",
+        JSON.stringify({ event: "media.migration.post_cutover_failed", error: error instanceof Error ? error.name : "unknown" }),
+      );
+    }
     await recordMediaMigrationAudit({
       actorEmail: input.actorEmail,
       action: "migration_completed",
@@ -1104,7 +1148,7 @@ export interface MediaAssetUsageRef {
 }
 
 export interface ProtectedMediaUsageItem {
-  kind: "workspace_document" | "financial_transfer";
+  kind: "workspace_document" | "financial_transfer" | "supplier_return_attachment";
   id: string;
   name: string;
   reason: string;
@@ -1122,6 +1166,9 @@ export interface MediaAssetUsage {
   vehicles: MediaAssetUsageRef[];
   workspaceDocuments?: MediaAssetUsageRef[];
   transfers?: MediaAssetUsageRef[];
+  supplierReturns?: MediaAssetUsageRef[];
+  pettyCash?: MediaAssetUsageRef[];
+  reviewRounds?: MediaAssetUsageRef[];
   protectedItems?: ProtectedMediaUsageItem[];
   hasProtected?: boolean;
   replaceableCount?: number;
@@ -1221,6 +1268,9 @@ export async function getMediaAssetUsage(
     { rows: rawWorkspaceDocs },
     { rows: rawTransfers },
     { rows: rawContractFinalPdfs },
+    { rows: rawSupplierReturns },
+    { rows: rawPettyCash },
+    { rows: rawReviewRounds },
   ] = await Promise.all([
     query<MediaAssetUsageRef>(`SELECT id, name FROM menu_items WHERE image_media_id = $1 ORDER BY name`, [assetId]),
     query<MediaAssetUsageRef>(`SELECT id, name FROM inventory_items WHERE image_media_id = $1 ORDER BY name`, [
@@ -1336,6 +1386,31 @@ export async function getMediaAssetUsage(
         ORDER BY f.created_at DESC`,
       [assetId],
     ).catch(() => ({ rows: [] })),
+    query<MediaAssetUsageRef>(
+      `SELECT r.id, 'حوالهٔ بازگشت ' || r.return_number AS name
+         FROM item_supplier_return_attachments a
+         JOIN item_supplier_returns r
+           ON r.id = a.return_id AND r.business_id = a.business_id
+        WHERE a.media_asset_id = $1
+        ORDER BY a.created_at DESC`,
+      [assetId],
+    ).catch(() => ({ rows: [] as MediaAssetUsageRef[] })),
+    query<MediaAssetUsageRef>(
+      `SELECT o.id, 'عملیات تنخواه: ' || o.note AS name
+         FROM petty_cash_operations o
+        WHERE o.receipt_asset_id = $1
+        ORDER BY o.created_at DESC`,
+      [assetId],
+    ).catch(() => ({ rows: [] as MediaAssetUsageRef[] })),
+    query<MediaAssetUsageRef>(
+      `SELECT r.id, r.title AS name
+         FROM media_review_round_items ri
+         JOIN media_review_rounds r
+           ON r.id = ri.round_id AND r.business_id = ri.business_id
+        WHERE ri.asset_id = $1
+        ORDER BY r.created_at DESC`,
+      [assetId],
+    ).catch(() => ({ rows: [] as MediaAssetUsageRef[] })),
   ]);
 
   const protectedItems: ProtectedMediaUsageItem[] = [];
@@ -1411,6 +1486,25 @@ export async function getMediaAssetUsage(
     };
   });
 
+  const supplierReturnMessage = "این فایل به سند پشتیبان حوالهٔ بازگشت کالا متصل است و قابل حذف نیست.";
+  const supplierReturns: MediaAssetUsageRef[] = rawSupplierReturns.map((ref) => {
+    protectedItems.push({
+      kind: "supplier_return_attachment",
+      id: ref.id,
+      name: ref.name,
+      reason: "supplier_return_attachment",
+      message: supplierReturnMessage,
+    });
+    return {
+      ...ref,
+      protected: true,
+      protectedReason: "supplier_return_attachment",
+      protectedMessage: supplierReturnMessage,
+    };
+  });
+  const pettyCash: MediaAssetUsageRef[] = rawPettyCash;
+  const reviewRounds: MediaAssetUsageRef[] = rawReviewRounds;
+
   const products: MediaAssetUsageRef[] = productRows.map((p) => ({
     id: p.id,
     name: p.name,
@@ -1426,7 +1520,10 @@ export async function getMediaAssetUsage(
     parties.length +
     vehicles.length +
     workspaceDocuments.length +
-    transfers.length;
+    transfers.length +
+    supplierReturns.length +
+    pettyCash.length +
+    reviewRounds.length;
 
   return {
     menuItems,
@@ -1438,6 +1535,9 @@ export async function getMediaAssetUsage(
     vehicles,
     workspaceDocuments,
     transfers,
+    supplierReturns,
+    pettyCash,
+    reviewRounds,
     protectedItems,
     hasProtected: protectedItems.length > 0,
     replaceableCount: Math.max(0, total - protectedItems.length),
@@ -1463,7 +1563,10 @@ export function mediaAssetUsageIsEmpty(usage: MediaAssetUsage): boolean {
     usage.parties.length === 0 &&
     (usage.vehicles?.length ?? 0) === 0 &&
     (usage.workspaceDocuments?.length ?? 0) === 0 &&
-    (usage.transfers?.length ?? 0) === 0
+    (usage.transfers?.length ?? 0) === 0 &&
+    (usage.supplierReturns?.length ?? 0) === 0 &&
+    (usage.pettyCash?.length ?? 0) === 0 &&
+    (usage.reviewRounds?.length ?? 0) === 0
   );
 }
 
@@ -1616,44 +1719,60 @@ interface PreparedMediaObject {
 
 /** Network I/O must finish before opening the deduplication transaction. */
 async function prepareMediaObject(input: StoreMediaAssetInput, client: PoolClient): Promise<PreparedMediaObject> {
-  // Issue #1080 (P1.7): a verified storage migration copies the assets it saw
-  // when it started and then switches the configuration atomically. An upload
-  // that begins mid-migration would land in the *source* bucket while the row it
-  // writes is read through the *target* configuration — an object nobody can
-  // reach. Refusing with a retryable, localized 503 is far safer than silently
-  // accepting a file that disappears; the migration itself is untouched.
-  if ((input.config as ExtendedMediaStorageConfig).migrationState === "migrating") {
-    throw new MediaStorageBusyError();
-  }
-
   const { rows: idRows } = await client.query<{ id: string }>(`SELECT gen_random_uuid() AS id`);
   const assetId = idRows[0].id;
   const key = buildMediaKey(input.config.keyPrefix, input.businessId, assetId, input.fileName);
   const s3Cfg = s3ConfigOf(input.config);
+  const contentType = input.contentType ?? input.mimeType;
 
   let actualByteSize: number;
-  if (input.filePath) {
-    if (typeof input.byteSize !== "number" || !Number.isFinite(input.byteSize) || input.byteSize < 0) {
-      throw new Error("missing_byte_size_for_streamed_upload");
+  let uploadAttempted = false;
+  try {
+    if (input.filePath) {
+      if (typeof input.byteSize !== "number" || !Number.isFinite(input.byteSize) || input.byteSize < 0) {
+        throw new Error("missing_byte_size_for_streamed_upload");
+      }
+      actualByteSize = input.byteSize;
+      uploadAttempted = true;
+      await s3PutFile(s3Cfg, key, input.filePath, {
+        payloadHash: input.sha256,
+        sizeBytes: actualByteSize,
+        contentType,
+        signal: input.signal,
+      });
+    } else if (input.bytes) {
+      actualByteSize = input.bytes.byteLength;
+      uploadAttempted = true;
+      await s3Put(s3Cfg, key, input.bytes, { contentType, signal: input.signal });
+    } else {
+      throw new Error("missing_upload_payload");
     }
-    actualByteSize = input.byteSize;
-    await s3PutFile(s3Cfg, key, input.filePath, {
-      payloadHash: input.sha256,
-      sizeBytes: actualByteSize,
-      contentType: input.contentType,
-    });
-  } else if (input.bytes) {
-    actualByteSize = input.bytes.byteLength;
-    await s3Put(s3Cfg, key, input.bytes, { contentType: input.contentType });
-  } else {
-    throw new Error("missing_upload_payload");
+  } catch (error) {
+    const localOnlyFailure =
+      error instanceof S3RequestError &&
+      (error.providerCode === "LocalFileUnreadable" ||
+        error.providerCode === "LocalFileSizeMismatch" ||
+        error.providerCode === "LocalFileReadable");
+    // A provider write that reported failure may still have committed bytes
+    // (timeout after accept, aborted stream, 5xx). The key is unique to this
+    // request, so a single best-effort delete cannot harm an existing object.
+    if (uploadAttempted && !localOnlyFailure) {
+      await s3Delete(s3Cfg, key, { retry: { attempts: 1 } }).catch(() => {
+        console.error(
+          "[media] staged-object cleanup failed",
+          JSON.stringify({ businessId: input.businessId, assetId }),
+        );
+      });
+    }
+    if (input.signal?.aborted) throw uploadAbortedError();
+    throw error;
   }
 
   return { assetId, key, actualByteSize };
 }
 
 async function cleanupPreparedMediaObject(input: StoreMediaAssetInput, prepared: PreparedMediaObject): Promise<void> {
-  await s3Delete(s3ConfigOf(input.config), prepared.key).catch(() => {
+  await s3Delete(s3ConfigOf(input.config), prepared.key, { retry: { attempts: 1 } }).catch(() => {
     // Never log provider exception messages (they can contain signed URLs).
     console.error("[media] object compensation failed", JSON.stringify({ businessId: input.businessId, assetId: prepared.assetId }));
   });
@@ -1730,11 +1849,6 @@ export async function dedupeOrStoreMediaAsset(
   input: StoreMediaAssetInput & { onDuplicate?: DuplicatePolicy },
 ): Promise<DedupeOrStoreMediaResult> {
   const validatedFolderId = await assertTenantFolderExists(input.businessId, input.folderId);
-  // Fail before taking a connection and an advisory lock for an upload that
-  // cannot be stored consistently (see `storeMediaAssetInternal`).
-  if ((input.config as ExtendedMediaStorageConfig).migrationState === "migrating") {
-    throw new MediaStorageBusyError();
-  }
   const policy: DuplicatePolicy = input.onDuplicate ?? "reuse";
 
   // Shared session lock coordinates writes with the existing exclusive
@@ -1754,10 +1868,12 @@ export async function dedupeOrStoreMediaAsset(
     if (!locked) throw new MediaStorageBusyError();
     // A request can have read its config before a completed cutover. Refuse
     // stale writes even after acquiring the lock; never write to the old bucket.
+    // The shared lock itself proves no exclusive migration/rollback is active,
+    // so a stale `migration_state = 'migrating'` left by a crashed process is
+    // not a reason to refuse uploads forever.
     const current = await client.query<ConfigRow>(`SELECT * FROM platform_media_config WHERE id = true`);
     const saved = rowToConfig(current.rows[0]);
-    if (saved.migrationState === "migrating" ||
-        saved.endpoint !== input.config.endpoint || saved.region !== input.config.region ||
+    if (saved.endpoint !== input.config.endpoint || saved.region !== input.config.region ||
         saved.bucket !== input.config.bucket || saved.keyPrefix !== input.config.keyPrefix ||
         saved.accessKeyId !== input.config.accessKeyId || saved.secretAccessKey !== input.config.secretAccessKey ||
         (saved.forcePathStyle ?? true) !== (input.config.forcePathStyle ?? true) || saved.enabled !== input.config.enabled) {
@@ -1943,6 +2059,13 @@ export async function readMediaObjectDownloadUrl(
 
 export async function softDeleteMediaAsset(businessId: string, assetId: string): Promise<boolean> {
   if (!isValidMediaUuid(assetId)) return false;
+  // Defence in depth for every caller (routes, autopilot/MCP executors, cleanup):
+  // a protected audit record can never be moved to trash, even if a caller
+  // forgot to run the usage check first.
+  const usage = await getMediaAssetUsage(assetId);
+  if (mediaAssetUsageIsProtected(usage)) {
+    throw new MediaAssetProtectedError(usage);
+  }
   const { rows } = await query<{ id: string }>(
     `UPDATE media_assets SET deleted_at = now(), updated_at = now()
       WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
@@ -1985,7 +2108,17 @@ export async function deleteMediaAsset(
   if (!key) return false;
   await purgeMirroredMediaObject(businessId, assetId);
   if (keyBelongsToBusiness(key, config.keyPrefix, businessId)) {
-    await s3Delete(s3ConfigOf(config), key).catch(() => {});
+    await s3Delete(s3ConfigOf(config), key).catch(() => {
+      console.error(
+        "[media] object delete failed after row removal",
+        JSON.stringify({ event: "media.object_delete_failed", businessId, assetId }),
+      );
+    });
+  } else {
+    console.error(
+      "[media] refused to delete an object outside the tenant key prefix",
+      JSON.stringify({ event: "media.object_key_rejected", businessId, assetId }),
+    );
   }
   return true;
 }

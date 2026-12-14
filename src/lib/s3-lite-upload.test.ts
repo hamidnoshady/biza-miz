@@ -440,6 +440,53 @@ describe("retry policy — transient vs deterministic", () => {
       await flaky.close();
     }
   });
+
+  it("propagates a caller abort to buffered and streamed uploads without retrying or waiting for the timeout", async () => {
+    let hits = 0;
+    const hanging = createServer((req) => {
+      hits += 1;
+      req.resume();
+      // Deliberately never answer: only the abort signal can end these requests.
+    });
+    await new Promise<void>((resolve) => hanging.listen(0, "127.0.0.1", resolve));
+    const hangingConfig = {
+      ...config(),
+      endpoint: `http://127.0.0.1:${(hanging.address() as AddressInfo).port}`,
+    };
+    const dir = mkdtempSync(path.join(os.tmpdir(), "bizamiz-s3abort-"));
+    const filePath = path.join(dir, "clip.png");
+    const bytes = payloadOf(32);
+    writeFileSync(filePath, bytes);
+    try {
+      for (const run of [
+        (signal: AbortSignal) =>
+          s3Put(hangingConfig, "media/biz/asset/a.png", bytes, { signal, retry: { attempts: 3, baseDelayMs: 10 } }),
+        (signal: AbortSignal) =>
+          s3PutFile(hangingConfig, "media/biz/asset/b.png", filePath, {
+            payloadHash: sha256Hex(bytes),
+            sizeBytes: bytes.byteLength,
+            signal,
+            retry: { attempts: 3, baseDelayMs: 10 },
+          }),
+      ]) {
+        const controller = new AbortController();
+        const hitsBefore = hits;
+        const pending = run(controller.signal);
+        const deadline = Date.now() + 2000;
+        while (hits === hitsBefore && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        expect(hits).toBeGreaterThan(hitsBefore);
+        controller.abort();
+        await expect(pending).rejects.toMatchObject({ providerCode: "RequestAborted", retryable: false });
+      }
+      expect(hits).toBe(2);
+    } finally {
+      hanging.closeAllConnections();
+      await new Promise<void>((resolve) => hanging.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("streamed download interruption and cleanup", () => {

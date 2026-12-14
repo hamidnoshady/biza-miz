@@ -9,11 +9,12 @@ import { MEDIA_VARIATIONS_COUNT, MEDIA_VARIATIONS_FEATURE_KEY } from "@/lib/medi
 import {
   getMediaConfig,
   isMediaStorageReady,
-  readMediaObject,
   storeMediaAsset,
+  deleteMediaAsset,
   type MediaAssetRecord,
 } from "@/lib/media-service";
 import { chargeFeatureUse, getWalletBalanceRial, WalletInsufficientFundsError } from "@/lib/wallet-service";
+import { readMediaForRoute } from "../../media-read";
 
 /**
  * Variations (migration 0176) — the one AI edit that is not a prompted
@@ -29,7 +30,7 @@ import { chargeFeatureUse, getWalletBalanceRial, WalletInsufficientFundsError } 
  * new `variation` rows, each with `source_asset_id` pointing back at the
  * original, which is never touched.
  */
-export const POST = withTenantScope(async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
+export const POST = withTenantScope(async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
   const { session, error } = await requirePermission(PERMISSIONS.mediaManage);
   if (error) return error;
   const { id } = await context.params;
@@ -39,7 +40,15 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
     return NextResponse.json({ error: "storage_not_configured" }, { status: 503 });
   }
 
-  const stored = await readMediaObject(session.businessId, id, mediaConfig).catch(() => null);
+  const read = await readMediaForRoute({
+    businessId: session.businessId,
+    assetId: id,
+    config: mediaConfig,
+    operation: "tenant.media.variations",
+    request,
+  });
+  if ("response" in read) return read.response;
+  const stored = read.stored;
   if (!stored) return NextResponse.json({ error: "asset_not_found" }, { status: 404 });
   if (stored.asset.kind !== "image" || stored.asset.mimeType === "image/svg+xml") {
     return NextResponse.json(
@@ -90,6 +99,33 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
     throw err;
   }
 
+  const baseName = stored.asset.fileName.replace(/\.[a-z0-9]+$/i, "");
+  const assets: MediaAssetRecord[] = [];
+  try {
+    for (let i = 0; i < result.images.length; i++) {
+      const bytes = result.images[i];
+      const asset = await storeMediaAsset({
+        businessId: session.businessId,
+        userId: session.sub,
+        config: mediaConfig,
+        kind: "image",
+        fileName: `${baseName}-variation-${i + 1}.png`,
+        mimeType: "image/png",
+        bytes,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        folderId: stored.asset.folderId,
+        variant: "variation",
+        sourceAssetId: stored.asset.id,
+      });
+      assets.push(asset);
+    }
+  } catch (err) {
+    await Promise.all(
+      assets.map((asset) => deleteMediaAsset(session.businessId, asset.id, mediaConfig).catch(() => {})),
+    );
+    throw err;
+  }
+
   const actualPriceRial = mediaConfig.enhancePriceRial * result.images.length;
   if (actualPriceRial > 0) {
     try {
@@ -102,6 +138,9 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
         metadata: { assetId: id, count: result.images.length, metered: true },
       });
     } catch (err) {
+      await Promise.all(
+        assets.map((asset) => deleteMediaAsset(session.businessId, asset.id, mediaConfig).catch(() => {})),
+      );
       if (err instanceof WalletInsufficientFundsError) {
         return NextResponse.json(
           { error: "insufficient_funds", message: "موجودی کیف پول برای ساخت تنوع‌های تصویر کافی نیست." },
@@ -110,26 +149,6 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
       }
       throw err;
     }
-  }
-
-  const baseName = stored.asset.fileName.replace(/\.[a-z0-9]+$/i, "");
-  const assets: MediaAssetRecord[] = [];
-  for (let i = 0; i < result.images.length; i++) {
-    const bytes = result.images[i];
-    const asset = await storeMediaAsset({
-      businessId: session.businessId,
-      userId: session.sub,
-      config: mediaConfig,
-      kind: "image",
-      fileName: `${baseName}-variation-${i + 1}.png`,
-      mimeType: "image/png",
-      bytes,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      folderId: stored.asset.folderId,
-      variant: "variation",
-      sourceAssetId: stored.asset.id,
-    });
-    assets.push(asset);
   }
 
   return NextResponse.json({ ok: true, assets }, { status: 201 });

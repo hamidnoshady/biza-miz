@@ -395,6 +395,10 @@ import {
   removeAssetFromCollection,
   softDeleteMediaAsset,
   restoreMediaAsset,
+  getMediaAssetUsage,
+  mediaAssetUsageIsEmpty,
+  mediaAssetUsageIsProtected,
+  MediaAssetProtectedError,
 } from "./media-service";
 import { createWeightBarcodeTemplate } from "./weight-barcode-templates-service";
 import { resolveBranchRef } from "./branch-service";
@@ -7504,8 +7508,19 @@ const mediaAssetSetCollection: AutopilotExecutor = async (ctx) => {
 const mediaAssetTrash: AutopilotExecutor = async (ctx) => {
   const assetId = str(ctx.payload.assetId) ?? str(ctx.payload.id);
   if (!assetId) return fail("missing_fields");
-  const ok = await softDeleteMediaAsset(ctx.businessId, assetId);
-  if (!ok) return fail("asset_not_found");
+  // Same safety gate as DELETE /api/media/[id]: protected audit records are
+  // never trashable, and an asset still referenced by a catalogue/record is
+  // refused too (an automated job cannot supply the screen's explicit force).
+  const usage = await getMediaAssetUsage(assetId);
+  if (mediaAssetUsageIsProtected(usage)) return fail("asset_protected");
+  if (!mediaAssetUsageIsEmpty(usage)) return fail("asset_in_use");
+  try {
+    const ok = await softDeleteMediaAsset(ctx.businessId, assetId);
+    if (!ok) return fail("asset_not_found");
+  } catch (err) {
+    if (err instanceof MediaAssetProtectedError) return fail("asset_protected");
+    throw err;
+  }
   return { ok: true, result: { ok: true, assetId, trashed: true } };
 };
 const mediaAssetRestore: AutopilotExecutor = async (ctx) => {

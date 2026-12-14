@@ -183,9 +183,10 @@ function statusLabel(status: string): string {
  * A row left behind by a crashed/restarted process would otherwise look like an
  * operation still in progress forever.
  */
-function migrationStatusText(item: MigrationAuditItem, migrationState: string): string {
+function migrationStatusText(item: MigrationAuditItem, migrationState: string, migrationActive?: boolean): string {
   if (item.status === "running") {
-    return migrationState === "migrating"
+    const active = migrationActive === undefined ? migrationState === "migrating" : migrationActive;
+    return active
       ? "در حال اجرا (فرایند فعال)"
       : "ناتمام — فرایند متوقف شده است (نیازمند بررسی)";
   }
@@ -225,6 +226,7 @@ export function MediaConsoleManager() {
   const [busy, setBusy] = useState(false);
   const [testReport, setTestReport] = useState<ConnectionTestReport | null>(null);
   const [migrationState, setMigrationState] = useState("idle");
+  const [migrationActive, setMigrationActive] = useState<boolean | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   /**
    * A load failure used to leave `config` null forever, so the page rendered its
@@ -243,6 +245,7 @@ export function MediaConsoleManager() {
       migrations?: MigrationAuditItem[];
       orphanScans?: OrphanScanItem[];
       migrationState?: string;
+      migrationActive?: boolean;
     }>("/api/platform/media");
     setLoading(false);
     if (!ok) {
@@ -257,6 +260,7 @@ export function MediaConsoleManager() {
     setMigrations(data.migrations ?? []);
     setOrphanScans(data.orphanScans ?? []);
     setMigrationState(data.migrationState ?? "idle");
+    setMigrationActive(typeof data.migrationActive === "boolean" ? data.migrationActive : undefined);
   }, []);
   useEffect(() => {
     void load();
@@ -474,10 +478,12 @@ export function MediaConsoleManager() {
         <StatCard label="حجم کل ذخیره‌شده" value={usage ? formatBytes(usage.bytes) : "—"} />
       </div>
 
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
+      {error ? <div role="alert"><ErrorBox>{error}</ErrorBox></div> : null}
+      {notice ? <div role="status"><InfoBox>{notice}</InfoBox></div> : null}
       {testReport ? (
         <div
+          role={testReport.ok ? "status" : "alert"}
+          aria-live="polite"
           className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
             testReport.ok
               ? "border-primary/30 bg-primary/10 text-primary"
@@ -651,7 +657,7 @@ export function MediaConsoleManager() {
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5">
                 <span>
                   <b className="text-foreground">{actionLabel(item.action)}</b> · وضعیت:{" "}
-                  <b>{migrationStatusText(item, migrationState)}</b>
+                  <b>{migrationStatusText(item, migrationState, migrationActive)}</b>
                   {item.totalAssets > 0
                     ? ` · تأییدشده: ${toPersianDigits(item.verifiedAssets)} از ${toPersianDigits(item.totalAssets)}`
                     : ""}
@@ -662,8 +668,8 @@ export function MediaConsoleManager() {
                   ) : null}
                 </span>
                 <span className="text-muted-foreground">
-                  {item.actorEmail} · شروع: {formatJalali(item.createdAt)}
-                  {item.completedAt ? ` · پایان: ${formatJalali(item.completedAt)}` : ""}
+                  {item.actorEmail} · شروع: {formatJalali(item.createdAt, { withTime: true })}
+                  {item.completedAt ? ` · پایان: ${formatJalali(item.completedAt, { withTime: true })}` : ""}
                 </span>
               </div>
             ))}
@@ -679,7 +685,7 @@ export function MediaConsoleManager() {
         {latestScan ? (
           <div className="mb-3 rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
             <p>
-              آخرین گزارش ({formatJalali(latestScan.createdAt)}) — وضعیت: <b>{statusLabel(latestScan.status)}</b> (
+              آخرین گزارش ({formatJalali(latestScan.createdAt, { withTime: true })}) — وضعیت: <b>{statusLabel(latestScan.status)}</b> (
               {ORPHAN_MODE_LABELS[latestScan.mode] ?? "حالت نامشخص"}) · اشیای بررسی‌شده:{" "}
               <b>{toPersianDigits(latestScan.scannedObjects ?? 0)}</b> · بدون مرجع واجد شرایط:{" "}
               <b>{toPersianDigits(latestScan.orphanCount ?? 0)}</b> ({formatBytes(latestScan.orphanBytes ?? 0)}) · ردشده در

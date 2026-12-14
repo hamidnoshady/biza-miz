@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requireMember } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { parseHttpByteRange } from "@/lib/media";
+import { logMediaFailure, mediaFailureBody, mediaRequestId } from "@/lib/media-errors";
 import {
   getActiveMediaAssetWithStorageKey,
   getMediaAssetUsage,
@@ -20,6 +21,7 @@ import { branchAccessForSession } from "@/lib/automotive-access";
  * P0.2, P1.6).
  */
 export const GET = withTenantScope(async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
+  const requestId = mediaRequestId(request.headers.get("x-request-id"));
   const { session, membership, error } = await requireMember();
   if (error) return error;
   const { id } = await context.params;
@@ -47,6 +49,7 @@ export const GET = withTenantScope(async (request: NextRequest, context: { param
       ((usage.products?.length ?? 0) > 0 && membership.permissions.has(PERMISSIONS.inventoryView)) ||
       (usage.expenses.length > 0 && membership.permissions.has(PERMISSIONS.ledgerView)) ||
       ((usage.transfers?.length ?? 0) > 0 && membership.permissions.has(PERMISSIONS.ledgerView)) ||
+      ((usage.pettyCash?.length ?? 0) > 0 && membership.permissions.has(PERMISSIONS.ledgerView)) ||
       (usage.purchases.length > 0 && membership.permissions.has(PERMISSIONS.inventoryView)) ||
       (usage.parties.length > 0 && membership.permissions.has(PERMISSIONS.partiesView));
     const canViewVehicles = membership.permissions.has(PERMISSIONS.vehiclesView);
@@ -99,6 +102,7 @@ export const GET = withTenantScope(async (request: NextRequest, context: { param
   let streamBody: ReadableStream<Uint8Array> | null = null;
   let contentLength: number =
     parsedRange.kind === "partial" ? parsedRange.contentLength : asset.byteSize;
+  let storageError: unknown = null;
 
   try {
     if (isMediaStorageReady(config)) {
@@ -111,7 +115,11 @@ export const GET = withTenantScope(async (request: NextRequest, context: { param
         if (upstream.contentLength !== null) contentLength = upstream.contentLength;
       }
     }
-    if (!streamBody) {
+  } catch (err) {
+    storageError = err;
+  }
+  if (!streamBody) {
+    try {
       const mirrored = await openMirroredMediaStream(session.businessId, id, {
         range: rangeOption,
         signal: request.signal,
@@ -120,9 +128,25 @@ export const GET = withTenantScope(async (request: NextRequest, context: { param
         streamBody = mirrored.stream;
         contentLength = mirrored.contentLength;
       }
+    } catch (err) {
+      storageError ??= err;
     }
-  } catch {
-    return NextResponse.json({ error: "storage_error" }, { status: 502 });
+  }
+  if (!streamBody && storageError) {
+    const failure = logMediaFailure(storageError, {
+      operation: "tenant.media.file",
+      scope: "tenant",
+      requestId,
+      businessId: session.businessId,
+      objectKey: storageKey,
+      byteSize: asset.byteSize,
+    });
+    const response = NextResponse.json(mediaFailureBody(failure, requestId), {
+      status: failure.status,
+      headers: failure.retryable ? { "retry-after": "5" } : undefined,
+    });
+    response.headers.set("x-request-id", requestId);
+    return response;
   }
 
   if (!streamBody) {

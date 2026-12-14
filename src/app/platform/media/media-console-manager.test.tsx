@@ -292,6 +292,39 @@ describe("/platform/media — reconciliation and audit history", () => {
     expect(document.body.textContent ?? "").not.toContain("migration_completed");
     expect(document.body.textContent ?? "").not.toContain("config_saved");
   });
+
+  it("shows the active label only while the server reports the migration lock is held", async () => {
+    const running = {
+      id: "m2",
+      actorEmail: "root@bizamiz.test",
+      action: "migration_started",
+      status: "running",
+      totalAssets: 1,
+      copiedAssets: 0,
+      verifiedAssets: 0,
+      totalBytes: 4,
+      errorDetail: null,
+      createdAt: "2026-10-18T00:00:00.000Z",
+      completedAt: null,
+    };
+    routeFetch({
+      overview: () =>
+        jsonResponse(overview({ migrationState: "migrating", migrationActive: true, migrations: [running] })),
+    });
+    render(<MediaConsoleManager />);
+    await screen.findByText(/اتصال فضای ذخیره‌سازی/);
+    expect(screen.getByText("در حال اجرا (فرایند فعال)")).toBeTruthy();
+    cleanup();
+
+    // Stale `migrating` config state without the lock is not live work.
+    routeFetch({
+      overview: () =>
+        jsonResponse(overview({ migrationState: "migrating", migrationActive: false, migrations: [running] })),
+    });
+    render(<MediaConsoleManager />);
+    await screen.findByText(/اتصال فضای ذخیره‌سازی/);
+    expect(screen.getByText(/ناتمام — فرایند متوقف شده است/)).toBeTruthy();
+  });
 });
 
 

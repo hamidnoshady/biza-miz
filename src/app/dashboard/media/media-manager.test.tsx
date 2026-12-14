@@ -654,6 +654,8 @@ describe("MediaManager upload panel", () => {
     });
     expect(screen.getByText(/مرحله: بارگذاری ابری/)).toBeTruthy();
     expect(screen.getAllByText(/media-support-ref/).length).toBeGreaterThan(0);
+    const liveRegion = screen.getByRole("status", { name: "وضعیت بارگذاری فایل‌ها" });
+    expect(liveRegion.getAttribute("aria-live")).toBe("polite");
     // The failure count must survive `upload()`'s own `reload()` call — a
     // real bug this test caught: `reload()`'s underlying `load()` clears the
     // shared `error` state on every successful library refresh, which used

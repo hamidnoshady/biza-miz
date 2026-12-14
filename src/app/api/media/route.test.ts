@@ -160,6 +160,18 @@ describe("POST /api/media — pre-storage folder validation, streaming upload, a
     expect((await res.json()).error).toBe("file_too_large");
   });
 
+  it("rejects an empty file with a localized empty_file error before touching storage", async () => {
+    const form = new FormData();
+    form.set("file", new File([], "empty.png", { type: "image/png" }));
+
+    const res = await POST(new NextRequest("http://localhost:3000/api/media", { method: "POST", body: form }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("empty_file");
+    expect(body.message).toContain("خالی");
+    expect(mediaService.dedupeOrStoreMediaAsset).not.toHaveBeenCalled();
+  });
+
   it("P1 #6 & P2 #10: streams upload chunks, verifies magic signature, computes exact SHA-256, and surfaces folderMismatch metadata", async () => {
     vi.mocked(mediaService.dedupeOrStoreMediaAsset).mockResolvedValueOnce({
       asset: assetFixture(),

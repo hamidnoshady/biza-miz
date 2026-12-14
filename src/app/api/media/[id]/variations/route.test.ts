@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import * as auth from "@/lib/auth";
+import * as aiConfig from "@/lib/ai-config";
 import * as aiMediaService from "@/lib/ai-media-service";
 import * as mediaService from "@/lib/media-service";
 import * as walletService from "@/lib/wallet-service";
@@ -39,6 +40,7 @@ vi.mock("@/lib/media-service", () => ({
   isMediaStorageReady: vi.fn(() => true),
   readMediaObject: vi.fn(),
   storeMediaAsset: vi.fn(),
+  deleteMediaAsset: vi.fn(async () => true),
 }));
 
 vi.mock("@/lib/wallet-service", async (importOriginal) => {
@@ -68,6 +70,7 @@ const STORED_ASSET = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
+  vi.mocked(aiConfig.isPlatformAiConfigured).mockReturnValue(true);
   vi.mocked(mediaService.getMediaConfig).mockResolvedValue({ enhancePriceRial: 5000, enhanceModel: "gpt-image-1" } as never);
   vi.mocked(mediaService.isMediaStorageReady).mockReturnValue(true);
   vi.mocked(mediaService.readMediaObject).mockResolvedValue({ asset: STORED_ASSET, bytes: Buffer.from("x") } as never);
@@ -121,5 +124,32 @@ describe("POST /api/media/[id]/variations", () => {
     const res = await POST(req(), ctx());
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("not_an_image");
+  });
+
+  it("compensates already-stored variations and charges nothing if a later store fails", async () => {
+    vi.mocked(aiMediaService.runMediaVariations).mockResolvedValue({
+      images: [Buffer.from("a"), Buffer.from("b"), Buffer.from("c")],
+      costUsd: 0.03,
+    });
+    vi.mocked(mediaService.storeMediaAsset)
+      .mockResolvedValueOnce({ id: "v-1", variant: "variation" } as never)
+      .mockResolvedValueOnce({ id: "v-2", variant: "variation" } as never)
+      .mockRejectedValueOnce(new Error("storage full"));
+
+    await expect(POST(req(), ctx())).rejects.toThrow("storage full");
+    expect(walletService.chargeFeatureUse).not.toHaveBeenCalled();
+    expect(mediaService.deleteMediaAsset).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(mediaService.deleteMediaAsset).mock.calls.map((call) => call[1])).toEqual(["v-1", "v-2"]);
+  });
+
+  it("removes every stored variation when the wallet charge cannot be posted", async () => {
+    vi.mocked(aiMediaService.runMediaVariations).mockResolvedValue({
+      images: [Buffer.from("a"), Buffer.from("b")],
+      costUsd: 0.02,
+    });
+    vi.mocked(walletService.chargeFeatureUse).mockRejectedValueOnce(new walletService.WalletInsufficientFundsError(10000, 0));
+    const res = await POST(req(), ctx());
+    expect(res.status).toBe(402);
+    expect(mediaService.deleteMediaAsset).toHaveBeenCalledTimes(2);
   });
 });

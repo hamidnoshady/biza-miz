@@ -167,6 +167,15 @@ export function classifyMediaFailure(error: unknown): MediaFailure {
     const diagnostic = {
       stage, detail, providerStatus: error.status, providerCode: error.providerCode,
     };
+    if (error.providerCode === "RequestAborted") {
+      return {
+        ...diagnostic,
+        stage: "aborted",
+        code: "request_aborted",
+        status: 499,
+        retryable: false,
+      };
+    }
     if (error.status === null && error.providerCode === "InternalError") {
       return { ...diagnostic, code: "internal_error", status: 500, retryable: false };
     }
@@ -347,6 +356,7 @@ export const MEDIA_FAILURE_MESSAGES: Record<string, string> = {
   media_storage_migrating:
     "مهاجرت فضای ذخیره‌سازی در جریان است؛ برای جلوگیری از ناسازگاری، بارگذاری چند دقیقه بعد دوباره انجام شود.",
   request_aborted: "بارگذاری لغو شد.",
+  empty_file: "فایل انتخاب‌شده خالی است.",
   internal_error: "خطای غیرمنتظره در ذخیرهٔ فایل. دوباره تلاش کنید؛ اگر تکرار شد کد پیگیری را به پشتیبانی اعلام کنید.",
 };
 

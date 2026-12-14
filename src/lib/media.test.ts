@@ -512,6 +512,55 @@ describe("validateStorageEndpoint — the HTTPS rule the console message always 
     );
     expect(insecure).toEqual({ ok: false, error: "endpoint_insecure" });
   });
+
+  it("rejects a remote http endpoint saved while disabled, closing the enable-later bypass", () => {
+    const existing = { ...DEFAULT_MEDIA_CONFIG, endpoint: "https://s3.parspack.com", bucket: "b" };
+    const disabled = validateMediaConfigInput(
+      {
+        enabled: false,
+        endpoint: "http://remote.example.com",
+        bucket: "b",
+        accessKeyId: "a",
+        secretAccessKey: "s",
+      },
+      existing,
+    );
+    expect(disabled).toEqual({ ok: false, error: "endpoint_insecure" });
+    // Clearing an endpoint while disabled stays possible for draft/disable flows.
+    expect(validateMediaConfigInput({ enabled: false, endpoint: "" }, existing).ok).toBe(true);
+  });
+
+  it("requires a complete, secure connection for a storage migration even when the library is disabled", () => {
+    const disabled = { ...DEFAULT_MEDIA_CONFIG, enabled: false, endpoint: "https://s3.parspack.com", bucket: "b" };
+    expect(
+      validateMediaConfigInput(
+        { enabled: false, endpoint: "http://remote.example.com", bucket: "b", accessKeyId: "a", secretAccessKey: "s" },
+        disabled,
+        { requireConnection: true },
+      ),
+    ).toEqual({ ok: false, error: "endpoint_insecure" });
+    expect(
+      validateMediaConfigInput(
+        { enabled: false, endpoint: "https://s3.parspack.com", bucket: "", accessKeyId: "a", secretAccessKey: "s" },
+        disabled,
+        { requireConnection: true },
+      ),
+    ).toEqual({ ok: false, error: "bucket_required" });
+    expect(
+      validateMediaConfigInput(
+        { enabled: false, endpoint: "https://s3.parspack.com", bucket: "b", accessKeyId: "a", secretAccessKey: "" },
+        disabled,
+        { requireConnection: true },
+      ),
+    ).toEqual({ ok: false, error: "credentials_required" });
+  });
+
+  it("only treats strict loopback IPv4 addresses as local", () => {
+    expect(isLoopbackHostname("127.0.0.1")).toBe(true);
+    expect(isLoopbackHostname("127.255.255.255")).toBe(true);
+    expect(isLoopbackHostname("127.999.1.1")).toBe(false);
+    expect(isLoopbackHostname("127.0.0.1.evil.com")).toBe(false);
+  });
 });
 
 describe("media addressing configuration", () => {

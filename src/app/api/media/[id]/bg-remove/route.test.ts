@@ -40,6 +40,7 @@ vi.mock("@/lib/media-service", () => ({
   isMediaStorageReady: vi.fn(() => true),
   readMediaObject: vi.fn(),
   storeMediaAsset: vi.fn(),
+  deleteMediaAsset: vi.fn(async () => true),
 }));
 
 vi.mock("@/lib/wallet-service", async (importOriginal) => {
@@ -69,6 +70,7 @@ const STORED_ASSET = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
+  vi.mocked(aiConfig.isPlatformAiConfigured).mockReturnValue(true);
   vi.mocked(mediaService.getMediaConfig).mockResolvedValue({ enhancePriceRial: 5000, enhanceModel: "gpt-image-1" } as never);
   vi.mocked(mediaService.isMediaStorageReady).mockReturnValue(true);
   vi.mocked(mediaService.readMediaObject).mockResolvedValue({ asset: STORED_ASSET, bytes: Buffer.from("x") } as never);
@@ -125,5 +127,52 @@ describe("POST /api/media/[id]/bg-remove", () => {
     expect(res.status).toBe(503);
     expect(mediaService.readMediaObject).toHaveBeenCalled();
     expect(aiRuntime.resolveAiConfigFor).toHaveBeenCalled();
+  });
+
+  it("returns a classified storage failure instead of a false 404 when reading the source fails", async () => {
+    const { S3RequestError } = await import("@/lib/s3-lite");
+    vi.mocked(mediaService.readMediaObject).mockRejectedValueOnce(
+      new S3RequestError({
+        message: `download media/${SESSION.businessId}/${ASSET_ID}/product.png: HTTP 503 SlowDown`,
+        operation: "get",
+        status: 503,
+        providerCode: "SlowDown",
+        key: `media/${SESSION.businessId}/${ASSET_ID}/product.png`,
+        retryable: true,
+      }),
+    );
+    const res = await POST(req(), ctx());
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      error: "storage_unavailable",
+      retryable: true,
+      stage: "s3_read",
+    });
+    expect(body.reference).toMatch(/^media-/);
+    expect(body.message).toContain("ذخیره‌سازی");
+    expect(aiMediaService.runMediaBackgroundRemoval).not.toHaveBeenCalled();
+    expect(walletService.chargeFeatureUse).not.toHaveBeenCalled();
+  });
+
+  it("stores the derived asset before charging and removes it when the charge cannot be posted", async () => {
+    vi.mocked(aiMediaService.runMediaBackgroundRemoval).mockResolvedValue({ bytes: Buffer.from("png-bytes"), costUsd: 0.01 });
+    vi.mocked(walletService.chargeFeatureUse).mockRejectedValueOnce(new walletService.WalletInsufficientFundsError(5000, 0));
+    const res = await POST(req(), ctx());
+    expect(res.status).toBe(402);
+    expect(mediaService.storeMediaAsset).toHaveBeenCalledTimes(1);
+    expect(mediaService.deleteMediaAsset).toHaveBeenCalledWith(
+      SESSION.businessId,
+      "new-asset",
+      expect.objectContaining({ enhanceModel: "gpt-image-1" }),
+    );
+  });
+
+  it("does not charge the wallet when storing the derived asset fails", async () => {
+    vi.mocked(aiMediaService.runMediaBackgroundRemoval).mockResolvedValue({ bytes: Buffer.from("png-bytes"), costUsd: 0.01 });
+    vi.mocked(mediaService.storeMediaAsset).mockRejectedValueOnce(new Error("storage down"));
+    await expect(POST(req(), ctx())).rejects.toThrow("storage down");
+    expect(walletService.chargeFeatureUse).not.toHaveBeenCalled();
+    expect(mediaService.deleteMediaAsset).not.toHaveBeenCalled();
   });
 });

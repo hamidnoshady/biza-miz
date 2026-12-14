@@ -115,10 +115,18 @@ async function consumeBoundedUploadFile(
   | { ok: false; status: number; error: string; message: string }
 > {
   const maxBytes = MEDIA_MAX_BYTES[kind];
-  if (file.size === 0 || file.size > maxBytes) {
+  if (file.size === 0) {
     return {
       ok: false,
-      status: file.size > maxBytes ? 413 : 400,
+      status: 400,
+      error: "empty_file",
+      message: "فایل انتخاب‌شده خالی است.",
+    };
+  }
+  if (file.size > maxBytes) {
+    return {
+      ok: false,
+      status: 413,
       error: "file_too_large",
       message: "حجم فایل بیش از سقف مجاز این نوع رسانه است.",
     };
@@ -300,8 +308,8 @@ async function consumeBoundedUploadFile(
       return {
         ok: false,
         status: 400,
-        error: "file_too_large",
-        message: "حجم فایل بیش از سقف مجاز این نوع رسانه است.",
+        error: "empty_file",
+        message: "فایل انتخاب‌شده خالی است.",
       };
     }
 
