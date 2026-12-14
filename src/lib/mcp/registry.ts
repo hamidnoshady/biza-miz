@@ -847,10 +847,11 @@ export function mcpModuleForReadTool(name: string): McpModuleKey {
   if (name === "list_reports" || name === "run_report" || name === "list_saved_reports") {
     return "reports";
   }
-  // ESH-249 — operational catalogue/stock reads are enabled on any trade with
-  // either the retail `stock` module or the F&B `inventory` module; the tool's
-  // own adapter selection reports unsupported trades explicitly.
-  if (OPERATIONAL_READ_TOOLS.has(name)) return "stock";
+  // ESH-249 — operational catalogue/stock reads belong to the selling/pos
+  // work area (like find_items); their visibility predicate additionally
+  // requires the retail `stock` or F&B `inventory` module (see
+  // mcpIsToolModuleEnabled), and the tool's adapter reports unsupported trades.
+  if (OPERATIONAL_READ_TOOLS.has(name)) return "pos";
   if (name === "get_menu_performance" || name === "get_menu_tree") return "menu";
   if (name === "get_void_pattern" || name === "list_orders" || name === "get_order") {
     return "orders";

@@ -83,7 +83,7 @@ describe("ESH-249 MCP operational parity tools", () => {
       { industry: "service_saas" },
     ).map((tool) => tool.descriptor.name);
     for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
-    expect(mcpModuleForReadTool("list_stock_levels")).toBe("stock");
+    expect(mcpModuleForReadTool("list_stock_levels")).toBe("pos");
   });
 
   it("hides every parity read when Accounting is unavailable, without hiding setup state", () => {

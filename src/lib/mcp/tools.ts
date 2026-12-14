@@ -5591,15 +5591,7 @@ export function mcpAvailableModules(
   const activeModules = new Set<McpModuleKey>();
   for (const tool of tools) {
     if (tool.binding.kind === "read") {
-      if (OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName)) {
-        // ESH-249 — these reads serve both the retail `stock` module and the
-        // F&B `inventory` module (see mcpIsToolModuleEnabled), so advertise
-        // whichever owning module this trade actually has.
-        if (orderedCandidateModules.includes("stock")) activeModules.add("stock");
-        if (orderedCandidateModules.includes("inventory")) activeModules.add("inventory");
-      } else {
-        activeModules.add(mcpModuleForReadTool(tool.binding.readToolName));
-      }
+      activeModules.add(mcpModuleForReadTool(tool.binding.readToolName));
     } else if (tool.binding.kind === "write") {
       activeModules.add(mcpModuleForWriteAction(tool.binding.actionType));
     }
