@@ -189,7 +189,7 @@ beforeAll(async () => {
   const a = await seedBusiness("Cars ESH", "automotive");
   automotive.businessId = a.businessId;
   automotive.branch = a.branches[0];
-}, 180_000);
+}, 600_000);
 
 afterAll(async () => {
   await db?.end();
@@ -202,7 +202,7 @@ afterAll(async () => {
   } finally {
     await maintenance.end();
   }
-});
+}, 600_000);
 
 describe("ESH-249 watch models vs physical serial units", () => {
   it("lists models without treating a model as one unit, and counts every physical status", async () => {

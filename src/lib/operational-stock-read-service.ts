@@ -13,8 +13,8 @@ import {
   unsupportedAdapterAnswer,
   type OperationalAdapter,
   type Page,
-} from "./accounting-operational-adapters";
-import type { CatalogueReadContext } from "./accounting-catalogue-read-service";
+} from "./operational-read-adapters";
+import type { CatalogueReadContext } from "./operational-catalogue-read-service";
 
 /**
  * ESH-249 / #1674 — canonical operational stock reads. The retail path is the

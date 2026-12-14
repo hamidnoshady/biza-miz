@@ -4,9 +4,9 @@ import {
   paginate,
   parsePaging,
   unsupportedAdapterAnswer,
-} from "./accounting-operational-adapters";
-import { parseCatalogueListQuery } from "./accounting-catalogue-read-service";
-import { parseStockListQuery } from "./accounting-stock-read-service";
+} from "./operational-read-adapters";
+import { parseCatalogueListQuery } from "./operational-catalogue-read-service";
+import { parseStockListQuery } from "./operational-stock-read-service";
 import { INDUSTRIES } from "./industries";
 
 describe("ESH-249 operational adapters", () => {

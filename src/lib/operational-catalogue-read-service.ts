@@ -12,7 +12,7 @@ import {
   type OperationalAdapter,
   type Page,
   type StatusFilter,
-} from "./accounting-operational-adapters";
+} from "./operational-read-adapters";
 import type { Industry } from "./industries";
 
 /**

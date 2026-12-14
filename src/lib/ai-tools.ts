@@ -144,14 +144,14 @@ import {
   getOperationalProduct,
   listOperationalProducts,
   parseCatalogueListQuery,
-} from "./accounting-catalogue-read-service";
+} from "./operational-catalogue-read-service";
 import {
   getOperationalStockItem,
   getOperationalStockSummary,
   listOperationalStockLevels,
   listOperationalStockMovements,
   parseStockListQuery,
-} from "./accounting-stock-read-service";
+} from "./operational-stock-read-service";
 import { workspaceAccessFor } from "./workspace-access";
 import { WORKSPACE_KNOWLEDGE_SECTION_KEYS } from "./workspace-eligibility";
 import { runAccountingReview } from "./accounting-review-service";
