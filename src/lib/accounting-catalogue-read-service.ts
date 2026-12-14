@@ -116,7 +116,7 @@ export async function listOperationalProducts(
       filters: Omit<CatalogueListQuery, "limit" | "offset">;
       definitions: CatalogueDefinitions;
       unsupportedMetrics: string[];
-      counts: Record<string, number>;
+      counts: Record<string, number | string>;
       page: Page<Record<string, unknown>>;
     }
 > {

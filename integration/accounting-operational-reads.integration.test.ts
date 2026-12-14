@@ -117,8 +117,10 @@ beforeAll(async () => {
   retail.childA = await insertItem(retail.branchA, "Classic Tee / M", { sku: "TEE-M", kind: "variant_child", parent: retail.family });
   retail.childB = await insertItem(retail.branchA, "Classic Tee / L", { sku: "TEE-L", kind: "variant_child", parent: retail.family });
   retail.inactive = await insertItem(retail.branchA, "Old Cap", { sku: "CAP-OLD", kind: "simple", active: false });
+  const simpleOut = await insertItem(retail.branchA, "Plain Scarf", { sku: "S-1", kind: "simple" });
   await insertStock(retail.childA, "5", 1000, { unitPrice: 2000, reorder: 2 }); // ok, value 5000
   await insertStock(retail.childB, "1", 300, { unitPrice: 500, reorder: 3 }); // low, value 300
+  await insertStock(simpleOut, "0", 50); // out of stock, value 0
   await insertStock(retail.inactive, "7", 100); // inactive: excluded from stock list
   await db.query(`INSERT INTO item_variant_attributes (item_id, name, value) VALUES ($1, 'size', 'M')`, [retail.childA]);
   // Branch B has its own sellable item.
@@ -273,7 +275,7 @@ describe("ESH-249 retail stock levels, catalogue and branch/tenant isolation", (
     expect(data.totals).toEqual({
       count: 3,
       lowStockCount: 1,
-      outOfStockCount: 0,
+      outOfStockCount: 1,
       totalUnits: "6",
       totalValueRial: "5300",
     });
@@ -301,8 +303,8 @@ describe("ESH-249 retail stock levels, catalogue and branch/tenant isolation", (
     expect(data.counts).toMatchObject({
       records: 5,
       families: 1,
-      variants: 3,
-      simple: 1,
+      variants: 2,
+      simple: 2,
       sellableRecords: 4,
       active: 4,
       inactive: 1,
@@ -319,7 +321,7 @@ describe("ESH-249 retail stock levels, catalogue and branch/tenant isolation", (
     expect(pageData.page).toMatchObject({ total: 4, returned: 2, hasMore: true, nextOffset: 3 });
 
     const summary = await call("get_catalogue_summary", {}, retail.businessId, retail.branchA);
-    expect(dataOf<{ counts: Record<string, number> }>(summary).counts).toMatchObject({ records: 5, families: 1, variants: 3 });
+    expect(dataOf<{ counts: Record<string, number> }>(summary).counts).toMatchObject({ records: 5, families: 1, variants: 2 });
   });
 
   it("answers product/stock detail, family rejection and cross-tenant/cross-branch isolation", async () => {
