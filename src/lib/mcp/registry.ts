@@ -97,6 +97,17 @@ export const MCP_READ_REGISTRY: readonly McpReadRegistryEntry[] = [
   { name: "get_menu_performance", kind: "read", app: "pos", branchPolicy: "business_wide" },
   { name: "get_void_pattern", kind: "read", app: "pos", branchPolicy: "business_wide" },
   { name: "get_stock_valuation", kind: "read", app: "pos", branchPolicy: "business_wide" },
+  // ESH-249 / #1674 — operational catalogue and stock reads. All are
+  // branch-pinned (the connection's authorized branch) and reuse the canonical
+  // Accounting read services; the executor re-checks Accounting availability,
+  // industry, inventory.view and branch access.
+  { name: "list_products", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "get_product", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "get_catalogue_summary", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "list_stock_levels", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "get_stock_item", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "get_stock_summary", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "list_stock_movements", kind: "read", app: "pos", branchPolicy: "pinned" },
   { name: "get_supplier_performance", kind: "read", app: "pos", branchPolicy: "business_wide" },
   { name: "get_reservation_conflicts", kind: "read", app: "pos", branchPolicy: "business_wide" },
   { name: "get_table_turnover_rate", kind: "read", app: "pos", branchPolicy: "business_wide" },
@@ -739,6 +750,17 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
 // Lookups
 // ---------------------------------------------------------------------------
 
+/** ESH-249 — the branch-pinned operational catalogue/stock read tools. */
+export const OPERATIONAL_READ_TOOLS: ReadonlySet<string> = new Set([
+  "list_products",
+  "get_product",
+  "get_catalogue_summary",
+  "list_stock_levels",
+  "get_stock_item",
+  "get_stock_summary",
+  "list_stock_movements",
+]);
+
 const READ_BY_NAME = new Map(MCP_READ_REGISTRY.map((entry) => [entry.name, entry]));
 const WRITE_BY_ACTION = new Map(MCP_WRITE_REGISTRY.map((entry) => [entry.actionType, entry]));
 
@@ -825,6 +847,10 @@ export function mcpModuleForReadTool(name: string): McpModuleKey {
   if (name === "list_reports" || name === "run_report" || name === "list_saved_reports") {
     return "reports";
   }
+  // ESH-249 — operational catalogue/stock reads are enabled on any trade with
+  // either the retail `stock` module or the F&B `inventory` module; the tool's
+  // own adapter selection reports unsupported trades explicitly.
+  if (OPERATIONAL_READ_TOOLS.has(name)) return "stock";
   if (name === "get_menu_performance" || name === "get_menu_tree") return "menu";
   if (name === "get_void_pattern" || name === "list_orders" || name === "get_order") {
     return "orders";
@@ -1049,6 +1075,9 @@ export function mcpIsToolModuleEnabled(
       enabledModules.has("haberdashery") ||
       enabledModules.has("fashion_apparel")
     );
+  }
+  if (OPERATIONAL_READ_TOOLS.has(toolName)) {
+    return enabledModules.has("stock") || enabledModules.has("inventory");
   }
   return enabledModules.has(module);
 }

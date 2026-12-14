@@ -138,6 +138,20 @@ import {
   type SegmentPurpose,
 } from "./segments";
 import { getBusinessIndustry } from "./industry-guard";
+import { isAppAvailable } from "./app-availability-service";
+import {
+  getOperationalCatalogueSummary,
+  getOperationalProduct,
+  listOperationalProducts,
+  parseCatalogueListQuery,
+} from "./accounting-catalogue-read-service";
+import {
+  getOperationalStockItem,
+  getOperationalStockSummary,
+  listOperationalStockLevels,
+  listOperationalStockMovements,
+  parseStockListQuery,
+} from "./accounting-stock-read-service";
 import { workspaceAccessFor } from "./workspace-access";
 import { WORKSPACE_KNOWLEDGE_SECTION_KEYS } from "./workspace-eligibility";
 import { runAccountingReview } from "./accounting-review-service";
@@ -287,6 +301,7 @@ const READ_TOOL_DATE_RANGE_NAMES = new Set([
   "get_menu_performance",
   "get_void_pattern",
   "get_waste_history",
+  "list_stock_movements",
   "get_supplier_performance",
   "get_table_turnover_rate",
   "get_courier_performance",
@@ -1777,6 +1792,46 @@ export async function runReadTool(
     if (locationId === undefined) return noBranchAccess;
     return { ok: true, data: await read(locationId) };
   };
+  // ESH-249 / #1674 — the shared context of the operational catalogue/stock
+  // reads: the Accounting app must be usable right now, the branch is the
+  // connection's authorized branch (or the primary branch for a trusted
+  // system read), and the industry selects the adapter.
+  const operationalReadContext = async (
+    locationId?: string | null,
+  ): Promise<
+    | { ok: true; ctx: { businessId: string; locationId: string; industry: Awaited<ReturnType<typeof getBusinessIndustry>> } }
+    | { ok: false; result: ToolResult }
+  > => {
+    try {
+      if (!(await isAppAvailable(businessId, "accounting"))) {
+        return {
+          ok: false,
+          result: {
+            ok: false,
+            data: {
+              error: "app_unavailable",
+              app: "accounting",
+              message: "برنامهٔ حسابداری در حال حاضر در دسترس نیست؛ خواندن کاتالوگ و موجودی عملیاتی ممکن نیست.",
+            },
+          },
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        result: { ok: false, data: { error: "app_availability_check_failed", app: "accounting" } },
+      };
+    }
+    let resolved = locationId;
+    if (resolved === undefined) {
+      const branch = await branchLocationForRead();
+      if (branch === undefined) return { ok: false, result: noBranchAccess };
+      resolved = branch ?? (await primaryLocationId(businessId));
+    }
+    if (!resolved) return { ok: false, result: noBranchAccess };
+    const industry = await getBusinessIndustry(businessId);
+    return { ok: true, ctx: { businessId, locationId: resolved, industry } };
+  };
 
   switch (name) {
     case "find_dashboard_feature": {
@@ -1881,6 +1936,16 @@ export async function runReadTool(
           completedSteps: Object.keys(state.progress.steps),
           completedAt: state.progress.completedAt,
           missingForCompletion: state.missingForCompletion,
+          // ESH-249: counts above are setup readiness records (menu_items /
+          // inventory_items). They are not the operational catalogue: watch
+          // models, physical serial units, retail items and weighted pieces
+          // live in other tables. Point callers at the scoped reads while
+          // keeping every existing setup key unchanged.
+          operationalReads: {
+            note: "counts are setup-readiness records only (menu_items / inventory_items), not operational catalogue or stock totals.",
+            catalogue: ["list_products", "get_product", "get_catalogue_summary"],
+            stock: ["list_stock_levels", "get_stock_item", "get_stock_summary", "list_stock_movements"],
+          },
         },
       };
     }
@@ -2706,6 +2771,63 @@ export async function runReadTool(
       }
       const locationId = await branchLocationForRead();
       return locationId === undefined ? noBranchAccess : findItems(businessId, args, locationId, allowed);
+    }
+
+    // ESH-249 / #1674 — operational catalogue and stock reads. Every tool
+    // re-checks the Accounting app availability, resolves the connection's
+    // authorized branch, and dispatches to the shared read services.
+    case "list_products": {
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      return { ok: true, data: await listOperationalProducts(op.ctx, parseCatalogueListQuery(args)) };
+    }
+
+    case "get_product": {
+      const productId = typeof args.productId === "string" ? args.productId.trim() : "";
+      if (!productId) return { ok: false, data: { error: "invalid_product_id" } };
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      const outcome = await getOperationalProduct(op.ctx, productId);
+      return outcome.ok
+        ? { ok: true, data: { adapter: outcome.adapter, definitions: outcome.definitions, product: outcome.product } }
+        : { ok: false, data: { error: outcome.error, ...(outcome.message ? { message: outcome.message } : {}) } };
+    }
+
+    case "get_catalogue_summary": {
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      return { ok: true, data: await getOperationalCatalogueSummary(op.ctx) };
+    }
+
+    case "list_stock_levels": {
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      return { ok: true, data: await listOperationalStockLevels(op.ctx, parseStockListQuery(args)) };
+    }
+
+    case "get_stock_item": {
+      const productId = typeof args.productId === "string" ? args.productId.trim() : "";
+      if (!productId) return { ok: false, data: { error: "invalid_product_id" } };
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      const outcome = await getOperationalStockItem(op.ctx, productId);
+      return outcome.ok
+        ? { ok: true, data: { adapter: outcome.adapter, definitions: outcome.definitions, item: outcome.item } }
+        : { ok: false, data: { error: outcome.error, ...(outcome.message ? { message: outcome.message } : {}) } };
+    }
+
+    case "get_stock_summary": {
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      return { ok: true, data: await getOperationalStockSummary(op.ctx) };
+    }
+
+    case "list_stock_movements": {
+      const op = await operationalReadContext();
+      if (!op.ok) return op.result;
+      const outcome = await listOperationalStockMovements(op.ctx, args);
+      if ("error" in outcome) return { ok: false, data: { error: outcome.error } };
+      return { ok: true, data: outcome };
     }
 
     case "get_waste_history": {

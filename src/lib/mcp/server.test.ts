@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
   appServiceCommercialRestriction: vi.fn<(businessId: string, appKey: string) => Promise<boolean>>(
     async () => false,
   ),
+  isAppAvailable: vi.fn<(businessId: string, app: string) => Promise<boolean>>(async () => true),
 }));
+vi.mock("../app-availability-service", () => ({ isAppAvailable: mocks.isAppAvailable }));
 vi.mock("../member-access", () => ({ memberAccessForUser: mocks.memberAccessForUser }));
 vi.mock("../setup-state", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../setup-state")>()),
@@ -93,6 +95,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.runSystemReadTool.mockResolvedValue({ ok: true, data: { accepted: true } });
   mocks.appServiceActivationState.mockResolvedValue(null);
+  mocks.isAppAvailable.mockResolvedValue(true);
   mocks.memberAccessForUser.mockResolvedValue({
     role: "manager",
     isActive: true,
@@ -311,6 +314,59 @@ describe("MCP read authorization", () => {
       id: 1,
       error: { code: -32602 },
     });
+    expect(mocks.runSystemReadTool).not.toHaveBeenCalled();
+  });
+});
+
+describe("ESH-249 operational parity reads and disabled Accounting", () => {
+  const parityAuth: McpAuthentication = {
+    ...AUTH,
+    permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.settingsManage]),
+  };
+
+  it("lists and dispatches list_stock_levels when Accounting is available", async () => {
+    mocks.memberAccessForUser.mockResolvedValue({
+      role: "manager",
+      isActive: true,
+      permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.settingsManage]),
+    } satisfies MemberAccess);
+    const list = await dispatchMcpMessage(
+      parityAuth,
+      parseMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    );
+    const names = (
+      list as { result: { tools: Array<{ name: string }> } }
+    ).result.tools.map((tool) => tool.name);
+    expect(names).toContain("list_stock_levels");
+
+    const call = await dispatchMcpMessage(parityAuth, toolCall("list_stock_levels", { limit: 5 }));
+    expect(call).toMatchObject({ jsonrpc: "2.0", id: 1, result: expect.any(Object) });
+    expect(mocks.runSystemReadTool).toHaveBeenCalledWith(
+      "list_stock_levels",
+      { limit: 5 },
+      "business-1",
+      undefined,
+      "manager-1",
+      parityAuth.permissions,
+      "location-1",
+      { allowedBranchIds: null },
+    );
+  });
+
+  it("hides and refuses parity reads when the Accounting app is disabled", async () => {
+    mocks.isAppAvailable.mockResolvedValue(false);
+    const list = await dispatchMcpMessage(
+      parityAuth,
+      parseMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    );
+    const names = (
+      list as { result: { tools: Array<{ name: string }> } }
+    ).result.tools.map((tool) => tool.name);
+    expect(names).not.toContain("list_stock_levels");
+    expect(names).not.toContain("list_products");
+
+    const call = await dispatchMcpMessage(parityAuth, toolCall("list_stock_levels"));
+    expect(call).toMatchObject({ jsonrpc: "2.0", id: 1, error: { code: -32602 } });
     expect(mocks.runSystemReadTool).not.toHaveBeenCalled();
   });
 });

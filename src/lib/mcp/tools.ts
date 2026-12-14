@@ -43,6 +43,7 @@ import {
   type McpGrants,
 } from "./grants";
 import {
+  OPERATIONAL_READ_TOOLS,
   mcpBusinessWideToolAllowed,
   mcpIsToolModuleEnabled,
   mcpModuleForReadTool,
@@ -128,6 +129,14 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   get_menu_performance: "Best- and worst-selling menu items by quantity and revenue, plus items never ordered.",
   get_void_pattern: "Voided order items broken down by item, by the employee who opened the order, and by hour of day.",
   get_stock_valuation: "Current inventory valuation per item and in total.",
+  // ESH-249 / #1674 — operational catalogue and stock reads per industry adapter.
+  list_products: "Branch catalogue, paginated and searchable: retail products and variants, watch models, jewellery pieces, or menu items. Reports the adapter, exact metric definitions and unsupported metrics.",
+  get_product: "One catalogue record by id with its adapter-specific detail: variant attributes and children, watch model attributes and physical serial units, jewellery weights, or a menu item.",
+  get_catalogue_summary: "Catalogue counts for the branch's adapter: records, families vs sellable rows, SKUs, watch models vs physical serial units, jewellery weights, or menu items and categories.",
+  list_stock_levels: "Branch stock levels on the trade's real model: retail item_stock rows and totals, watch in-stock physical serial units, jewellery in-stock pieces, or F&B inventory items. Includes metric definitions and explicitly unsupported metrics.",
+  get_stock_item: "Stock for one product id: retail stock row, watch model unit counts and value, jewellery piece quantity and estimated value, or an F&B inventory item.",
+  get_stock_summary: "Branch stock totals with the same definitions as list_stock_levels: counts, low/out counts, units and exact Rial value, plus explicitly unsupported metrics.",
+  list_stock_movements: "F&B inventory stock_movements, newest first, filtered by item and ISO date range. Retail, watch and jewellery adapters have no movement ledger and say so explicitly.",
   get_supplier_performance: "Supplier purchase counts, total spend, and average lead time.",
   get_reservation_conflicts: "Future active reservations that overlap on the same table.",
   get_table_turnover_rate: "Average occupancy time and revenue per table, from closed table sessions.",
@@ -5456,6 +5465,13 @@ export interface McpCatalogueOptions {
    * executor re-checks again.
    */
   workspaceAvailable?: boolean;
+  /**
+   * ESH-249 — apps whose operational parity reads must not be offered or
+   * answered right now (the same `isAppAvailable` axis the API guard uses).
+   * Only the operational catalogue/stock reads consult this set, so existing
+   * read tools keep their historical behaviour.
+   */
+  unavailableApps?: ReadonlySet<string>;
 }
 
 function resolveEnabledModules(
@@ -5523,6 +5539,12 @@ export function mcpToolCatalogue(
       const entry = mcpReadRegistryEntry(tool.binding.readToolName);
       if (!entry || !mcpCanReadApp(grants, entry.app)) return false;
       if (
+        OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) &&
+        options?.unavailableApps?.has(entry.app)
+      ) {
+        return false;
+      }
+      if (
         entry.branchPolicy === "business_wide" &&
         !mcpBusinessWideToolAllowed(grants.branches === "all")
       ) {
@@ -5569,7 +5591,15 @@ export function mcpAvailableModules(
   const activeModules = new Set<McpModuleKey>();
   for (const tool of tools) {
     if (tool.binding.kind === "read") {
-      activeModules.add(mcpModuleForReadTool(tool.binding.readToolName));
+      if (OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName)) {
+        // ESH-249 — these reads serve both the retail `stock` module and the
+        // F&B `inventory` module (see mcpIsToolModuleEnabled), so advertise
+        // whichever owning module this trade actually has.
+        if (orderedCandidateModules.includes("stock")) activeModules.add("stock");
+        if (orderedCandidateModules.includes("inventory")) activeModules.add("inventory");
+      } else {
+        activeModules.add(mcpModuleForReadTool(tool.binding.readToolName));
+      }
     } else if (tool.binding.kind === "write") {
       activeModules.add(mcpModuleForWriteAction(tool.binding.actionType));
     }

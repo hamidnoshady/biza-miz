@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { PERMISSIONS } from "../permissions";
+import { AI_TOOL_PERMISSION_MAP } from "../ai-capabilities";
+import { parseMcpGrants } from "./grants";
+import { mcpReadRegistryEntry, mcpModuleForReadTool, mcpTenantEnabledModules } from "./registry";
+import { MCP_READ_TOOL_SUMMARIES, mcpToolCatalogue } from "./tools";
+
+const PARITY_TOOLS = [
+  "list_products",
+  "get_product",
+  "get_catalogue_summary",
+  "list_stock_levels",
+  "get_stock_item",
+  "get_stock_summary",
+  "list_stock_movements",
+] as const;
+
+const appGrants = (app: "pos" | "accounting" | "crm", branches: "all" | string[] = "all") =>
+  parseMcpGrants({ apps: { [app]: { read: true } }, branches });
+
+const inventoryPermissions = new Set([PERMISSIONS.inventoryView]);
+
+describe("ESH-249 MCP operational parity tools", () => {
+  it("registers every tool as a branch-pinned operational read with an English summary", () => {
+    for (const name of PARITY_TOOLS) {
+      const entry = mcpReadRegistryEntry(name);
+      expect(entry, name).toMatchObject({ kind: "read", app: "pos", branchPolicy: "pinned" });
+      expect(MCP_READ_TOOL_SUMMARIES[name], name).toMatch(/stock|catalogue|product/i);
+      expect(AI_TOOL_PERMISSION_MAP[name]).toBe(PERMISSIONS.inventoryView);
+    }
+  });
+
+  it("offers the tools to a pos.read connection with inventory.view for retail and watch trades", () => {
+    for (const industry of ["watch", "jewelry", "accessories", "fashion_apparel"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        inventoryPermissions,
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      for (const name of PARITY_TOOLS) expect(names, `${industry}:${name}`).toContain(name);
+    }
+  });
+
+  it("keeps food-service parity reads available through the inventory module", () => {
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("pos"),
+      { industry: "food_service" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).toContain(name);
+  });
+
+  it("hides every parity read without inventory.view", () => {
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      new Set([PERMISSIONS.reportsView]),
+      appGrants("pos"),
+      { industry: "accessories" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+  });
+
+  it("hides every parity read when the connection has no read grant for the app", () => {
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("crm"),
+      { industry: "accessories" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+  });
+
+  it("hides every parity read for a trade with neither stock nor inventory modules", () => {
+    const enabled = new Set(mcpTenantEnabledModules("service_saas"));
+    expect(enabled.has("stock")).toBe(false);
+    expect(enabled.has("inventory")).toBe(false);
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("pos"),
+      { industry: "service_saas" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+    expect(mcpModuleForReadTool("list_stock_levels")).toBe("stock");
+  });
+
+  it("hides every parity read when Accounting is unavailable, without hiding setup state", () => {
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      new Set([PERMISSIONS.inventoryView, PERMISSIONS.settingsManage]),
+      appGrants("pos"),
+      { industry: "watch", unavailableApps: new Set(["pos", "accounting"]) },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+    expect(names).toContain("get_setup_state");
+  });
+
+  it("keeps parity reads available when the connection consents to a single branch", () => {
+    const names = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("pos", ["branch-1"]),
+      { industry: "watch" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(names, name).toContain(name);
+  });
+});
