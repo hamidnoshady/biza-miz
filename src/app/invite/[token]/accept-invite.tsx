@@ -13,11 +13,13 @@ interface Preview {
   fullName: string;
   role: string;
   hasExistingLogin: boolean;
+  recovery?: boolean;
 }
 
 /** What `/api/auth/accept-invite` answers beyond a plain success (#854 P0.4). */
 interface AcceptResponse {
   error?: string;
+  reason?: string;
   mfaRequired?: boolean;
   mfaToken?: string;
   mfaMethod?: MfaMethod | null;
@@ -58,7 +60,7 @@ export function AcceptInvite({ token }: { token: string }) {
     });
     setBusy(false);
     if (!res.ok) {
-      setError(errorMessage(res.data.error));
+      setError(res.data.reason || errorMessage(res.data.error));
       return;
     }
     /**
@@ -115,14 +117,17 @@ export function AcceptInvite({ token }: { token: string }) {
 
   return (
     <div className="mx-auto max-w-md space-y-4 p-8">
-      <h1 className="text-xl font-bold">دعوت به همکاری</h1>
+      <h1 className="text-xl font-bold">
+        {preview?.recovery ? "بازگشت به کار" : "دعوت به همکاری"}
+      </h1>
       <ErrorBox>{error}</ErrorBox>
 
       {preview && (
         <>
           <InfoBox>
-            شما به‌عنوان «{roleLabel(preview.role)}» به «{preview.businessName}»
-            دعوت شده‌اید.
+            {preview.recovery
+              ? `شما به‌عنوان «${roleLabel(preview.role)}» به «${preview.businessName}» بازمی‌گردید.`
+              : `شما به‌عنوان «${roleLabel(preview.role)}» به «${preview.businessName}» دعوت شده‌اید.`}
           </InfoBox>
 
           <Field label="ایمیل">
@@ -130,29 +135,40 @@ export function AcceptInvite({ token }: { token: string }) {
           </Field>
 
           {preview.hasExistingLogin ? (
-            // They already have a platform login — this only adds a membership,
-            // and their existing password keeps working unchanged.
+            // They already have a platform login — the invitation (or recovery
+            // link) proves control of this address by requiring that account's
+            // password (and MFA when configured) before anything is linked.
             <InfoBox>
-              این ایمیل از قبل حساب دارد. با پذیرش دعوت، این کسب‌وکار به حساب فعلی شما اضافه می‌شود
-              و رمز عبورتان تغییر نمی‌کند.
+              این ایمیل از قبل حساب کاربری دارد. برای تأیید هویت، رمز عبور فعلی حساب خود را وارد
+              کنید؛ با پذیرش، این کسب‌وکار به همان حساب اضافه می‌شود و رمز عبورتان تغییر نمی‌کند.
             </InfoBox>
-          ) : (
-            <Field label="رمز عبور (حداقل ۸ نویسه)">
-              <input
-                className={inputClass}
-                dir="ltr"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-          )}
+          ) : null}
+
+          <Field
+            label={
+              preview.hasExistingLogin
+                ? "رمز عبور حساب فعلی"
+                : "رمز عبور (حداقل ۸ نویسه)"
+            }
+          >
+            <input
+              className={inputClass}
+              dir="ltr"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
 
           <PrimaryButton
             onClick={accept}
-            disabled={busy || (!preview.hasExistingLogin && password.length < 8)}
+            disabled={
+              busy ||
+              !password ||
+              (!preview.hasExistingLogin && password.length < 8)
+            }
           >
-            پذیرش دعوت
+            {preview.recovery ? "تأیید و بازگشت به کار" : "پذیرش دعوت"}
           </PrimaryButton>
         </>
       )}

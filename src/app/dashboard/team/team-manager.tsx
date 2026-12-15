@@ -94,6 +94,7 @@ interface Member {
   customRoleName: string | null;
   fullName: string;
   email: string | null;
+  emailUnverified?: boolean;
   isActive: boolean;
   status: "invited" | "active" | "suspended" | "locked" | "inactive" | "offboarded";
   locationScope: "all" | "selected" | "home" | "none";
@@ -1369,8 +1370,13 @@ const REHIRE_ERROR_MESSAGES: Record<string, string> = {
   owner_only: "فقط مالک کسب‌وکار می‌تواند مالک را به کار برگرداند.",
   grants_beyond_actor: "نمی‌توانید عضوی را با دسترسی‌هایی که خودتان ندارید به کار برگردانید.",
   self_role_change: "بازگشت به کارِ خودتان مجاز نیست.",
-  identity_required: "این عضو ایمیل ثبت‌شده ندارد؛ هویت ورودش قابل بازیابی نیست.",
+  identity_required: "این عضو ایمیل ثبت‌شده ندارد؛ ایمیل او را در همین فرم یا در ویرایش عضو وارد کنید تا لینک تأیید هویت ساخته شود.",
   identity_not_found: "هویت ورود این عضو در سطح سامانه حذف شده است؛ با پشتیبانی تماس بگیرید.",
+  email_required: "این عضو ایمیل ثبت‌شده ندارد؛ برای بازگشت به کار ایمیل او را وارد کنید تا لینک تأیید هویت ساخته شود.",
+  invalid_email: "ایمیل واردشده معتبر نیست.",
+  email_taken: "این ایمیل قبلاً در این کسب‌وکار ثبت شده است.",
+  email_managed_by_member: "ایمیل ورود این عضو به حساب کاربری خودش متصل است و فقط خود عضو می‌تواند آن را تغییر دهد.",
+  forbidden: "شما اجازهٔ این کار را ندارید.",
   already_a_member: "هویت ورود این عضو همین حالا به عضوی دیگر در این کسب‌وکار متصل است.",
   pin_required: "برای این نقش، رمز عددی فعالی برای بازیابی وجود ندارد؛ رمز عددی تازه‌ای تعیین کنید.",
   invalid_pin: `رمز عددی باید ${toPersianDigits(PIN_MIN_LENGTH)} تا ${toPersianDigits(PIN_MAX_LENGTH)} رقم باشد.`,
@@ -1413,24 +1419,30 @@ function RehireDialog({
   const [branchIds, setBranchIds] = useState<string[]>([]);
   const [defaultLocationId, setDefaultLocationId] = useState("");
   const [pin, setPin] = useState("");
+  const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
+  const [recoveryLink, setRecoveryLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const memberId = member?.id ?? null;
+  const memberEmail = member?.email ?? null;
   useEffect(() => {
     // A fresh ceremony for each member the dialog opens on.
     setScope("selected");
     setBranchIds([]);
     setDefaultLocationId("");
     setPin("");
+    setEmail(memberEmail ?? "");
     setReason("");
+    setRecoveryLink("");
     setError("");
-  }, [memberId]);
+  }, [memberId, memberEmail]);
 
   if (!member) return null;
   const isOwnerRole = member.role === "owner";
   const isPinMember = PIN_ROLES.includes(member.role as (typeof PIN_ROLES)[number]);
+  const needsEmailInput = !isPinMember && (!member.email || member.emailUnverified === true);
 
   function toggleBranch(id: string, checked: boolean) {
     setBranchIds((current) => {
@@ -1463,9 +1475,24 @@ function RehireDialog({
       setError(`رمز عددی باید ${toPersianDigits(PIN_MIN_LENGTH)} تا ${toPersianDigits(PIN_MAX_LENGTH)} رقم باشد.`);
       return;
     }
+    const trimmedEmail = email.trim();
+    if (needsEmailInput) {
+      if (!trimmedEmail) {
+        setError("این عضو ایمیل ثبت‌شده ندارد؛ برای بازگشت به کار ایمیل او را وارد کنید تا لینک تأیید هویت ساخته شود.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError("ایمیل واردشده معتبر نیست.");
+        return;
+      }
+    }
     setBusy(true);
     setError("");
-    const res = await api<{ error?: string; reason?: string }>(`/api/team/${member.id}/rehire`, {
+    const res = await api<{
+      error?: string;
+      reason?: string;
+      recovery?: { url: string; email: string };
+    }>(`/api/team/${member.id}/rehire`, {
       method: "POST",
       body: JSON.stringify({
         reason: reason.trim(),
@@ -1473,12 +1500,17 @@ function RehireDialog({
         locationIds: !isOwnerRole && scope === "selected" ? branchIds : [],
         defaultLocationId: !isOwnerRole && scope === "home" ? defaultLocationId : null,
         ...(isPinMember && pin ? { pin } : {}),
+        ...(needsEmailInput ? { email: trimmedEmail } : {}),
       }),
     });
     setBusy(false);
     if (!res.ok) {
       const code = res.data.error ?? "";
       setError(res.data.reason || REHIRE_ERROR_MESSAGES[code] || errorMessage(code));
+      return;
+    }
+    if (res.data.recovery?.url) {
+      setRecoveryLink(res.data.recovery.url);
       return;
     }
     onRehired();
@@ -1502,6 +1534,28 @@ function RehireDialog({
           </p>
           <ErrorBox>{error}</ErrorBox>
 
+          {recoveryLink ? (
+            <InfoBox>
+              لینک بازیابی هویت این عضو ساخته شد. این لینک فقط همین یک‌بار نمایش داده می‌شود؛
+              آن را به خود عضو بدهید تا با ورود به آن و تأیید رمز عبور (و در صورت نیاز کد
+              دومرحله‌ای) عضویتش دوباره فعال شود. تا آن زمان این عضو در وضعیت «قطع همکاری»
+              می‌ماند.
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                <input
+                  className={`${inputClass} min-w-0 flex-1`}
+                  aria-label="لینک بازگشت به کار"
+                  dir="ltr"
+                  readOnly
+                  value={recoveryLink}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <SecondaryButton onClick={() => void navigator.clipboard.writeText(recoveryLink)}>
+                  کپی لینک
+                </SecondaryButton>
+              </div>
+            </InfoBox>
+          ) : (
+            <>
           {isOwnerRole ? (
             <InfoBox>مالک به همهٔ شعبه‌ها دسترسی دارد.</InfoBox>
           ) : (
@@ -1556,6 +1610,22 @@ function RehireDialog({
             </>
           )}
 
+          {needsEmailInput ? (
+            <Field
+              label="ایمیل عضویت *"
+              hint="نقش این عضو با ایمیل و گذرواژه وارد می‌شود. با ثبت ایمیل، لینک تأیید هویت ساخته می‌شود تا خود عضو هویت را تأیید و عضویتش را فعال کند."
+            >
+              <input
+                className={inputClass}
+                dir="ltr"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </Field>
+          ) : null}
+
           {isPinMember ? (
             <Field
               label="رمز عددی (اختیاری)"
@@ -1581,14 +1651,22 @@ function RehireDialog({
               placeholder="مثلاً: قرارداد دوباره از آبان شروع می‌شود."
             />
           </Field>
+            </>
+          )}
         </div>
         <DialogFooter>
-          <SecondaryButton onClick={onClose} disabled={busy}>
-            انصراف
-          </SecondaryButton>
-          <PrimaryButton onClick={() => void submit()} disabled={busy}>
-            {busy ? "در حال بازگرداندن…" : "بازگشت به کار"}
-          </PrimaryButton>
+          {recoveryLink ? (
+            <SecondaryButton onClick={onRehired}>بستن</SecondaryButton>
+          ) : (
+            <>
+              <SecondaryButton onClick={onClose} disabled={busy}>
+                انصراف
+              </SecondaryButton>
+              <PrimaryButton onClick={() => void submit()} disabled={busy}>
+                {busy ? "در حال بازگرداندن…" : "بازگشت به کار"}
+              </PrimaryButton>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1623,6 +1701,7 @@ function MemberEditorDialog({
   onSaved: () => void;
 }) {
   const [fullName, setFullName] = useState(member.fullName);
+  const [email, setEmail] = useState(member.email ?? "");
   const [role, setRole] = useState(member.role);
   const [customRoleId, setCustomRoleId] = useState(member.customRoleId ?? "");
   const [customRoles, setCustomRoles] = useState<Array<{id:string;name:string;permissions:string[];isActive:boolean}>>([]);
@@ -1839,9 +1918,13 @@ function MemberEditorDialog({
     const permissionsPayload = (canManagePermissions && !isOwnerRole && (permissionsChanged || customRoleChangedForSend || roleChanged))
       ? { granted, revoked }
       : undefined;
+    const emailChanged =
+      !member.hasLogin &&
+      email.trim().toLowerCase() !== (member.email ?? "").trim().toLowerCase();
     const accessFields: Record<string, unknown> = {};
     if (nextCustomRoleId !== undefined) accessFields.customRoleId = nextCustomRoleId;
     if (permissionsPayload) accessFields.permissions = permissionsPayload;
+    if (emailChanged) accessFields.email = email.trim();
     const res = await api<{ error?: string; reason?: string }>(`/api/team/${member.id}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -1894,6 +1977,26 @@ function MemberEditorDialog({
               value={role}
               onChange={changeRole}
               options={canManageOwners ? ROLE_OPTIONS : ROLE_OPTIONS.filter((option) => option.value !== "owner")}
+            />
+          </Field>
+          <Field
+            label="ایمیل"
+            hint={
+              member.hasLogin
+                ? "ایمیل ورود به حساب کاربری متصل است و فقط خود عضو می‌تواند آن را از بخش امنیت حساب تغییر دهد."
+                : loginCredentialModelForRole(role as never) === "password"
+                  ? "پس از ثبت ایمیل، برای فعال‌شدن ورود با ایمیل باید عضو از طریق لینک دعوت یا بازگشت به کار هویت خود را تأیید کند."
+                  : "ایمیل تماس این عضو؛ برای ورود با رمز عددی نیازی به ایمیل نیست."
+            }
+          >
+            <input
+              className={inputClass}
+              dir="ltr"
+              type="email"
+              autoComplete="email"
+              disabled={member.hasLogin}
+              value={member.hasLogin ? (member.email ?? "") : email}
+              onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
           <Field label="نقش سفارشی" hint="در صورت انتخاب، الگوی دسترسی نقش سیستمی را جایگزین می‌کند.">

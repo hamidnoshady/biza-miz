@@ -2645,3 +2645,561 @@ describe("hard membership removal (issue #1007)", () => {
     });
   });
 });
+
+describe("email-less rehire recovery and permitted email edits (issue #1005)", () => {
+  const PASSWORD = "recovered-password-1";
+
+  async function hireOffboardedEmailLess() {
+    const email = `legacy.manager.${randomUUID().slice(0, 8)}@example.com`;
+    const { userId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "manager",
+        fullName: "Legacy Manager",
+        email,
+        password: "strong-password-1",
+        overrides: { revoked: ["crm.export"] },
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: استخدام مدیر برای آزمون بازیابی ایمیل",
+      }),
+    );
+    await asBusiness(alpha.businessId, () =>
+      team.removeMembership(alpha.businessId, userId, alpha.ownerId),
+    );
+    // A legacy/PIN-era membership carries no email at all; the owner must be
+    // able to recover it without editing SQL.
+    await db.query(
+      "UPDATE users SET email = NULL, email_unverified = false WHERE id = $1",
+      [userId],
+    );
+    return { userId, originalEmail: email };
+  }
+
+  function rehire(userId: string, email?: string, extra: Record<string, unknown> = {}) {
+    return asBusiness(alpha.businessId, () =>
+      team.rehireMembership({
+        businessId: alpha.businessId,
+        userId,
+        actorId: alpha.ownerId,
+        locationScope: "all",
+        reason: "تست: بازگشت به کار با تأیید هویت",
+        ...(email !== undefined ? { email } : {}),
+        ...extra,
+      }),
+    );
+  }
+
+  it("issues a recovery invitation for an email-less password member and restores the row only after verified acceptance", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+
+    await expect(rehire(userId)).rejects.toMatchObject({
+      message: "email_required",
+      status: 409,
+      reason: expect.stringContaining("ایمیل"),
+    });
+    const untouched = await db.query<{ membership_status: string }>(
+      "SELECT membership_status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(untouched.rows[0].membership_status).toBe("offboarded");
+
+    const email = `recovered.${randomUUID().slice(0, 8)}@example.com`;
+    const result = await rehire(userId, email, {
+      locationScope: "selected",
+      locationIds: [alpha.locationId],
+    });
+    expect(result.status).toBe("recovery_invited");
+    if (result.status !== "recovery_invited") throw new Error("expected recovery invitation");
+    expect(result.recovery.email).toBe(email);
+
+    // The membership is untouched while the link is outstanding.
+    const pendingMember = await db.query<{
+      membership_status: string;
+      email: string | null;
+      platform_user_id: string | null;
+    }>("SELECT membership_status, email, platform_user_id FROM users WHERE id = $1", [userId]);
+    expect(pendingMember.rows[0]).toMatchObject({
+      membership_status: "offboarded",
+      email: null,
+      platform_user_id: null,
+    });
+
+    const preview = await team.previewInvitation(result.recovery.token);
+    expect(preview).toMatchObject({ email, recovery: true, hasExistingLogin: false });
+
+    await expect(
+      team.beginInvitationAcceptance(result.recovery.token, "short"),
+    ).rejects.toMatchObject({ message: "password_too_short" });
+
+    const staged = await team.beginInvitationAcceptance(result.recovery.token, PASSWORD);
+    const completed = await team.completeInvitationAcceptance({
+      invitationId: result.recovery.invitationId,
+      platformUserId: staged.platformUserId,
+    });
+    expect(completed).toMatchObject({
+      userId,
+      platformUserId: staged.platformUserId,
+      businessId: alpha.businessId,
+      locationScope: "selected",
+    });
+    // A retry of the completed ceremony is idempotent for the same identity.
+    const retried = await team.completeInvitationAcceptance({
+      invitationId: result.recovery.invitationId,
+      platformUserId: staged.platformUserId,
+    });
+    expect(retried.userId).toBe(userId);
+
+    const after = await db.query<{
+      is_active: boolean;
+      membership_status: string;
+      platform_user_id: string | null;
+      email: string;
+      email_unverified: boolean;
+      role: string;
+      location_scope: string;
+      permissions: { revoked?: string[] };
+    }>(
+      `SELECT is_active, membership_status, platform_user_id, email, email_unverified,
+              role, location_scope, permissions
+         FROM users WHERE id = $1`,
+      [userId],
+    );
+    expect(after.rows[0]).toMatchObject({
+      is_active: true,
+      membership_status: "active",
+      platform_user_id: staged.platformUserId,
+      email,
+      email_unverified: false,
+      role: "manager",
+      location_scope: "selected",
+    });
+    expect(after.rows[0].permissions.revoked).toContain("crm.export");
+
+    const branches = await db.query(
+      "SELECT 1 FROM user_locations WHERE user_id = $1 AND location_id = $2",
+      [userId, alpha.locationId],
+    );
+    expect(branches.rowCount).toBe(1);
+
+    const accepted = await db.query<{ accepted_user_id: string | null; accepted_at: Date | null }>(
+      "SELECT accepted_user_id, accepted_at FROM invitations WHERE id = $1",
+      [result.recovery.invitationId],
+    );
+    expect(accepted.rows[0]).toMatchObject({ accepted_user_id: userId });
+    expect(accepted.rows[0].accepted_at).not.toBeNull();
+
+    const audit = await db.query<{ action: string }>(
+      `SELECT action FROM audit_log
+        WHERE business_id = $1 AND entity_id = $2
+          AND action IN ('team.rehire_recovery_invited', 'team.member_rehired')`,
+      [alpha.businessId, userId],
+    );
+    expect(new Set(audit.rows.map((row) => row.action))).toEqual(
+      new Set(["team.rehire_recovery_invited", "team.member_rehired"]),
+    );
+
+    const events = await db.query<{ event_type: string }>(
+      "SELECT event_type FROM iam_events WHERE business_id = $1 AND entity_id = $2 ORDER BY sequence",
+      [alpha.businessId, userId],
+    );
+    expect(events.rows.map((row) => row.event_type)).toContain("membership.rehired");
+  });
+
+  it("never links an existing platform account from typed email without its password, and links it only after the verified ceremony", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+    const email = `existing.${randomUUID().slice(0, 8)}@example.com`;
+    const identity = await db.query<{ id: string }>(
+      `INSERT INTO platform_users (email, password_hash, full_name)
+       VALUES ($1, $2, 'Existing Person') RETURNING id`,
+      [email, await bcrypt.hash("existing-password-1", 10)],
+    );
+
+    const result = await rehire(userId, email);
+    expect(result.status).toBe("recovery_invited");
+    if (result.status !== "recovery_invited") throw new Error("expected recovery invitation");
+
+    const still = await db.query<{ platform_user_id: string | null; membership_status: string }>(
+      "SELECT platform_user_id, membership_status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(still.rows[0]).toMatchObject({
+      platform_user_id: null,
+      membership_status: "offboarded",
+    });
+
+    await expect(team.beginInvitationAcceptance(result.recovery.token, null)).rejects.toMatchObject({
+      message: "authentication_required",
+      status: 401,
+    });
+    await expect(
+      team.beginInvitationAcceptance(result.recovery.token, "wrong-password"),
+    ).rejects.toMatchObject({ message: "invalid_credentials", status: 401 });
+
+    const staged = await team.beginInvitationAcceptance(
+      result.recovery.token,
+      "existing-password-1",
+    );
+    expect(staged.platformUserId).toBe(identity.rows[0].id);
+    await team.completeInvitationAcceptance({
+      invitationId: result.recovery.invitationId,
+      platformUserId: staged.platformUserId,
+    });
+
+    const identities = await db.query(
+      "SELECT 1 FROM platform_users WHERE lower(email::text) = $1",
+      [email],
+    );
+    expect(identities.rowCount, "must link the existing identity, not duplicate it").toBe(1);
+
+    const linked = await db.query<{ platform_user_id: string | null; membership_status: string }>(
+      "SELECT platform_user_id, membership_status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(linked.rows[0]).toMatchObject({
+      platform_user_id: identity.rows[0].id,
+      membership_status: "active",
+    });
+  });
+
+  it("refuses a recovery whose account already belongs to another membership in the business", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+    const email = `taken.${randomUUID().slice(0, 8)}@example.com`;
+    const identity = await db.query<{ id: string }>(
+      `INSERT INTO platform_users (email, password_hash, full_name)
+       VALUES ($1, $2, 'Existing Member') RETURNING id`,
+      [email, await bcrypt.hash("existing-password-2", 10)],
+    );
+    await db.query(
+      `INSERT INTO users (business_id, platform_user_id, role, full_name, email)
+       VALUES ($1, $2, 'cashier', 'Existing Member', $3)`,
+      [alpha.businessId, identity.rows[0].id, `${randomUUID().slice(0, 8)}@other.example.com`],
+    );
+
+    const result = await rehire(userId, email);
+    expect(result.status).toBe("recovery_invited");
+    if (result.status !== "recovery_invited") throw new Error("expected recovery invitation");
+
+    await expect(
+      team.beginInvitationAcceptance(result.recovery.token, "existing-password-2"),
+    ).rejects.toMatchObject({ message: "already_a_member", status: 409 });
+
+    const still = await db.query<{ platform_user_id: string | null; membership_status: string }>(
+      "SELECT platform_user_id, membership_status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(still.rows[0]).toMatchObject({
+      platform_user_id: null,
+      membership_status: "offboarded",
+    });
+  });
+
+  it("rejects an email already used by another membership in the business and leaves no invitation behind", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+    const result = await rehire(userId, "alpha.owner@example.com").catch((err) => err);
+    expect(result).toMatchObject({ message: "email_taken", status: 409 });
+    const invitations = await db.query(
+      "SELECT 1 FROM invitations WHERE business_id = $1 AND recovery_user_id = $2",
+      [alpha.businessId, userId],
+    );
+    expect(invitations.rowCount).toBe(0);
+  });
+
+  it("supersedes a pending recovery link and serialises concurrent re-issues", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+    const firstEmail = `first.${randomUUID().slice(0, 8)}@example.com`;
+    const nextEmail = `next.${randomUUID().slice(0, 8)}@example.com`;
+
+    const first = await rehire(userId, firstEmail);
+    expect(first.status).toBe("recovery_invited");
+    if (first.status !== "recovery_invited") throw new Error("expected recovery invitation");
+
+    const results = await Promise.all([
+      rehire(userId, nextEmail),
+      rehire(userId, nextEmail),
+    ]);
+    for (const result of results) expect(result.status).toBe("recovery_invited");
+    const tokens = results.map((result) => {
+      if (result.status !== "recovery_invited") throw new Error("expected recovery invitation");
+      return result.recovery.token;
+    });
+
+    await expect(team.previewInvitation(first.recovery.token)).rejects.toMatchObject({
+      message: "invitation_revoked",
+    });
+    const pending = await db.query<{ id: string }>(
+      `SELECT id FROM invitations
+        WHERE business_id = $1 AND recovery_user_id = $2
+          AND accepted_at IS NULL AND revoked_at IS NULL`,
+      [alpha.businessId, userId],
+    );
+    expect(pending.rowCount).toBe(1);
+
+    const previews = await Promise.allSettled(tokens.map((token) => team.previewInvitation(token)));
+    expect(previews.filter((entry) => entry.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("refuses cross-tenant rehire and cannot restore another tenant's membership through a recovery link", async () => {
+    const betaEmail = `beta.manager.${randomUUID().slice(0, 8)}@example.com`;
+    const { userId: betaUserId } = await asBusiness(beta.businessId, () =>
+      team.createMembership({
+        businessId: beta.businessId,
+        role: "manager",
+        fullName: "Beta Manager",
+        email: betaEmail,
+        password: "strong-password-2",
+        defaultLocationId: beta.locationId,
+        actorId: beta.ownerId,
+        reason: "تست: استخدام مدیر در کسب‌وکار دوم",
+      }),
+    );
+    await asBusiness(beta.businessId, () =>
+      team.removeMembership(beta.businessId, betaUserId, beta.ownerId),
+    );
+
+    await expect(
+      rehire(betaUserId, `x.${randomUUID().slice(0, 8)}@example.com`),
+    ).rejects.toMatchObject({ message: "not_found", status: 404 });
+
+    // A tampered recovery row in Alpha pointing at Beta's membership cannot
+    // restore it: the locked read is scoped to the invitation's business.
+    const { hashInvitationToken } = await import("../src/lib/team");
+    const token = `tampered-${randomUUID()}`;
+    const email = `tampered.${randomUUID().slice(0, 8)}@example.com`;
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO invitations
+         (business_id, email, role, full_name, token_hash, expires_at, invited_by,
+          location_scope, recovery_user_id)
+       VALUES ($1, $2, 'manager', 'Tampered', $3, now() + interval '1 day', $4, 'all', $5)
+       RETURNING id`,
+      [alpha.businessId, email, hashInvitationToken(token), alpha.ownerId, betaUserId],
+    );
+    const staged = await team.beginInvitationAcceptance(token, PASSWORD);
+    await expect(
+      team.completeInvitationAcceptance({
+        invitationId: rows[0].id,
+        platformUserId: staged.platformUserId,
+      }),
+    ).rejects.toMatchObject({ message: "invalid_invitation", status: 404 });
+
+    const betaMember = await db.query<{ membership_status: string; platform_user_id: string | null }>(
+      "SELECT membership_status, platform_user_id FROM users WHERE id = $1",
+      [betaUserId],
+    );
+    expect(betaMember.rows[0]).toMatchObject({
+      membership_status: "offboarded",
+      platform_user_id: null,
+    });
+  });
+
+  it("stores an owner-edited email unverified and routes rehire through the ceremony instead of silently linking", async () => {
+    const { userId } = await hireOffboardedEmailLess();
+    const targetEmail = `edited.${randomUUID().slice(0, 8)}@example.com`;
+    const identity = await db.query<{ id: string }>(
+      `INSERT INTO platform_users (email, password_hash, full_name)
+       VALUES ($1, $2, 'Existing Edited') RETURNING id`,
+      [targetEmail, await bcrypt.hash("edited-password-1", 10)],
+    );
+
+    await asBusiness(alpha.businessId, () =>
+      team.updateMembership({
+        businessId: alpha.businessId,
+        userId,
+        actorId: alpha.ownerId,
+        email: targetEmail,
+      }),
+    );
+    const edited = await db.query<{
+      email: string;
+      email_unverified: boolean;
+      platform_user_id: string | null;
+    }>("SELECT email, email_unverified, platform_user_id FROM users WHERE id = $1", [userId]);
+    expect(edited.rows[0]).toMatchObject({
+      email: targetEmail,
+      email_unverified: true,
+      platform_user_id: null,
+    });
+    const audit = await db.query(
+      `SELECT 1 FROM audit_log
+        WHERE business_id = $1 AND entity_id = $2 AND action = 'team.member_email_changed'`,
+      [alpha.businessId, userId],
+    );
+    expect(audit.rowCount).toBe(1);
+
+    // Rehire must NOT synchronously link the existing identity by typed email.
+    const result = await rehire(userId);
+    expect(result.status).toBe("recovery_invited");
+    const still = await db.query<{ platform_user_id: string | null; membership_status: string }>(
+      "SELECT platform_user_id, membership_status FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(still.rows[0]).toMatchObject({
+      platform_user_id: null,
+      membership_status: "offboarded",
+    });
+    if (result.status !== "recovery_invited") throw new Error("expected recovery invitation");
+    const staged = await team.beginInvitationAcceptance(result.recovery.token, "edited-password-1");
+    expect(staged.platformUserId).toBe(identity.rows[0].id);
+  });
+
+  it("refuses email edits on a linked identity, and validates format and per-business uniqueness", async () => {
+    const { userId: linkedId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "manager",
+        fullName: "Linked Manager",
+        email: `linked.${randomUUID().slice(0, 8)}@example.com`,
+        password: "strong-password-6",
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: مدیر دارای هویت متصل",
+      }),
+    );
+    await expect(
+      asBusiness(alpha.businessId, () =>
+        team.updateMembership({
+          businessId: alpha.businessId,
+          userId: linkedId,
+          actorId: alpha.ownerId,
+          email: `new.${randomUUID().slice(0, 8)}@example.com`,
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "email_managed_by_member", status: 409 });
+
+    const { userId: pinId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "cashier",
+        fullName: "PIN Cashier",
+        pin: "4816",
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: صندوق‌دار بدون هویت",
+      }),
+    );
+    await expect(
+      asBusiness(alpha.businessId, () =>
+        team.updateMembership({
+          businessId: alpha.businessId,
+          userId: pinId,
+          actorId: alpha.ownerId,
+          email: "not-an-email",
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "invalid_email", status: 400 });
+    await expect(
+      asBusiness(alpha.businessId, () =>
+        team.updateMembership({
+          businessId: alpha.businessId,
+          userId: pinId,
+          actorId: alpha.ownerId,
+          email: "alpha.owner@example.com",
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "email_taken", status: 409 });
+
+    const okEmail = `pin.${randomUUID().slice(0, 8)}@example.com`;
+    await asBusiness(alpha.businessId, () =>
+      team.updateMembership({
+        businessId: alpha.businessId,
+        userId: pinId,
+        actorId: alpha.ownerId,
+        email: okEmail,
+      }),
+    );
+    const stored = await db.query<{ email: string; email_unverified: boolean }>(
+      "SELECT email, email_unverified FROM users WHERE id = $1",
+      [pinId],
+    );
+    expect(stored.rows[0]).toMatchObject({ email: okEmail, email_unverified: true });
+  });
+
+  it("keeps the synchronous rehire for a retained verified email and creates no recovery invitation", async () => {
+    const email = `retained.${randomUUID().slice(0, 8)}@example.com`;
+    const { userId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "manager",
+        fullName: "Retained Manager",
+        email,
+        password: "strong-password-7",
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: مدیر با ایمیل نگه‌داشته‌شده",
+      }),
+    );
+    const linked = await db.query<{ platform_user_id: string }>(
+      "SELECT platform_user_id FROM users WHERE id = $1",
+      [userId],
+    );
+    await asBusiness(alpha.businessId, () =>
+      team.removeMembership(alpha.businessId, userId, alpha.ownerId),
+    );
+
+    const result = await rehire(userId);
+    expect(result).toEqual({ status: "rehired" });
+    const after = await db.query<{ membership_status: string; platform_user_id: string | null }>(
+      "SELECT membership_status, platform_user_id FROM users WHERE id = $1",
+      [userId],
+    );
+    expect(after.rows[0]).toMatchObject({
+      membership_status: "active",
+      platform_user_id: linked.rows[0].platform_user_id,
+    });
+    const invitations = await db.query(
+      "SELECT 1 FROM invitations WHERE recovery_user_id = $1",
+      [userId],
+    );
+    expect(invitations.rowCount).toBe(0);
+  });
+
+  it("enforces the grant ceiling on the recovery path too and leaves no invitation on refusal", async () => {
+    const { userId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "accountant",
+        fullName: "Offboarded Accountant",
+        email: `recovery.accountant.${randomUUID().slice(0, 8)}@example.com`,
+        password: "strong-password-8",
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: حسابدار برای آزمون سقف دسترسی بازیابی",
+      }),
+    );
+    const { userId: actorId } = await asBusiness(alpha.businessId, () =>
+      team.createMembership({
+        businessId: alpha.businessId,
+        role: "manager",
+        fullName: "Delegated Recovery Manager",
+        email: `recovery.actor.${randomUUID().slice(0, 8)}@example.com`,
+        password: "strong-password-9",
+        overrides: { granted: ["team.view", "team.manage", "team.permissions_manage"] },
+        defaultLocationId: alpha.locationId,
+        actorId: alpha.ownerId,
+        reason: "تست: مدیر تیم برای آزمون سقف دسترسی بازیابی",
+      }),
+    );
+    await asBusiness(alpha.businessId, () =>
+      team.removeMembership(alpha.businessId, userId, alpha.ownerId),
+    );
+    await db.query("UPDATE users SET email = NULL WHERE id = $1", [userId]);
+
+    await expect(
+      asBusiness(alpha.businessId, () =>
+        team.rehireMembership({
+          businessId: alpha.businessId,
+          userId,
+          actorId,
+          email: `delegated.recovery.${randomUUID().slice(0, 8)}@example.com`,
+          locationScope: "all",
+          reason: "تست: بازگشت حسابدار توسط مدیر بدون دسترسی دفترداری",
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "grants_beyond_actor", status: 403 });
+    const invitations = await db.query(
+      "SELECT 1 FROM invitations WHERE recovery_user_id = $1",
+      [userId],
+    );
+    expect(invitations.rowCount).toBe(0);
+  });
+});
