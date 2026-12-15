@@ -76,6 +76,33 @@ describe("Desktop protected configuration", () => {
     }
   });
 
+  it("gives each saved business its own configuration, secrets and database path", async () => {
+    // #1571 — profiles are physically separate roots, so two businesses on one
+    // installation never share the database password, JWT secret, master key or
+    // instance identity. Ports are sticky and may coincide across profiles;
+    // the data roots and secrets must not.
+    const installRoot = userData();
+    const profileRoots = [
+      path.join(installRoot, "businesses", "11111111-1111-4111-8111-111111111111"),
+      path.join(installRoot, "businesses", "22222222-2222-4222-8222-222222222222"),
+    ];
+    const first = await loadOrCreateConfig(profileRoots[0], { safeStorage });
+    const second = await loadOrCreateConfig(profileRoots[1], { safeStorage });
+
+    expect(first.configPath).toBe(paths(profileRoots[0]).config);
+    expect(second.configPath).toBe(paths(profileRoots[1]).config);
+    expect(first.configPath).not.toBe(second.configPath);
+    for (const key of ["pgPassword", "jwtSecret", "masterKey", "instanceId"]) {
+      expect(first.config[key], key).not.toBe(second.config[key]);
+    }
+    expect(paths(profileRoots[0]).pgdata).not.toBe(paths(profileRoots[1]).pgdata);
+    // No profile's secrets appear in the other's encrypted file.
+    const secondRaw = readFileSync(second.configPath, "utf8");
+    for (const key of ["pgPassword", "jwtSecret", "masterKey"]) {
+      expect(secondRaw).not.toContain(String(first.config[key]));
+    }
+  });
+
   it("migrates legacy plaintext without making a plaintext rotated copy", async () => {
     const root = userData();
     const p = paths(root);

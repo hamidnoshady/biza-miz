@@ -21,8 +21,12 @@ const registryModule = require("../../electron/profile-registry.js") as {
   REGISTRY_FORMAT: string;
   REGISTRY_SCHEMA_VERSION: number;
   MAX_PROFILES: number;
+  MIGRATION_JOURNAL_FILENAME: string;
+  MIGRATION_JOURNAL_FORMAT: string;
+  MIGRATION_JOURNAL_VERSION: number;
   isProfileId: (value: unknown) => boolean;
   registryPath: (installRoot: string) => string;
+  migrationJournalPath: (installRoot: string) => string;
   profileDataDir: (installRoot: string, profileId: string) => string;
   emptyRegistry: () => Registry;
   validateProfile: (raw: unknown) => Record<string, unknown> | null;
@@ -220,6 +224,13 @@ describe("registry persistence", () => {
     expect(registryModule.readRegistry(root).state).toBe("invalid");
   });
 
+  it("refuses two legacy profiles, which would both claim the default session", () => {
+    const first = registryModule.createProfile({ displayName: "قدیمی یک", source: "legacy" });
+    const second = registryModule.createProfile({ displayName: "قدیمی دو", source: "legacy" });
+    const registry = { ...registryModule.emptyRegistry(), profiles: [first, second] };
+    expect(registryModule.validateRegistry(registry)).toBeNull();
+  });
+
   it("invalidates the whole registry when one record is malformed, so no business is dropped", () => {
     const registry = seeded(1);
     const broken = {
@@ -266,6 +277,33 @@ describe("registry mutations", () => {
 
     // Neither has enrolled yet, so there is no identity to compare.
     expect(registryModule.addProfile(registry, { displayName: "دو" }).ok).toBe(true);
+  });
+
+  it("keeps two different businesses with their own Cloud origin side by side", () => {
+    let registry = registryModule.emptyRegistry();
+    const first = registryModule.addProfile(registry, {
+      displayName: "کسب‌وکار الف",
+      businessId: UUID_A,
+      businessSubdomain: "cafe-alef",
+      cloudOrigin: "https://app.example.com",
+      mode: "hybrid",
+    });
+    expect(first.ok).toBe(true);
+    registry = first.registry as Registry;
+
+    const second = registryModule.addProfile(registry, {
+      displayName: "کسب‌وکار ب",
+      businessId: UUID_B,
+      businessSubdomain: "cafe-be",
+      cloudOrigin: "https://app.second.example.com",
+      mode: "local",
+    });
+    expect(second.ok).toBe(true);
+    expect(second.registry?.profiles.map((profile) => profile.cloudOrigin)).toEqual([
+      "https://app.example.com",
+      "https://app.second.example.com",
+    ]);
+    expect(second.registry?.profiles.map((profile) => profile.mode)).toEqual(["hybrid", "local"]);
   });
 
   it("caps the number of saved profiles", () => {
@@ -332,6 +370,197 @@ describe("legacy single-business install migration", () => {
     expect(result.reason).toBe("no_legacy_data");
   });
 
+  it("does not mistake a fresh install's bootstrap folders for legacy data", () => {
+    // `migrateLegacyLayout()` creates these empty folders on every install's
+    // first launch, and the shell writes its own Logs/desktop.log before a
+    // business is chosen. Neither is a business.
+    for (const directory of ["Configuration", "Data", "Backup", "Logs"]) {
+      fs.mkdirSync(path.join(root, directory), { recursive: true });
+    }
+    fs.writeFileSync(path.join(root, "Logs", "desktop.log"), "desktop process starting");
+
+    const plan = registryModule.planLegacyImport(root, registryModule.emptyRegistry());
+    expect(plan.needed).toBe(false);
+    expect(plan.reason).toBe("no_legacy_data");
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+    expect(result.ok).toBe(true);
+    expect(result.imported).toBe(false);
+    expect(result.reason).toBe("no_legacy_data");
+    expect(registryModule.readRegistry(root).state).toBe("missing");
+    expect(fs.existsSync(path.join(root, "businesses"))).toBe(false);
+  });
+
+  it("refuses to start an empty profile over an unfinished folder-layout migration", () => {
+    // `migrateLegacyLayout()` moved some folders and failed on another (a
+    // locked file), so real data is still at the flat root. Importing nothing
+    // and creating an empty profile here would strand that business.
+    fs.writeFileSync(path.join(root, "config.json"), JSON.stringify({ instanceId: "legacy" }));
+    fs.mkdirSync(path.join(root, "Data", "pgdata"), { recursive: true });
+    fs.writeFileSync(path.join(root, "Data", "pgdata", "PG_VERSION"), "16");
+
+    const plan = registryModule.planLegacyImport(root, registryModule.emptyRegistry());
+    expect(plan.needed).toBe(false);
+    expect(plan.reason).toBe("folder_layout_incomplete");
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.imported).toBe(false);
+    expect(result.reason).toBe("folder_layout_incomplete");
+    // Nothing moved, and no profile was created over the incomplete layout.
+    expect(fs.existsSync(path.join(root, "config.json"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "Data", "pgdata", "PG_VERSION"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "businesses"))).toBe(false);
+    expect(registryModule.readRegistry(root).state).toBe("missing");
+  });
+
+  it("still imports when the layout migration left both copies, because the canonical one is authoritative", () => {
+    seedLegacyInstall();
+    // `migrateLegacyLayout()` wrote the marker with `skipped_target_exists`
+    // for this pair; it does not mean the migration is incomplete.
+    fs.writeFileSync(path.join(root, "config.json"), JSON.stringify({ instanceId: "flat-copy" }));
+
+    const plan = registryModule.planLegacyImport(root, registryModule.emptyRegistry());
+    expect(plan.needed).toBe(true);
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+    expect(result.ok).toBe(true);
+    expect(result.imported).toBe(true);
+    expect(result.profile?.source).toBe("legacy");
+    // The canonical config is the one that moved; the flat duplicate is left.
+    const profileRoot = registryModule.profileDataDir(root, result.profile!.id);
+    expect(fs.readFileSync(path.join(profileRoot, "Configuration", "config.json"), "utf8")).toContain("legacy");
+    expect(fs.existsSync(path.join(root, "config.json"))).toBe(true);
+  });
+
+  function writeJournal(profile: Profile, entries: string[], moved: string[]) {
+    fs.writeFileSync(
+      registryModule.migrationJournalPath(root),
+      JSON.stringify({
+        format: registryModule.MIGRATION_JOURNAL_FORMAT,
+        version: registryModule.MIGRATION_JOURNAL_VERSION,
+        profile,
+        entries,
+        moved,
+      }),
+    );
+  }
+
+  it("resumes an interrupted import into the same profile instead of orphaning moved folders", () => {
+    seedLegacyInstall();
+    const profile = registryModule.createProfile({
+      id: UUID_A,
+      displayName: "کسب‌وکار قدیمی",
+      source: "legacy",
+    });
+    const targetRoot = registryModule.profileDataDir(root, profile.id);
+    // Simulate a process killed after the first folder moved: the journal and
+    // the target root exist, but the registry was never written.
+    fs.mkdirSync(targetRoot, { recursive: true });
+    fs.renameSync(path.join(root, "Configuration"), path.join(targetRoot, "Configuration"));
+    writeJournal(profile, ["Configuration", "Data", "Logs"], ["Configuration"]);
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.imported).toBe(true);
+    expect(result.profile?.id).toBe(UUID_A);
+    expect(result.moved).toEqual(["Configuration", "Data", "Logs"]);
+    expect(fs.readFileSync(path.join(targetRoot, "Configuration", "config.json"), "utf8")).toContain("legacy");
+    expect(fs.readFileSync(path.join(targetRoot, "Data", "pgdata", "PG_VERSION"), "utf8")).toBe("16");
+    expect(fs.existsSync(path.join(root, "Data"))).toBe(false);
+    expect(fs.existsSync(registryModule.migrationJournalPath(root))).toBe(false);
+    expect(registryModule.readRegistry(root).registry?.profiles.map((entry) => entry.id)).toEqual([UUID_A]);
+  });
+
+  it("finishes a migration killed after every folder moved but before the registry write", () => {
+    seedLegacyInstall();
+    const profile = registryModule.createProfile({
+      id: UUID_B,
+      displayName: "کسب‌وکار قدیمی",
+      source: "legacy",
+    });
+    const targetRoot = registryModule.profileDataDir(root, profile.id);
+    for (const name of ["Configuration", "Data", "Logs"]) {
+      fs.mkdirSync(targetRoot, { recursive: true });
+      fs.renameSync(path.join(root, name), path.join(targetRoot, name));
+    }
+    writeJournal(profile, ["Configuration", "Data", "Logs"], ["Configuration", "Data", "Logs"]);
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.imported).toBe(true);
+    expect(result.profile?.id).toBe(UUID_B);
+    expect(result.moved).toEqual(["Configuration", "Data", "Logs"]);
+    expect(fs.existsSync(registryModule.migrationJournalPath(root))).toBe(false);
+    expect(registryModule.readRegistry(root).state).toBe("ok");
+  });
+
+  it("resumes over the Logs folder the shell recreated after a crashed import", () => {
+    seedLegacyInstall();
+    const profile = registryModule.createProfile({
+      id: UUID_C,
+      displayName: "کسب‌وکار قدیمی",
+      source: "legacy",
+    });
+    const targetRoot = registryModule.profileDataDir(root, profile.id);
+    for (const name of ["Configuration", "Data", "Logs"]) {
+      fs.mkdirSync(targetRoot, { recursive: true });
+      fs.renameSync(path.join(root, name), path.join(targetRoot, name));
+    }
+    writeJournal(profile, ["Configuration", "Data", "Logs"], ["Configuration", "Data", "Logs"]);
+    // `createLogger(installRoot)` runs before the picker on the next launch and
+    // recreates Logs/desktop.log, so both the moved and the live copy exist.
+    fs.mkdirSync(path.join(root, "Logs"), { recursive: true });
+    fs.writeFileSync(path.join(root, "Logs", "desktop.log"), "next launch");
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.imported).toBe(true);
+    expect(result.profile?.id).toBe(UUID_C);
+    expect(result.moved).toEqual(["Configuration", "Data", "Logs"]);
+    // The moved legacy log is kept; the live recreated one stays at the root.
+    expect(fs.readFileSync(path.join(targetRoot, "Logs", "desktop.log"), "utf8")).toBe("legacy log line");
+    expect(fs.readFileSync(path.join(root, "Logs", "desktop.log"), "utf8")).toBe("next launch");
+    expect(fs.existsSync(registryModule.migrationJournalPath(root))).toBe(false);
+  });
+
+  it("refuses to guess when the migration journal is unreadable, leaving every folder alone", () => {
+    seedLegacyInstall();
+    fs.writeFileSync(registryModule.migrationJournalPath(root), "{ not a journal");
+
+    const result = registryModule.importLegacyInstall({
+      installRoot: root,
+      registry: registryModule.emptyRegistry(),
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe("migration_journal_invalid");
+    expect(fs.existsSync(path.join(root, "Configuration", "config.json"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "Data", "pgdata", "PG_VERSION"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "Logs", "desktop.log"))).toBe(true);
+    expect(registryModule.readRegistry(root).state).toBe("missing");
+  });
+
   it("never imports twice", () => {
     seedLegacyInstall();
     const first = registryModule.importLegacyInstall({ installRoot: root, registry: registryModule.emptyRegistry() });
@@ -357,8 +586,9 @@ describe("legacy single-business install migration", () => {
     // The config that had already moved is back where the old build looks for it.
     expect(fs.existsSync(path.join(root, "Configuration", "config.json"))).toBe(true);
     expect(fs.existsSync(path.join(root, "Data", "pgdata", "PG_VERSION"))).toBe(true);
-    // No half-migrated index, and no orphan profile directory.
+    // No half-migrated index, no orphan profile directory, no resumable journal.
     expect(registryModule.readRegistry(root).state).toBe("missing");
+    expect(fs.existsSync(registryModule.migrationJournalPath(root))).toBe(false);
     const profilesRoot = path.join(root, "businesses");
     expect(fs.existsSync(profilesRoot) ? fs.readdirSync(profilesRoot) : []).toEqual([]);
   });
