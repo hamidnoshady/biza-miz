@@ -589,7 +589,9 @@ function PinLogin({
 
   function goNext(employeeId?: string) {
     if (employeeId) rememberRecent(employeeId);
-    router.push(next);
+    // #1573 — every door lands on the branch step first: one reachable branch
+    // continues straight through, several reuse the remembered choice or ask.
+    router.push(withLoginNextParam("/select-branch", next));
     router.refresh();
   }
 

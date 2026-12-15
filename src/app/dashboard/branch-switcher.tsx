@@ -29,7 +29,7 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { branchColorStyle } from "@/lib/branch-color";
 import { branchSwitcherMode } from "@/lib/branch-switcher-mode";
+import { rememberBranch } from "@/lib/branch-preference";
 import { invalidateResourceIdentity } from "./resource-identity";
 
 interface Branch {
@@ -56,7 +57,17 @@ interface ActiveResponse {
   canSwitch: boolean;
   /** Branches the business has, before this member's access narrows the list. */
   businessLocationCount?: number;
+  /** #1573 — this install is paired to one branch. */
+  sitePinned?: boolean;
+  /** Why that branch cannot be offered, when it cannot. */
+  siteBranchError?: "branch_unresolved" | "branch_not_local" | "branch_not_accessible" | null;
 }
+
+const SITE_BRANCH_ERRORS: Record<string, string> = {
+  branch_unresolved: "شعبهٔ اتصال این دستگاه مشخص نیست. دستگاه را دوباره به کسب‌وکار متصل کنید.",
+  branch_not_local: "شعبهٔ اتصال این دستگاه فعال نیست یا روی این نصب پیدا نشد. دستگاه را دوباره متصل کنید.",
+  branch_not_accessible: "شما به شعبه‌ای که این دستگاه به آن متصل است دسترسی ندارید. از مدیر بخواهید دسترسی را اصلاح کند.",
+};
 
 /**
  * Broadcast whenever the branch changes, so other copies of this control (the
@@ -101,6 +112,8 @@ export function BranchSwitcher({
     if (state && account) lastKnown = { account, state };
   }, [state, account]);
   const [busy, setBusy] = useState(false);
+  /** The branch list itself could not be read — a real state, not "no branch". */
+  const [loadFailed, setLoadFailed] = useState(false);
   /**
    * A refused switch is a real answer, not a no-op (#933 item 4): the member
    * has a shift open at the branch they are leaving, and the route says so.
@@ -113,15 +126,24 @@ export function BranchSwitcher({
 
     async function load() {
       try {
-        const res = await fetch("/api/locations/active");
+        const res = await fetch("/api/locations/active", { cache: "no-store" });
         if (!res.ok || cancelled) {
-          if (!cancelled) setState({ active: null, locations: [], canSwitch: false });
+          if (!cancelled) {
+            setState({ active: null, locations: [], canSwitch: false });
+            setLoadFailed(true);
+          }
           return;
         }
         const data = (await res.json()) as ActiveResponse;
-        if (!cancelled) setState(data);
+        if (!cancelled) {
+          setState(data);
+          setLoadFailed(false);
+        }
       } catch {
-        if (!cancelled) setState({ active: null, locations: [], canSwitch: false });
+        if (!cancelled) {
+          setState({ active: null, locations: [], canSwitch: false });
+          setLoadFailed(true);
+        }
       }
     }
 
@@ -147,6 +169,41 @@ export function BranchSwitcher({
       </div>
     );
   }
+  // A paired site whose branch cannot be offered is a real state, not "no
+  // branch": the machine has an identity, and the member needs to know why it
+  // is unusable rather than see the control disappear.
+  const branchFailure =
+    state.sitePinned && state.siteBranchError
+      ? SITE_BRANCH_ERRORS[state.siteBranchError] ?? SITE_BRANCH_ERRORS.branch_unresolved
+      : loadFailed
+        ? "دریافت وضعیت شعبهٔ فعال ناموفق بود."
+        : null;
+  if (branchFailure) {
+    const message = branchFailure;
+    if (iconOnly) {
+      return (
+        <div
+          role="alert"
+          title={message}
+          aria-label={message}
+          className="flex h-11 w-[50px] min-h-11 items-center justify-center rounded-xl border border-destructive/40 bg-destructive/10 text-destructive"
+        >
+          <AlertTriangleIcon className="size-4" aria-hidden="true" />
+        </div>
+      );
+    }
+    return (
+      <div
+        role="alert"
+        className={cn(
+          "rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] leading-5 text-destructive",
+          compact ? "max-w-56" : "mb-3",
+        )}
+      >
+        {message}
+      </div>
+    );
+  }
   if (!state.active) return null;
 
   const active = state.active;
@@ -156,13 +213,23 @@ export function BranchSwitcher({
     if (locationId === active.id || busy) return;
     setBusy(true);
     setSwitchError("");
-    const res = await fetch("/api/auth/switch-location", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ locationId }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/switch-location", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locationId }),
+      });
+    } catch {
+      setBusy(false);
+      setSwitchError("ارتباط با سرور برقرار نشد. اتصال را بررسی کنید و دوباره تلاش کنید.");
+      return;
+    }
     setBusy(false);
     if (res.ok) {
+      // #1573 — the post-login step remembers the same choice this control
+      // makes, so the next sign-in opens where this member last worked.
+      if (account) rememberBranch(window.localStorage, account, locationId);
       window.dispatchEvent(new Event(BRANCH_CHANGED_EVENT));
       // `router.refresh()` only re-renders *server* components; every
       // `useResourceState`-backed section (VAT, trial balance, installments,
@@ -181,15 +248,21 @@ export function BranchSwitcher({
     setSwitchError(
       data.error === "shift_open_at_branch"
         ? "شیفت شما در شعبهٔ فعلی باز است. برای تغییر شعبه، ابتدا شیفت را ببندید یا از مدیر بخواهید آن را ببندد."
-        : data.error === "forbidden"
-          ? "دسترسی به این شعبه برای شما مجاز نیست."
-          : "تغییر شعبه انجام نشد. دوباره تلاش کنید.",
+        : data.error === "site_branch_mismatch"
+          ? "این دستگاه به یک شعبهٔ مشخص متصل است و عملیات محلی فقط در همان شعبه انجام می‌شود."
+          : data.error === "site_branch_unresolved"
+            ? SITE_BRANCH_ERRORS.branch_unresolved
+            : data.error === "forbidden"
+              ? "دسترسی به این شعبه برای شما مجاز نیست."
+              : "تغییر شعبه انجام نشد. دوباره تلاش کنید.",
     );
   }
 
   // The colour is decoration; the branch name is the accessible answer, and it
   // is always present in the label rather than conveyed by colour alone.
-  const triggerLabel = `شعبهٔ فعال: ${active.name}`;
+  const triggerLabel = `شعبهٔ فعال: ${active.name}${
+    state.sitePinned ? " — این دستگاه به این شعبه متصل است" : ""
+  }`;
 
   const surface = cn(
     "flex min-h-11 items-center gap-2 rounded-xl border text-sm font-semibold transition-colors",
@@ -230,6 +303,11 @@ export function BranchSwitcher({
           <span className={cn("size-2.5 shrink-0 rounded-full", activeStyle.dot)} aria-hidden="true" />
           {iconOnly ? null : <span className="truncate">{active.name}</span>}
         </div>
+        {!compact && !iconOnly && state.sitePinned ? (
+          <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
+            این دستگاه به این شعبه متصل است؛ سفارش، شیفت، انبار و چاپ فقط در همین شعبه ثبت می‌شود.
+          </span>
+        ) : null}
       </div>
     );
   }

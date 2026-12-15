@@ -753,8 +753,11 @@ function MobileDashboardHeader({
   deploymentProfile,
   fallbackLabel,
   inbox,
+  account,
 }: {
   inbox: React.ReactNode;
+  /** `businessId:memberId` — lets a switch from the phone header remember the choice. */
+  account: string;
   /** Already flattened and contextual to the route currently open. */
   navItems: readonly { label: string; href: string }[];
   pathname: string;
@@ -786,7 +789,7 @@ function MobileDashboardHeader({
       {/* On a phone the rail is behind the hamburger, so without this the
           active branch was invisible on every screen until the drawer was
           opened — the one place a mis-set branch does the most damage. */}
-      <BranchSwitcher compact quietLoading />
+      <BranchSwitcher compact quietLoading account={account} />
       {isMobile ? inbox : null}
       <div className="max-w-36"><DeploymentStatusIndicator profile={deploymentProfile} /></div>
     </header>
@@ -1261,6 +1264,7 @@ export function DashboardSidebar({
           deploymentProfile={deploymentProfile}
           fallbackLabel={appShell?.shell.label}
           inbox={inbox}
+          account={account}
         />
       )}
       <Sidebar

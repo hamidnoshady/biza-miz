@@ -41,7 +41,7 @@ import {
   type PhoneOtpSendSpec,
 } from "@/components/auth/phone-otp-step";
 import { PhonePasswordRecovery } from "@/components/auth/phone-password-recovery";
-import { loginErrorMessage } from "@/lib/login-contract";
+import { loginErrorMessage, withLoginNextParam } from "@/lib/login-contract";
 import { networkErrorMessage, useLoginRequest } from "@/components/auth/use-login-request";
 import { toPersianDigits } from "@/lib/digits";
 import { readDeviceToken } from "@/lib/device-token";
@@ -112,7 +112,8 @@ export function AccountLoginForm({
   const [otpSent, setOtpSent] = useState<{ token: string; maskedPhone: string | null } | null>(null);
 
   function goNext() {
-    router.push(next);
+    // #1573 — every door lands on the branch step first.
+    router.push(withLoginNextParam("/select-branch", next));
     router.refresh();
   }
 
