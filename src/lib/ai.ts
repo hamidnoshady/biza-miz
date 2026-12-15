@@ -4673,7 +4673,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       function: {
         name: "list_products",
         description:
-          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر یا آیتم‌های منو. برای موجودی از list_stock_levels استفاده کنید.",
+          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر، مدل‌های خودرو یا آیتم‌های منو. برای موجودی از list_stock_levels استفاده کنید.",
         parameters: {
           type: "object",
           properties: {
@@ -4692,7 +4692,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       type: "function",
       function: {
         name: "get_product",
-        description: "جزئیات یک محصول یا مدل با شناسهٔ آن در کاتالوگ عملیاتی شعبه.",
+        description: "جزئیات یک محصول یا مدل با شناسهٔ آن در کاتالوگ عملیاتی شعبه؛ برای مدل خودرو، خودروهای فیزیکی آن مدل را هم برمی‌گرداند (بدون مجوز vehicles.cost_view، هزینه‌ها حذف می‌شوند).",
         parameters: {
           type: "object",
           properties: {
@@ -4707,7 +4707,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       type: "function",
       function: {
         name: "get_catalogue_summary",
-        description: "شمارش کاتالوگ عملیاتی شعبه بر اساس آداپتور صنف؛ برای موجودی و ارزش از get_stock_summary استفاده کنید.",
+        description: "شمارش کاتالوگ عملیاتی شعبه بر اساس آداپتور صنف (از جمله مدل‌ها در برابر خودروهای فیزیکی)؛ برای موجودی و ارزش از get_stock_summary استفاده کنید.",
         parameters: { type: "object", properties: {}, additionalProperties: false },
       },
     },
@@ -4716,7 +4716,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       function: {
         name: "list_stock_levels",
         description:
-          "موجودی عملیاتی شعبه بر اساس مدل واقعی صنف: ردیف‌های فروشنی خرده‌فروشی از item_stock، تعداد واحدهای سریال‌شدهٔ ساعت، قطعات وزنی جواهر، یا مواد اولیهٔ کافه.",
+          "موجودی عملیاتی شعبه بر اساس مدل واقعی صنف: ردیف‌های فروشنی خرده‌فروشی از item_stock، تعداد واحدهای سریال‌شدهٔ ساعت، قطعات وزنی جواهر، خودروهای فیزیکی بر اساس وضعیت موجود/رزرو/فروخته‌شده/غیرقابل عرضه، یا مواد اولیهٔ کافه.",
         parameters: {
           type: "object",
           properties: {
@@ -4734,7 +4734,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       type: "function",
       function: {
         name: "get_stock_item",
-        description: "موجودی و ارزش یک ردیف کالا با شناسهٔ محصول/کالا؛ برای مدل ساعت، شمارش واحدهای سریال و ارزش آن‌ها را برمی‌گرداند.",
+        description: "موجودی و ارزش یک ردیف کالا با شناسهٔ محصول/کالا؛ برای مدل ساعت، شمارش واحدهای سریال؛ برای مدل خودرو، شمارش خودروهای فیزیکی بر اساس وضعیت (ارزش هزینه فقط با مجوز vehicles.cost_view) را برمی‌گرداند.",
         parameters: {
           type: "object",
           properties: {
@@ -4758,7 +4758,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       function: {
         name: "list_stock_movements",
         description:
-          "گردش انبار مواد اولیهٔ کافه (stock_movements) با تاریخ و صفحه‌بندی. برای مدل‌های کالایی که دفتر گردش ندارند، صریحاً پشتیبانی‌نشده برمی‌گرداند.",
+          "تاریخچهٔ گردش موجودی با تاریخ و صفحه‌بندی. کافه از دفتر stock_movements می‌خواند؛ خرده‌فروشی، ساعت، جواهر و خودرو گردش را از اسناد و رویدادهای ثبت‌شدهٔ منبع (خرید، برگشت، انتقال، انبارگردانی، فروش، ابطال، رزرو و...) استخراج می‌کنند و کلاس‌های بدون منبع را صریحاً پشتیبانی‌نشده اعلام می‌کنند.",
         parameters: {
           type: "object",
           properties: {

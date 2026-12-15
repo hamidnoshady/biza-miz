@@ -11,9 +11,16 @@ import {
   paginate,
   parsePaging,
   unsupportedAdapterAnswer,
+  vehiclePermissionRefusal,
   type OperationalAdapter,
   type Page,
 } from "./operational-read-adapters";
+import {
+  AUTOMOTIVE_STOCK_DEFINITIONS,
+  buildAutomotiveStockSet,
+  getAutomotiveStockItem,
+} from "./operational-automotive-read-service";
+import { listDerivedStockMovements } from "./operational-stock-movements-service";
 import type { CatalogueReadContext } from "./operational-catalogue-read-service";
 
 /**
@@ -39,9 +46,10 @@ import type { CatalogueReadContext } from "./operational-catalogue-read-service"
  *     litre, unit) so a single totalUnits figure is explicitly unsupported.
  */
 
-export type SupportedStockAdapter = "retail-variants" | "watch" | "jewelry" | "food-service";
+export type SupportedStockAdapter = "retail-variants" | "watch" | "jewelry" | "food-service" | "automotive";
 
 const STOCK_DEFINITIONS: Record<SupportedStockAdapter, { quantity: string; value: string }> = {
+  automotive: AUTOMOTIVE_STOCK_DEFINITIONS,
   "retail-variants": {
     quantity: "on-hand quantity from item_stock for one active sellable item (variant_parent rows have no stock of their own)",
     value: "item_stock.total_value_rial when present, else quantity x unit_cost; totals sum exact Decimal strings",
@@ -94,7 +102,7 @@ interface StockSet {
 type UnsupportedAnswer = ReturnType<typeof unsupportedAdapterAnswer>;
 
 function supportedAdapter(adapter: OperationalAdapter): adapter is SupportedStockAdapter {
-  return adapter !== "automotive" && adapter !== "unsupported";
+  return adapter !== "unsupported";
 }
 
 function countStatuses(units: Array<{ status: string }>): { inStock: number; reserved: number; sold: number; inRepair: number; total: number } {
@@ -319,12 +327,23 @@ async function buildFoodStockRows(
 async function buildStockSet(ctx: CatalogueReadContext, q: StockListQuery): Promise<StockSet | UnsupportedAnswer> {
   const adapter = operationalAdapterForIndustry(ctx.industry);
   if (!supportedAdapter(adapter)) return unsupportedAdapterAnswer(adapter, "stock.list");
+  if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+    return vehiclePermissionRefusal("stock.list");
+  }
   const common = {
     supported: true as const,
     adapter,
     scope: { locationId: ctx.locationId, branchScoped: true as const },
     definitions: STOCK_DEFINITIONS[adapter],
   };
+
+  if (adapter === "automotive") {
+    const built = await buildAutomotiveStockSet(ctx, { search: q.search });
+    const unsupportedFilters: string[] = [];
+    if (q.category) unsupportedFilters.push("category");
+    if (q.valuation !== "all") unsupportedFilters.push("valuation");
+    return { ...common, ...built, unsupportedFilters };
+  }
 
   if (adapter === "retail-variants") {
     const result = await listRetailStockLevels(ctx.businessId, ctx.locationId, {
@@ -433,8 +452,18 @@ export async function getOperationalStockItem(
     const unsupported = unsupportedAdapterAnswer(adapter, "stock.get");
     return { ok: false, error: unsupported.code, message: unsupported.message };
   }
+  if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+    const refusal = vehiclePermissionRefusal("stock.get");
+    return { ok: false, error: refusal.code, message: refusal.message };
+  }
   const id = productId.trim();
   if (!isUuid(id)) return { ok: false, error: "invalid_product_id" };
+
+  if (adapter === "automotive") {
+    const outcome = await getAutomotiveStockItem(ctx, id);
+    if (!outcome.ok) return { ok: false, error: outcome.error };
+    return { ok: true, adapter, definitions: STOCK_DEFINITIONS[adapter], item: outcome.item };
+  }
 
   if (adapter === "retail-variants") {
     const full = await listRetailStockLevels(ctx.businessId, ctx.locationId);
@@ -517,20 +546,40 @@ export async function listOperationalStockMovements(
   args: Record<string, unknown>,
 ): Promise<
   | UnsupportedAnswer
-  | { supported: true; adapter: SupportedStockAdapter; page: Page<Record<string, unknown>>; definitions: string; unsupportedMetrics: string[] }
+  | {
+      supported: true;
+      adapter: SupportedStockAdapter;
+      page: Page<Record<string, unknown>>;
+      definitions: string;
+      unsupportedMetrics: string[];
+      sources?: string[];
+      scope?: { locationId: string; branchScoped: true };
+      filters?: { itemId: string | null; dateFrom: string | null; dateTo: string | null };
+    }
   | { error: string }
 > {
   const adapter = operationalAdapterForIndustry(ctx.industry);
   if (!supportedAdapter(adapter)) return unsupportedAdapterAnswer(adapter, "stock.movements");
 
+  // ESH-249 follow-up (#1674): retail, watch and jewellery derive movement
+  // history from their immutable source documents; automotive derives it from
+  // its acquisition/transfer/sale/hold documents. F&B keeps its real
+  // `stock_movements` ledger below.
   if (adapter !== "food-service") {
+    if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+      return vehiclePermissionRefusal("stock.movements");
+    }
+    const derived = await listDerivedStockMovements(ctx, adapter, args);
+    if ("error" in derived) return derived;
     return {
       supported: true,
       adapter,
-      page: { limit: 0, offset: 0, total: 0, returned: 0, hasMore: false, nextOffset: null, rows: [] },
-      definitions:
-        "this adapter has no append-only stock movement ledger: retail/watches/jewellery keep running balances in item_stock and physical units in item_serials; recorded movement history is not available through this tool",
-      unsupportedMetrics: ["stock movements (retail, watch, jewelry adapters)"],
+      scope: derived.scope,
+      filters: derived.filters,
+      page: derived.page as unknown as Page<Record<string, unknown>>,
+      definitions: derived.definitions,
+      sources: derived.sources,
+      unsupportedMetrics: derived.unsupportedMetrics,
     };
   }
 

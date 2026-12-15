@@ -9,10 +9,18 @@ import {
   paginate,
   parsePaging,
   unsupportedAdapterAnswer,
+  vehiclePermissionRefusal,
   type OperationalAdapter,
+  type OperationalReadAccess,
   type Page,
   type StatusFilter,
 } from "./operational-read-adapters";
+import {
+  AUTOMOTIVE_CATALOGUE_DEFINITIONS,
+  getAutomotiveCatalogueSummary,
+  getAutomotiveProduct,
+  listAutomotiveCatalogueRows,
+} from "./operational-automotive-read-service";
 import type { Industry } from "./industries";
 
 /**
@@ -34,6 +42,13 @@ export interface CatalogueReadContext {
   businessId: string;
   locationId: string;
   industry: Industry | null;
+  /**
+   * ESH-249 follow-up (#1674) — executor-resolved vehicle permissions. The
+   * automotive adapter requires `canViewVehicles` (vehicles.view) and only
+   * exposes cost/margin fields when `canSeeVehicleCost` (vehicles.cost_view)
+   * is true; all other adapters ignore this field.
+   */
+  access?: OperationalReadAccess;
 }
 
 export interface CatalogueListQuery {
@@ -68,7 +83,7 @@ export interface CatalogueDefinitions {
 
 export interface CatalogueSummary {
   supported: true;
-  adapter: Exclude<OperationalAdapter, "automotive" | "unsupported">;
+  adapter: Exclude<OperationalAdapter, "unsupported">;
   scope: { locationId: string; branchScoped: true };
   definitions: CatalogueDefinitions;
   unsupportedMetrics: string[];
@@ -78,7 +93,7 @@ export interface CatalogueSummary {
 type SupportedAdapter = CatalogueSummary["adapter"];
 
 function supportedAdapter(adapter: OperationalAdapter): adapter is SupportedAdapter {
-  return adapter !== "automotive" && adapter !== "unsupported";
+  return adapter !== "unsupported";
 }
 
 const DEFINITIONS: Record<SupportedAdapter, CatalogueDefinitions> = {
@@ -102,6 +117,7 @@ const DEFINITIONS: Record<SupportedAdapter, CatalogueDefinitions> = {
     quantity: "menu items are sellable recipes, not stock rows; raw-material stock lives in the F&B inventory adapter",
     value: "menu price is a selling price in integer Rial, not inventory value",
   },
+  automotive: AUTOMOTIVE_CATALOGUE_DEFINITIONS,
 };
 
 export async function listOperationalProducts(
@@ -116,12 +132,16 @@ export async function listOperationalProducts(
       filters: Omit<CatalogueListQuery, "limit" | "offset">;
       definitions: CatalogueDefinitions;
       unsupportedMetrics: string[];
+      unsupportedFilters: string[];
       counts: Record<string, number | string>;
       page: Page<Record<string, unknown>>;
     }
 > {
   const adapter = operationalAdapterForIndustry(ctx.industry);
   if (!supportedAdapter(adapter)) return unsupportedAdapterAnswer(adapter, "catalogue.list");
+  if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+    return vehiclePermissionRefusal("catalogue.list");
+  }
   const base = {
     supported: true as const,
     adapter,
@@ -142,6 +162,7 @@ export async function listOperationalProducts(
       ...base,
       filters,
       unsupportedMetrics: ["catalogue value (use list_stock_levels / get_stock_summary)"],
+      unsupportedFilters: [],
       counts,
       page: paginate(rows, listQuery.limit, listQuery.offset),
     };
@@ -172,6 +193,7 @@ export async function listOperationalProducts(
         "model-level aggregate quantity from item_stock (quantity is physical serial units)",
         "catalogue monetary value (use get_stock_summary)",
       ],
+      unsupportedFilters: [],
       counts,
       page: paginate(filtered, listQuery.limit, listQuery.offset),
     };
@@ -193,12 +215,25 @@ export async function listOperationalProducts(
       ...base,
       filters,
       unsupportedMetrics: ["piece market value from live gold rate (estimated cost-basis value is in get_stock_summary)"],
+      unsupportedFilters: [],
       counts,
       page: paginate(
         filtered.map((p) => ({ ...p, recordType: "weight_piece" })),
         listQuery.limit,
         listQuery.offset,
       ),
+    };
+  }
+
+  if (adapter === "automotive") {
+    const built = await listAutomotiveCatalogueRows(ctx, listQuery);
+    return {
+      ...base,
+      filters,
+      unsupportedMetrics: built.unsupportedMetrics,
+      unsupportedFilters: built.unsupportedFilters,
+      counts: built.counts,
+      page: paginate(built.rows, listQuery.limit, listQuery.offset),
     };
   }
 
@@ -212,6 +247,7 @@ export async function listOperationalProducts(
       "inventory stock quantity on a menu item (read raw materials through list_stock_levels)",
       "catalogue monetary valuation",
     ],
+    unsupportedFilters: [],
     counts,
     page: paginate(rows, listQuery.limit, listQuery.offset),
   };
@@ -222,12 +258,19 @@ export async function getOperationalCatalogueSummary(
 ): Promise<CatalogueSummary | ReturnType<typeof unsupportedAdapterAnswer>> {
   const adapter = operationalAdapterForIndustry(ctx.industry);
   if (!supportedAdapter(adapter)) return unsupportedAdapterAnswer(adapter, "catalogue.summary");
+  if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+    return vehiclePermissionRefusal("catalogue.summary");
+  }
   const base = {
     supported: true as const,
     adapter,
     scope: { locationId: ctx.locationId, branchScoped: true as const },
     definitions: DEFINITIONS[adapter],
   };
+  if (adapter === "automotive") {
+    const built = await getAutomotiveCatalogueSummary(ctx);
+    return { ...base, unsupportedMetrics: built.unsupportedMetrics, counts: { ...built.counts } };
+  }
   if (adapter === "retail-variants") {
     return {
       ...base,
@@ -277,8 +320,18 @@ export async function getOperationalProduct(
     const unsupported = unsupportedAdapterAnswer(adapter, "catalogue.get");
     return { ok: false, error: unsupported.code, message: unsupported.message };
   }
+  if (adapter === "automotive" && !ctx.access?.canViewVehicles) {
+    const refusal = vehiclePermissionRefusal("catalogue.get");
+    return { ok: false, error: refusal.code, message: refusal.message };
+  }
   const id = productId.trim();
   if (!isUuid(id)) return { ok: false, error: "invalid_product_id" };
+
+  if (adapter === "automotive") {
+    const outcome = await getAutomotiveProduct(ctx, id);
+    if (!outcome.ok) return { ok: false, error: outcome.error };
+    return { ok: true, adapter, definitions: DEFINITIONS[adapter], product: outcome.product };
+  }
 
   if (adapter === "retail-variants") {
     const { rows } = await query<{

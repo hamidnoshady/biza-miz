@@ -33,7 +33,7 @@ import {
 import { aiActionPermission, canUseAiTool } from "../ai-capabilities";
 import { isWorkspaceAiActionEndpoint, isWorkspaceScopedReadTool } from "../ai-action-service";
 import type { Industry } from "../industries";
-import type { Permission } from "../permissions";
+import { PERMISSIONS, type Permission } from "../permissions";
 import { TRADE_GOODS_INDUSTRIES } from "../trade-goods";
 import {
   LEGACY_GRANTS,
@@ -130,13 +130,13 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   get_void_pattern: "Voided order items broken down by item, by the employee who opened the order, and by hour of day.",
   get_stock_valuation: "Current inventory valuation per item and in total.",
   // ESH-249 / #1674 — operational catalogue and stock reads per industry adapter.
-  list_products: "Branch catalogue, paginated and searchable: retail products and variants, watch models, jewellery pieces, or menu items. Reports the adapter, exact metric definitions and unsupported metrics.",
-  get_product: "One catalogue record by id with its adapter-specific detail: variant attributes and children, watch model attributes and physical serial units, jewellery weights, or a menu item.",
-  get_catalogue_summary: "Catalogue counts for the branch's adapter: records, families vs sellable rows, SKUs, watch models vs physical serial units, jewellery weights, or menu items and categories.",
-  list_stock_levels: "Branch stock levels on the trade's real model: retail item_stock rows and totals, watch in-stock physical serial units, jewellery in-stock pieces, or F&B inventory items. Includes metric definitions and explicitly unsupported metrics.",
-  get_stock_item: "Stock for one product id: retail stock row, watch model unit counts and value, jewellery piece quantity and estimated value, or an F&B inventory item.",
+  list_products: "Branch catalogue, paginated and searchable: retail products and variants, watch models, jewellery pieces, vehicle models, or menu items. Reports the adapter, exact metric definitions and unsupported metrics.",
+  get_product: "One catalogue record by id with its adapter-specific detail: variant attributes and children, watch model attributes and physical serial units, jewellery weights, vehicle model with its physical cars, or a menu item.",
+  get_catalogue_summary: "Catalogue counts for the branch's adapter: records, families vs sellable rows, SKUs, watch models vs physical serial units, jewellery weights, vehicle models vs physical cars, or menu items and categories.",
+  list_stock_levels: "Branch stock levels on the trade's real model: retail item_stock rows and totals, watch in-stock physical serial units, jewellery in-stock pieces, vehicle models by car availability, or F&B inventory items. Includes metric definitions and explicitly unsupported metrics.",
+  get_stock_item: "Stock for one product id: retail stock row, watch model unit counts and value, jewellery piece quantity and estimated value, vehicle model car counts and value, or an F&B inventory item.",
   get_stock_summary: "Branch stock totals with the same definitions as list_stock_levels: counts, low/out counts, units and exact Rial value, plus explicitly unsupported metrics.",
-  list_stock_movements: "F&B inventory stock_movements, newest first, filtered by item and ISO date range. Retail, watch and jewellery adapters have no movement ledger and say so explicitly.",
+  list_stock_movements: "Stock movement history, newest first, filtered by item and ISO date range. F&B reads stock_movements; retail, watch, jewellery and automotive derive rows from their immutable source documents and name unsupported movement classes explicitly.",
   get_supplier_performance: "Supplier purchase counts, total spend, and average lead time.",
   get_reservation_conflicts: "Future active reservations that overlap on the same table.",
   get_table_turnover_rate: "Average occupancy time and revenue per table, from closed table sessions.",
@@ -5541,6 +5541,19 @@ export function mcpToolCatalogue(
       if (
         OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) &&
         options?.unavailableApps?.has(entry.app)
+      ) {
+        return false;
+      }
+      // ESH-249 follow-up (#1674): on an automotive tenant the operational
+      // catalogue/stock reads also need the vehicle API's own `vehicles.view`
+      // permission (`vehicles.cost_view` only decides cost fields at runtime).
+      // The dispatcher calls findMcpTool through this same catalogue, so a
+      // missing permission is refused at discovery and at call time.
+      if (
+        OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) &&
+        options?.industry === "automotive" &&
+        permissions &&
+        !permissions.has(PERMISSIONS.vehiclesView)
       ) {
         return false;
       }
