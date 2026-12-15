@@ -13,12 +13,18 @@ import type { ReactNode } from "react";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import { radioMoveForKey, radioTargetIndex } from "@/lib/radio-keys";
+import { toPersianDigits } from "@/lib/digits";
 import type { TourAnchor } from "@/lib/tours";
 import { cardClass } from "./page-chrome-styles";
 
 export interface Tab<K extends string> {
   key: K;
   label: string;
+  /**
+   * A real count for this section, shown as the V19 tab badge (e.g. «آیتم‌ها ۱۲»).
+   * Omitted when the screen has no trustworthy number for the tab.
+   */
+  count?: number;
 }
 
 /**
@@ -63,6 +69,16 @@ export function TabBar<K extends string>({
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {tabs.map((tab, index) => {
           const isActive = active === tab.key;
+          /**
+           * The count is supplementary: it belongs in the tab's **description**,
+           * never in its accessible name. Appending it to the name turned
+           * «دسته‌ها» into «دسته‌ها ۳» and broke every exact-name contract
+           * (media e2e run 49140064143 waited for the tab by «دسته‌ها»).
+           */
+          const countId =
+            typeof tab.count === "number"
+              ? `${idPrefix}-tab-count-${tab.key}`
+              : undefined;
           return (
             <button
               key={tab.key}
@@ -72,7 +88,9 @@ export function TabBar<K extends string>({
               id={`${idPrefix}-tab-${tab.key}`}
               type="button"
               role="tab"
+              aria-label={tab.label}
               aria-selected={isActive}
+              aria-describedby={countId}
               tabIndex={isActive ? 0 : -1}
               aria-controls={`${idPrefix}-tabpanel`}
               onClick={() => onChange(tab.key)}
@@ -91,7 +109,22 @@ export function TabBar<K extends string>({
                   : "border-transparent bg-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground",
               )}
             >
-              {tab.label}
+              <span className="inline-flex items-center justify-center gap-1.5">
+                {tab.label}
+                {typeof tab.count === "number" ? (
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 rounded-full bg-foreground/10 px-1.5 text-xs tabular-nums"
+                  >
+                    {toPersianDigits(String(tab.count))}
+                  </span>
+                ) : null}
+                {countId ? (
+                  <span id={countId} className="sr-only">
+                    {toPersianDigits(String(tab.count))} مورد
+                  </span>
+                ) : null}
+              </span>
             </button>
           );
         })}

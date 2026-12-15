@@ -237,6 +237,49 @@ async function main() {
     force: true,
   });
 
+  /*
+   * Drop Next's build-only compiler and font-tooling payload (8.5 MiB).
+   *
+   * `@babel/core`'s compiled bundle (`babel/bundle.js`, 1.30 MiB),
+   * `babel-packages/packages-bundle.js` (1.47 MiB) and the whole
+   * `@next/font` package (1.25 MiB, including its `fontkit` binary and the
+   * Google font catalogue) are reached only from `next/dist/build/*` and
+   * `next/dist/cli/*`; the product uses `next/font/local`, whose CSS and
+   * fallback metrics are generated at build time. The production server's
+   * only Babel reference is `compiled/babel/code-frame` (kept) for stack
+   * traces, so nothing here can load at runtime.
+   *
+   * `server/font-utils.js` and its 2.46 MiB `capsize-font-metrics.json` exist
+   * for the Google-font fallback path and are only required by the removed
+   * `@next/font/dist/google` loader. They still land in the trace because the
+   * tracer follows the build/dev graph (the same reason the dev packages
+   * below are stripped).
+   *
+   * This is the same dead-byte trade as the AMP validator above:
+   * `desktop-runtime-posture.test.ts` proves no production server file
+   * references any of these paths, and the installer's 177 MiB release gate
+   * stays untouched.
+   */
+  for (const relative of [
+    "node_modules/next/dist/compiled/babel/bundle.js",
+    "node_modules/next/dist/compiled/babel-packages/packages-bundle.js",
+    "node_modules/next/dist/compiled/@next/font",
+    "node_modules/next/dist/server/font-utils.js",
+    "node_modules/next/dist/server/capsize-font-metrics.json",
+    // Remaining compiled packages reached only from `next/dist/build/*`,
+    // `next/dist/lib/{eslint,typescript}` or the `.dev.js` server runtimes.
+    // None is referenced by the production server entry points the posture
+    // test checks; they are ~2 MiB of dead bytes the tracer dragged in.
+    "node_modules/next/dist/compiled/next-devtools",
+    "node_modules/next/dist/compiled/@vercel/nft",
+    "node_modules/next/dist/compiled/postcss-preset-env",
+    "node_modules/next/dist/compiled/cssnano-simple",
+    "node_modules/next/dist/compiled/schema-utils3",
+    "node_modules/next/dist/compiled/comment-json",
+  ]) {
+    await rm(path.join(outDir, relative), { recursive: true, force: true });
+  }
+
   // Never inherit a cache from standalone output if Next starts tracing one in
   // a future release. Static/server output is retained; only rebuildable cache
   // is forbidden.

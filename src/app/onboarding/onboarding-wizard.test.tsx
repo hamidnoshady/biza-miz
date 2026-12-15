@@ -38,6 +38,7 @@ function baseState(overrides: Partial<OnboardingState> = {}): OnboardingState {
       provisionedBusinessId: null,
     },
     industries: ENABLED_INDUSTRIES.map((key) => ({ key, label: INDUSTRY_LABELS[key] })),
+    industryVisible: true,
     membershipsExist: false,
     provisioned: false,
     ...overrides,
@@ -214,5 +215,61 @@ describe("the short onboarding wizard", () => {
       />,
     );
     expect(replace).toHaveBeenCalledWith("/setup/business");
+  });
+
+  it("returns to the industry step when the saved type is no longer offered", () => {
+    render(
+      <OnboardingWizard
+        initialState={baseState({
+          industryVisible: false,
+          industries: ENABLED_INDUSTRIES.filter((key) => key !== "watch").map((key) => ({
+            key,
+            label: INDUSTRY_LABELS[key],
+          })),
+          draft: {
+            ...baseState().draft,
+            industry: "watch",
+            businessName: "ساعت‌فروشی زمان",
+            completedSteps: ["industry", "basics"],
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("radiogroup", { name: "نوع کسب‌وکار" })).toBeTruthy();
+    expect(document.body.textContent).toContain("دیگر در ثبت‌نام عمومی ارائه نمی‌شود");
+    expect(screen.queryByRole("radio", { name: INDUSTRY_LABELS.watch })).toBeNull();
+    expect((screen.getAllByRole("radio") as HTMLInputElement[]).some((radio) => radio.checked)).toBe(
+      false,
+    );
+  });
+
+  it("recovers to the industry step when submission rejects a stale hidden type", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(409, { error: "industry_hidden" }),
+    );
+
+    render(
+      <OnboardingWizard
+        initialState={baseState({
+          draft: {
+            ...baseState().draft,
+            industry: "food_service",
+            businessName: "کافه بهار",
+            completedSteps: ["industry", "basics", "logo", "profile"],
+          },
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "ثبت کسب‌وکار و ادامه" }));
+    });
+
+    expect(await screen.findByRole("radiogroup", { name: "نوع کسب‌وکار" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("alert").map((node) => node.textContent ?? "").join(" "),
+    ).toContain("دیگر در ثبت‌نام عمومی ارائه نمی‌شود");
   });
 });

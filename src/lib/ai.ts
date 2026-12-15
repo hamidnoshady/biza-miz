@@ -4584,6 +4584,112 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
         },
       },
     },
+    // ESH-249 / #1674 — operational catalogue and stock reads (retail/variant,
+    // watch models + physical serial units, jewellery pieces, F&B inventory).
+    {
+      type: "function",
+      function: {
+        name: "list_products",
+        description:
+          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر یا آیتم‌های منو. برای موجودی از list_stock_levels استفاده کنید.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "بخشی از نام، کد یا بارکد محصول" },
+            status: { type: "string", enum: ["active", "inactive", "all"], description: "پیش‌فرض active" },
+            type: { type: "string", enum: ["all", "family", "sellable"], description: "خانوادهٔ محصول یا ردیف‌های فروشنی (مدل محصولات متنوع)" },
+            category: { type: "string", description: "دسته یا مجموعه (در حد پشتیبانی آداپتور)" },
+            limit: { type: "integer", description: "حداکثر ۱۰۰، پیش‌فرض ۲۵" },
+            offset: { type: "integer", description: "شروع صفحه، پیش‌فرض ۰" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_product",
+        description: "جزئیات یک محصول یا مدل با شناسهٔ آن در کاتالوگ عملیاتی شعبه.",
+        parameters: {
+          type: "object",
+          properties: {
+            productId: { type: "string", description: "شناسهٔ محصول از list_products" },
+          },
+          required: ["productId"],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_catalogue_summary",
+        description: "شمارش کاتالوگ عملیاتی شعبه بر اساس آداپتور صنف؛ برای موجودی و ارزش از get_stock_summary استفاده کنید.",
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "list_stock_levels",
+        description:
+          "موجودی عملیاتی شعبه بر اساس مدل واقعی صنف: ردیف‌های فروشنی خرده‌فروشی از item_stock، تعداد واحدهای سریال‌شدهٔ ساعت، قطعات وزنی جواهر، یا مواد اولیهٔ کافه.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "بخشی از نام یا کد کالا" },
+            category: { type: "string", description: "فیلتر دسته (خرده‌فروشی)" },
+            valuation: { type: "string", enum: ["all", "valued", "missing"], description: "فیلتر ارزش‌گذاری خرده‌فروشی" },
+            limit: { type: "integer", description: "حداکثر ۱۰۰، پیش‌فرض ۲۵" },
+            offset: { type: "integer", description: "شروع صفحه، پیش‌فرض ۰" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_stock_item",
+        description: "موجودی و ارزش یک ردیف کالا با شناسهٔ محصول/کالا؛ برای مدل ساعت، شمارش واحدهای سریال و ارزش آن‌ها را برمی‌گرداند.",
+        parameters: {
+          type: "object",
+          properties: {
+            productId: { type: "string", description: "شناسهٔ محصول یا کالای انبار از list_stock_levels" },
+          },
+          required: ["productId"],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_stock_summary",
+        description: "جمع‌بندی موجودی و ارزش شعبه با تعریف صریح متریک‌های پشتیبانی‌نشده.",
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "list_stock_movements",
+        description:
+          "گردش انبار مواد اولیهٔ کافه (stock_movements) با تاریخ و صفحه‌بندی. برای مدل‌های کالایی که دفتر گردش ندارند، صریحاً پشتیبانی‌نشده برمی‌گرداند.",
+        parameters: {
+          type: "object",
+          properties: {
+            itemId: { type: "string", description: "شناسهٔ کالای انبار (اختیاری)" },
+            dateFrom: { type: "string", description: "تاریخ شروع به شکل ISO (YYYY-MM-DD)" },
+            dateTo: { type: "string", description: "تاریخ پایان به شکل ISO (YYYY-MM-DD)" },
+            limit: { type: "integer", description: "حداکثر ۲۰۰، پیش‌فرض ۵۰" },
+            offset: { type: "integer", description: "شروع صفحه، پیش‌فرض ۰" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
     {
       type: "function",
       function: {

@@ -411,6 +411,9 @@ describe("every tenant table is protected", () => {
       // `tenant_isolation` policy (migration 0228's rule). Neither rides in a
       // tenant export.
       "platform_signup_events",
+      // Migration 0341 — issue #1578: per-business-type visibility for public
+      // signup. No tenant column; a type is offered to everyone or no one.
+      "platform_signup_industry_visibility",
       // Migration 0312 — a phone-first signup proof in flight (#1385): the
       // names, normalised number and hashed request token for a person who has
       // no identity or business yet. Platform-only, no business_id, never in a
