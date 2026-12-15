@@ -12,6 +12,8 @@ import { INDUSTRY_LABELS, type Industry } from "@/lib/industries";
 import { api, ErrorBox, errorMessage, Field, InfoBox, inputClass, PrimaryButton, SecondaryButton, SetupDataSkeleton, StepShell } from "../ui";
 import { nextPath, stepsFor } from "../steps";
 import { useSetupIndustry } from "../industry-context";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 interface StateResponse {
   business?: { name: string; industry?: Industry } | null;
@@ -58,6 +60,7 @@ export default function BusinessStep() {
   const [prefilled, setPrefilled] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     void api<StateResponse>("/api/setup/state")
@@ -135,8 +138,7 @@ export default function BusinessStep() {
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveAndContinue(): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -156,15 +158,36 @@ export default function BusinessStep() {
       });
       if (!ok) {
         setError(errorMessage(data.error, undefined, status));
-        return;
+        return false;
       }
       // The industry's own sequence, not the full one: `aec_profile` follows
       // this step for an AEC business (issue #799 §2), then every business
       // meets the app gallery.
       router.push(nextPath("business", steps));
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await saveAndContinue();
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if ("businessName" in fields) setBusinessName(String(fields.businessName ?? ""));
+    if ("locationName" in fields) setLocationName(String(fields.locationName ?? ""));
+    if ("address" in fields) setAddress(String(fields.address ?? ""));
+    if ("phone" in fields) setPhone(String(fields.phone ?? ""));
+    if ("legalName" in fields) setLegalName(String(fields.legalName ?? ""));
+    if ("taxId" in fields) setTaxId(String(fields.taxId ?? ""));
+    if ("email" in fields) setEmail(String(fields.email ?? ""));
+    if ("website" in fields) setWebsite(String(fields.website ?? ""));
+    if ("currencyDisplay" in fields) {
+      setCurrencyDisplay(fields.currencyDisplay === "rial" ? "rial" : "toman");
+    }
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!loaded) return <SetupDataSkeleton rows={8} />;
@@ -188,6 +211,8 @@ export default function BusinessStep() {
         <Field label="نام کسب‌وکار (الزامی)">
           <input
             className={inputClass}
+            data-setup-field="businessName"
+            data-provenance={fieldMeta.businessName?.source}
             value={businessName}
             onChange={(e) => setBusinessName(e.target.value)}
             placeholder="مثلاً فروشگاه بهار"
@@ -207,6 +232,8 @@ export default function BusinessStep() {
         <Field label="نام شعبهٔ اول (الزامی)" hint="شعبه‌های بعدی را بعداً می‌توانید اضافه کنید.">
           <input
             className={inputClass}
+            data-setup-field="locationName"
+            data-provenance={fieldMeta.locationName?.source}
             value={locationName}
             onChange={(e) => setLocationName(e.target.value)}
             required
@@ -214,12 +241,20 @@ export default function BusinessStep() {
         </Field>
 
         <Field label="نشانی" hint="نشانی اصلی برای چاپ روی اسناد و مسیریابی شعبه.">
-          <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
+          <input
+            className={inputClass}
+            data-setup-field="address"
+            data-provenance={fieldMeta.address?.source}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
         </Field>
 
         <Field label="تلفن">
           <input
             className={inputClass}
+            data-setup-field="phone"
+            data-provenance={fieldMeta.phone?.source}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             dir="ltr"
@@ -229,14 +264,29 @@ export default function BusinessStep() {
         <div className="my-7 border-t border-border pt-6">
           <p className="mb-4 text-sm font-semibold text-foreground">اطلاعات تکمیلی (اختیاری)</p>
           <Field label="نام حقوقی" hint="اگر با نام نمایشی کسب‌وکار تفاوت دارد.">
-            <input className={inputClass} value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+            <input
+              className={inputClass}
+              data-setup-field="legalName"
+              data-provenance={fieldMeta.legalName?.source}
+              value={legalName}
+              onChange={(e) => setLegalName(e.target.value)}
+            />
           </Field>
           <Field label="شناسهٔ مالیاتی">
-            <input className={inputClass} value={taxId} onChange={(e) => setTaxId(e.target.value)} dir="ltr" />
+            <input
+              className={inputClass}
+              data-setup-field="taxId"
+              data-provenance={fieldMeta.taxId?.source}
+              value={taxId}
+              onChange={(e) => setTaxId(e.target.value)}
+              dir="ltr"
+            />
           </Field>
           <Field label="ایمیل">
             <input
               className={inputClass}
+              data-setup-field="email"
+              data-provenance={fieldMeta.email?.source}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -246,6 +296,8 @@ export default function BusinessStep() {
           <Field label="وب‌سایت">
             <input
               className={inputClass}
+              data-setup-field="website"
+              data-provenance={fieldMeta.website?.source}
               value={website}
               onChange={(e) => setWebsite(e.target.value)}
               placeholder="example.ir"
@@ -307,6 +359,8 @@ export default function BusinessStep() {
                 <input
                   type="radio"
                   name="currency"
+                  data-setup-field="currencyDisplay"
+                  data-provenance={fieldMeta.currencyDisplay?.source}
                   checked={currencyDisplay === value}
                   onChange={() => setCurrencyDisplay(value)}
                 />
@@ -320,6 +374,25 @@ export default function BusinessStep() {
           <PrimaryButton disabled={busy || logoBusy}>ذخیره و ادامه</PrimaryButton>
         </div>
       </form>
+      <SetupInlineAssistant
+        step="business"
+        values={{
+          businessName,
+          locationName,
+          address,
+          phone,
+          legalName,
+          taxId,
+          email,
+          website,
+          currencyDisplay,
+        }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={saveAndContinue}
+        canSave={!busy && !logoBusy}
+        schemaContext={{ industry }}
+      />
     </StepShell>
   );
 }

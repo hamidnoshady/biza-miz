@@ -103,7 +103,7 @@ export function parseChatAttachments(
   mode: AgentMode,
   raw: unknown,
 ): { attachments: ChatAttachment[]; error: boolean } {
-  if (mode !== "dashboard" || raw === undefined || raw === null) {
+  if ((mode !== "dashboard" && mode !== "wizard") || raw === undefined || raw === null) {
     return { attachments: [], error: false };
   }
   if (typeof raw !== "object") return { attachments: [], error: true };
@@ -230,14 +230,19 @@ export async function prepareAttachments(
  * content is read by the `draft_expense_from_receipt` vision call — while PDF
  * text travels inline, once, so the main conversation loop stays plain text.
  */
-export function attachmentContextBlock(attachments: ChatAttachment[]): string {
+export function attachmentContextBlock(
+  attachments: ChatAttachment[],
+  mode?: string,
+): string {
   if (attachments.length === 0) return "";
   const lines: string[] = ["«پیوست‌های کاربر در همین پیام:»"];
   attachments.forEach((attachment, index) => {
     const label = attachment.name ? ` «${attachment.name}»` : "";
     if (attachment.kind === "image") {
       lines.push(
-        `${index + 1}) تصویر فاکتور/رسید${label} — اطلاعاتش با ابزار draft_expense_from_receipt استخراج می‌شود.`,
+        mode === "wizard"
+          ? `${index + 1}) تصویر${label} — در این مرحله به‌صورت تصویر خودکار خوانده نمی‌شود؛ اگر از تصویر پرسید بگو فایل متنی/PDF/Word/Excel یا متن اطلاعات را بفرستد.`
+          : `${index + 1}) تصویر فاکتور/رسید${label} — اطلاعاتش با ابزار draft_expense_from_receipt استخراج می‌شود.`,
       );
       return;
     }
@@ -265,8 +270,9 @@ export function attachmentContextBlock(attachments: ChatAttachment[]): string {
 export function withAttachmentContext(
   messages: { role: "user" | "assistant"; content: string }[],
   attachments: ChatAttachment[],
+  mode?: string,
 ): { role: "user" | "assistant"; content: string }[] {
-  const block = attachmentContextBlock(attachments);
+  const block = attachmentContextBlock(attachments, mode);
   if (!block || messages.length === 0) return messages;
   const last = messages[messages.length - 1];
   if (last.role !== "user") return messages;

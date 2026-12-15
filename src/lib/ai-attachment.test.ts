@@ -45,8 +45,11 @@ describe("parsePdfDataUrl", () => {
 });
 
 describe("parseChatAttachments", () => {
-  it("returns an empty list for non-dashboard modes without an error", () => {
-    for (const mode of ["wizard", "floor", "platform", "proactive", "autopilot"] as const) {
+  it("accepts wizard attachments (inline setup extraction) and returns empty for other non-dashboard modes", () => {
+    const wizard = parseChatAttachments("wizard", [{ dataUrl: IMAGE_DATA_URL }]);
+    expect(wizard.error).toBe(false);
+    expect(wizard.attachments).toHaveLength(1);
+    for (const mode of ["floor", "platform", "proactive", "autopilot"] as const) {
       const parsed = parseChatAttachments(mode, [{ dataUrl: IMAGE_DATA_URL }]);
       expect(parsed).toEqual({ attachments: [], error: false });
     }

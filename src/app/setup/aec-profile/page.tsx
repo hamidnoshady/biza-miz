@@ -40,14 +40,16 @@ export default function AecProfileStep() {
       <AecProfileForm
         capabilities={false}
         submitLabel="ذخیره و ادامه"
-        onSaved={() => {
+        showSetupAssistant
+        onSaved={async () => {
           // Mark the optional step in the wizard's own progress, then move on.
           // The profile itself is already saved by the form's PUT; this only
           // keeps the step list's done-state honest.
-          void api("/api/setup/progress", {
+          await api("/api/setup/progress", {
             method: "POST",
             body: JSON.stringify({ step: "aec_profile" }),
-          }).finally(() => router.push(nextPath("aec_profile", steps)));
+          });
+          router.push(nextPath("aec_profile", steps));
         }}
       />
     </StepShell>
