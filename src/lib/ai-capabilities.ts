@@ -64,6 +64,19 @@ export const AI_TOOL_PERMISSION_MAP: Readonly<Record<string, Permission>> = {
   list_payroll_runs: PERMISSIONS.payrollView,
   list_payroll_advances: PERMISSIONS.payrollView,
   list_reconciliations: PERMISSIONS.financeReconciliationManage,
+  // #1673 — tenant MCP parity accounting reads.
+  get_ar_details: PERMISSIONS.ledgerView,
+  list_recurring_vouchers: PERMISSIONS.ledgerView,
+  list_currencies: PERMISSIONS.ledgerView,
+  get_accounting_registers: PERMISSIONS.ledgerView,
+  get_client_briefs: PERMISSIONS.crmView,
+  get_client_proposals: PERMISSIONS.crmView,
+  get_client_campaigns: PERMISSIONS.crmView,
+  get_reimbursable_costs: PERMISSIONS.ledgerView,
+  get_vendor_purchases: PERMISSIONS.workspaceView,
+  get_agency_commercial: PERMISSIONS.workspaceView,
+  get_automotive_overview: PERMISSIONS.vehiclesView,
+  get_vehicle_detail: PERMISSIONS.vehiclesView,
   list_orders: PERMISSIONS.ordersView,
   get_order: PERMISSIONS.ordersView,
   // The shifts register lists *other people's* clock-ins; per shift-service's
@@ -616,6 +629,17 @@ export const AI_ACTION_PERMISSION_MAP: Readonly<Partial<Record<ActionType, Permi
   "fixed-asset.create": PERMISSIONS.financeAssetsManage,
   "fixed-asset.depreciate": PERMISSIONS.financeAssetsManage,
   "fixed-asset.dispose": PERMISSIONS.financeAssetsManage,
+  // #1673 — tenant MCP parity accounting writes. Each mirrors its route gate.
+  "ar.receipt.reverse": PERMISSIONS.ledgerApprove,
+  "recurring_voucher.manage": PERMISSIONS.ledgerPropose,
+  "currency.rate.manage": PERMISSIONS.ledgerPost,
+  "multicurrency.manage": PERMISSIONS.ledgerPost,
+  "opening_balance.manage": PERMISSIONS.ledgerPost,
+  "dimension.manage": PERMISSIONS.accountsEdit,
+  "crm.client_brief.save": PERMISSIONS.crmManage,
+  "crm.client_proposal.save": PERMISSIONS.crmManage,
+  "crm.client_campaign.save": PERMISSIONS.crmManage,
+  "crm.client_campaign.lifecycle": PERMISSIONS.crmManage,
   // Batch B — POS operations; the same key the route handler requires.
   "order.create": PERMISSIONS.ordersCreate,
   // Issue #933 — attendance is `shifts.self`; closing somebody else's shift is

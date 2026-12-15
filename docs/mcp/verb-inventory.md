@@ -4,9 +4,9 @@
 > Regenerate with `npx tsx scripts/write-mcp-verb-inventory.mts` after changing
 > the registry; the registry test fails while this file and the registry drift.
 
-Current surface: **149 read verbs** (**25** business-wide aggregates —
-visible only to connections consented for every branch) and **290 write verbs**
-(**105** high-risk, forced through the approval queue even on `apply`-mode connections).
+Current surface: **161 read verbs** (**28** business-wide aggregates —
+visible only to connections consented for every branch) and **300 write verbs**
+(**108** high-risk, forced through the approval queue even on `apply`-mode connections).
 
 ## Read verbs (what `tools/list` may expose subject to grants ∩ permissions)
 
@@ -114,6 +114,18 @@ visible only to connections consented for every branch) and **290 write verbs**
 | `list_payroll_runs` | accounting | agnostic | `payroll.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `list_payroll_advances` | accounting | agnostic | `payroll.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `list_reconciliations` | accounting | business_wide | `finance.reconciliation_manage` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_ar_details` | accounting | business_wide | `ledger.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `list_recurring_vouchers` | accounting | business_wide | `ledger.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `list_currencies` | accounting | agnostic | `ledger.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_accounting_registers` | accounting | business_wide | `ledger.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_client_briefs` | crm | agnostic | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_client_proposals` | crm | agnostic | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_client_campaigns` | crm | agnostic | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_reimbursable_costs` | accounting | agnostic | `ledger.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_vendor_purchases` | workspace | agnostic | `workspace.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_agency_commercial` | workspace | agnostic | `workspace.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_automotive_overview` | pos | pinned | `vehicles.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_vehicle_detail` | pos | pinned | `vehicles.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_customer_profile` | crm | business_wide | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_at_risk_customers` | crm | business_wide | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `find_customers` | crm | agnostic | `crm.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
@@ -187,6 +199,16 @@ visible only to connections consented for every branch) and **290 write verbs**
 | `write_journal_draft_reject` | `journal.draft.reject` | accounting | low | connection write_mode | `ledger.approve` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
 | `write_expense_reverse` | `expense.reverse` | accounting | high | always approval queue (step-up) | `finance.expenses_manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
 | `write_ar_receipt_record` | `ar.receipt.record` | accounting | high | always approval queue (step-up) | `finance.receivables_manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_ar_receipt_reverse` | `ar.receipt.reverse` | accounting | high | always approval queue (step-up) | `ledger.approve` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_recurring_voucher_manage` | `recurring_voucher.manage` | accounting | low | connection write_mode | `ledger.propose` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_currency_rate_manage` | `currency.rate.manage` | accounting | high | always approval queue (step-up) | `ledger.post` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_multicurrency_manage` | `multicurrency.manage` | accounting | high | always approval queue (step-up) | `ledger.post` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_opening_balance_manage` | `opening_balance.manage` | accounting | low | connection write_mode | `ledger.post` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_dimension_manage` | `dimension.manage` | accounting | low | connection write_mode | `accounts.edit` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_crm_client_brief_save` | `crm.client_brief.save` | crm | low | connection write_mode | `crm.manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_crm_client_proposal_save` | `crm.client_proposal.save` | crm | low | connection write_mode | `crm.manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_crm_client_campaign_save` | `crm.client_campaign.save` | crm | low | connection write_mode | `crm.manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
+| `write_crm_client_campaign_lifecycle` | `crm.client_campaign.lifecycle` | crm | low | connection write_mode | `crm.manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
 | `write_ap_payment_record` | `ap.payment.record` | accounting | high | always approval queue (step-up) | `finance.payables_manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
 | `write_ap_payment_reverse` | `ap.payment.reverse` | accounting | high | always approval queue (step-up) | `ledger.approve` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |
 | `write_cheque_create` | `cheque.create` | accounting | high | always approval queue (step-up) | `finance.cheques_manage` | registry.test.ts, tools.test.ts, integration/mcp-grants-hardening.integration.test.ts |

@@ -94,6 +94,10 @@ export const AI_APPROVAL_EXEMPT: Readonly<Record<string, { reason: AiApprovalExe
   "transfer.create": { reason: "draft", note: "transfer draft; ship/receive/cancel are always_approve" },
   "journal.manual.propose": { reason: "draft", note: "journal draft; posting needs ledger.approve on the draft queue" },
   "journal.draft.reject": { reason: "draft", note: "rejecting a draft posts nothing" },
+  // #1673 — recurring templates only ever materialize manual-journal drafts;
+  // approving those drafts stays `journal.draft.approve` and step-up gated.
+  "recurring_voucher.manage": { reason: "draft", note: "edits a recurring template, pauses/retries occurrences or creates manual-journal drafts only; nothing posts" },
+  "dimension.manage": { reason: "master_data", note: "dimension values, mappings and settings are reporting master data; postings stamp their own values" },
   "supplier.update": { reason: "master_data", note: "supplier card" },
   "supplier.archive": { reason: "master_data", note: "supplier card" },
   "inventory.item.save": { reason: "master_data", note: "item master; no quantity or value" },
