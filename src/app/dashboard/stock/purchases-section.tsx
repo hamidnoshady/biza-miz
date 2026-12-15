@@ -32,7 +32,9 @@ import { canManagePurchases } from "@/lib/purchase-abilities";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
 import { buildPurchaseReceiptHtml } from "./purchase-receipt-print";
 import { api, ErrorBox, Field, inputClass } from "../ui";
-import { LoadingSkeleton, SectionCard, SectionCardSkeleton } from "../page-chrome";
+import { LoadingSkeleton, SectionCardSkeleton } from "../page-chrome";
+import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
+import { V18Button, V18SlideOver } from "../v18/v18-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import {
   draftVatRial,
@@ -166,6 +168,7 @@ export function PurchasesSection({
   const [debouncedInvoice, setDebouncedInvoice] = useState("");
   const [totals, setTotals] = useState<ListTotals | null>(null);
   const [page, setPage] = useState(1);
+  const [formOpen, setFormOpen] = useState(false);
 
   useEffect(() => {
     const value = filterInvoice.trim();
@@ -249,12 +252,16 @@ export function PurchasesSection({
   if (items === null || suppliers === null || purchases === null) {
     if (loadError) {
       return (
-        <SectionCard title="دریافت خرید" bodyClassName="space-y-3">
+        <InventoryPanel
+          eyebrow="ثبت خرید"
+          title="دریافت خرید"
+          description="دریافت خرید از تأمین‌کننده را همراه روش تسویه ثبت کنید."
+        >
           <p className="text-sm text-destructive" role="alert">{loadError}</p>
           <Button type="button" variant="outline" onClick={load}>
             تلاش دوباره
           </Button>
-        </SectionCard>
+        </InventoryPanel>
       );
     }
     return (
@@ -267,20 +274,7 @@ export function PurchasesSection({
 
   return (
     <div className="space-y-4">
-      {canManage ? (
-        <PurchaseForm
-          items={items}
-          suppliers={suppliers}
-          vatPercent={vatPercent}
-          onDone={(m) => {
-            setDone(m);
-            loadPurchases();
-          }}
-          onError={setError}
-        />
-      ) : null}
-
-      {/* Feedback sits with the form, not under the list a screenful away. */}
+      {/* Feedback sits with the register, not under the list a screenful away. */}
       <ErrorBox>{error}</ErrorBox>
       {done ? (
         <p className="text-xs text-emerald-700 dark:text-emerald-300">{done}</p>
@@ -293,6 +287,7 @@ export function PurchasesSection({
         pagination={pagination}
         totals={totals}
         csvHref={csvHref}
+        onCreate={canManage ? () => setFormOpen(true) : undefined}
         filterSupplier={filterSupplier}
         onFilterSupplier={(v) => {
           setFilterSupplier(v);
@@ -313,6 +308,29 @@ export function PurchasesSection({
         onRetry={loadPurchases}
         listError={loadError}
       />
+
+      <V18SlideOver
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="ثبت خرید"
+        eyebrow="خرید"
+        description="دریافت خرید و روش تسویه را ثبت کنید؛ موجودی و حساب تأمین‌کننده با هم به‌روز می‌شوند."
+        width="sm"
+      >
+        {formOpen ? (
+          <PurchaseForm
+            items={items}
+            suppliers={suppliers}
+            vatPercent={vatPercent}
+            onDone={(m) => {
+              setDone(m);
+              setFormOpen(false);
+              loadPurchases();
+            }}
+            onError={setError}
+          />
+        ) : null}
+      </V18SlideOver>
     </div>
   );
 }
@@ -324,6 +342,7 @@ function PurchaseHistory({
   pagination,
   totals,
   csvHref,
+  onCreate,
   filterSupplier,
   onFilterSupplier,
   filterFrom,
@@ -347,6 +366,7 @@ function PurchaseHistory({
   pagination: Pagination | null;
   totals: ListTotals | null;
   csvHref: string;
+  onCreate?: () => void;
   filterSupplier: string;
   onFilterSupplier: (v: string) => void;
   filterFrom: string;
@@ -442,11 +462,19 @@ function PurchaseHistory({
   const hasFilter = Boolean(filterSupplier || filterFrom || filterTo || filterStatus || filterItem || filterInvoice);
 
   return (
-    <SectionCard
-      title="سوابق خرید"
-      bodyClassName="space-y-3"
-      description="فهرست از سرور فیلتر و صفحه‌بندی می‌شود؛ همهٔ سوابق در دسترس است."
+    <InventoryPanel
+      eyebrow="اقلام و عملیات"
+      title="خرید"
+      description="سفارش خرید، رسید انبار و سررسید پرداخت تأمین‌کننده در یک دفتر؛ فهرست از سرور فیلتر و صفحه‌بندی می‌شود."
+      actions={
+        onCreate ? (
+          <V18Button size="sm" variant="primary" onClick={onCreate}>
+            ثبت خرید
+          </V18Button>
+        ) : undefined
+      }
     >
+      <div className="space-y-3">
       <div className="grid min-w-0 gap-3 sm:grid-cols-3">
         <Field label="تأمین‌کننده">
           <SearchableSelect value={filterSupplier} onChange={onFilterSupplier} options={supplierFilterOptions} />
@@ -653,8 +681,9 @@ function PurchaseHistory({
           </Button>
         </div>
       ) : null}
+      </div>
       {journalEntryId ? <JournalPeekDialog entryId={journalEntryId} title="سند خرید" onClose={() => setJournalEntryId(null)} /> : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }
 
@@ -892,8 +921,7 @@ function PurchaseForm({
   }
 
   return (
-    <SectionCard title="دریافت خرید" bodyClassName="space-y-3">
-      <div className="grid min-w-0 gap-3">
+    <div className="space-y-3">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Field label="تأمین‌کننده">
             <SearchableSelect
@@ -1072,7 +1100,6 @@ function PurchaseForm({
         >
           {busy ? "در حال ثبت…" : "ثبت خرید"}
         </Button>
-      </div>
-    </SectionCard>
+    </div>
   );
 }

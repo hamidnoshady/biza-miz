@@ -32,14 +32,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { V18SlideOver } from "../v18/v18-ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -61,7 +55,8 @@ import printStyles from "../warehouse-documents-print.module.css";
 import { useMoney } from "@/components/money/money-context";
 import { api, inputClass } from "../ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
+import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import { type Warehouse } from "./warehouses-section";
 import { DataTable, DataTableBody, DataTableFoot, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 
@@ -544,13 +539,9 @@ export function DocumentsSection() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <SectionCard
-        title={
-          <div>
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">سند انبار</p>
-            <h2 className="mt-1 font-semibold text-foreground">رسید و حولهای انبار</h2>
-          </div>
-        }
+      <InventoryPanel
+        eyebrow="سند انبار"
+        title="رسید و حواله‌های انبار"
         description="همهٔ سندهای ورودی (رسید) و خروجی (حواله) که در انبارهای این کسب‌وکار ثبت شده‌اند."
       >
         {/* Print/PDF and the file exports. Both read the *complete* filtered
@@ -787,9 +778,9 @@ export function DocumentsSection() {
             </Button>
           </div>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
-      <SectionCard flush>
+      <InventoryPanel flush>
         {loading ? (
           <div className="p-4 sm:p-5">
             <LoadingSkeleton rows={5} label="در حال بارگذاری سندهای انبار" />
@@ -822,13 +813,11 @@ export function DocumentsSection() {
           <div className="space-y-3">
             <DataTable caption="اسناد رسید و حولهای انبار" tableClassName="min-w-[760px]">
               <DataTableHead>
-                <Th>شماره انبار</Th>
-                <Th>تاریخ</Th>
-                <Th>نوع</Th>
-                <Th>انبار</Th>
-                <Th>گیرنده / شماره سند</Th>
-                <Th numeric>اقلام</Th>
+                <Th>شماره سند</Th>
+                <Th>تاریخ و نوع</Th>
+                <Th>طرف‌حساب</Th>
                 <Th numeric>مبلغ</Th>
+                <Th numeric>اقلام</Th>
                 <Th className="text-end">جزئیات</Th>
               </DataTableHead>
               <DataTableBody>
@@ -845,15 +834,18 @@ export function DocumentsSection() {
                   >
                     <Td nowrap className="tabular-nums sm:px-5">
                       {doc.voucher_number ? (
-                        <span className="font-semibold">{toPersianDigits(doc.voucher_number)}</span>
+                        <span className="block font-semibold">{toPersianDigits(doc.voucher_number)}</span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
+                      <span className="block text-xs text-muted-foreground">
+                        {doc.location_name} · {toPersianDigits(String(doc.line_count))} قلم
+                      </span>
                     </Td>
                     <Td nowrap className="tabular-nums sm:px-5">
-                      {formatDocumentDate(doc.business_date, doc.created_at, doc.location_timezone)}
-                    </Td>
-                    <Td>
+                      <span className="block">
+                        {formatDocumentDate(doc.business_date, doc.created_at, doc.location_timezone)}
+                      </span>
                       {doc.kind === "receipt" ? (
                         <StatusBadge tone="positive">
                           <ArrowUpCircleIcon aria-hidden="true" className="size-3.5" />
@@ -862,20 +854,21 @@ export function DocumentsSection() {
                       ) : (
                         <StatusBadge tone="neutral">
                           <ArrowDownCircleIcon aria-hidden="true" className="size-3.5" />
-                          حولهای
+                          حواله
                         </StatusBadge>
                       )}
                     </Td>
-                    <Td>{doc.location_name}</Td>
                     <Td className="max-w-[220px] truncate">
-                      {doc.recipient}
+                      {doc.recipient || "—"}
                       {doc.document_number ? (
-                        <span className="text-xs text-muted-foreground"> · سند {toPersianDigits(doc.document_number)}</span>
+                        <span className="block text-xs text-muted-foreground">سند {toPersianDigits(doc.document_number)}</span>
                       ) : null}
-                      {!doc.recipient && !doc.document_number ? "—" : null}
+                      {doc.created_by_name ? (
+                        <span className="block text-xs text-muted-foreground">ثبت: {doc.created_by_name}</span>
+                      ) : null}
                     </Td>
-                    <Td numeric>{toPersianDigits(String(doc.line_count))}</Td>
                     <Td numeric nowrap>{money.formatText(doc.total_value_rial)}</Td>
+                    <Td numeric>{toPersianDigits(String(doc.line_count))}</Td>
                     <Td className="text-end sm:pe-5">
                       <Button
                         type="button"
@@ -918,37 +911,31 @@ export function DocumentsSection() {
             )}
           </div>
         )}
-      </SectionCard>
+      </InventoryPanel>
 
-      <Dialog
+      <V18SlideOver
         open={detailId !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetailId(null);
-            detailRequestRef.current = null;
-          }
+        onClose={() => {
+          setDetailId(null);
+          detailRequestRef.current = null;
         }}
+        eyebrow="سند انبار"
+        title={`${detail?.document.kind === "issue" ? "حوالهٔ انبار" : "رسید انبار"}${
+          detail?.document.voucher_number
+            ? ` — انبار ${toPersianDigits(detail.document.voucher_number)}`
+            : ""
+        }`}
+        description={
+          detail
+            ? `${detail.document.location_name} · توضیحات: ${formatDocumentDate(
+                detail.document.business_date,
+                detail.document.created_at,
+                detail.document.location_timezone,
+              )}${detail.document.created_by_name ? ` · ${detail.document.created_by_name}` : ""}`
+            : undefined
+        }
+        width="sm"
       >
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {detail?.document.kind === "issue" ? "حولهای انبار" : "رسید انبار"}
-              {detail?.document.voucher_number ? ` — انبار ${toPersianDigits(detail.document.voucher_number)}` : ""}
-            </DialogTitle>
-            <DialogDescription>
-              {detail
-                ? `${detail.document.location_name} · توضیحات: ${
-                    formatDocumentDate(
-                      detail.document.business_date,
-                      detail.document.created_at,
-                      detail.document.location_timezone,
-                    )
-                  }${
-                    detail.document.created_by_name ? ` · ${detail.document.created_by_name}` : ""
-                  }`
-                : " "}
-            </DialogDescription>
-          </DialogHeader>
 
           {detailFailed ? (
             <EmptyState>
@@ -1233,8 +1220,7 @@ export function DocumentsSection() {
               )}
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+      </V18SlideOver>
 
       {portalReady && printData
         ? createPortal(

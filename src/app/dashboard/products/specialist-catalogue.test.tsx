@@ -102,4 +102,54 @@ describe("native specialist catalogue", () => {
     expect(await screen.findByText("مدل آبی")).toBeTruthy();
     await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(4));
   });
+
+  it("carries the approved dark service bar, computed from the trade's own rows", async () => {
+    renderFor("jewelry");
+    await screen.findByText("انگشتر");
+    // Gold mode: pieces, on the shelf, net weight and consignment.
+    const goldBar = within(
+      screen.getByText("کل قطعات").closest('[role="group"]') as HTMLElement,
+    );
+    expect(goldBar.getByText("کل قطعات")).toBeTruthy();
+    expect(goldBar.getAllByText("۱ قطعه").length).toBeGreaterThan(0);
+    expect(goldBar.getByText("موجود در ویترین")).toBeTruthy();
+    expect(goldBar.getByText("مجموع وزن خالص")).toBeTruthy();
+    expect(goldBar.getByText("۳٫۲ گرم")).toBeTruthy();
+    expect(goldBar.getByText("قطعات امانی")).toBeTruthy();
+    cleanup();
+
+    renderFor("watch");
+    await screen.findByText("مدل آبی");
+    // Watch mode: models, available serials, live warranties, empty models.
+    const watchBar = within(
+      screen.getByText("کل مدل‌ها").closest('[role="group"]') as HTMLElement,
+    );
+    expect(watchBar.getByText("کل مدل‌ها")).toBeTruthy();
+    expect(watchBar.getByText("۲ مدل")).toBeTruthy();
+    expect(watchBar.getByText("سریال‌های موجود")).toBeTruthy();
+    expect(watchBar.getByText("۱ دستگاه")).toBeTruthy();
+    expect(watchBar.getByText("دارای گارانتی فعال")).toBeTruthy();
+    expect(watchBar.getByText("مدل‌های بدون دستگاه")).toBeTruthy();
+  });
+
+  it("filters the trade's own dimension with counted chips — movement for watch, piece status for gold", async () => {
+    renderFor("watch");
+    await screen.findByText("مدل آبی");
+    // Both models are listed; only one is quartz.
+    expect(screen.getByRole("button", { name: /کوارتز/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /کوارتز/ }));
+    expect(screen.getByText("مدل آبی")).toBeTruthy();
+    expect(screen.queryByText("مدل قرمز")).toBeNull();
+    // A model with no attributes has no movement, so «همه» brings it back.
+    fireEvent.click(screen.getByRole("button", { name: /همه/ }));
+    expect(screen.getByText("مدل قرمز")).toBeTruthy();
+    cleanup();
+
+    renderFor("jewelry");
+    await screen.findByText("انگشتر");
+    fireEvent.click(screen.getByRole("button", { name: /رزرو/ }));
+    expect(screen.getByText("موردی مطابق جستجو پیدا نشد.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /موجود/ }));
+    expect(screen.getByText("انگشتر")).toBeTruthy();
+  });
 });

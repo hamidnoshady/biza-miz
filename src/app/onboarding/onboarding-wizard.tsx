@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cardClass } from "@/app/dashboard/page-chrome";
-import { ErrorBox, Field, inputClass } from "@/app/dashboard/ui";
+import { ErrorBox, Field, InfoBox, inputClass } from "@/app/dashboard/ui";
 import { FormLoadingSkeleton } from "@/components/form-loading-skeleton";
 import { Button } from "@/components/ui/button";
 import { BRAND_NAME_FA } from "@/lib/brand";
@@ -56,6 +56,10 @@ const ERRORS: Record<string, string> = {
   memberships_exist: "این شماره از قبل به یک کسب‌وکار متصل است. برای ورود به صفحهٔ ورود می‌روید.",
   industry_required: "ابتدا نوع کسب‌وکار را انتخاب کنید.",
   invalid_industry: "نوع کسب‌وکار انتخاب‌شده معتبر نیست.",
+  // Issue #1578 — the type was hidden after it was chosen. The draft's other
+  // fields survive; the person only has to pick another type.
+  industry_hidden:
+    "این نوع کسب‌وکار دیگر در ثبت‌نام عمومی ارائه نمی‌شود. لطفاً نوع دیگری انتخاب کنید؛ اطلاعات دیگر شما حفظ شده است.",
   invalid_business_name: "نام کسب‌وکار الزامی است.",
   invalid_location_name: "نام شعبه معتبر نیست.",
   field_too_long: "طول یکی از فیلدها بیش از حد مجاز است.",
@@ -99,13 +103,20 @@ export function OnboardingWizard({ initialState }: { initialState?: OnboardingSt
 
 function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingState }) {
   const router = useRouter();
+  const hiddenIndustry =
+    Boolean(initialState.draft.industry) && initialState.industryVisible === false;
   const [draft, setDraft] = useState<OnboardingDraft>(initialState.draft);
-  const [stepIndex, setStepIndex] = useState(() => firstStep(initialState.draft));
+  const [stepIndex, setStepIndex] = useState(() =>
+    hiddenIndustry ? 0 : firstStep(initialState.draft),
+  );
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState("");
+  const [staleIndustry, setStaleIndustry] = useState(hiddenIndustry);
 
-  const [industry, setIndustry] = useState<Industry | "">(initialState.draft.industry ?? "");
+  const [industry, setIndustry] = useState<Industry | "">(
+    hiddenIndustry ? "" : (initialState.draft.industry ?? ""),
+  );
   const [businessName, setBusinessName] = useState(initialState.draft.businessName);
   const [locationName, setLocationName] = useState(initialState.draft.locationName);
   const [address, setAddress] = useState(initialState.draft.address);
@@ -165,6 +176,14 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
         return false;
       }
       if (!ok || !data.ok || !data.draft) {
+        // Issue #1578 — the saved type was hidden while the person was
+        // finishing the form. Return to the type step so they can recover
+        // without losing the rest of the draft.
+        if (data.error === "industry_hidden") {
+          setIndustry("");
+          setStaleIndustry(true);
+          setStepIndex(0);
+        }
         setError(messageFor(data.error));
         setSaveState("error");
         return false;
@@ -345,6 +364,14 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
           goLogin();
           return;
         }
+        if (data.error === "industry_hidden") {
+          setIndustry("");
+          setStaleIndustry(true);
+          setStepIndex(0);
+          setError(messageFor("industry_hidden"));
+          setSaveState("error");
+          return;
+        }
         setError(messageFor(data.error ?? "submit_failed"));
         setSaveState("error");
         return;
@@ -416,6 +443,12 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
           </div>
 
           <ErrorBox>{error}</ErrorBox>
+          {staleIndustry ? (
+            <InfoBox>
+              نوع کسب‌وکاری که قبلاً انتخاب کرده بودید دیگر در ثبت‌نام عمومی ارائه نمی‌شود.
+              لطفاً یک نوع دیگر انتخاب کنید؛ سایر اطلاعات شما حفظ شده است.
+            </InfoBox>
+          ) : null}
 
           {step === "industry" ? (
             <fieldset>
@@ -442,7 +475,10 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
                         name="industry"
                         value={item.key}
                         checked={selected}
-                        onChange={() => setIndustry(item.key)}
+                        onChange={() => {
+                          setIndustry(item.key);
+                          setStaleIndustry(false);
+                        }}
                         className="size-4 accent-amber-600"
                       />
                       <span>{item.label}</span>

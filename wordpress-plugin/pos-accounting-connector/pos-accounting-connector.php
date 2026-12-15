@@ -3,7 +3,7 @@
  * Plugin Name:       Bizamiz Connector
  * Plugin URI:        https://github.com/hamidnoshady/biza-miz
  * Description:       اتصال امن دوطرفه فروشگاه ووکامرس به بیزامیز: ارسال سفارش، برگشت وجه، محصول و مشتری؛ دریافت موجودی و قیمت.
- * Version:           1.6.32
+ * Version:           1.6.33
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * WC requires at least: 7.0
@@ -77,7 +77,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'POS_CONNECTOR_VERSION', '1.6.32' );
+define( 'POS_CONNECTOR_VERSION', '1.6.33' );
 define( 'POS_CONNECTOR_DB_VERSION_OPTION', 'pos_connector_db_version' );
 define( 'POS_CONNECTOR_FILE', __FILE__ );
 define( 'POS_CONNECTOR_PATH', plugin_dir_path( __FILE__ ) );
@@ -690,6 +690,12 @@ function pos_connector_settings() {
 		'last_customers_sweep_at'  => '',
 		'last_content_sweep_at'    => '',
 		'last_run_stats'           => array(),
+		// #1206 UX-03 — the last press of each manual job, bounded to the five
+		// kinds. `queued → running → completed/partial/failed`, with the counts
+		// the job actually verified. Live export cursors override it on read, so
+		// a resumed catalogue/content/order walk is reported as processing even
+		// after the cron event that started it has finished.
+		'manual_jobs'              => array(),
 		// Issue #1076 — one pending page request for the plugin-local queue,
 		// answered on the next handshake and then cleared.
 		'local_queue_page_request' => array(),

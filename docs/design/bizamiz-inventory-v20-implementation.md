@@ -64,8 +64,14 @@ Branch: `feat/inventory-v20-redesign`. Local commits only; nothing was pushed, m
   `periodic-closings` API.
 - **Retail**: the retail workspace now wears the same V20 shell and exactly 10 destinations —
   stock, warehouses, receipt/issue, documents, items, counts, opening stock, purchases,
-  returns, reports. A new read-only `RetailItemsSection` reads `/api/stock/items` (products are
-  created in the Products app); warehouse creation is in a drawer; the retail count, purchase,
+  returns, reports. The follow-up parity pass moved every one of its panels off the pre-V20
+  `SectionCard` look onto the shared V20 panel, toolbar, search and counted-chip primitives:
+  the stock board carries the approved five sortable columns with a warehouse stat strip, the
+  document register merges its eight columns into the approved five (the rest in the cell
+  sub-line or the detail drawer) and opens its detail in the shared 500px left-edge drawer, purchase entry opens in the shared left-edge drawer from the
+  register's own action, the reports summary strip uses the approved stat cards, and opening
+  stock and counts wear the same panel. A new read-only `RetailItemsSection` reads
+  `/api/stock/items` (products are created in the Products app); the retail count, purchase,
   return, opening-stock and reports panels keep their existing `/api/stock/*` implementations.
 
 Visibility rule: `visibleInventoryTabs` yields **14** perpetual (all tabs except
@@ -96,9 +102,13 @@ warehouse-documents, purchases, returns, reports), `/api/business-day`, `/api/lo
 - **Per-row posting state** is not in the warehouse-document list payload, so the register shows
   the document type and amount and the posting state in the detail drawer (where it is real)
   rather than inventing a row badge. The register's posting-state *filter* still works.
-- **Retail individual panels** (stock levels, documents, purchases, returns, opening stock,
-  reports) keep their existing `/api/stock/*` implementations and responsive tables/cards; they
-  are wrapped by the V20 shell but are not restyled panel-by-panel in this pass.
+- **Retail individual panels** keep their existing `/api/stock/*` implementations; the follow-up
+  parity pass gave each the V20 panel skin and the approved header/column grain, and the
+  document register's detail moved to the shared left-edge drawer. The purchase and return
+  editors stay as full-width working sections rather than drawers for now: their registers are
+  audited tables with destructive confirm flows, and moving them wholesale is a separate change.
+  The purchase register's create action does open in the shared drawer. The return and count
+  detail views still use their existing dialogs.
 - The `V18SlideOver` gained a 500px `sm` width, an optional description line and a Tab focus
   loop (shared with the V19 order drawers). This is the only shared-primitive change.
 - The inventory section switcher is the workspace's own rail beside the content (the platform's

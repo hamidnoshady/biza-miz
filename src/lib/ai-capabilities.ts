@@ -205,6 +205,15 @@ export const AI_TOOL_PERMISSION_MAP: Readonly<Record<string, Permission>> = {
   run_accounting_review: PERMISSIONS.ledgerView,
   list_coworker_jobs: PERMISSIONS.aiAutomationsManage,
   find_items: PERMISSIONS.menuView,
+  // ESH-249 / #1674 — operational catalogue and stock reads all require the
+  // same inventory.view permission the UI-facing read APIs gate on.
+  list_products: PERMISSIONS.inventoryView,
+  get_product: PERMISSIONS.inventoryView,
+  get_catalogue_summary: PERMISSIONS.inventoryView,
+  list_stock_levels: PERMISSIONS.inventoryView,
+  get_stock_item: PERMISSIONS.inventoryView,
+  get_stock_summary: PERMISSIONS.inventoryView,
+  list_stock_movements: PERMISSIONS.inventoryView,
   get_waste_history: PERMISSIONS.inventoryView,
   describe_app: PERMISSIONS.aiUse,
   list_website_posts: PERMISSIONS.cmsView,

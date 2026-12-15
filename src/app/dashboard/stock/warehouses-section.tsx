@@ -15,9 +15,14 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { api, ErrorBox, Field, inputClass } from "../ui";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
-import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
+import {
+  InventoryChip,
+  InventoryPanel,
+  InventorySearch,
+  InventoryToolbar,
+} from "../inventory/v20/inventory-v20-ui";
 
 export interface Warehouse {
   id: string;
@@ -149,15 +154,10 @@ export function AddWarehouseSection({ onCreated }: { onCreated?: () => void | Pr
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">انبارها</p>
-          <h2 className="mt-1 font-semibold text-foreground">افزودن انبار</h2>
-        </div>
-      }
-      description="نام انبار را بنویسید؛ آدرس و تلفن اختیاری است. هر انبار یک شعبه است و کالا و سند به آن تعلق می‌گیرد."
-    >
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        نام انبار را بنویسید؛ آدرس و تلفن اختیاری است. هر انبار یک شعبه است و کالا و سند به آن تعلق می‌گیرد.
+      </p>
       <ErrorBox>{error}</ErrorBox>
       {done ? <p className="mb-3 text-xs text-emerald-700 dark:text-emerald-300" role="status">{done}</p> : null}
       <form onSubmit={submit} className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -177,7 +177,7 @@ export function AddWarehouseSection({ onCreated }: { onCreated?: () => void | Pr
           </Button>
         </div>
       </form>
-    </SectionCard>
+    </div>
   );
 }
 
@@ -224,13 +224,9 @@ export function WarehouseListSection({
   );
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">انبارها</p>
-          <h2 className="mt-1 font-semibold text-foreground">لیست انبارها</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="انبارها"
+      title="لیست انبارها"
       description="هر انبار یک شعبه است؛ کالا، موجودی و سندهای انبار به آن تعلق دارند."
       actions={
         <>
@@ -262,27 +258,34 @@ export function WarehouseListSection({
       ) : (
         <>
           <div className="flex flex-col gap-3 border-b border-border/80 p-4 sm:flex-row sm:items-center sm:px-5">
-            <SearchField
-              value={search}
-              onChange={setSearch}
-              placeholder="جستجوی نام، آدرس یا تلفن…"
-              label="جستجو در انبارها"
-              className="flex-1"
+            <InventoryToolbar
+              start={
+                <>
+                  <InventorySearch
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="جستجوی نام، آدرس یا تلفن…"
+                    label="جستجو در انبارها"
+                  />
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="فیلتر وضعیت انبار">
+                    {FILTERS.map((filter) => (
+                      <InventoryChip
+                        key={filter.key}
+                        selected={status === filter.key}
+                        onClick={() => setStatus(filter.key)}
+                      >
+                        {filter.label}
+                      </InventoryChip>
+                    ))}
+                  </div>
+                </>
+              }
+              end={
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  {toPersianDigits(String(visibleWarehouses.length))} انبار
+                </p>
+              }
             />
-            <FilterChipRow label="فیلتر وضعیت انبار" className="shrink-0">
-              {FILTERS.map((filter) => (
-                <FilterChip
-                  key={filter.key}
-                  selected={status === filter.key}
-                  onClick={() => setStatus(filter.key)}
-                >
-                  {filter.label}
-                </FilterChip>
-              ))}
-            </FilterChipRow>
-            <p className="shrink-0 text-xs text-muted-foreground" aria-live="polite">
-              {toPersianDigits(String(visibleWarehouses.length))} انبار
-            </p>
           </div>
           {warehouses.length === 0 ? (
             <div className="p-4 sm:p-5">
@@ -371,6 +374,6 @@ export function WarehouseListSection({
           )}
         </>
       )}
-    </SectionCard>
+    </InventoryPanel>
   );
 }

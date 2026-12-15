@@ -103,13 +103,15 @@ export function RetailInventoryManager({
   permissions?: readonly string[];
 }) {
   const money = useMoney();
-  const tabParam = useSearchParams().get("tab");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const warehouseParam = searchParams.get("warehouse");
   const [tab, setTab] = useState<TabKey>(
     () => TABS.find((item) => item.key === tabParam)?.key ?? "stock-levels",
   );
   const [sectionOpen, setSectionOpen] = useState(false);
   const [warehouses, setWarehouses] = useState<RetailWarehouse[]>([]);
-  const [stockLocationId, setStockLocationId] = useState("");
+  const [stockLocationId, setStockLocationId] = useState(warehouseParam ?? "");
   const [countItems, setCountItems] = useState<CountableItem[] | null>(null);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
@@ -270,7 +272,10 @@ export function RetailInventoryManager({
         >
           <div key={refreshNonce}>
             {tab === "stock-levels" ? (
-              <StockLevelsSection locationId={stockLocationId} />
+              <StockLevelsSection
+                locationId={stockLocationId}
+                onLocationChange={setStockLocationId}
+              />
             ) : null}
             {tab === "warehouses" ? (
               <WarehouseListSection

@@ -36,7 +36,7 @@ import { formatJalali } from "@/lib/jalali";
 import { normalizeListSearch, pageWindow } from "@/lib/product-list";
 import { cn } from "@/lib/utils";
 import type { WatchItemAttributes } from "@/lib/watch-attributes-service";
-import { SearchField } from "../filters";
+import { FilterChip, FilterChipRow, SearchField } from "../filters";
 import {
   EmptyState,
   LoadingSkeleton,
@@ -48,6 +48,7 @@ import { api, inputClass } from "../ui";
 import { useResourceIdentityGeneration } from "../resource-identity";
 import { PURITY_LABELS, WEIGHT_ITEM_STATUS_LABELS, type WeightItem } from "../jewelry/jewelry-manager";
 import { SERIAL_STATUS_LABELS, type SerialUnit } from "../watch/watch-manager";
+import styles from "./products-kpi-strip.module.css";
 
 interface Model {
   id: string;
@@ -76,6 +77,7 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState("");
+  const [movement, setMovement] = useState("");
   const [order, setOrder] = useState<"ascending" | "descending">("ascending");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const money = useMoney();
@@ -140,15 +142,16 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
         // A model with no registered units still belongs in the list; only an
         // explicit device-status filter narrows it out.
         if (status && !units.some((unit) => unit.status === status)) return false;
+        if (movement && model.attributes?.movement !== movement) return false;
         return normalizeListSearch(
           `${model.name} ${model.sku ?? ""} ${model.attributes?.referenceNo ?? ""} ${units.map((unit) => unit.serialNumber).join(" ")}`,
         ).includes(needle);
       })
       .sort((a, b) => a.name.localeCompare(b.name, "fa") * (order === "ascending" ? 1 : -1));
-  }, [data, search, status, order, unitsByModel]);
+  }, [data, search, status, movement, order, unitsByModel]);
 
   const searching = search.trim().length > 0;
-  const filtering = searching || status !== "" || order !== "ascending";
+  const filtering = searching || status !== "" || movement !== "" || order !== "ascending";
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
@@ -168,6 +171,7 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
   function clearFilters() {
     setSearch("");
     setStatus("");
+    setMovement("");
     setOrder("ascending");
     setPage(0);
   }
@@ -176,8 +180,59 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
     setExpandedId((current) => (current === id ? null : id));
   }
 
+  const jewelryStatusCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (data?.kind !== "jewelry") return counts;
+    for (const piece of data.items) {
+      counts.set(piece.status, (counts.get(piece.status) ?? 0) + 1);
+    }
+    return counts;
+  }, [data]);
+
+  const movementCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (data?.kind !== "watch") return counts;
+    for (const model of data.models) {
+      const key = model.attributes?.movement ?? "";
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [data]);
+
+  /** The trade's own figures — every tile reads the rows on screen. */
+  const metrics = useMemo(() => {
+    if (!data) return null;
+    if (data.kind === "jewelry") {
+      const netWeight = data.items.reduce((sum, piece) => sum + Number(piece.netWeight ?? 0), 0);
+      return {
+        kind: "jewelry" as const,
+        total: data.items.length,
+        inStock: data.items.filter((piece) => piece.status === "in_stock").length,
+        consignment: data.items.filter(
+          (piece) => Boolean(piece.consignorId) || Boolean(piece.consignorName),
+        ).length,
+        netWeightText: formatQuantity(String(netWeight)),
+      };
+    }
+    const allUnits = data.units;
+    const now = new Date();
+    return {
+      kind: "watch" as const,
+      total: data.models.length,
+      available: allUnits.filter((unit) => unit.status === "in_stock").length,
+      warrantied: allUnits.filter(
+        (unit) => unit.warrantyEnd !== null && new Date(unit.warrantyEnd) >= now,
+      ).length,
+      noUnits: data.models.filter(
+        (model) => (unitsByModel.get(model.id) ?? []).length === 0,
+      ).length,
+    };
+  }, [data, unitsByModel]);
+
   return (
-    <SectionCard
+    <div className="space-y-4">
+      <SpecialistMetricStrip industry={industry} metrics={metrics} loading={loading} error={error} />
+      <SectionCard
       title={industry === "watch" ? "مدل‌های ساعت" : "قطعات طلا و جواهر"}
       description={description}
       flush
@@ -197,25 +252,94 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
           label={industry === "watch" ? "جستجوی مدل، کد یا سریال" : "جستجوی نام، کد یا امانت‌گذار"}
           className="w-full min-w-0 sm:w-auto sm:flex-1"
         />
-        <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
-          وضعیت
-          <select
-            className={`${inputClass} w-auto`}
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value);
-              setPage(0);
-            }}
-            aria-label={industry === "watch" ? "وضعیت دستگاه در مدل" : "وضعیت قطعه"}
+        {industry === "jewelry" ? (
+          <FilterChipRow
+            label="فیلتر وضعیت قطعه"
+            className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
           >
-            <option value="">همهٔ وضعیت‌ها</option>
-            {Object.entries(industry === "watch" ? SERIAL_STATUS_LABELS : WEIGHT_ITEM_STATUS_LABELS).map(([key, label]) => (
-              <option key={key} value={key}>
+            <FilterChip
+              selected={status === ""}
+              onClick={() => {
+                setStatus("");
+                setPage(0);
+              }}
+            >
+              همه
+              <span className="ms-1 tabular-nums opacity-70">
+                {toPersianDigits(data?.kind === "jewelry" ? data.items.length : 0)}
+              </span>
+            </FilterChip>
+            {Object.entries(WEIGHT_ITEM_STATUS_LABELS).map(([key, label]) => (
+              <FilterChip
+                key={key}
+                selected={status === key}
+                onClick={() => {
+                  setStatus(key);
+                  setPage(0);
+                }}
+              >
                 {label}
-              </option>
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(jewelryStatusCounts.get(key) ?? 0)}
+                </span>
+              </FilterChip>
             ))}
-          </select>
-        </label>
+          </FilterChipRow>
+        ) : (
+          <>
+            <FilterChipRow
+              label="فیلتر نوع موتور"
+              className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            >
+              <FilterChip
+                selected={movement === ""}
+                onClick={() => {
+                  setMovement("");
+                  setPage(0);
+                }}
+              >
+                همه
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(data?.kind === "watch" ? data.models.length : 0)}
+                </span>
+              </FilterChip>
+              {Object.entries(MOVEMENT_LABELS).map(([key, label]) => (
+                <FilterChip
+                  key={key}
+                  selected={movement === key}
+                  onClick={() => {
+                    setMovement(key);
+                    setPage(0);
+                  }}
+                >
+                  {label}
+                  <span className="ms-1 tabular-nums opacity-70">
+                    {toPersianDigits(movementCounts.get(key) ?? 0)}
+                  </span>
+                </FilterChip>
+              ))}
+            </FilterChipRow>
+            <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
+              وضعیت دستگاه
+              <select
+                className={`${inputClass} w-auto`}
+                value={status}
+                onChange={(event) => {
+                  setStatus(event.target.value);
+                  setPage(0);
+                }}
+                aria-label="وضعیت دستگاه در مدل"
+              >
+                <option value="">همهٔ وضعیت‌ها</option>
+                {Object.entries(SERIAL_STATUS_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
           ترتیب نام
           <select
@@ -268,9 +392,10 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
         <>
           <DataTable caption={industry === "watch" ? "مدل‌های ساعت و دستگاه‌های سریال‌دار" : "قطعات طلا و جواهر"}>
             <DataTableHead>
-              <Th>{industry === "watch" ? "مدل" : "قطعه"}</Th>
-              <Th>{industry === "watch" ? "موجودی و وضعیت" : "وضعیت و وزن"}</Th>
-              {industry === "jewelry" ? <Th>امانت</Th> : null}
+              <Th>{industry === "watch" ? "مدل و کد" : "قطعه و کد"}</Th>
+              {industry === "watch" ? <Th>نوع موتور و جنسیت</Th> : null}
+              <Th>{industry === "watch" ? "سریال‌های موجود" : "وزن خالص و عیار"}</Th>
+              {industry === "watch" ? null : <Th>وضعیت و امانت</Th>}
               <Th aria-label="عملیات" />
             </DataTableHead>
             <DataTableBody>
@@ -304,15 +429,30 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
                           ) : null}
                         </div>
                       </Td>
+                      {model ? (
+                        <Td>
+                          <span className="text-xs text-muted-foreground">
+                            {model.attributes?.movement
+                              ? (MOVEMENT_LABELS[model.attributes.movement] ?? model.attributes.movement)
+                              : "نوع موتور ثبت نشده"}
+                            {" · "}
+                            {model.attributes?.gender
+                              ? (GENDER_LABELS[model.attributes.gender] ?? model.attributes.gender)
+                              : "جنسیت ثبت نشده"}
+                          </span>
+                          {model.attributes?.caseMaterial ? (
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {model.attributes.caseMaterial}
+                            </span>
+                          ) : null}
+                        </Td>
+                      ) : null}
                       <Td>
                         {piece ? (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <StatusBadge tone={statusTone(piece.status)}>{WEIGHT_ITEM_STATUS_LABELS[piece.status]}</StatusBadge>
-                            <span className="text-xs text-muted-foreground">
-                              {PURITY_LABELS[piece.purity]} · وزن خالص {formatQuantity(piece.netWeight)} گرم · ناخالص{" "}
-                              {formatQuantity(piece.grossWeight)} گرم
-                            </span>
-                          </div>
+                          <span className="text-xs text-muted-foreground">
+                            {PURITY_LABELS[piece.purity]} · وزن خالص {formatQuantity(piece.netWeight)} گرم · ناخالص{" "}
+                            {formatQuantity(piece.grossWeight)} گرم
+                          </span>
                         ) : (
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <StatusBadge tone={available > 0 ? "positive" : "neutral"}>
@@ -326,9 +466,14 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
                       </Td>
                       {piece ? (
                         <Td>
-                          <span className="text-xs text-muted-foreground">
-                            {piece.consignorName ? `امانی: ${piece.consignorName}` : "—"}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <StatusBadge tone={statusTone(piece.status)}>
+                              {WEIGHT_ITEM_STATUS_LABELS[piece.status]}
+                            </StatusBadge>
+                            <span className="text-xs text-muted-foreground">
+                              {piece.consignorName ? `امانی: ${piece.consignorName}` : "—"}
+                            </span>
+                          </div>
                         </Td>
                       ) : null}
                       <Td>
@@ -351,7 +496,7 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
                     </DataTableRow>
                     {open ? (
                       <DataTableRow>
-                        <Td colSpan={industry === "watch" ? 3 : 4} id={`specialist-details-${row.id}`}>
+                        <Td colSpan={4} id={`specialist-details-${row.id}`}>
                           <div className="rounded-xl border border-amber-200/70 bg-amber-50/60 p-3 sm:p-4 dark:border-amber-500/25 dark:bg-amber-500/10">
                             {model ? <WatchDetails model={model} units={units} /> : piece ? <PieceDetails piece={piece} /> : null}
                           </div>
@@ -433,6 +578,90 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
         </div>
       ) : null}
     </SectionCard>
+    </div>
+  );
+}
+
+type SpecialistMetrics =
+  | {
+      kind: "jewelry";
+      total: number;
+      inStock: number;
+      consignment: number;
+      netWeightText: string;
+    }
+  | {
+      kind: "watch";
+      total: number;
+      available: number;
+      warrantied: number;
+      noUnits: number;
+    };
+
+/**
+ * The dark four-tile service bar of the approved gold / watch modes
+ * (`docs/design/bizamiz-products-v19.html`). It is the same strip the retail
+ * catalogue carries, over this trade's own rows: gold counts pieces, weight
+ * and consignment; watch counts models, available serials, live warranties and
+ * models with no device registered yet.
+ */
+function SpecialistMetricStrip({
+  industry,
+  metrics,
+  loading,
+  error,
+}: {
+  industry: "jewelry" | "watch";
+  metrics: SpecialistMetrics | null;
+  loading: boolean;
+  error: boolean;
+}) {
+  const tiles: Array<{ label: string; value: string; sub: string; tone?: "clear" }> = metrics
+    ? metrics.kind === "jewelry"
+      ? [
+          { label: "کل قطعات", value: `${toPersianDigits(metrics.total)} قطعه`, sub: "ثبت‌شده در شعبهٔ فعال" },
+          { label: "موجود در ویترین", value: `${toPersianDigits(metrics.inStock)} قطعه`, sub: "آماده فروش", tone: "clear" },
+          { label: "مجموع وزن خالص", value: `${metrics.netWeightText} گرم`, sub: "بر پایهٔ وزن خالص قطعات" },
+          { label: "قطعات امانی", value: `${toPersianDigits(metrics.consignment)} قطعه`, sub: "با امانت‌گذار ثبت‌شده" },
+        ]
+      : [
+          { label: "کل مدل‌ها", value: `${toPersianDigits(metrics.total)} مدل`, sub: "ثبت‌شده در شعبهٔ فعال" },
+          { label: "سریال‌های موجود", value: `${toPersianDigits(metrics.available)} دستگاه`, sub: "آماده فروش", tone: "clear" },
+          { label: "دارای گارانتی فعال", value: `${toPersianDigits(metrics.warrantied)} دستگاه`, sub: "تا امروز معتبر" },
+          { label: "مدل‌های بدون دستگاه", value: `${toPersianDigits(metrics.noUnits)} مدل`, sub: "هنوز سریالی ثبت نشده" },
+        ]
+    : [
+        { label: industry === "watch" ? "کل مدل‌ها" : "کل قطعات", value: loading ? "…" : "—", sub: "در حال خواندن" },
+        { label: industry === "watch" ? "سریال‌های موجود" : "موجود در ویترین", value: loading ? "…" : "—", sub: "در حال خواندن", tone: "clear" },
+        { label: industry === "watch" ? "دارای گارانتی فعال" : "مجموع وزن خالص", value: loading ? "…" : "—", sub: "در حال خواندن" },
+        { label: industry === "watch" ? "مدل‌های بدون دستگاه" : "قطعات امانی", value: loading ? "…" : "—", sub: "در حال خواندن" },
+      ];
+
+  return (
+    <div
+      className={styles.bar}
+      role="group"
+      aria-label={`شاخص‌های ${industry === "watch" ? "ساعت" : "طلا و جواهر"}`}
+    >
+      <span className={cn(styles.crosshair, styles.tl)} aria-hidden="true">+</span>
+      <span className={cn(styles.crosshair, styles.tr)} aria-hidden="true">+</span>
+      <span className={cn(styles.crosshair, styles.bl)} aria-hidden="true">+</span>
+      <span className={cn(styles.crosshair, styles.br)} aria-hidden="true">+</span>
+      <div className={styles.grid}>
+        {tiles.map((tile) => (
+          <div
+            key={tile.label}
+            className={cn(styles.metric, tile.tone === "clear" && styles.isClear)}
+          >
+            <div className={styles.label}>
+              <span>{tile.label}</span>
+            </div>
+            <div className={styles.value}>{tile.value}</div>
+            <div className={styles.sub}>{error ? "خواندن کالاها ممکن نشد" : tile.sub}</div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
