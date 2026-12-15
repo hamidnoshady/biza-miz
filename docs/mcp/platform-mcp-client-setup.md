@@ -233,6 +233,45 @@ audited.
   name/email/phone edits, membership/MFA changes and role grants remain
   console-only.
 
+## Per-business usage and reporting reads (issue #1429)
+
+Twelve read-only tools expose the console's existing per-business usage and
+reporting boundary through MCP, all gated by `business.reports.read` (the same
+capability as the console's reporting routes) and every call audited through the
+standard `platform_mcp.call` row (`businessId` target + caller `correlationId`).
+Each call selects exactly one business UUID; missing or batched targets are
+refused, and the credential's business bridge list still applies.
+
+- **`get_business_usage`** — the `businessUsage` snapshot for the selected
+  business: orders, open orders, active members, branches, menu size, ledger
+  depth (journal entries) and last activity. Missing business returns
+  `found: false` instead of fabricated zeros.
+- **`list_business_reports`** — the business's reporting catalog: currency
+  display preference, enabled apps, branches, standard report keys and
+  custom-query views/metrics/dimensions/filters (discover before running a
+  report).
+- **`get_business_report_day`**, **`get_business_report_overview`**,
+  **`get_business_report_branches`**, **`get_business_report_crm`**,
+  **`get_business_report_growth`**, **`get_business_report_websites`**,
+  **`get_business_report_cms`**, **`get_business_report_health`** — the
+  console's report families through `withBusinessReporting` /
+  `platformReportSection`, each with family-scoped options only (a filter the
+  family ignores is refused, never silently dropped).
+- **`run_business_report`** — one standard report by `reportKey` with optional
+  date range, branch, previous-period comparison and detail page.
+- **`run_business_report_query`** — one strict custom-report configuration
+  validated against the whitelisted reporting views (`view`, `metric`,
+  `dimension`, `aggregation`, `filters`, `sort`, `limit` 1–1000); raw SQL and
+  unknown keys are refused.
+
+Date-filtered reads accept at most 366 days inclusive; the custom-query payload
+is capped at 16,384 characters. Report responses wrap the console API's `data`
+verbatim alongside currency metadata: `storageUnit: "rial"` (amounts are never
+converted in place), the business's `displayUnit` from
+`business.prefs.currencyDisplay`, `rialPerDisplayUnit` (10 for Toman, 1 for
+Rial) and the one conversion rule (`Toman = trunc(Rial / 10)`). Report creation,
+writes and cross-tenant unscoped reads are not exposed.
+
 
 ## Proxy / CDN notes
 

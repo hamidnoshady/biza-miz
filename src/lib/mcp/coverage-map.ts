@@ -1700,6 +1700,52 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     test: "integration/platform-mcp.integration.test.ts",
   },
   {
+    id: "platform.biz-reporting",
+    module: "Platform — Tenants",
+    entity: "Per-business usage and reporting families",
+    routes: ["platform/businesses"],
+    ops: {
+      listDetail: [
+        "get_business_usage",
+        "list_business_reports",
+        "get_business_report_day",
+        "get_business_report_overview",
+        "run_business_report",
+        "get_business_report_branches",
+        "get_business_report_crm",
+        "get_business_report_growth",
+        "get_business_report_websites",
+        "get_business_report_cms",
+        "get_business_report_health",
+      ],
+      create: ["run_business_report_query"],
+      // The shared `platform/businesses` prefix also carries the console's
+      // tenant write routes; those operations are served by the
+      // platform.biz-directory / platform.biz-lifecycle rows, listed here so
+      // the prefix-derived matrix does not read this read-only row as partial.
+      update: ["update_business", "rename_business_subdomain"],
+      lifecycle: [
+        "set_business_status",
+        "archive_business",
+        "restore_archived_business",
+        "reset_business",
+        "hard_delete_business",
+      ],
+    },
+    note:
+      "issue #1429: read-only MCP exposure of the console's usage snapshot and reporting families " +
+      "(catalog discovery, day, overview, standard reports, validated custom query, branches, CRM, " +
+      "growth, websites/CMS, health) through the existing tenant-scoped reporting boundary with " +
+      "business.reports.read; one explicit business per call, strict family-scoped options, bounded " +
+      "date ranges/limits, explicit Rial storage + display-unit currency metadata. The POST column is " +
+      "the custom-query read route (platform-report-route kind=query) — it writes nothing; report " +
+      "creation, raw SQL and cross-tenant unscoped reads stay out of scope. The write columns belong " +
+      "to the shared platform/businesses prefix (platform.biz-directory / platform.biz-lifecycle), " +
+      "not to this reporting row.",
+    test:
+      "integration/platform-mcp-reporting.integration.test.ts + src/lib/mcp/platform-reporting-tools.test.ts",
+  },
+  {
     id: "platform.biz-lifecycle",
     module: "Platform — Tenants",
     entity: "Tenant lifecycle (provision, status, suspend, delete)",

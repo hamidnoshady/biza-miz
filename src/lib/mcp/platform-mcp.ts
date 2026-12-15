@@ -30,6 +30,7 @@ import {
   setBusinessFeature,
   listFeatureFlags,
   businessFeatures,
+  businessUsage,
   getBusinessIdentity,
   queryAudit,
   querySupportTickets,
@@ -152,6 +153,31 @@ import {
   BUSINESS_DIRECTORY_MAX_PAGE,
   BUSINESS_DIRECTORY_MAX_PAGE_SIZE,
 } from "./platform-business-tools";
+// Issue #1429 — per-business usage and the console's report families through
+// the existing tenant-scoped reporting boundary (never a second SQL engine).
+import {
+  withBusinessReporting,
+  platformReportSection,
+  platformStandardReport,
+  platformCustomReport,
+  type PlatformReportingContext,
+} from "../platform-business-reporting";
+import { PlatformReportError, type PlatformReportOptions } from "../platform-report-request";
+import { resolveBusinessMoneyUnit } from "../ai-money-unit";
+import {
+  parseSingleBusinessTarget,
+  parseUsageArguments,
+  parseReportFamilyArguments,
+  parseStandardReportArguments,
+  parseCustomReportArguments,
+  reportCurrencyMetadata,
+  REPORT_MAX_RANGE_DAYS,
+  REPORT_QUERY_MAX_CHARS,
+  REPORT_FAMILY_OPTION_KEYS,
+  REPORT_OPTION_KEYS,
+  type ReportOptionKey,
+  type ReportSectionFamily,
+} from "./platform-reporting-tools";
 // Batch BN — support content (the platform's own knowledge base), the CMS
 // fleet's read lanes, the backup backup/restore console's safe verbs, and the
 // system/observability dials. All service-backed; credential-shaped lanes
@@ -439,6 +465,16 @@ function scopeAllowsBusiness(connection: PlatformMcpConnection, businessId: stri
 }
 
 /**
+ * Audit rows store `business_id` as a UUID; a malformed caller-supplied id (or
+ * an invalid `businessId` argument refused before any tenant lookup) must not
+ * make the audit INSERT itself fail and lose the refusal record.
+ */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function auditBusinessId(value: string | undefined): string | null {
+  return value && UUID_PATTERN.test(value) ? value : null;
+}
+
+/**
  * The correlation id shared by the lifecycle audit row and the generic
  * `platform_mcp.call` row. A caller-supplied id wins; otherwise the
  * idempotency key makes the pair deterministic, so the two rows can always be
@@ -578,6 +614,15 @@ interface PlatformToolInput {
   version?: number;
   expectedVersion?: number;
   toVersion?: number;
+  // Issue #1429 — per-business usage/report reads. `reportQuery` is validated
+  // strictly by the reporting contract (zod), never trusted from the wire.
+  locationId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  compare?: boolean;
+  previousAsOfDate?: string;
+  reportKey?: string;
+  reportQuery?: unknown;
 }
 
 export interface PlatformMcpTool {
@@ -596,8 +641,9 @@ export interface PlatformMcpTool {
   stepUp?: boolean;
   inputSchema: {
     type: "object";
-    properties: Record<string, { type: string; enum?: readonly string[]; description?: string }>;
+    properties: Record<string, Record<string, unknown>>;
     required?: string[];
+    additionalProperties?: boolean;
   };
 }
 
@@ -639,6 +685,104 @@ const KNOWN_SECTION_KEYS = new Set([
   ...KNOWLEDGE_SECTIONS.map((s) => s.key),
   ...KNOWLEDGE_PAGES.map((p) => p.key),
 ]);
+
+/**
+ * Issue #1429 — declared input schemas for the usage/report tools. Option
+ * keys are taken from the same family→options map the strict parser enforces,
+ * so the advertises schema and the accepted contract cannot drift.
+ */
+const REPORT_OPTION_SCHEMAS: Record<ReportOptionKey, Record<string, unknown>> = {
+  dateFrom: {
+    type: "string",
+    description: "Inclusive start date as ISO YYYY-MM-DD (Gregorian wire; users read Shamsi).",
+  },
+  dateTo: {
+    type: "string",
+    description: `Inclusive end date as ISO YYYY-MM-DD. With dateFrom the inclusive span is at most ${REPORT_MAX_RANGE_DAYS} days.`,
+  },
+  locationId: {
+    type: "string",
+    description: "Optional branch UUID that must belong to the selected business.",
+  },
+  compare: {
+    type: "boolean",
+    description: "Include the previous comparable period (dated reports only).",
+  },
+  previousAsOfDate: {
+    type: "string",
+    description: "Comparison as-of date (ISO YYYY-MM-DD), earlier than dateTo.",
+  },
+  page: {
+    type: "number",
+    description: "1-based detail page for paginated standard reports (1–999999).",
+  },
+};
+
+const REPORT_QUERY_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  description:
+    `Strict custom report configuration (at most ${REPORT_QUERY_MAX_CHARS} characters): ` +
+    "{ view, metric, dimension, aggregation, filters?, sort?, limit? }. Use list_business_reports " +
+    "for the whitelisted view, metric, dimension and filter keys; raw SQL and unknown keys are refused.",
+  properties: {
+    view: { type: "string", description: "Whitelisted reporting view key." },
+    metric: { type: "string", description: "Whitelisted metric key from the view." },
+    dimension: { type: "string", description: "Whitelisted dimension key from the view." },
+    aggregation: {
+      type: "string",
+      enum: ["sum", "avg", "count", "count_distinct"],
+    },
+    filters: {
+      type: "object",
+      properties: {
+        dateFrom: { type: "string", description: "ISO YYYY-MM-DD." },
+        dateTo: { type: "string", description: "ISO YYYY-MM-DD." },
+        equals: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "Whitelisted filter key → value.",
+        },
+      },
+      additionalProperties: false,
+    },
+    sort: {
+      type: "object",
+      properties: {
+        by: { type: "string", enum: ["dimension", "metric"] },
+        dir: { type: "string", enum: ["asc", "desc"] },
+      },
+      required: ["by", "dir"],
+      additionalProperties: false,
+    },
+    limit: { type: "number", description: "Rows to return, 1–1000; defaults to 1000." },
+  },
+  required: ["view", "metric", "dimension", "aggregation"],
+  additionalProperties: false,
+};
+
+function reportToolInputSchema(
+  optionKeys: readonly ReportOptionKey[],
+  extra: Record<string, Record<string, unknown>> = {},
+  required: string[] = ["businessId"],
+) {
+  return {
+    type: "object" as const,
+    properties: {
+      businessId: {
+        type: "string",
+        description: "Exactly one explicitly selected business UUID (never a batch).",
+      },
+      ...Object.fromEntries(optionKeys.map((key) => [key, REPORT_OPTION_SCHEMAS[key]])),
+      ...extra,
+    },
+    required,
+    additionalProperties: false,
+  };
+}
+
+const CURRENCY_NOTE =
+  "Amounts in data are integer Rial exactly as the console API returns them; the response's " +
+  "currency metadata states the business display unit and conversion rule, never a silent relabel.";
 
 export const PLATFORM_MCP_TOOLS: PlatformMcpTool[] = [
   {
@@ -745,6 +889,159 @@ export const PLATFORM_MCP_TOOLS: PlatformMcpTool[] = [
       },
       required: ["businessId"],
     },
+  },
+  // ── Issue #1429 — per-business usage and the console report families ──────
+  {
+    name: "get_business_usage",
+    description:
+      "Read ONE explicitly selected business's usage snapshot — orders, open orders, active members, " +
+      "branches, menu size, ledger depth (journal entries) and last activity — via the same " +
+      "tenant-scoped businessUsage service as the console's usage endpoint. Requires " +
+      "business.reports.read; read-only. lastActivity is an ISO-8601 instant on the wire (a timestamp, " +
+      "not a money amount). Missing business is reported as found:false rather than fabricated zeros.",
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        businessId: {
+          type: "string",
+          description: "Exactly one explicitly selected business UUID (never a batch).",
+        },
+      },
+      required: ["businessId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_business_reports",
+    description:
+      "Discover ONE explicitly selected business's reporting catalog: currency display preference, " +
+      "enabled apps, branches, the standard report keys available to its industry (label, group, " +
+      "shape, money/date flags) and the whitelisted custom-query views, dimensions, metrics and " +
+      "filters. Call this before run_business_report or run_business_report_query. Requires " +
+      "business.reports.read; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.catalog),
+  },
+  {
+    name: "get_business_report_day",
+    description:
+      "Read the business day (trading date) for ONE explicitly selected business, optionally for one " +
+      "of its branches, through the same tenant-scoped day service the console uses (honours the " +
+      "branch's business-day start and manual closure). Requires business.reports.read; read-only. " +
+      "The date is an internal Gregorian wire date; users read Shamsi.",
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.day),
+  },
+  {
+    name: "get_business_report_overview",
+    description:
+      "Read the console's business overview report for ONE explicitly selected business: sales, " +
+      "accounting (profit & loss) and activity panels, optionally narrowed by date range, branch and " +
+      "previous-period comparison. Same reporting service/contract as the console route. Requires " +
+      "business.reports.read; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.overview),
+  },
+  {
+    name: "run_business_report",
+    description:
+      "Run ONE standard report for ONE explicitly selected business using a reportKey from " +
+      "list_business_reports (the same catalog the console's standard-report route serves). " +
+      "Supports optional date range (inclusive span at most " + REPORT_MAX_RANGE_DAYS + " days), branch, " +
+      "previous-period comparison and detail page. Requires business.reports.read; read-only. " +
+      CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(
+      REPORT_OPTION_KEYS,
+      { reportKey: { type: "string", description: "Report key from list_business_reports." } },
+      ["businessId", "reportKey"],
+    ),
+  },
+  {
+    name: "run_business_report_query",
+    description:
+      "Run ONE validated custom report configuration for ONE explicitly selected business against " +
+      "its whitelisted reporting views (never raw SQL). Pass reportQuery exactly as described by the " +
+      "schema: view, metric, dimension, aggregation from sum/avg/count/count_distinct, optional " +
+      "filters/sort and limit 1–1000; unknown keys, non-whitelisted view/metric/dimension/filter names " +
+      "and date ranges wider than " + REPORT_MAX_RANGE_DAYS + " days are refused. Requires " +
+      "business.reports.read; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(
+      REPORT_OPTION_KEYS,
+      { reportQuery: REPORT_QUERY_SCHEMA },
+      ["businessId", "reportQuery"],
+    ),
+  },
+  {
+    name: "get_business_report_branches",
+    description:
+      "Read the branches report for ONE explicitly selected business: consolidated and per-branch " +
+      "overview metrics with optional date range, branch, previous-period comparison and detail page. " +
+      "Same reporting service/contract as the console route. Requires business.reports.read; " +
+      "read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.branches),
+  },
+  {
+    name: "get_business_report_crm",
+    description:
+      "Read the CRM report overview for ONE explicitly selected business (its authoritative rolling " +
+      "business-day window; arbitrary date/branch filters are not accepted). Requires " +
+      "business.reports.read and the CRM app enabled for the business; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.crm),
+  },
+  {
+    name: "get_business_report_growth",
+    description:
+      "Read the Growth & Marketing report overview for ONE explicitly selected business from " +
+      "growthOverview — loyalty, campaigns/gift cards and commission bridge — with optional branch " +
+      "filter; redeemable gift-card codes are redacted as bearer secrets. Requires " +
+      "business.reports.read and the Growth app enabled; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.growth),
+  },
+  {
+    name: "get_business_report_websites",
+    description:
+      "Read the WordPress/WooCommerce manager overview report for ONE explicitly selected business " +
+      "(same wpOverviewStats panel the console's websites report uses; credentials are never " +
+      "returned). Requires business.reports.read and the Website app enabled; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.websites),
+  },
+  {
+    name: "get_business_report_cms",
+    description:
+      "Read the Eshobe CMS report for ONE explicitly selected business: website-manager state plus " +
+      "the explicit site/pages/posts/products/orders allowlist (never raw CMS attributes, order " +
+      "PII or secrets). Requires business.reports.read and the Website app enabled; read-only. " +
+      CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.cms),
+  },
+  {
+    name: "get_business_report_health",
+    description:
+      "Read the operations health report for ONE explicitly selected business: sync health, backup " +
+      "health and desktop device compliance (the same panels and redaction as the console's health " +
+      "report). Requires business.reports.read; read-only. " + CURRENCY_NOTE,
+    capability: "business.reports.read",
+    bridged: true,
+    inputSchema: reportToolInputSchema(REPORT_FAMILY_OPTION_KEYS.health),
   },
   {
     name: "list_feature_flags",
@@ -1826,7 +2123,7 @@ export async function callPlatformMcpTool(
     }
     for (const id of requested) {
       if (!scopeAllowsBusiness(connection, id)) {
-        await platformAuditSafe(connection, id, tool.name, "denied_scope", { businessIds: requested });
+        await platformAuditSafe(connection, auditBusinessId(id), tool.name, "denied_scope", { businessIds: requested });
         return { text: `denied: business ${id} is outside this credential's bridge list.`, data: null };
       }
       targets.push(id);
@@ -1849,7 +2146,7 @@ export async function callPlatformMcpTool(
       data && typeof data === "object" ? (data as Record<string, unknown>) : null;
     const outcome =
       record?.preview === true ? "preview" : record?.ok === false ? "failed" : "ok";
-    await platformAuditSafe(connection, targets[0] ?? null, tool.name, outcome, {
+    await platformAuditSafe(connection, auditBusinessId(targets[0]), tool.name, outcome, {
       targets: targets.length > 0 ? targets : undefined,
       elapsedMs: Date.now() - started,
       ...requestAudit,
@@ -1861,7 +2158,7 @@ export async function callPlatformMcpTool(
       // Issue #1430 — an invalid filter is refused in the caller's language.
       // It must never fall through to a 500 that reads as "the directory is
       // broken", and the audit row records the refusal like any other denial.
-      await platformAuditSafe(connection, targets[0] ?? null, tool.name, "invalid_arguments", {
+      await platformAuditSafe(connection, auditBusinessId(targets[0]), tool.name, "invalid_arguments", {
         message: err.message,
         targets: targets.length > 0 ? targets : undefined,
       });
@@ -1870,7 +2167,7 @@ export async function callPlatformMcpTool(
         data: { error: "invalid_arguments", message: err.message },
       };
     }
-    await platformAuditSafe(connection, targets[0] ?? null, tool.name, "failed", {
+    await platformAuditSafe(connection, auditBusinessId(targets[0]), tool.name, "failed", {
       message: err instanceof Error ? err.message : String(err),
       targets,
       ...requestAudit,
@@ -1889,6 +2186,55 @@ function requirePositiveVersion(value: number | undefined, field: string): numbe
     throw new Error(`${field} must be a positive integer`);
   }
   return value;
+}
+
+/** Which `platformReportSection` family each family-suffixed MCP tool reads. */
+const REPORT_TOOL_SECTION_FAMILY: Record<string, ReportSectionFamily> = {
+  list_business_reports: "catalog",
+  get_business_report_day: "day",
+  get_business_report_overview: "overview",
+  get_business_report_branches: "branches",
+  get_business_report_crm: "crm",
+  get_business_report_growth: "growth",
+  get_business_report_websites: "websites",
+  get_business_report_cms: "cms",
+  get_business_report_health: "health",
+};
+
+/**
+ * Issue #1429 — run one tenant-scoped platform report read and stamp the
+ * envelope with the business's display-unit metadata. `data` is returned
+ * verbatim from the reporting boundary (parity with the console route);
+ * amounts stay integer Rial and are never converted in place.
+ */
+async function runPlatformReportTool<T>(
+  family: string,
+  targets: readonly string[],
+  options: PlatformReportOptions,
+  read: (context: PlatformReportingContext) => Promise<T>,
+): Promise<unknown> {
+  const businessId = parseSingleBusinessTarget(targets);
+  try {
+    return await withBusinessReporting(businessId, options, async (context) => {
+      const data = await read(context);
+      const displayUnit = await resolveBusinessMoneyUnit(context.businessId);
+      return {
+        ok: true,
+        businessId: context.businessId,
+        family,
+        currency: reportCurrencyMetadata(displayUnit),
+        data,
+      };
+    });
+  } catch (error) {
+    if (error instanceof PlatformReportError) {
+      // Unknown business / disabled section is a 404 in the console route.
+      if (error.status === 404) return { ok: false, businessId, family, error: "not_found" };
+      // Invalid filters/configuration/query size are caller errors.
+      throw new PlatformMcpInputError(error.message);
+    }
+    throw error;
+  }
 }
 
 /** Per-business batch invocation results: the "outcomes" map has exactly one
@@ -1938,6 +2284,47 @@ async function executePlatformTool(
             scopeOwnerProfileForCredential(profile, connection.businessIds),
           ),
         };
+      }
+      case "get_business_usage": {
+        // Issue #1429 — one explicit business, same businessUsage service and
+        // tenant scope as the console usage endpoint.
+        const businessId = parseSingleBusinessTarget(targets);
+        parseUsageArguments(arg as unknown as Record<string, unknown>);
+        const business = await getBusiness(businessId);
+        if (!business) return { ok: true, businessId, found: false, usage: null };
+        return { ok: true, businessId, found: true, usage: await businessUsage(businessId) };
+      }
+      case "list_business_reports":
+      case "get_business_report_day":
+      case "get_business_report_overview":
+      case "get_business_report_branches":
+      case "get_business_report_crm":
+      case "get_business_report_growth":
+      case "get_business_report_websites":
+      case "get_business_report_cms":
+      case "get_business_report_health": {
+        const family = REPORT_TOOL_SECTION_FAMILY[tool.name];
+        const options = parseReportFamilyArguments(
+          family,
+          arg as unknown as Record<string, unknown>,
+        );
+        return await runPlatformReportTool(family, targets, options, (context) =>
+          platformReportSection(context, family),
+        );
+      }
+      case "run_business_report": {
+        parseSingleBusinessTarget(targets);
+        const parsed = parseStandardReportArguments(arg as unknown as Record<string, unknown>);
+        return await runPlatformReportTool("standard", targets, parsed.options, (context) =>
+          platformStandardReport(context, parsed.reportKey),
+        );
+      }
+      case "run_business_report_query": {
+        parseSingleBusinessTarget(targets);
+        const parsed = parseCustomReportArguments(arg as unknown as Record<string, unknown>);
+        return await runPlatformReportTool("query", targets, parsed.options, (context) =>
+          platformCustomReport(context, parsed.query),
+        );
       }
       case "list_feature_flags":
         return { flags: await listFeatureFlags() };
