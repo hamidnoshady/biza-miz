@@ -49,6 +49,8 @@ export interface CoverageEntity {
    *  - `"n/a (infra)"` — transport/sync/pairing/session machinery that is not
    *    a business operation (an AI client has no use for it).
    *  - `"duplicate surface"` — legacy alias routes already covered elsewhere.
+   *  - `"route-only (by design)"` — the route-only remainder is a recorded,
+   *    evidence-backed decision (see `note`), not an unclosed gap.
    * Absent ⇒ status is derived from the ops columns.
    */
   status?: "backend gap" | "n/a (infra)" | "duplicate surface" | "route-only (by design)";
@@ -1651,7 +1653,8 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     ops: {
       listDetail: ["get_business_owner_profile"],
     },
-    note: "issue #1430: the profile READ rides the console's own GET/route gate (businesses.read) and returns the same DTO — name, email, membership state, safe MFA state and cross-business reach, never a credential — with otherBusinesses filtered to the credential's bridge list; profile PATCH, membership/MFA changes, role grants and impersonation sessions are the access/identity tier and stay console-side",
+    status: "route-only (by design)",
+    note: "issue #1430 + issue #1673 decision (verified route by route): the profile READ rides the console's own GET/route gate (businesses.read) and returns the same DTO — name, email, membership state, safe MFA state and cross-business reach, never a credential — with otherBusinesses filtered to the credential's bridge list. Every remaining route is the access/identity tier and stays console-side by design: PATCH /businesses/[id]/owner (business.edit, owner-only; edits the login email/phone/name/active state, cross-business confirmation required, audited); POST /businesses/[id]/impersonate (impersonate.readOnly/controlled/full; full requires recent auth + MFA; mints the tenant session or one-time handoff credential); DELETE /impersonation/[id] (impersonate.revoke, or ending one's own session); POST /impersonation/[id]/resume (re-mints a handoff into the same grant). The grant list GET /impersonation is the support-session audit view (operator identity, reason, ticket, mode, expiry); its started/resumed/ended/revoked/expired events are already readable through list_audit_log, so no separate grant-list verb is added. Same tier as config.team; no new MCP verb.",
     test: "integration/platform-mcp.integration.test.ts + integration/platform-business-management.integration.test.ts",
   },
   {
@@ -1766,10 +1769,11 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     module: "Platform — Billing",
     entity: "Per-service setup/hourly tariffs and data-retention policy",
     routes: ["platform/services", "platform/businesses/[id]/services"],
-    ops: { listDetail: ["get_business_service_status"] },
+    ops: { listDetail: ["get_business_service_status", "list_service_catalogue"] },
+    status: "route-only (by design)",
     note:
-      "issue #1041: publishing a tariff and editing a retention window decide money and data destruction, and every write is audited with before/after. The retention write is owner-only (retention.manage) and no chat-side verb may arm a purge; the per-business activation/hold/retry lanes live on the same console surface. Issue #1432 adds one read verb, get_business_service_status: live activation state, setup-paid flag, retention deadline/purge state, running intervals with settled/upcoming charges and the audited per-business overrides — it cannot quote, enable, disable, hold, settle, charge, purge or start consent.",
-    test: "integration/service-activation.integration.test.ts",
+      "issue #1041 + issue #1432 + issue #1673 decision: issue #1432's get_business_service_status is the per-business read (live activation state, setup-paid flag, retention deadline/purge state, running intervals with settled/upcoming charges and the audited per-business overrides — it cannot quote, enable, disable, hold, settle, charge, purge or start consent). Issue #1673 adds the missing safe platform read, list_service_catalogue (billing.view): the same composition GET /platform/services returns — every service identity with its current published tariff, setup fee, retention policy and eligibility, plus every price version — and the retention policies via the same canonical services. Every write stays console-side by design because it decides money or data destruction and is audited with before/after: POST /platform/services/pricing and POST/GET /platform/services/monthly-pricing (billing.manage price-policy versioning; monthly-pricing also needs recent auth and exposes unpublished versions), PUT /platform/services/retention (owner-only retention.manage — no chat-side verb may arm a purge), PUT /platform/services/signup-access (billing.manage commercial signup-app offer policy; same commercial-exception doctrine as platform.billing-grants), and PATCH /platform/businesses/[id]/services activation/hold/retry/settle/purge lanes (consent, money and destruction).",
+    test: "integration/service-activation.integration.test.ts + integration/platform-mcp.integration.test.ts",
   },
   {
     id: "platform.ai",
@@ -1831,11 +1835,22 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     entity: "Backup config, run, status, peers, tokens, restore",
     routes: ["platform/backup"],
     ops: {
-      listDetail: ["list_backup_runs", "get_backup_health", "get_business_backup_diagnostics"],
+      listDetail: [
+        "list_backup_runs",
+        "get_backup_health",
+        "get_business_backup_diagnostics",
+        "get_tenant_backup_service_health",
+        "verify_backup_cloud_object",
+        "get_backup_config",
+        "get_backup_status",
+        "get_tenant_backup_service_config",
+        "list_tenant_backup_plan_policies",
+      ],
       lifecycle: ["run_backup_now"],
     },
-    note: "batch BN: backup.read gets its runs and health, backup.run gets run_backup_now (stepUp, admin-audited). Issue #1432 adds the per-business managed-backup diagnosis (tenant_backup.read): destination/custody availability, artifact counts by state, drill result, RPO standing and operator action codes — read-only, with no object keys, URLs, credentials, bytes, retention change or restore. The write column stays console-side — config writes embed the encryption passphrase, restore/peers/tokens mint or redeem restore credentials, literally capability-split in the role table",
-    test: "integration/platform-backup.integration.test.ts",
+    status: "route-only (by design)",
+    note: "batch BN + issue #1432 + issue #1673 decision. Safe reads ride their console read capabilities: backup.read → list_backup_runs, get_backup_health, get_backup_config (masked: passphrase/S3 secret blanked, hasPassphrase/hasSecretAccessKey carry presence), get_backup_status (health + runs + local/cloud artifacts + recent restore runs + schema snapshot; no secret) and verify_backup_cloud_object (read-only HEAD/sha256 proof); tenant_backup.read → get_business_backup_diagnostics (per-business managed-backup diagnosis: destination/custody availability, artifact counts by state, drill result, RPO standing and operator codes — no object keys, URLs, credentials, bytes, retention change or restore), get_tenant_backup_service_health, get_tenant_backup_service_config (destination flags, region/bucket/prefix, access-key hint — never a sealed secret) and list_tenant_backup_plan_policies (fleet + per-plan policy view); backup.run → run_backup_now (stepUp, admin-audited). Remaining lanes stay console-side by design because they change custody or spend real egress: PUT /backup/config (backup.configure + recent auth; embeds the encryption passphrase/S3 secret), POST /backup/retry (upload spend is an operator decision), GET/POST /backup/restore (verify/apply restore; apply is owner-only + recent auth and replaces the whole database), peers CRUD/check (backup.peer.manage + recent auth), tokens list/mint/revoke (backup.share + recent auth; token custody), PUT /backup/service and POST /backup/service/check (tenant_backup.policy owner-only), GET /backup/service/margin (commercial figure, tenant_backup.policy), and PUT/DELETE /backup/service/plans policy writes (tenant_backup.policy).",
+    test: "integration/platform-system-backup.integration.test.ts + integration/platform-backup-cloud.integration.test.ts + integration/tenant-backup-service.integration.test.ts + integration/platform-mcp.integration.test.ts",
   },
   {
     id: "platform.security",
@@ -1880,7 +1895,7 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     entity: "Tour Studio authoring, publication and revision history",
     routes: ["platform/knowledge/tours"],
     ops: {
-      listDetail: ["list_guided_tours", "get_guided_tour"],
+      listDetail: ["list_guided_tours", "get_guided_tour", "get_guided_tour_authoring_options"],
       create: ["save_guided_tour"],
       update: ["save_guided_tour"],
       lifecycle: ["publish_guided_tour", "rollback_guided_tour", "archive_guided_tour", "delete_draft_guided_tour"],

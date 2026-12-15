@@ -1164,3 +1164,93 @@ describe("platform MCP token diagnostics (issue #1126)", () => {
     expect(row.rows[0].last_used_at).toBeNull();
   });
 });
+
+describe("platform MCP parity reads (issue #1673)", () => {
+  it("returns the same service catalogue as the console read", async () => {
+    const token = await mint({ adminId: supportAdmin.id, capabilities: ["billing.view"] });
+    const { readServiceAdminCatalogue } = await import(
+      "../src/lib/service-activation/catalogue-view"
+    );
+    const expected = JSON.parse(JSON.stringify(await readServiceAdminCatalogue()));
+
+    const result = await callTool(token, "list_service_catalogue", {});
+
+    expect(result.data).toEqual(expected);
+    const catalogue = result.data as { services: { kind: string; key: string }[]; priceVersions: unknown[] };
+    expect(catalogue.services).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "app", key: "accounting" })]),
+    );
+    expect(Array.isArray(catalogue.priceVersions)).toBe(true);
+  });
+
+  it("returns the masked backup config without the stored passphrase or S3 secret", async () => {
+    await db.query(
+      `INSERT INTO platform_backup_config (id) VALUES (true) ON CONFLICT (id) DO NOTHING`,
+    );
+    await db.query(
+      `UPDATE platform_backup_config
+          SET passphrase = $1, cloud_secret_access_key = $2
+        WHERE id = true`,
+      ["pass-secret-1673", "s3-secret-1673"],
+    );
+    try {
+      const token = await mint({ adminId: supportAdmin.id, capabilities: ["backup.read"] });
+      const result = await callTool(token, "get_backup_config", {});
+      const config = (result.data as { config: Record<string, unknown> }).config;
+      expect(config.passphrase).toBe("");
+      expect(config.hasPassphrase).toBe(true);
+      expect((config.cloud as Record<string, unknown>).secretAccessKey).toBe("");
+      expect((config.cloud as Record<string, unknown>).hasSecretAccessKey).toBe(true);
+      expect(result.text).not.toContain("pass-secret-1673");
+      expect(result.text).not.toContain("s3-secret-1673");
+    } finally {
+      await db.query(
+        `UPDATE platform_backup_config
+            SET passphrase = '', cloud_secret_access_key = ''
+          WHERE id = true`,
+      );
+    }
+  });
+
+  it("returns backup status, the tenant backup service view and plan policies read-only", async () => {
+    const token = await mint({
+      adminId: supportAdmin.id,
+      capabilities: ["backup.read", "tenant_backup.read"],
+    });
+
+    const status = await callTool(token, "get_backup_status", {});
+    expect(Object.keys(status.data as Record<string, unknown>).sort()).toEqual(
+      ["cloud", "health", "local", "localSchema", "restores", "runs"].sort(),
+    );
+
+    const service = await callTool(token, "get_tenant_backup_service_config", {});
+    expect((service.data as { service: Record<string, unknown> }).service).toEqual(
+      expect.objectContaining({ hasSecretKey: expect.any(Boolean) }),
+    );
+    expect(service.text).not.toMatch(/"(secretAccessKey|accessKeyId)"/);
+
+    const plans = await callTool(token, "list_tenant_backup_plan_policies", {});
+    const data = plans.data as {
+      fleet: Record<string, unknown>;
+      plans: unknown[];
+      policies: Record<string, unknown>;
+    };
+    expect(data.fleet).toBeTruthy();
+    expect(Array.isArray(data.plans)).toBe(true);
+    expect(data.policies).toBeTruthy();
+  });
+
+  it("denies a new read without its capability and audits the refusal", async () => {
+    const token = await mint({ adminId: supportAdmin.id, capabilities: ["audit.read"] });
+    const result = await callTool(token, "get_backup_config", {});
+    expect(result.text).toContain("denied");
+    expect(result.text).toContain("capability");
+    const audit = await db.query<{ outcome: string }>(
+      `SELECT payload->>'outcome' AS outcome
+         FROM platform_audit_log
+        WHERE action = 'platform_mcp.call' AND payload->>'tool' = 'get_backup_config'
+        ORDER BY id DESC LIMIT 1`,
+    );
+    expect(audit.rows[0]?.outcome).toBe("denied_capability");
+  });
+});

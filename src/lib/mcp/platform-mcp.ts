@@ -126,6 +126,7 @@ import { listLocalInstallations } from "../local-activation-cloud-service";
 import { diagnoseBusinessBackup } from "../platform-tenant-backup-ops";
 import { listBusinessServices, listServiceRuntimeSummary } from "../service-activation/activation-service";
 import { listBusinessRetentionOverrides } from "../service-activation/retention-service";
+import { readServiceAdminCatalogue } from "../service-activation/catalogue-view";
 // Batch BN2 — the last exception rows: exception-inbox reads, per-business
 // app availability, and the access-control revocations (mirroring the
 // revoke_entitlement doctrine: withdrawing access is honest ops; issuing it
@@ -203,6 +204,11 @@ import { observabilityConfig, zoHealth } from "../observability";
 import {
   listPlatformBackupRuns,
   getPlatformBackupHealth,
+  getPlatformBackupConfigMasked,
+  listPlatformLocalArtifacts,
+  listPlatformCloudArtifacts,
+  listPlatformRestoreRuns,
+  localSchemaSnapshot,
   runPlatformBackupNow,
   verifyPlatformCloudObject,
 } from "../platform-backup-service";
@@ -1355,6 +1361,14 @@ export const PLATFORM_MCP_TOOLS: PlatformMcpTool[] = [
       required: ["businessId"],
     },
   },
+  {
+    name: "list_service_catalogue",
+    description:
+      "Read-only platform service catalogue: every service identity (app, workspace capability, published agent) with its current published tariff, setup fee, retention policy and eligibility, plus every price version for history. Same composition the console's `GET /platform/services` uses; it cannot publish a tariff, change retention or start a consent flow — those audited writes (billing.manage / retention.manage) stay console-side.",
+    capability: "billing.view",
+    bridged: false,
+    inputSchema: { type: "object", properties: {} },
+  },
   // ── Batch BN — knowledge, CMS fleet reads, backup, system dials ──────────
   {
     name: "list_kb_articles",
@@ -1588,6 +1602,38 @@ export const PLATFORM_MCP_TOOLS: PlatformMcpTool[] = [
         },
       },
     },
+  },
+  {
+    name: "get_backup_config",
+    description:
+      "Read the whole-system backup settings (schedule, retention, directory/cloud destination flags, warnings) under backup.read, exactly like the console's masked GET: the passphrase and S3 secret are never returned (hasPassphrase / hasSecretAccessKey say whether one is stored). Writes embed those secrets and need backup.configure with recent auth, so they stay console-side.",
+    capability: "backup.read",
+    bridged: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_backup_status",
+    description:
+      "Read-only backup page round-trip under backup.read: health line, run history, local and cloud artifacts, recent restore runs and this install's schema snapshot. Nothing in the payload is secret; it cannot run, upload, restore or change retention.",
+    capability: "backup.read",
+    bridged: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_tenant_backup_service_config",
+    description:
+      "Read the managed tenant-backup service settings view under tenant_backup.read: destination flags, region/bucket/prefix, access-key hint, default cadence/retention limits and alert thresholds. Never returns a sealed secret key (hasSecretKey reports presence). Changing the service (tenant_backup.policy) stays console-side.",
+    capability: "tenant_backup.read",
+    bridged: false,
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "list_tenant_backup_plan_policies",
+    description:
+      "Read the per-plan backup policy view under tenant_backup.read: the fleet policy, each billing plan's tightened policy (or null when it inherits everything) and the policy rows. A read of the same service the console shows; writing or clearing a plan policy is tenant_backup.policy and stays console-side.",
+    capability: "tenant_backup.read",
+    bridged: false,
+    inputSchema: { type: "object", properties: {} },
   },
   {
     name: "get_system_status",
@@ -2621,6 +2667,9 @@ async function executePlatformTool(
         }
         return { perBusiness: results };
       }
+      case "list_service_catalogue": {
+        return await readServiceAdminCatalogue();
+      }
       // ── Batch BN — knowledge, CMS fleet reads, backup, system dials ───────
       case "get_guided_tour_authoring_options": {
         return {
@@ -2893,6 +2942,33 @@ async function executePlatformTool(
           reason: proof.reason,
         });
         return proof;
+      }
+      case "get_backup_config": {
+        // Same masked DTO the console's GET returns; secrets are blanked by
+        // the service (hasPassphrase / hasSecretAccessKey carry presence).
+        return { config: await getPlatformBackupConfigMasked() };
+      }
+      case "get_backup_status": {
+        const [health, runs, local, cloud, restores, localSchema] = await Promise.all([
+          getPlatformBackupHealth(),
+          listPlatformBackupRuns(),
+          listPlatformLocalArtifacts(),
+          listPlatformCloudArtifacts(),
+          listPlatformRestoreRuns(10),
+          localSchemaSnapshot(),
+        ]);
+        return { health, runs, local, cloud, restores, localSchema };
+      }
+      case "get_tenant_backup_service_config": {
+        // The view omits sealed secrets and reports presence instead.
+        const { readTenantBackupService, serviceConfigView } = await import(
+          "../tenant-backup-storage"
+        );
+        return { service: serviceConfigView(await readTenantBackupService()) };
+      }
+      case "list_tenant_backup_plan_policies": {
+        const { readTenantBackupPlanPolicyOverview } = await import("../tenant-backup-policy-view");
+        return await readTenantBackupPlanPolicyOverview();
       }
       case "get_system_status": {
         const migrations = await getMigrationStatus();

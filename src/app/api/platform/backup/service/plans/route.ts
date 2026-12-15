@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { query, withoutTenantScope } from "@/lib/db";
+import {
+  readTenantBackupPlanPolicyOverview,
+} from "@/lib/tenant-backup-policy-view";
 import { resolveTenantBackupPolicy } from "@/lib/tenant-backup-storage";
 import {
   clearBackupPlanPolicy,
@@ -34,36 +37,9 @@ export const GET = withPlatformScope(async () => {
   const { error } = await requirePlatformCapability("tenant_backup.read");
   if (error) return error;
 
-  const [policies, fleet, plans] = await Promise.all([
-    listBackupPlanPolicies(),
-    resolveTenantBackupPolicy(),
-    withoutTenantScope("tenant-backup-plan-policy", async () => {
-      const { rows } = await query<{ key: string; name: string }>(
-        `SELECT key, name FROM billing_plans ORDER BY sort_order, key`,
-        [],
-      );
-      return rows;
-    }).catch(() => [] as { key: string; name: string }[]),
-  ]);
-
-  return NextResponse.json(
-    {
-      fleet,
-      // Every plan in the catalogue, with its policy when it has one. A plan with
-      // no row is listed too: "this plan inherits everything" is an answer an
-      // operator needs, and leaving it out would make the set look complete when
-      // the important question is which plans were never decided.
-      plans: plans.map((plan) => ({
-        planKey: plan.key,
-        name: plan.name,
-        policy: policies[plan.key] ?? null,
-      })),
-      // A policy row whose plan has since been deleted cannot exist (the FK is
-      // ON DELETE CASCADE), so this is only ever the catalogue's own set.
-      policies,
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  return NextResponse.json(await readTenantBackupPlanPolicyOverview(), {
+    headers: { "Cache-Control": "no-store" },
+  });
 });
 
 export const PUT = withPlatformScope(async (request: NextRequest) => {
