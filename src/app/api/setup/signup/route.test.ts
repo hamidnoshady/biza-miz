@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   loadSignupGate: vi.fn(),
   provisionBusiness: vi.fn(),
+  isIndustryVisibleForSignup: vi.fn(),
 }));
 
 vi.mock("@/lib/iam/signup-controls", () => ({
@@ -26,6 +27,9 @@ vi.mock("@/lib/business-provisioning", () => {
   };
 });
 
+vi.mock("@/lib/iam/signup-industries", () => ({
+  isIndustryVisibleForSignup: mocks.isIndustryVisibleForSignup,
+}));
 vi.mock("@/lib/ai-gateway-service", () => ({ autoProvisionBusinessVirtualKey: vi.fn() }));
 vi.mock("@/lib/auth", () => ({
   SESSION_COOKIE: "pos_session",
@@ -53,6 +57,7 @@ function request(): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.isIndustryVisibleForSignup.mockResolvedValue(true);
 });
 
 describe("POST /api/setup/signup gate", () => {
@@ -88,5 +93,22 @@ describe("POST /api/setup/signup gate", () => {
     const body = await res.json();
     expect(body.error).toBe("signup_maintenance");
     expect(JSON.stringify(body)).not.toMatch(/kavenegar|provider|key/i);
+  });
+
+  it("refuses a hidden business type submitted directly, before provisioning", async () => {
+    mocks.loadSignupGate.mockResolvedValue({
+      enabled: true,
+      reason: "enabled",
+      source: "runtime",
+      controls: null,
+      readable: true,
+    });
+    mocks.isIndustryVisibleForSignup.mockResolvedValue(false);
+
+    const res = await POST(request());
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ error: "industry_hidden" });
+    expect(mocks.isIndustryVisibleForSignup).toHaveBeenCalledWith("food_service");
+    expect(mocks.provisionBusiness).not.toHaveBeenCalled();
   });
 });

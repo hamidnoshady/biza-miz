@@ -305,4 +305,71 @@ describe("packaged desktop production posture", () => {
     walk(nextDist);
     expect(violations, "AMP validator referenced outside build/dev/export code").toEqual([]);
   });
+
+  /**
+   * The desktop runtime builder strips Next's build-only Babel bundles and the
+   * Google-font fallback tooling (including its 2.46 MiB metrics JSON).
+   *
+   * The reasoning in `scripts/build-desktop-runtime.mjs` only holds while the
+   * production server never loads them: `next/font/local` is resolved at build
+   * time, and the runtime's one Babel use is `compiled/babel/code-frame` for
+   * stack traces. This re-checks the installed Next tree on every run so a
+   * future Next that wires the compiler into the production server fails here
+   * instead of shipping a runtime that 500s on the first request that needs it.
+   */
+  it("proves Next's production server never loads the stripped Babel or font tooling", () => {
+    const builder = readFileSync(
+      path.join(process.cwd(), "scripts", "build-desktop-runtime.mjs"),
+      "utf8",
+    );
+    for (const removed of [
+      "node_modules/next/dist/compiled/babel/bundle.js",
+      "node_modules/next/dist/compiled/babel-packages/packages-bundle.js",
+      "node_modules/next/dist/compiled/@next/font",
+      "node_modules/next/dist/server/font-utils.js",
+      "node_modules/next/dist/server/capsize-font-metrics.json",
+      "node_modules/next/dist/compiled/next-devtools",
+      "node_modules/next/dist/compiled/@vercel/nft",
+      "node_modules/next/dist/compiled/postcss-preset-env",
+      "node_modules/next/dist/compiled/cssnano-simple",
+      "node_modules/next/dist/compiled/schema-utils3",
+      "node_modules/next/dist/compiled/comment-json",
+    ]) {
+      expect(builder, `${removed} must stay in the stripped list`).toContain(removed);
+    }
+
+    const nextDist = path.join(process.cwd(), "node_modules", "next", "dist");
+    if (!existsSync(nextDist)) return;
+
+    const serverEntrypoints = [
+      "server/next-server.js",
+      "server/start-server.js",
+      "server/next.js",
+      "compiled/next-server/server.runtime.prod.js",
+    ].filter((file) => existsSync(path.join(nextDist, file)));
+    expect(serverEntrypoints.length).toBeGreaterThan(0);
+
+    const buildOnly = [
+      "compiled/babel/bundle",
+      'compiled/babel"',
+      "babel-packages",
+      "capsize-font-metrics",
+      "font-utils",
+      "@next/font",
+      "compiled/next-devtools",
+      "compiled/@vercel/nft",
+      "compiled/postcss-preset-env",
+      "compiled/cssnano-simple",
+      "compiled/schema-utils3",
+      "compiled/comment-json",
+    ];
+    const violations: string[] = [];
+    for (const file of serverEntrypoints) {
+      const content = readFileSync(path.join(nextDist, file), "utf8");
+      for (const needle of buildOnly) {
+        if (content.includes(needle)) violations.push(`${file} references ${needle}`);
+      }
+    }
+    expect(violations, "production server references stripped build-only Next payload").toEqual([]);
+  });
 });

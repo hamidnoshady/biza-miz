@@ -63,6 +63,7 @@ import type {
   RestaurantModifierGroup,
 } from "@/lib/restaurant-menu";
 import type { Runner } from "./menu-workspace";
+import styles from "./menu-v19.module.css";
 
 export function ModifiersPanel({
   data,
@@ -76,6 +77,7 @@ export function ModifiersPanel({
   onNotice: (message: string) => void;
 }) {
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const money = useMoney();
   // The create dialog is the ONLY form here; editing an existing group lives
   // in GroupDetailSheet. The old `{ mode: "edit" }` state could never render
   // (the dialog returned null for it), so it only implied a second workflow
@@ -158,34 +160,43 @@ export function ModifiersPanel({
     : null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {toPersianDigits(data.modifierGroups.length)} گروه افزودنی در این شعبه
-        </p>
-        {canEdit ? (
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDialogError("");
-                setReorderOpen(true);
-              }}
-              disabled={data.modifierGroups.length < 2}
-            >
-              مرتب‌سازی
-            </Button>
-            <Button
-              onClick={() => {
-                setDialogError("");
-                setGroupFormOpen(true);
-              }}
-            >
-              <PlusIcon className="size-4" data-icon="inline-start" />
-              افزودن گروه
-            </Button>
-          </div>
-        ) : null}
+    <div className="space-y-3">
+      <div className={styles.panelHead}>
+        <div>
+          <h2 className={styles.panelTitle}>گروه‌های افزودنی و انتخاب‌های سفارشی</h2>
+          <p className={styles.panelDesc}>
+            گزینه‌های انتخابی قابل اتصال به نوشیدنی‌ها و غذاها؛ تعرفهٔ هر افزودنی هنگام سفارش به
+            مبلغ آیتم اضافه می‌شود.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={styles.countPill}>
+            {toPersianDigits(data.modifierGroups.length)} گروه
+          </span>
+          {canEdit ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDialogError("");
+                  setReorderOpen(true);
+                }}
+                disabled={data.modifierGroups.length < 2}
+              >
+                مرتب‌سازی
+              </Button>
+              <Button
+                onClick={() => {
+                  setDialogError("");
+                  setGroupFormOpen(true);
+                }}
+              >
+                <PlusIcon className="size-4" data-icon="inline-start" />
+                افزودنی جدید
+              </Button>
+            </>
+          ) : null}
+        </div>
       </div>
 
       {data.modifierGroups.length === 0 ? (
@@ -197,20 +208,15 @@ export function ModifiersPanel({
       ) : (
         <DataTable caption="فهرست گروه‌های افزودنی">
           <DataTableHead>
-            <tr>
-              <Th>گروه</Th>
-              <Th>قاعده</Th>
-              <Th numeric>گزینه‌ها</Th>
-              <Th numeric>آیتم‌های متصل</Th>
-              <Th>وضعیت</Th>
-              <Th numeric>ترتیب</Th>
-              <Th>
-                <span className="sr-only">عملیات</span>
-              </Th>
-            </tr>
+            <Th>گروه افزودنی</Th>
+            <Th>گزینه‌ها و تعرفه</Th>
+            <Th numeric>آیتم‌های متصل</Th>
+            <Th>
+              <span>عملیات</span>
+            </Th>
           </DataTableHead>
           <DataTableBody>
-            {data.modifierGroups.map((group, index) => {
+            {data.modifierGroups.map((group) => {
               const options = modifiersByGroup.get(group.id) ?? [];
               const activeOptions = options.filter((option) => option.isActive).length;
               return (
@@ -221,66 +227,114 @@ export function ModifiersPanel({
                 >
                   <Td>
                     <span className="font-medium">{group.name}</span>
+                    <span className={styles.metaLine}>
+                      <span className={styles.optionChip}>
+                        {group.minSelect === group.maxSelect
+                          ? `${toPersianDigits(group.maxSelect)} انتخاب`
+                          : `${toPersianDigits(group.minSelect)} از ${toPersianDigits(group.maxSelect)}`}
+                      </span>
+                      {group.isActive ? null : " · غیرفعال"}
+                    </span>
                   </Td>
-                  <Td muted nowrap>
-                    {toPersianDigits(group.minSelect)} از {toPersianDigits(group.maxSelect)}
-                  </Td>
-                  <Td numeric>
-                    {toPersianDigits(activeOptions)}
+                  <Td>
+                    {options.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">بدون گزینه</span>
+                    ) : (
+                      <span className={styles.optionChips}>
+                        {options.slice(0, 4).map((option) => (
+                          <span key={option.id} className={styles.optionChip}>
+                            {option.name}
+                            {option.priceDelta !== 0 ? (
+                              <bdi dir="ltr" className="tabular-nums">
+                                {option.priceDelta > 0 ? "+" : "−"}
+                                {money.format(Math.abs(option.priceDelta))}
+                              </bdi>
+                            ) : null}
+                          </span>
+                        ))}
+                        {options.length > 4 ? (
+                          <span className={styles.optionChip}>
+                            +{toPersianDigits(options.length - 4)}
+                          </span>
+                        ) : null}
+                      </span>
+                    )}
                     {activeOptions !== options.length ? (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        از {toPersianDigits(options.length)}
+                      <span className={styles.metaLine}>
+                        {toPersianDigits(activeOptions)} از {toPersianDigits(options.length)} گزینه
+                        فعال
                       </span>
                     ) : null}
                   </Td>
-                  <Td numeric>{toPersianDigits(linksByGroup.get(group.id) ?? 0)}</Td>
-                  <Td>
-                    <StatusBadge tone={group.isActive ? "positive" : "neutral"}>
-                      {group.isActive ? "فعال" : "غیرفعال"}
-                    </StatusBadge>
+                  <Td numeric>
+                    <span className={styles.optionChip}>
+                      {toPersianDigits(linksByGroup.get(group.id) ?? 0)} آیتم متصل
+                    </span>
                   </Td>
-                  <Td numeric muted>{toPersianDigits(index + 1)}</Td>
                   {/* The row itself opens the group sheet. The action menu is a
                       portal, and React portals bubble through the React tree,
                       so a click on «حذف» also reached the row and opened the
                       sheet behind the confirmation. Stop it at the cell: the
                       trigger and every menu item are its React descendants. */}
                   <Td onClick={(event) => event.stopPropagation()}>
-                    {canEdit ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" aria-label={`عملیات ${group.name}`}>
-                            <MoreHorizontalIcon className="size-5" />
+                    <span className={styles.rowActions}>
+                      {canEdit ? (
+                        <>
+                          <Button size="sm" onClick={() => setOpenGroupId(group.id)}>
+                            ویرایش
                           </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-48">
-                          <DropdownMenuItem onSelect={() => setOpenGroupId(group.id)}>
-                            <PencilIcon className="size-4" />
-                            جزئیات و ویرایش
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={group.isActive}
+                            aria-label={`فعال بودن گروه ${group.name}`}
+                            className={styles.switchBtn}
+                            disabled={confirmBusy}
+                            onClick={() => {
                               setDialogError("");
                               setConfirmState({ kind: "toggle", group });
                             }}
                           >
-                            {group.isActive ? "غیرفعال کردن" : "فعال کردن"}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              setDialogError("");
-                              setConfirmState({ kind: "delete", group });
-                            }}
-                          >
-                            <Trash2Icon className="size-4" />
-                            حذف
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : null}
+                            <span className={styles.switchTrack} aria-hidden="true">
+                              <span className={styles.switchThumb} />
+                            </span>
+                            <span>{group.isActive ? "فعال" : "غیرفعال"}</span>
+                          </button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`عملیات ${group.name}`}
+                              >
+                                <MoreHorizontalIcon className="size-5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-48">
+                              <DropdownMenuItem onSelect={() => setOpenGroupId(group.id)}>
+                                <PencilIcon className="size-4" />
+                                جزئیات و گزینه‌ها
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => {
+                                  setDialogError("");
+                                  setConfirmState({ kind: "delete", group });
+                                }}
+                              >
+                                <Trash2Icon className="size-4" />
+                                حذف
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </>
+                      ) : (
+                        <StatusBadge tone={group.isActive ? "positive" : "neutral"}>
+                          {group.isActive ? "فعال" : "غیرفعال"}
+                        </StatusBadge>
+                      )}
+                    </span>
                   </Td>
                 </DataTableRow>
               );

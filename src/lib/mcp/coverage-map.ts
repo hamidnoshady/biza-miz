@@ -410,14 +410,27 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     entity: "Stock items & stock levels",
     routes: ["inventory/items", "inventory/stock-levels", "inventory", "inventory/low-stock", "inventory/location-items"],
     ops: {
-      listDetail: ["get_stock_valuation", "forecast_demand"],
+      // ESH-249 / #1674 — operational catalogue and stock parity reads cover
+      // the retail `items`/`item_stock` model (and the watch/jewellery/F&B
+      // adapters) instead of only the legacy inventory_items valuation view.
+      listDetail: [
+        "get_stock_valuation",
+        "forecast_demand",
+        "list_products",
+        "get_product",
+        "get_catalogue_summary",
+        "list_stock_levels",
+        "get_stock_item",
+        "get_stock_summary",
+        "list_stock_movements",
+      ],
       create: ["inventory.adjustment.propose", "inventory.item.save"],
       update: ["inventory.item.save"],
       lifecycle: ["inventory.item.delete"],
       bulk: ["barcode.bulkMint"],
     },
-    note: "batch BG: item masters close the row; the delete mirrors the screen's reference check (a referenced item deactivates instead, deactivated:true comes back); the stock reads and adjustment-propose lanes were already covered, and the bulk column the bare inventory prefix pulls in (inventory/barcodes/bulk) rides barcode.bulkMint like the barcodes row",
-    test: "integration/inventory-barcodes.integration.test.ts + inventory-visual-count.integration.test.ts",
+    note: "batch BG: item masters close the row; the delete mirrors the screen's reference check (a referenced item deactivates instead, deactivated:true comes back); the stock reads and adjustment-propose lanes were already covered, and the bulk column the bare inventory prefix pulls in (inventory/barcodes/bulk) rides barcode.bulkMint like the barcodes row. ESH-249 adds the shared operational catalogue/stock reads (retail/variant, watch models vs serial units, jewellery pieces, F&B inventory) through the same service the UI APIs use; automotive and other uncovered adapters answer explicitly unsupported",
+    test: "integration/inventory-barcodes.integration.test.ts + inventory-visual-count.integration.test.ts + integration/accounting-operational-reads.integration.test.ts",
   },
   {
     id: "inventory.warehouses-transfers",

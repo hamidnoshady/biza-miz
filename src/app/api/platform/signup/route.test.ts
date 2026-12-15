@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   saveSignupControls: vi.fn(),
   getSignupFunnel: vi.fn(),
   getAuthSmsHealth: vi.fn(),
+  loadSignupIndustryCatalog: vi.fn(),
+  countVisibleSignupIndustries: vi.fn(),
 }));
 
 vi.mock("@/lib/platform-auth", () => ({
@@ -35,6 +37,11 @@ vi.mock("@/lib/iam/signup-controls", async (importOriginal) => {
 vi.mock("@/lib/iam/signup-events", () => ({
   getSignupFunnel: mocks.getSignupFunnel,
   getAuthSmsHealth: mocks.getAuthSmsHealth,
+}));
+
+vi.mock("@/lib/iam/signup-industries", () => ({
+  loadSignupIndustryCatalog: mocks.loadSignupIndustryCatalog,
+  countVisibleSignupIndustries: mocks.countVisibleSignupIndustries,
 }));
 
 import { GET, PUT } from "./route";
@@ -79,6 +86,13 @@ beforeEach(() => {
     openAlerts: { critical: 0, warning: 0, info: 0, total: 0 },
     alerts: [],
   });
+  mocks.loadSignupIndustryCatalog.mockResolvedValue({
+    industries: [],
+    total: 0,
+    visible: 0,
+    readable: true,
+  });
+  mocks.countVisibleSignupIndustries.mockResolvedValue(13);
 });
 
 describe("GET /api/platform/signup", () => {
@@ -104,6 +118,12 @@ describe("GET /api/platform/signup", () => {
       enabled: false,
       reason: "environment_disabled",
       source: "environment",
+    });
+    expect(body.industries).toEqual({
+      industries: [],
+      total: 0,
+      visible: 0,
+      readable: true,
     });
     // The API contract deliberately has no provider key/hint field.
     expect(JSON.stringify(body)).not.toMatch(/apiKey|keyHint|kavenegar/i);
@@ -187,5 +207,25 @@ describe("PUT /api/platform/signup", () => {
     const audit = mocks.platformAudit.mock.calls[0][0];
     expect(audit.payload.previousSource).toBe("environment");
     expect(audit.payload.publicSignupEnabled.from).toBeNull();
+  });
+
+  it("refuses to open public registration while zero business types are visible", async () => {
+    mocks.requirePlatformCapability.mockResolvedValue({ session: admin, error: null });
+    mocks.countVisibleSignupIndustries.mockResolvedValue(0);
+
+    const res = await PUT(put({ publicSignupEnabled: true, maintenanceMode: false }));
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ error: "no_visible_industries" });
+    expect(mocks.saveSignupControls).not.toHaveBeenCalled();
+    expect(mocks.platformAudit).not.toHaveBeenCalled();
+  });
+
+  it("allows closing registration even when zero business types are visible", async () => {
+    mocks.requirePlatformCapability.mockResolvedValue({ session: admin, error: null });
+    mocks.countVisibleSignupIndustries.mockResolvedValue(0);
+
+    const res = await PUT(put({ publicSignupEnabled: false, maintenanceMode: false }));
+    expect(res.status).toBe(200);
+    expect(mocks.countVisibleSignupIndustries).not.toHaveBeenCalled();
   });
 });

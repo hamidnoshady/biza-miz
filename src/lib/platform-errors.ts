@@ -94,6 +94,13 @@ const PLATFORM_ERROR_MESSAGES: Record<string, string> = {
     "این ایمیل از قبل حساب کاربری پلتفرم دارد. با تأیید، این کسب‌وکار به همان حساب اضافه می‌شود و رمز عبور فعلی او تغییر نمی‌کند.",
   invalid_industry: "نوع کسب‌وکار نامعتبر است.",
   industry_not_available: "این نوع کسب‌وکار هنوز در دسترس نیست.",
+  // Issue #1578 — business-type visibility in public signup.
+  no_visible_industries:
+    "تا وقتی ثبت‌نام عمومی باز است، باید حداقل یک نوع کسب‌وکار برای نمایش انتخاب شود.",
+  no_updates: "تغییری برای ذخیره وجود ندارد.",
+  unknown_industry: "نوع کسب‌وکار انتخاب‌شده در فهرست معتبر نیست؛ صفحه را تازه کنید.",
+  invalid_visibility: "وضعیت نمایش نوع کسب‌وکار معتبر نیست.",
+  duplicate_industry: "هر نوع کسب‌وکار فقط یک بار قابل تغییر است.",
   unchanged: "زیردامنه تغییری نکرده است.",
 
   // Observability (پایش)

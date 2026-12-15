@@ -7,6 +7,10 @@ import {
 } from "@/lib/iam/signup-controls";
 import { getAuthSmsHealth, getSignupFunnel } from "@/lib/iam/signup-events";
 import {
+  countVisibleSignupIndustries,
+  loadSignupIndustryCatalog,
+} from "@/lib/iam/signup-industries";
+import {
   platformAudit,
   requirePlatformCapability,
   withPlatformScope,
@@ -39,7 +43,11 @@ export const GET = withPlatformScope(async () => {
 
   const read = await readSignupControls();
   const gate = resolveSignupGate(read.controls, process.env.ALLOW_PUBLIC_SIGNUP);
-  const [funnel, sms] = await Promise.all([getSignupFunnel(30), getAuthSmsHealth()]);
+  const [funnel, sms, industries] = await Promise.all([
+    getSignupFunnel(30),
+    getAuthSmsHealth(),
+    loadSignupIndustryCatalog(),
+  ]);
 
   return noStore({
     controls: read.controls,
@@ -49,6 +57,8 @@ export const GET = withPlatformScope(async () => {
     environmentGateEnabled: process.env.ALLOW_PUBLIC_SIGNUP === "true",
     funnel,
     sms,
+    /** Issue #1578 — every canonical type with its own/effective visibility. */
+    industries,
   });
 });
 
@@ -76,6 +86,17 @@ export const PUT = withPlatformScope(async (request: NextRequest) => {
       { error: "invalid_maintenance_message", maxLength: 500 },
       { status: 400 },
     );
+  }
+
+  // Issue #1578 — do not open (or leave open) public registration with zero
+  // selectable business types. The same rule is enforced on the visibility
+  // save; both directions matter because either save can be the one that makes
+  // the catalogue empty while the door is open.
+  if (body.publicSignupEnabled && !body.maintenanceMode) {
+    const visibleIndustries = await countVisibleSignupIndustries();
+    if (visibleIndustries === 0) {
+      return noStore({ error: "no_visible_industries" }, { status: 409 });
+    }
   }
 
   const before = await readSignupControls();

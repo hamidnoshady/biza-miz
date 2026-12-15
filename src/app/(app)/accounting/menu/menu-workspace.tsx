@@ -16,14 +16,15 @@
  * «ورود و خروج داده» (Data Transfer).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  CheckIcon,
+  LayersIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  UtensilsIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   LoadingSkeleton,
   PageHeader,
@@ -33,6 +34,8 @@ import {
   type Tab,
 } from "@/app/dashboard/page-chrome";
 import { ErrorBox, api } from "@/app/dashboard/ui";
+import { toPersianDigits } from "@/lib/digits";
+import styles from "./menu-v19.module.css";
 import { menuErrorMessage } from "./menu-errors";
 import {
   toRestaurantMenu,
@@ -50,6 +53,12 @@ import { PriceChangeDialog } from "./price-change-dialog";
 
 type TabKey = "items" | "categories" | "modifiers" | "history";
 
+/**
+ * Row 2 of the V19 café header: the four sections, labelled as the approved
+ * design labels them («دسته‌ها» / «افزودنی‌ها»). Counts are attached at render
+ * time from the loaded tree — a tab never shows a number the data does not
+ * have, so «تاریخچه قیمت» stays count-free until a real total is available.
+ */
 const TABS: readonly Tab<TabKey>[] = [
   { key: "items", label: "آیتم‌ها" },
   { key: "categories", label: "دسته‌ها" },
@@ -180,30 +189,35 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
       {canEdit ? (
         <Button onClick={() => setSheet({ mode: "create" })}>
           <PlusIcon className="size-4" data-icon="inline-start" />
-          افزودن آیتم
+          افزودن آیتم منو
         </Button>
       ) : null}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="گزینه‌های بیشتر">
-            <MoreHorizontalIcon className="size-5" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            onSelect={() => {
-              setError("");
-              setNotice("");
-              void reload();
-            }}
-          >
-            <RefreshCwIcon className="size-4" />
-            تازه‌سازی فهرست
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          setError("");
+          setNotice("");
+          void reload();
+        }}
+      >
+        <RefreshCwIcon className="size-4" data-icon="inline-start" />
+        به‌روزرسانی
+      </Button>
     </>
   );
+
+  const tabs: readonly Tab<TabKey>[] = data
+    ? TABS.map((entry) =>
+        entry.key === "items"
+          ? { ...entry, count: data.items.length }
+          : entry.key === "categories"
+            ? { ...entry, count: data.categories.length }
+            : entry.key === "modifiers"
+              ? { ...entry, count: data.modifierGroups.length }
+              : entry,
+      )
+    : TABS;
 
   return (
     <PageShell>
@@ -222,7 +236,7 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
       <TabBar
         idPrefix="menu-workspace"
         label="بخش‌های مدیریت منو"
-        tabs={TABS}
+        tabs={tabs}
         active={tab}
         onChange={setTab}
         className="mb-4 overflow-x-auto"
@@ -238,42 +252,45 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
       ) : !data ? (
         <LoadingSkeleton rows={4} />
       ) : (
-        <TabPanel idPrefix="menu-workspace" active={tab}>
-          {tab === "items" ? (
-            <ItemsPanel
-              data={data}
-              latest={latest}
-              canEdit={canEdit}
-              busy={busy}
-              run={run}
-              onOpenItem={(item, focusAddons) =>
-                setSheet(
-                  item === null
-                    ? { mode: "create" }
-                    : { mode: "edit", itemId: item.id, focusAddons },
-                )
-              }
-              onChangePrice={(item) => setPriceItemId(item.id)}
-              onNotice={setNotice}
-            />
-          ) : null}
-          {tab === "categories" ? (
-            <CategoriesPanel
-              data={data}
-              canEdit={canEdit}
-              busy={busy}
-              run={run}
-              onNotice={setNotice}
-            />
-          ) : null}
-          {tab === "modifiers" ? <ModifiersPanel
-              data={data}
-              canEdit={canEdit}
-              run={run}
-              onNotice={setNotice}
-            /> : null}
-          {tab === "history" ? <PriceHistoryPanel data={data} /> : null}
-        </TabPanel>
+        <>
+          <MenuMetricStrip data={data} onOpenTab={setTab} />
+          <TabPanel idPrefix="menu-workspace" active={tab}>
+            {tab === "items" ? (
+              <ItemsPanel
+                data={data}
+                latest={latest}
+                canEdit={canEdit}
+                busy={busy}
+                run={run}
+                onOpenItem={(item, focusAddons) =>
+                  setSheet(
+                    item === null
+                      ? { mode: "create" }
+                      : { mode: "edit", itemId: item.id, focusAddons },
+                  )
+                }
+                onChangePrice={(item) => setPriceItemId(item.id)}
+                onNotice={setNotice}
+              />
+            ) : null}
+            {tab === "categories" ? (
+              <CategoriesPanel
+                data={data}
+                canEdit={canEdit}
+                busy={busy}
+                run={run}
+                onNotice={setNotice}
+              />
+            ) : null}
+            {tab === "modifiers" ? <ModifiersPanel
+                data={data}
+                canEdit={canEdit}
+                run={run}
+                onNotice={setNotice}
+              /> : null}
+            {tab === "history" ? <PriceHistoryPanel data={data} /> : null}
+          </TabPanel>
+        </>
       )}
 
       {sheet && (sheet.mode === "create" || sheetItem) ? (
@@ -306,5 +323,82 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
         />
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * The approved café metric strip — four tiles over the real menu tree.
+ *
+ * Tiles 3 and 4 are the section switches, exactly as the design specifies, so
+ * the counts double as navigation. Every number is computed from `data`; none
+ * is a fixture.
+ */
+function MenuMetricStrip({
+  data,
+  onOpenTab,
+}: {
+  data: RestaurantMenuData;
+  onOpenTab: (tab: TabKey) => void;
+}) {
+  const totalItems = data.items.length;
+  const activeItems = data.items.filter((item) => item.isActive).length;
+  const activeCategories = data.categories.filter((category) => category.isActive).length;
+
+  return (
+    <div className={styles.metricBar}>
+      <span className={styles.crosshairTl} aria-hidden="true">+</span>
+      <span className={styles.crosshairTr} aria-hidden="true">+</span>
+      <span className={styles.crosshairBl} aria-hidden="true">+</span>
+      <span className={styles.crosshairBr} aria-hidden="true">+</span>
+      <div className={styles.metricGrid}>
+        <div className={styles.metric}>
+          <div className={styles.metricLabel}>
+            <span>کل آیتم‌های منو</span>
+            <UtensilsIcon size={14} aria-hidden="true" />
+          </div>
+          <div className={styles.metricValue}>{toPersianDigits(String(totalItems))} آیتم</div>
+          <div className={styles.metricSub}>
+            در {toPersianDigits(String(data.categories.length))} دسته‌بندی
+          </div>
+        </div>
+
+        <div className={`${styles.metric} ${styles.metricIsClear}`}>
+          <div className={styles.metricLabel}>
+            <span>فعال در صندوق</span>
+            <CheckIcon size={14} aria-hidden="true" />
+          </div>
+          <div className={styles.metricValue}>{toPersianDigits(String(activeItems))} آیتم</div>
+          <div className={styles.metricSub}>
+            {toPersianDigits(String(totalItems - activeItems))} آیتم موقتاً ناموجود
+          </div>
+        </div>
+
+        <button type="button" className={styles.metric} onClick={() => onOpenTab("categories")}>
+          <div className={styles.metricLabel}>
+            <span>تعداد دسته‌ها</span>
+            <LayersIcon size={14} aria-hidden="true" />
+          </div>
+          <div className={styles.metricValue}>
+            {toPersianDigits(String(data.categories.length))} دسته
+          </div>
+          <div className={styles.metricSub}>
+            {toPersianDigits(String(activeCategories))} دسته فعال در منو
+          </div>
+        </button>
+
+        <button type="button" className={styles.metric} onClick={() => onOpenTab("modifiers")}>
+          <div className={styles.metricLabel}>
+            <span>گروه‌های افزودنی</span>
+            <SlidersHorizontalIcon size={14} aria-hidden="true" />
+          </div>
+          <div className={styles.metricValue}>
+            {toPersianDigits(String(data.modifierGroups.length))} گروه
+          </div>
+          <div className={styles.metricSub}>
+            {toPersianDigits(String(data.modifiers.length))} گزینهٔ قابل انتخاب
+          </div>
+        </button>
+      </div>
+    </div>
   );
 }

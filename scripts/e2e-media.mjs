@@ -505,7 +505,7 @@ async function main() {
     await goto(page, "/accounting/menu");
     await page.getByRole("tab", { name: "دسته‌ها", exact: true }).click();
     await waitSettled(page);
-    await page.getByRole("button", { name: "افزودن دسته", exact: true }).click();
+    await page.getByRole("button", { name: "دسته جدید", exact: true }).click();
     const categoryDialog = page.getByRole("dialog");
     await categoryDialog.getByLabel("نام دسته", { exact: true }).fill(CATEGORY_NAME);
     // The dialog's submit is bare «افزودن»; the header's «افزودن دسته» lives
@@ -521,7 +521,7 @@ async function main() {
     // once it opens the same name belongs to the Sheet's submit, so every
     // later click is scoped to the dialog (filtered by a field only it has,
     // which also keeps the image-picker dialog out of the scope).
-    await page.getByRole("button", { name: "افزودن آیتم", exact: true }).click();
+    await page.getByRole("button", { name: "افزودن آیتم منو", exact: true }).click();
     const itemSheet = page
       .getByRole("dialog")
       .filter({ has: page.getByLabel("نام آیتم", { exact: true }) });

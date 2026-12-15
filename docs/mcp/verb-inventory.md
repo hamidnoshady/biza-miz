@@ -4,7 +4,7 @@
 > Regenerate with `npx tsx scripts/write-mcp-verb-inventory.mts` after changing
 > the registry; the registry test fails while this file and the registry drift.
 
-Current surface: **142 read verbs** (**25** business-wide aggregates —
+Current surface: **149 read verbs** (**25** business-wide aggregates —
 visible only to connections consented for every branch) and **290 write verbs**
 (**105** high-risk, forced through the approval queue even on `apply`-mode connections).
 
@@ -18,6 +18,13 @@ visible only to connections consented for every branch) and **290 write verbs**
 | `get_menu_performance` | pos | business_wide | `menu.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_void_pattern` | pos | business_wide | `orders.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_stock_valuation` | pos | business_wide | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `list_products` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_product` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_catalogue_summary` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `list_stock_levels` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_stock_item` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `get_stock_summary` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
+| `list_stock_movements` | pos | pinned | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_supplier_performance` | pos | business_wide | `inventory.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_reservation_conflicts` | pos | business_wide | `reservations.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |
 | `get_table_turnover_rate` | pos | business_wide | `reports.view` | registry.test.ts, tools.test.ts, integration/mcp-connector.integration.test.ts |

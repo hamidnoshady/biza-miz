@@ -9,6 +9,7 @@ import {
   type ProvisionRequestBody,
 } from "@/lib/business-provisioning";
 import { loadSignupGate, signupGateError } from "@/lib/iam/signup-controls";
+import { isIndustryVisibleForSignup } from "@/lib/iam/signup-industries";
 import { autoProvisionBusinessVirtualKey } from "@/lib/ai-gateway-service";
 import { publishDesktopBusinessIdentity } from "@/lib/desktop-identity-file";
 
@@ -49,6 +50,13 @@ export async function POST(request: NextRequest) {
   const validated = validateProvisionBody(body);
   if (!validated.input) return NextResponse.json({ error: validated.error }, { status: 400 });
   const input = validated.input;
+
+  // Issue #1578 — the public catalogue is enforced here too, not only by the
+  // forms: a hidden type submitted directly (or hidden while the form was open)
+  // is refused before any tenant row is written.
+  if (!(await isIndustryVisibleForSignup(input.industry ?? "food_service"))) {
+    return NextResponse.json({ error: "industry_hidden" }, { status: 400 });
+  }
 
   let created;
   try {
