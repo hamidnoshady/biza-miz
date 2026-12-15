@@ -29,7 +29,27 @@ import {
 import { branchScope, BUSINESS_WIDE_SCOPE, isConsolidatedStandardReport, parseReportScope } from "./report-scope";
 import { authorizedReportScopeForUser, reportScopeDenialReasonText } from "./report-scope-service";
 import { computeSetupState, resolveActiveLocationForUser } from "./setup-state";
-import { getArAging } from "./ar-service";
+import { getArAging, getCustomerStatement, getReceiptDetail, listCustomerBalancePage, listCustomerDirectory } from "./ar-service";
+import { getRecurringTemplate, listRecurringTemplates, RecurringVoucherError } from "./recurring-voucher-service";
+import { getBusinessCurrencyConfig, listCurrencies, listOpenLots, listRates, MulticurrencyError, previewFxRevaluation } from "./multicurrency-service";
+import { accountStatement as multicurrencyAccountStatement, currencyExposure, foreignBankBalances, foreignPartyBalances, foreignTrialBalance, gainLossReport } from "./multicurrency-reports-service";
+import { getOpeningSet, listOpeningSets, OpeningBalanceError, reconcileCarryForwardSet } from "./opening-balances-service";
+import { getSummaryVoucher, listRenumberLog, listSummaryVouchers, listVoucherRegister, VoucherError, voucherGapReport } from "./voucher-numbering-service";
+import { AccountingDimensionError, listDimensionSettings, listDimensionValues, searchDimensionValues } from "./accounting-dimensions-service";
+import { listDimensionMappings } from "./accounting-dimension-mappings-service";
+import { getAccountDimensionMatrix, getDimensionRollup, getProfitAndLossByDimension } from "./accounting-dimension-reports-service";
+import { parseDimensionFilter } from "./accounting-dimensions";
+import { getProviderErrorReport, getTaxReconciliation, getTaxRecordDetail, listPendingQueue, listTaxCustomers, listTaxRegister, listUnpreparedSales } from "./tax-invoice-queries";
+import { getTaxSettings, listProductsWithoutCodes, TaxServiceError } from "./tax-invoice-service";
+import { AgencyBriefError, listAgencyBriefs, loadAgencyBrief } from "./agency-brief-service";
+import { AgencyProposalError, listAgencyProposals, loadAgencyProposal } from "./agency-proposal-service";
+import { AgencyCampaignError, listAgencyCampaigns, loadAgencyCampaign } from "./agency-campaign-service";
+import { AgencyReimbursableCostError, listAgencyReimbursableCosts, loadAgencyCostPolicy, loadAgencyReimbursableCost } from "./agency-reimbursable-cost-service";
+import { listVendorPurchases } from "./agency-vendor-purchase-service";
+import { VendorPurchaseError } from "./agency-vendor-purchase";
+import { AgencyCommercialError, loadAgencyChangeRequest, loadAgencyCommercial, loadAgencyMilestone } from "./agency-commercial-service";
+import { summarizeVehicles, getVehicle, listVehiclePriceHistory, listVehicleTransfers, VehicleError } from "./automotive-service";
+import { redactVehicleCostSensitive } from "./automotive";
 import { getApAging } from "./ap-service";
 import { listPayrollRuns, listStaffWages } from "./payroll-service";
 import { listBranches } from "./branch-service";
@@ -3325,6 +3345,529 @@ export async function runReadTool(
       };
     }
 
+    // #1673 — tenant MCP parity: AR detail, recurring templates, currencies/rates.
+    case "get_ar_details": {
+      if (!businessWideOk) return businessWideRefusal("مانده‌های مطالبات مشتریان");
+      if (args.view === "statement") {
+        const customerId = typeof args.customerId === "string" ? args.customerId.trim() : "";
+        if (!customerId) return { ok: false, data: { error: "customer_id_required" } };
+        const lines = await getCustomerStatement(businessId, customerId);
+        return { ok: true, data: { customerId, count: lines.length, lines: cap(lines) } };
+      }
+      if (args.view === "receipt") {
+        const receiptId = typeof args.receiptId === "string" ? args.receiptId.trim() : "";
+        if (!receiptId) return { ok: false, data: { error: "receipt_id_required" } };
+        const receipt = await getReceiptDetail(businessId, receiptId);
+        if (!receipt) return { ok: false, data: { error: "receipt_not_found" } };
+        return { ok: true, data: receipt };
+      }
+      if (args.scope === "directory" && args.q === undefined) {
+        const customers = await listCustomerDirectory(businessId);
+        return { ok: true, data: { scope: "directory", count: customers.length, customers: cap(customers, 100) } };
+      }
+      const limit = limitArg(args.limit, 50);
+      const offsetRaw = typeof args.offset === "number" ? Math.trunc(args.offset) : 0;
+      const offset = Number.isSafeInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+      const page = await listCustomerBalancePage(businessId, {
+        q: typeof args.q === "string" ? args.q : undefined,
+        limit,
+        offset,
+      });
+      return { ok: true, data: { scope: "balances", ...page, customers: cap(page.customers, 100) } };
+    }
+    case "list_recurring_vouchers": {
+      const templateId = typeof args.templateId === "string" ? args.templateId.trim() : "";
+      if (templateId) {
+        const template = await getRecurringTemplate(businessId, templateId);
+        if (!template) return { ok: false, data: { error: "template_not_found" } };
+        return { ok: true, data: template };
+      }
+      if (!businessWideOk) return businessWideRefusal("الگوهای سند تکرارشونده");
+      const status = typeof args.status === "string" ? args.status : undefined;
+      try {
+        const templates = await listRecurringTemplates(businessId, {
+          status: status as "active" | "paused" | "completed" | "cancelled" | null | undefined,
+        });
+        return { ok: true, data: { count: templates.length, templates: cap(templates) } };
+      } catch (err) {
+        if (err instanceof RecurringVoucherError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "list_currencies": {
+      const [currencies, config] = await Promise.all([
+        listCurrencies(true),
+        getBusinessCurrencyConfig(businessId),
+      ]);
+      if (args.includeRates !== true) return { ok: true, data: { currencies, config } };
+      const currency = typeof args.currency === "string" && args.currency.trim() ? args.currency.trim().toUpperCase() : null;
+      const limit = limitArg(args.limit, 100, 200);
+      try {
+        const rates = await listRates(businessId, currency, limit);
+        return { ok: true, data: { currencies, config, currency, count: rates.length, rates: cap(rates, 200) } };
+      } catch (err) {
+        if (err instanceof MulticurrencyError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "get_accounting_registers": {
+      if (!businessWideOk) return businessWideRefusal("دفاتر کمکی حسابداری");
+      const strArg = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+      const numArg = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : undefined);
+      const extra = args.extra && typeof args.extra === "object" && !Array.isArray(args.extra)
+        ? (args.extra as Record<string, unknown>)
+        : {};
+      const register = strArg(args.register);
+      const view = strArg(args.view);
+      const id = strArg(args.id);
+      const kind = strArg(args.kind);
+      const currency = strArg(args.currency)?.toUpperCase() ?? null;
+      const q = strArg(args.q);
+      const from = strArg(args.from);
+      const to = strArg(args.to);
+      const limit = numArg(args.limit);
+      try {
+        if (register === "multicurrency") {
+          if (view === "lots") {
+            const direction = extra.direction === "payable" ? "payable" : "receivable";
+            const partyId = strArg(extra.partyId);
+            if (!currency || !partyId) return { ok: false, data: { error: "bad_request" } };
+            return { ok: true, data: { lots: await listOpenLots({ businessId, direction, currencyCode: currency, partyId }) } };
+          }
+          if (view === "preview") {
+            const asOf = strArg(extra.asOf);
+            if (!currency || !asOf) return { ok: false, data: { error: "bad_request" } };
+            return { ok: true, data: await previewFxRevaluation({ businessId, currencyCode: currency, asOf, rateId: null }) };
+          }
+          const dateFrom = strArg(extra.dateFrom) ?? from;
+          const dateTo = strArg(extra.dateTo) ?? to;
+          switch (kind) {
+            case "trial_balance":
+              return { ok: true, data: await foreignTrialBalance(businessId, { dateFrom, dateTo }) };
+            case "statement": {
+              const accountId = strArg(extra.accountId) ?? id;
+              if (!accountId) return { ok: false, data: { error: "account_id_required" } };
+              return { ok: true, data: await multicurrencyAccountStatement(businessId, accountId, { currencyCode: currency, dateFrom, dateTo }) };
+            }
+            case "party_balances": {
+              const direction = extra.direction === "receivable" || extra.direction === "payable" ? extra.direction : "both";
+              return { ok: true, data: await foreignPartyBalances(businessId, { direction, currencyCode: currency }) };
+            }
+            case "gain_loss":
+              return { ok: true, data: await gainLossReport(businessId, { dateFrom, dateTo }) };
+            case "exposure":
+              return { ok: true, data: await currencyExposure(businessId) };
+            case "foreign_banks":
+              return { ok: true, data: await foreignBankBalances(businessId) };
+            default:
+              return { ok: false, data: { error: "invalid_kind" } };
+          }
+        }
+        if (register === "opening_balances") {
+          if (view === "detail") {
+            if (!id) return { ok: false, data: { error: "id_required" } };
+            const set = await getOpeningSet(businessId, id);
+            if (!set) return { ok: false, data: { error: "set_not_found" } };
+            return { ok: true, data: set };
+          }
+          if (view === "reconciliation") {
+            if (!id) return { ok: false, data: { error: "id_required" } };
+            return { ok: true, data: await reconcileCarryForwardSet(businessId, id) };
+          }
+          const sets = await listOpeningSets(businessId);
+          return { ok: true, data: { count: sets.length, sets: cap(sets) } };
+        }
+        if (register === "vouchers") {
+          const v = view ?? "register";
+          if (v === "gaps") {
+            const fiscalYearLabel = strArg(extra.fiscalYearLabel) ?? from ?? "";
+            const documentType = (strArg(extra.documentType) ?? kind ?? "journal") as never;
+            return { ok: true, data: await voucherGapReport(businessId, { fiscalYearLabel, documentType }) };
+          }
+          if (v === "renumber_log") {
+            return { ok: true, data: { rows: await listRenumberLog(businessId, Math.min(limit ?? 200, 500)) } };
+          }
+          if (v === "summary_vouchers") {
+            const rows = await listSummaryVouchers(businessId);
+            return { ok: true, data: { count: rows.length, vouchers: cap(rows) } };
+          }
+          if (v === "summary_voucher") {
+            if (!id) return { ok: false, data: { error: "id_required" } };
+            const voucher = await getSummaryVoucher(businessId, id);
+            if (!voucher) return { ok: false, data: { error: "summary_voucher_not_found" } };
+            return { ok: true, data: voucher };
+          }
+          const cursor = extra.cursor && typeof extra.cursor === "object" && !Array.isArray(extra.cursor)
+            ? (extra.cursor as { voucherNumber: string | null; entryDate: string; id: string })
+            : undefined;
+          const page = await listVoucherRegister(businessId, {
+            from,
+            to,
+            documentType: (strArg(extra.documentType) ?? kind) as never,
+            sourceType: strArg(extra.sourceType),
+            search: q ?? strArg(extra.search),
+            cursor,
+            limit,
+          });
+          return { ok: true, data: { ...page, rows: cap(page.rows, 100) } };
+        }
+        if (register === "dimensions") {
+          const dview = view ?? "values";
+          if (dview === "settings") {
+            return { ok: true, data: { settings: await listDimensionSettings(businessId) } };
+          }
+          if (dview === "mappings") {
+            const scope = strArg(extra.scope);
+            const mappings = await listDimensionMappings(
+              businessId,
+              scope === "item" || scope === "product_category" || scope === "supplier" || scope === "sales_channel"
+                ? { scope }
+                : undefined,
+            );
+            return { ok: true, data: { count: mappings.length, mappings: cap(mappings) } };
+          }
+          if (dview === "report") {
+            const reportKind = strArg(extra.report) ?? "matrix";
+            const dateFrom = strArg(extra.dateFrom) ?? from;
+            const dateTo = strArg(extra.dateTo) ?? to;
+            if (!dateFrom || !dateTo) return { ok: false, data: { error: "invalid_report_scope" } };
+            const dimensionKind = (strArg(extra.dimension) ?? kind ?? "") as never;
+            if (reportKind === "profit") {
+              return { ok: true, data: await getProfitAndLossByDimension(businessId, { kind: dimensionKind, dateFrom, dateTo }) };
+            }
+            if (reportKind === "rollup") {
+              return { ok: true, data: await getDimensionRollup(businessId, { kind: dimensionKind, dateFrom, dateTo }) };
+            }
+            if (reportKind === "matrix") {
+              const accountType = strArg(extra.accountType);
+              return {
+                ok: true,
+                data: await getAccountDimensionMatrix(businessId, {
+                  kind: dimensionKind,
+                  dateFrom,
+                  dateTo,
+                  accountType: (accountType ?? null) as never,
+                }),
+              };
+            }
+            if (reportKind === "card") {
+              const accountId = strArg(extra.accountId) ?? id;
+              if (!accountId) return { ok: false, data: { error: "invalid_account_id" } };
+              const filter = parseDimensionFilter(dimensionKind, strArg(extra.value));
+              if (!filter.ok || !filter.filter) return { ok: false, data: { error: "invalid_dimension" } };
+              const statement = await getAccountStatement(businessId, accountId, { dateFrom, dateTo }, filter.filter as never);
+              if (!statement) return { ok: false, data: { error: "account_not_found" } };
+              return { ok: true, data: { statement, dimension: filter.filter } };
+            }
+            return { ok: false, data: { error: "unknown_view" } };
+          }
+          const includeArchived = extra.includeArchived === true;
+          if (q) {
+            const hits = await searchDimensionValues(businessId, {
+              q,
+              kind: kind as never,
+              postable: extra.postable !== false,
+              locationId: null,
+              effectiveDate: null,
+              limit: Math.min(limit ?? 20, 50),
+            });
+            return { ok: true, data: { settings: await listDimensionSettings(businessId), values: cap(hits, 100) } };
+          }
+          const offsetRaw = numArg(extra.offset) ?? 0;
+          const result = await listDimensionValues(businessId, {
+            kind: kind as never,
+            includeArchived,
+            limit: limit !== undefined ? Math.min(limit, 200) : undefined,
+            offset: Math.max(offsetRaw, 0),
+          });
+          return {
+            ok: true,
+            data: {
+              settings: await listDimensionSettings(businessId),
+              values: cap(result.values, 200),
+              total: result.total,
+              truncated: result.truncated,
+            },
+          };
+        }
+        if (register === "tax_invoices") {
+          const tview = view ?? "register";
+          if (tview === "detail") {
+            if (!id) return { ok: false, data: { error: "id_required" } };
+            const detail = await getTaxRecordDetail(businessId, id);
+            if (!detail) return { ok: false, data: { error: "tax_record_not_found" } };
+            return { ok: true, data: detail };
+          }
+          if (tview === "queue") {
+            const queue = await listPendingQueue(businessId);
+            return { ok: true, data: { count: queue.length, queue: cap(queue, 100) } };
+          }
+          if (tview === "unprepared") {
+            const rows = await listUnpreparedSales(
+              businessId,
+              { from, to, locationId: strArg(extra.locationId), q },
+              Math.min(limit ?? 200, 500),
+            );
+            return { ok: true, data: { count: rows.length, sales: cap(rows, 200) } };
+          }
+          if (tview === "reconciliation") {
+            if (!from || !to) return { ok: false, data: { error: "from_and_to_required" } };
+            return {
+              ok: true,
+              data: await getTaxReconciliation(businessId, {
+                from,
+                to,
+                locationId: strArg(extra.locationId),
+                customerId: strArg(extra.customerId),
+              }),
+            };
+          }
+          if (tview === "provider_errors") {
+            return { ok: true, data: { rows: await getProviderErrorReport(businessId, { from, to }) } };
+          }
+          if (tview === "settings") {
+            return { ok: true, data: await getTaxSettings(businessId) };
+          }
+          if (tview === "item_codes") {
+            const rows = await listProductsWithoutCodes(businessId, Math.min(limit ?? 200, 500));
+            return { ok: true, data: { count: rows.length, products: cap(rows, 200) } };
+          }
+          const page = await listTaxRegister(
+            businessId,
+            {
+              view: (strArg(extra.filterView) ?? "all") as never,
+              status: strArg(extra.status) as never,
+              kind: (strArg(extra.kind) ?? kind) as never,
+              from,
+              to,
+              locationId: strArg(extra.locationId),
+              customerId: strArg(extra.customerId),
+              q,
+            },
+            { limit: Math.min(limit ?? 50, 200), cursor: strArg(extra.cursor) },
+          );
+          const customers = extra.includeCustomers === true ? await listTaxCustomers(businessId) : undefined;
+          return { ok: true, data: { ...page, rows: cap(page.rows, 100), ...(customers ? { customers } : {}) } };
+        }
+        return { ok: false, data: { error: "invalid_register" } };
+      } catch (err) {
+        if (
+          err instanceof MulticurrencyError ||
+          err instanceof OpeningBalanceError ||
+          err instanceof VoucherError ||
+          err instanceof AccountingDimensionError ||
+          err instanceof TaxServiceError ||
+          err instanceof RangeError
+        ) {
+          return { ok: false, data: { error: err.message } };
+        }
+        throw err;
+      }
+    }
+    case "get_client_briefs": {
+      const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : null;
+      try {
+        if (id) return { ok: true, data: { brief: await loadAgencyBrief(businessId, id) } };
+        const limitRaw = typeof args.limit === "number" ? Math.trunc(args.limit) : undefined;
+        const briefs = await listAgencyBriefs(businessId, {
+          partyId: typeof args.partyId === "string" ? args.partyId : undefined,
+          dealId: typeof args.dealId === "string" ? args.dealId : undefined,
+          projectId: typeof args.projectId === "string" ? args.projectId : undefined,
+          status: (typeof args.status === "string" ? args.status : undefined) as never,
+          openOnly: args.openOnly === true,
+          q: typeof args.q === "string" ? args.q : undefined,
+          limit: limitRaw,
+        });
+        return { ok: true, data: { count: briefs.length, briefs: cap(briefs, 100) } };
+      } catch (err) {
+        if (err instanceof AgencyBriefError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "get_client_proposals": {
+      const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : null;
+      try {
+        if (id) return { ok: true, data: { proposal: await loadAgencyProposal(businessId, id) } };
+        const limitRaw = typeof args.limit === "number" ? Math.trunc(args.limit) : undefined;
+        const proposals = await listAgencyProposals(businessId, {
+          partyId: typeof args.partyId === "string" ? args.partyId : undefined,
+          briefId: typeof args.briefId === "string" ? args.briefId : undefined,
+          dealId: typeof args.dealId === "string" ? args.dealId : undefined,
+          projectId: typeof args.projectId === "string" ? args.projectId : undefined,
+          contractId: typeof args.contractId === "string" ? args.contractId : undefined,
+          status: (typeof args.status === "string" ? args.status : undefined) as never,
+          openOnly: args.openOnly === true,
+          lapsedOnly: args.lapsedOnly === true,
+          q: typeof args.q === "string" ? args.q : undefined,
+          limit: limitRaw,
+        });
+        return { ok: true, data: { count: proposals.length, proposals: cap(proposals, 100) } };
+      } catch (err) {
+        if (err instanceof AgencyProposalError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "get_client_campaigns": {
+      const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : null;
+      try {
+        if (id) {
+          const campaign = await loadAgencyCampaign(businessId, id);
+          if (!campaign) return { ok: false, data: { error: "campaign_not_found" } };
+          return { ok: true, data: { campaign } };
+        }
+        const limitRaw = typeof args.limit === "number" ? Math.trunc(args.limit) : undefined;
+        const campaigns = await listAgencyCampaigns(businessId, {
+          status: (typeof args.status === "string" ? args.status : undefined) as never,
+          partyId: typeof args.partyId === "string" ? args.partyId : undefined,
+          openOnly: args.openOnly === true,
+          currentOnly: args.currentOnly === true,
+          q: typeof args.q === "string" ? args.q : undefined,
+          limit: limitRaw,
+        });
+        return { ok: true, data: { count: campaigns.length, campaigns: cap(campaigns, 100) } };
+      } catch (err) {
+        if (err instanceof AgencyCampaignError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "get_reimbursable_costs": {
+      const industry = await getBusinessIndustry(businessId);
+      if (industry !== "advertising_agency") return { ok: false, data: { error: "not_agency" } };
+      const id = typeof args.id === "string" && args.id.trim() ? args.id.trim() : null;
+      const view = typeof args.view === "string" ? args.view : id ? "detail" : "list";
+      try {
+        if (view === "policy") {
+          return { ok: true, data: { policy: await loadAgencyCostPolicy(businessId) } };
+        }
+        if (view === "detail" || id) {
+          if (!id) return { ok: false, data: { error: "id_required" } };
+          const cost = await loadAgencyReimbursableCost(businessId, id);
+          if (!cost) return { ok: false, data: { error: "cost_not_found" } };
+          return { ok: true, data: { cost } };
+        }
+        const limitRaw = typeof args.limit === "number" ? Math.trunc(args.limit) : undefined;
+        const costs = await listAgencyReimbursableCosts(businessId, {
+          q: typeof args.q === "string" ? args.q : undefined,
+          partyId: typeof args.partyId === "string" ? args.partyId : null,
+          projectId: typeof args.projectId === "string" ? args.projectId : null,
+          presentation: typeof args.presentation === "string" ? args.presentation : null,
+          posted: typeof args.posted === "boolean" ? args.posted : null,
+          limit: limitRaw,
+        });
+        return { ok: true, data: { count: costs.length, costs: cap(costs, 100) } };
+      } catch (err) {
+        if (err instanceof AgencyReimbursableCostError) return { ok: false, data: { error: err.message } };
+        throw err;
+      }
+    }
+    case "get_vendor_purchases": {
+      if (!actorUserId) return { ok: false, data: { error: "user_required" } };
+      const access = await workspaceAccessFor(businessId, permissions ?? new Set());
+      if (!access.available) return { ok: false, data: { error: "workspace_not_available" } };
+      const owner = {
+        businessId,
+        actorUserId,
+        actorName: "",
+        access: workspaceAccessFlags(permissions ?? new Set()),
+      };
+      const projectId = typeof args.projectId === "string" ? args.projectId : "";
+      try {
+        const purchases = await listVendorPurchases(owner, projectId);
+        return { ok: true, data: { count: purchases.length, purchases: cap(purchases, 100) } };
+      } catch (err) {
+        if (err instanceof VendorPurchaseError) return { ok: false, data: { error: err.code } };
+        if (err instanceof WorkspaceError) return { ok: false, data: { error: err.code } };
+        throw err;
+      }
+    }
+    case "get_agency_commercial": {
+      if (!actorUserId) return { ok: false, data: { error: "user_required" } };
+      const access = await workspaceAccessFor(businessId, permissions ?? new Set());
+      if (!access.available) return { ok: false, data: { error: "workspace_not_available" } };
+      const owner = {
+        businessId,
+        actorUserId,
+        actorName: "",
+        access: workspaceAccessFlags(permissions ?? new Set()),
+      };
+      try {
+        const milestoneId = typeof args.milestoneId === "string" && args.milestoneId.trim() ? args.milestoneId.trim() : null;
+        const changeRequestId =
+          typeof args.changeRequestId === "string" && args.changeRequestId.trim() ? args.changeRequestId.trim() : null;
+        if (milestoneId) {
+          return { ok: true, data: { milestone: await loadAgencyMilestone(owner, milestoneId) } };
+        }
+        if (changeRequestId) {
+          return { ok: true, data: { changeRequest: await loadAgencyChangeRequest(owner, changeRequestId) } };
+        }
+        const projectId = typeof args.projectId === "string" ? args.projectId.trim() : "";
+        if (!projectId) return { ok: false, data: { error: "project_id_required" } };
+        return { ok: true, data: await loadAgencyCommercial(owner, projectId) };
+      } catch (err) {
+        if (err instanceof AgencyCommercialError) return { ok: false, data: { error: err.code } };
+        if (err instanceof WorkspaceError) return { ok: false, data: { error: err.code } };
+        throw err;
+      }
+    }
+    case "get_automotive_overview": {
+      const industry = await getBusinessIndustry(businessId);
+      if (industry !== "automotive") return { ok: false, data: { error: "industry_mismatch" } };
+      const pinned = await consentedPin();
+      if (!pinned.ok) return { ok: false, data: { error: pinned.error } };
+      if (!pinned.locationId) return { ok: false, data: { error: "branch_unavailable" } };
+      try {
+        const onDate = await locationBusinessToday(businessId, pinned.locationId);
+        const summary = await summarizeVehicles(businessId, { locationId: pinned.locationId, onDate });
+        const canSeeCost = permissions?.has(PERMISSIONS.vehiclesCostView) ?? false;
+        return {
+          ok: true,
+          data: {
+            ok: true,
+            onDate,
+            canSeeCost,
+            summary: canSeeCost ? summary : redactVehicleCostSensitive({ ...summary }),
+          },
+        };
+      } catch (err) {
+        if (err instanceof VehicleError) return { ok: false, data: { error: err.code } };
+        throw err;
+      }
+    }
+    case "get_vehicle_detail": {
+      const industry = await getBusinessIndustry(businessId);
+      if (industry !== "automotive") return { ok: false, data: { error: "industry_mismatch" } };
+      const pinned = await consentedPin();
+      if (!pinned.ok) return { ok: false, data: { error: pinned.error } };
+      if (!pinned.locationId) return { ok: false, data: { error: "branch_unavailable" } };
+      const vehicleId = typeof args.vehicleId === "string" ? args.vehicleId.trim() : "";
+      if (!vehicleId) return { ok: false, data: { error: "vehicle_id_required" } };
+      const locationIds = [pinned.locationId];
+      try {
+        const vehicle = await getVehicle(businessId, vehicleId, undefined, { locationIds });
+        if (!vehicle) return { ok: false, data: { error: "vehicle_not_found" } };
+        const canSeeCost = permissions?.has(PERMISSIONS.vehiclesCostView) ?? false;
+        const canSeePriceHistory = canSeeCost || (permissions?.has(PERMISSIONS.vehiclesPriceEdit) ?? false);
+        const [priceHistory, transfers] = await Promise.all([
+          canSeePriceHistory
+            ? listVehiclePriceHistory(businessId, vehicleId, undefined, { locationIds })
+            : Promise.resolve([]),
+          listVehicleTransfers(businessId, { serialId: vehicleId, locationIds, limit: 20 }),
+        ]);
+        const payload = {
+          vehicle: canSeeCost ? vehicle : redactVehicleCostSensitive(vehicle),
+          canSeeCost,
+          canSeePriceHistory,
+          priceHistory: canSeeCost
+            ? priceHistory
+            : priceHistory.map((entry) => redactVehicleCostSensitive(entry)),
+          transfers,
+        };
+        return { ok: true, data: payload };
+      } catch (err) {
+        if (err instanceof VehicleError) return { ok: false, data: { error: err.code } };
+        throw err;
+      }
+    }
     case "get_ap_upcoming":
       return { ok: true, data: await apUpcoming(businessId) };
 

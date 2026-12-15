@@ -644,7 +644,19 @@ export type ActionType =
   | "crm.segment.create"
   | "crm.segment.update"
   | "crm.segment.archive"
-  | "crm.automation.toggle";
+  | "crm.automation.toggle"
+  // #1673 — tenant MCP parity: AR receipt reversal, recurring journal voucher
+  // templates (draft-only generation), currency settings and manual FX rates.
+  | "ar.receipt.reverse"
+  | "recurring_voucher.manage"
+  | "currency.rate.manage"
+  | "multicurrency.manage"
+  | "opening_balance.manage"
+  | "dimension.manage"
+  | "crm.client_brief.save"
+  | "crm.client_proposal.save"
+  | "crm.client_campaign.save"
+  | "crm.client_campaign.lifecycle";
 
 export type AutopilotExecutorKey =
   | "retailInvoiceVoid"
@@ -940,7 +952,17 @@ export type AutopilotExecutorKey =
   | "crmSegmentCreate"
   | "crmSegmentUpdate"
   | "crmSegmentArchive"
-  | "crmAutomationToggle";
+  | "crmAutomationToggle"
+  | "arReceiptReverse"
+  | "recurringVoucherManage"
+  | "currencyRateManage"
+  | "multicurrencyManage"
+  | "openingBalanceManage"
+  | "dimensionManage"
+  | "crmClientBriefSave"
+  | "crmClientProposalSave"
+  | "crmClientCampaignSave"
+  | "crmClientCampaignLifecycle";
 
 export interface ActionMeta {
   type: ActionType;
@@ -3578,6 +3600,95 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
       '{ title: string } — یک کار باز و کوتاه برای این پروژه (مثلاً «تماس با تأمین‌کننده دربارهٔ بلند بهار»). شناسهٔ پروژه را ننویس؛ خودکار افزوده می‌شود. فقط وقتی کاربر خواست کاری به پروژه اضافه شود',
     projectScoped: true,
     alwaysConfirm: true,
+  },
+  "ar.receipt.reverse": {
+    type: "ar.receipt.reverse",
+    endpoint: "/api/ledger/ar/receipts/[id]/reverse",
+    method: "POST",
+    label: "برگشت رسید دریافت از مشتری",
+    payloadHint:
+      "{ receiptId: string, memo?: string } — سند آینه‌ای با تاریخ امروز ثبت می‌کند؛ همیشه به تأیید انسان نیاز دارد.",
+    executor: "arReceiptReverse",
+  },
+  "recurring_voucher.manage": {
+    type: "recurring_voucher.manage",
+    endpoint: "/api/ledger/recurring",
+    method: "POST",
+    label: "مدیریت الگوی سند تکرارشونده",
+    payloadHint:
+      '{ action: "save"|"pause"|"resume"|"cancel"|"retry"|"skip"|"generate", templateId?: string, occurrenceId?: string, asOfDate?: string, record?: { name, memo, frequency, monthEndPolicy, startDate, endDate?, locationId?, ownerUserId?, description?, voucherReference?, lines:[{accountId,debit,credit,partyId?,description?}] } } — فقط پیش‌نویس سند می‌سازد یا وضعیت/رخداد را تغییر می‌دهد؛ هیچ سندی ثبت نمی‌شود.',
+    executor: "recurringVoucherManage",
+  },
+  "currency.rate.manage": {
+    type: "currency.rate.manage",
+    endpoint: "/api/currencies/rates",
+    method: "POST",
+    label: "ثبت یا ابطال نرخ ارز دستی",
+    payloadHint:
+      '{ action: "record"|"void", currencyCode?: string, rate?: string, effectiveFrom?: string, rateId?: string, reason?: string } — نرخ‌ها تغییرناپذیرند؛ همیشه به تأیید انسان نیاز دارد.',
+    executor: "currencyRateManage",
+  },
+  "multicurrency.manage": {
+    type: "multicurrency.manage",
+    endpoint: "/api/ledger/multicurrency/entries",
+    method: "POST",
+    label: "عملیات ارزی چندارزی",
+    payloadHint:
+      '{ action: "post_entry"|"reverse_entry"|"settle"|"revalue", entryId?: string, record?: object } — ثبت سند ارزی/برگشت/تسویه/تجدید ارزیابی؛ همیشه به تأیید انسان نیاز دارد.',
+    executor: "multicurrencyManage",
+  },
+  "opening_balance.manage": {
+    type: "opening_balance.manage",
+    endpoint: "/api/ledger/opening-balances",
+    method: "POST",
+    label: "مدیریت تراز افتتاحیه",
+    payloadHint:
+      '{ action: "create"|"update"|"submit"|"carry_forward", setId?: string, record?: { fiscalYearLabel?, effectiveDate?, note?, lines?, fromYearId?, toYearId? } } — فقط پیش‌نویس/ویرایش/ارسال برای بررسی؛ تأیید و ثبت سند افتتاحیه کار انسان است.',
+    executor: "openingBalanceManage",
+  },
+  "dimension.manage": {
+    type: "dimension.manage",
+    endpoint: "/api/ledger/dimensions",
+    method: "POST",
+    label: "مدیریت ابعاد حسابداری",
+    payloadHint:
+      '{ action: "value_create"|"value_update"|"value_delete"|"mapping_create"|"mapping_update"|"mapping_delete"|"settings_save", id?: string, record?: object } — داده‌های پایهٔ گزارش‌گیری؛ ثبت حسابداری نمی‌کند.',
+    executor: "dimensionManage",
+  },
+  "crm.client_brief.save": {
+    type: "crm.client_brief.save",
+    endpoint: "/api/crm/briefs",
+    method: "POST",
+    label: "ثبت یا ویرایش بریف کارفرما",
+    payloadHint:
+      '{ briefId?: string /* برای ویرایش */, record: { partyId, title, objective?, audience?, channels?, deliverables?, budgetRial?, startDate?, deliveryDate?, acceptanceCriteria?, note?, approverName?, approverPartyId?, dealId?, projectId? } } — فقط پیش‌نویس/ویرایش؛ ارسال، تأیید و جایگزینی بریف کار انسان است.',
+    executor: "crmClientBriefSave",
+  },
+  "crm.client_proposal.save": {
+    type: "crm.client_proposal.save",
+    endpoint: "/api/crm/proposals",
+    method: "POST",
+    label: "ثبت یا ویرایش پیشنهاد/استعلام کارفرما",
+    payloadHint:
+      '{ proposalId?: string /* برای ویرایش */, record: { partyId, title, briefId?, scopeOfWork?, terms?, discountRial?, taxRial?, validUntil?, clientContactName?, lines?: [{ description, quantity, unitPriceRial, costRial?, passThrough? }], ... } } — پیش‌نویس؛ ارسال، پذیرش/رد و انقضا کار انسان/کارفرما است.',
+    executor: "crmClientProposalSave",
+  },
+  "crm.client_campaign.save": {
+    type: "crm.client_campaign.save",
+    endpoint: "/api/crm/client-campaigns",
+    method: "POST",
+    label: "ثبت یا ویرایش کمپین کارفرما",
+    payloadHint:
+      '{ campaignId?: string /* برای ویرایش */, record: { partyId, title, objective?, channels?, startDate?, endDate?, budgetRial?, spendRial?, impressions?, clicks?, leadsGenerated?, conversions?, revenueRial?, metricsSource?, metricsNote?, note?, ownerName?, briefId?, proposalId?, dealId?, projectId?, contractId? } } — ثبت کمپین و آمار؛ حسابداری ثبت نمی‌کند.',
+    executor: "crmClientCampaignSave",
+  },
+  "crm.client_campaign.lifecycle": {
+    type: "crm.client_campaign.lifecycle",
+    endpoint: "/api/crm/client-campaigns/[id]/status",
+    method: "POST",
+    label: "تغییر وضعیت کمپین کارفرما",
+    payloadHint: '{ campaignId: string, action: "start"|"pause"|"resume"|"complete"|"cancel" } — تغییر وضعیت کمپین؛ حسابداری ثبت نمی‌کند.',
+    executor: "crmClientCampaignLifecycle",
   },
 };
 
@@ -6292,6 +6403,224 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
         },
       },
 
+    // #1673 — tenant MCP parity: AR detail, recurring templates, currencies/rates.
+    {
+      type: "function",
+      function: {
+        name: "get_ar_details",
+        description: "جزئیات مطالبات: مشتریان، صورت‌حساب یا رسید.",
+        parameters: {
+          type: "object",
+          properties: {
+            view: { type: "string", enum: ["customers", "statement", "receipt"] },
+            customerId: { type: "string" },
+            receiptId: { type: "string" },
+            q: { type: "string" },
+            limit: { type: "number" },
+          },
+          required: ["view"],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "list_recurring_vouchers",
+        description: "الگوهای سند تکرارشونده (فهرست یا جزئیات).",
+        parameters: {
+          type: "object",
+          properties: {
+            templateId: { type: "string" },
+            status: { type: "string", enum: ["active", "paused", "completed", "cancelled"] },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "list_currencies",
+        description: "ارزها، تنظیمات ارز و در صورت درخواست نرخ‌ها.",
+        parameters: {
+          type: "object",
+          properties: {
+            includeRates: { type: "boolean" },
+            currency: { type: "string" },
+            limit: { type: "number" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_accounting_registers",
+        description: "دفاتر کمکی حسابداری: ارز چندگانه، تراز افتتاحیه، شماره اسناد، ابعاد و مالیات مودیان.",
+        parameters: {
+          type: "object",
+          properties: {
+            register: { type: "string", enum: ["multicurrency", "opening_balances", "vouchers", "dimensions", "tax_invoices"] },
+            view: { type: "string" },
+            id: { type: "string" },
+            kind: { type: "string" },
+            currency: { type: "string" },
+            q: { type: "string" },
+            from: { type: "string" },
+            to: { type: "string" },
+            limit: { type: "number" },
+            extra: { type: "object", additionalProperties: true },
+          },
+          required: ["register"],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_client_briefs",
+        description: "بریف‌های کارفرمای آژانس (فهرست یا یک بریف با id).",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            partyId: { type: "string" },
+            dealId: { type: "string" },
+            projectId: { type: "string" },
+            status: { type: "string" },
+            openOnly: { type: "boolean" },
+            q: { type: "string" },
+            limit: { type: "number" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_client_proposals",
+        description: "پیشنهادها/استعلام‌های کارفرما (فهرست یا یک پیشنهاد با id).",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            partyId: { type: "string" },
+            briefId: { type: "string" },
+            dealId: { type: "string" },
+            projectId: { type: "string" },
+            contractId: { type: "string" },
+            status: { type: "string" },
+            openOnly: { type: "boolean" },
+            lapsedOnly: { type: "boolean" },
+            q: { type: "string" },
+            limit: { type: "number" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_client_campaigns",
+        description: "کمپین‌های کارفرمای آژانس (فهرست یا یک کمپین با id).",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            status: { type: "string" },
+            partyId: { type: "string" },
+            openOnly: { type: "boolean" },
+            currentOnly: { type: "boolean" },
+            q: { type: "string" },
+            limit: { type: "number" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_reimbursable_costs",
+        description: "هزینه‌های قابل‌بازاخواست کارفرمای آژانس، یک ردیف با id، یا سیاست gross/net با view=policy.",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            view: { type: "string", enum: ["list", "detail", "policy"] },
+            partyId: { type: "string" },
+            projectId: { type: "string" },
+            presentation: { type: "string" },
+            posted: { type: "boolean" },
+            q: { type: "string" },
+            limit: { type: "number" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_vendor_purchases",
+        description: "پیشنهادهای خرید تأمین‌کننده برای یک پروژهٔ آژانس (projectId اجباری).",
+        parameters: {
+          type: "object",
+          properties: { projectId: { type: "string" } },
+          required: ["projectId"],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_agency_commercial",
+        description: "ديدگاه تجاری پروژهٔ آژانس (زمان‌بندی، مراحل، درخواست‌های تغییر) یا یک مرحله/درخواست با شناسه.",
+        parameters: {
+          type: "object",
+          properties: {
+            projectId: { type: "string" },
+            milestoneId: { type: "string" },
+            changeRequestId: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_automotive_overview",
+        description: "خلاصهٔ وضعیت خودروهای یک شعبهٔ نمایشگاه (موجودی، رزرو، فروش، ارزش و حاشیه با رعایت redaction هزینه).",
+        parameters: {
+          type: "object",
+          properties: { locationId: { type: "string" } },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "get_vehicle_detail",
+        description: "جزئیات کامل یک خودرو با تاریخ تغییر قیمت و انتقال‌ها (فیلدهای هزینه با رعایت redaction).",
+        parameters: {
+          type: "object",
+          properties: {
+            vehicleId: { type: "string" },
+            locationId: { type: "string" },
+          },
+          required: ["vehicleId"],
+          additionalProperties: false,
+        },
+      },
+    },
   ];
 
   const receiptTool: OpenAiTool = {

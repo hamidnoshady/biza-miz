@@ -49,6 +49,8 @@ export interface CoverageEntity {
    *  - `"n/a (infra)"` — transport/sync/pairing/session machinery that is not
    *    a business operation (an AI client has no use for it).
    *  - `"duplicate surface"` — legacy alias routes already covered elsewhere.
+   *  - `"route-only (by design)"` — the route-only remainder is a recorded,
+   *    evidence-backed decision (see `note`), not an unclosed gap.
    * Absent ⇒ status is derived from the ops columns.
    */
   status?: "backend gap" | "n/a (infra)" | "duplicate surface" | "route-only (by design)";
@@ -118,49 +120,89 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     module: "Accounting",
     entity: "Recurring journal voucher templates",
     routes: ["ledger/recurring"],
-    note: "landed on main after this map's batch; no MCP verb yet — a due occurrence only ever creates a manual-journal draft, and approving it stays the human journal.draft.approve step",
+    ops: {
+      listDetail: ["list_recurring_vouchers"],
+      create: ["recurring_voucher.manage"],
+      update: ["recurring_voucher.manage"],
+    },
+    note: "read and draft-only parity: list/detail (list_recurring_vouchers) and one grouped verb recurring_voucher.manage (save create/edit, pause/resume/cancel, retry/skip an occurrence, generate due occurrences). Every generation only materializes manual-journal drafts; approving a draft stays the human journal.draft.approve step and nothing here can post an entry",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.currencies",
     module: "Accounting",
     entity: "Currencies and exchange rates",
     routes: ["currencies"],
-    note: "landed on main after this map's batch; no MCP verb yet",
+    ops: {
+      listDetail: ["list_currencies"],
+      create: ["currency.rate.manage"],
+      lifecycle: ["currency.rate.manage"],
+    },
+    status: "route-only (by design)",
+    note: "shared currency-catalogue writes (POST /api/currencies, PATCH /api/currencies/[code]) require requirePlatformAdmin and stay platform-only; the append-only manual rate book is exposed (currency.rate.manage, step-up because a rate prices the next foreign posting). Replacing the business's base/transaction currency settings (PUT /api/currencies/settings) stays route-only by design: it re-denominates every balance sheet and report and is an owner settings act (settings.manage) confirmed in-app",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.multicurrency",
     module: "Accounting",
     entity: "Multi-currency entries, settlements and revaluations",
     routes: ["ledger/multicurrency"],
-    note: "landed on main after this map's batch; no MCP verb yet",
+    ops: {
+      listDetail: ["get_accounting_registers"],
+      create: ["multicurrency.manage"],
+      lifecycle: ["multicurrency.manage"],
+    },
+    note: "reads via get_accounting_registers register=multicurrency (lots, revaluation preview, and the six FX reports: trial_balance/statement/party_balances/gain_loss/exposure/foreign_banks); writes via multicurrency.manage (post_entry/reverse_entry/settle/revalue through the route's own payload parsers, ledger.post step-up). The two plain audit listings (foreign entries, revaluation runs) are inline-SQL route reads and stay route-only until extracted",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.opening-balances",
     module: "Accounting",
     entity: "Opening balances & fiscal carry-forward",
     routes: ["ledger/opening-balances"],
-    note: "landed on main after this map's batch; no MCP verb yet — approving and posting an opening document stays a human act",
+    ops: {
+      listDetail: ["get_accounting_registers"],
+      create: ["opening_balance.manage"],
+      update: ["opening_balance.manage"],
+    },
+    status: "route-only (by design)",
+    note: "reads (list/detail/reconciliation) via get_accounting_registers; draft create/update/submit and carry-forward proposal via opening_balance.manage (ledger.post, never posts an entry). Approving, posting and reversing an opening document remain human acts on ledger.approve per the row's decision; import preview and CSV/XLSX export are file/bytes flows",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.vouchers",
     module: "Accounting",
     entity: "Voucher numbering, gaps, renumbering & summary vouchers",
     routes: ["ledger/vouchers", "ledger/summary-vouchers"],
-    note: "landed on main after this map's batch; no MCP verb yet — renumbering is a fiscal-year act for a person",
+    ops: { listDetail: ["get_accounting_registers"] },
+    status: "route-only (by design)",
+    note: "reads via get_accounting_registers register=vouchers (register, gaps, renumber log, summary vouchers and detail). Renumbering is a fiscal-year act for a person (ledger.approve with a mandatory reason); summary-voucher generation is a year-end accounting document act and register CSV/XLSX export is a bytes flow, so writes stay route-only by design",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.dimensions",
     module: "Accounting",
     entity: "Accounting dimensions (cost/profit centres, departments) & dimension reports",
     routes: ["ledger/dimensions", "ledger/dimension-reports"],
-    note: "landed on main after this map's batch; no MCP verb yet",
+    ops: {
+      listDetail: ["get_accounting_registers"],
+      create: ["dimension.manage"],
+      update: ["dimension.manage"],
+      lifecycle: ["dimension.manage"],
+    },
+    status: "route-only (by design)",
+    note: "reads via get_accounting_registers register=dimensions (values, settings, mappings, and matrix/profit/rollup/card reports); dimension values, trading mappings and settings writes via dimension.manage (accounts.edit master data; postings stamp their own values). Bulk assignment of dimensions onto drafts stays route-only because it is an accounting-authority (ledger.approve) bulk mutation with dry-run semantics",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.tax_invoices",
     module: "Accounting",
     entity: "Taxpayer invoices (سامانه مودیان)",
     routes: ["ledger/tax-invoices"],
-    note: "landed on main after this map's batch; no MCP verb yet — every send stays a human act",
+    ops: { listDetail: ["get_accounting_registers"] },
+    status: "route-only (by design)",
+    note: "reads via get_accounting_registers register=tax_invoices (register, detail, pending queue, unprepared sales, reconciliation, provider errors, settings, item codes). Every tax write stays a human act: records are append-only legal submissions and prepare/send/amend/cancel/resubmit/retry/inquiry either create a legal record or talk to the authority; settings/item codes manage taxable identity; export and archive downloads are bytes/secrets flows",
+    test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.tax_invoices_webhook",
@@ -188,17 +230,25 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
         "get_stock_item",
         "get_stock_summary",
         "list_stock_movements",
+        "get_automotive_overview",
+        "get_vehicle_detail",
       ],
     },
-    note: "ESH-249 follow-up (#1674): vehicle catalogue, stock and derived movement reads are covered by the shared operational reads (models vs physical cars, availability counts, cost redaction). Vehicle leads, reservations/reservation releases, transfers, acquisitions, sales, trade-ins and price/cost writes stay in the permissioned vehicle API: no MCP write verbs yet",
-    test: "integration/accounting-operational-reads.integration.test.ts",
+    status: "route-only (by design)",
+    note: "ESH-249 follow-up (#1674): catalogue, stock and derived movement reads plus the branch-pinned automotive overview and one-vehicle detail (price history/transfers) are exposed with the vehicle API's own industry gate, vehicles.view, branch consent and vehicles.cost_view redaction. All vehicle mutations stay route-only by design: they carry layered AND-gates the single-permission MCP model cannot express faithfully (e.g. trade-ins need vehicles.trade_in + vehicles.sell + vehicles.create + vehicles.cost_edit; price overrides need vehicles.override_min_price; initial costs need vehicles.expense_record), active-branch mutation checks, cloud-only/paired-site constraints and ledger/stock postings",
+    test: "integration/accounting-operational-reads.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "accounting.ar",
     module: "Accounting",
     entity: "Receivables (receipts, aging, customers)",
     routes: ["ledger/ar"],
-    ops: { listDetail: ["get_ar_aging", "list_receipts"], create: ["ar.receipt.record"] },
+    ops: {
+      listDetail: ["get_ar_aging", "list_receipts", "get_ar_details"],
+      create: ["ar.receipt.record"],
+      lifecycle: ["ar.receipt.reverse"],
+    },
+    note: "customer balances/directory and statements, receipt detail, and the append-only receipt reversal (step-up under ledger.approve) ride the same ar-service functions the routes call; CSV receipt export stays route-only because it streams bytes",
     test: "integration/expense.integration.test.ts",
   },
   {
@@ -604,7 +654,8 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     entity: "Adaptive ready-to-run playbooks (discovery, preflight, launch, instances, preferences)",
     routes: ["playbooks"],
     ops: {},
-    note: "no MCP verb: playbook discovery/launch is a human, permission-checked, idempotent flow; canonical executor effects are separate already-classified CRM/Growth writes. No new engine, no money, no consent bypass.",
+    status: "route-only (by design)",
+    note: "no MCP verb: playbook discovery/launch is a human, permission-checked, idempotent flow (requiresApproval templates refuse without explicit approval; launch executes canonical CRM tasks/queue entries or Growth campaign services, each already a classified write elsewhere); per-member preferences are screen state and the route also carries the desktop staged-runtime size gate. No new engine, no money, no consent bypass.",
   },
   {
     id: "crm.cases-activities",
@@ -641,8 +692,14 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     // No overlap with crm.pipelines or crm.deals-leads: a brief hangs off a deal
     // and a client but is its own entity with its own chain, and neither row's
     // prefix reaches these files.
-    note: "issue #1128 §A: the requirement as the client stated it, written before anybody prices or builds it. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion — and one of them has to stay a gap. `confirm` records the *client's* decision with a name attached, so a verb that could confirm would let an assistant attest that a human at the client agreed to something, which is the one act §F's rule that an assistant drafts and a human approves exists to prevent; the same applies to `supersede`, which retires a confirmed brief. Drafting and reading a brief are different in kind and are what a future tool should expose, subject to three things it must keep: a confirmed brief is frozen (a proposal priced it and a project may be delivering against it, so a correction is a new brief that supersedes it, not an edit), an approver has to be a contact of *that brief's own client* or the write is refused — which is §A's stakeholder rule stated as a constraint rather than a convention — and nothing here prices or posts anything, because budgetRial is what the client says they intend to spend and never a receivable",
-    test: "integration/agency-client-briefs.integration.test.ts",
+    ops: {
+      listDetail: ["get_client_briefs"],
+      create: ["crm.client_brief.save"],
+      update: ["crm.client_brief.save"],
+    },
+    status: "route-only (by design)",
+    note: "issue #1128 §A (agency module): reading and drafting are exposed through get_client_briefs and crm.client_brief.save (create/edit a draft only; a confirmed brief stays frozen by the service/trigger and nothing prices or posts). The status acts stay route-only by design: `confirm`/`supersede` record or retire the client's decision with a name attached (human attestation only), `send`/`withdraw`/`reopen` are workflow transitions on the same status route, and draft deletion is crm.delete — the draft save keeps the §A stakeholder rule that an approver must be a contact of that brief's own client.",
+    test: "integration/agency-client-briefs.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "crm.client_proposals",
@@ -652,8 +709,14 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     // No overlap with crm.client_briefs or crm.deals-leads: a proposal prices a
     // brief and hangs off a deal but is its own entity with its own chain and its
     // own lines, and neither row's prefix reaches these files.
-    note: "issue #1128 §A + §D: the priced offer, which §A calls a proposal or quote, §D calls an estimate and #1127 will print as a service quote — §B's stage list puts all three in one place, so it is one row. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion — and two of them have to stay gaps. `accept` and `decline` record the *client's* decision with a name attached, so a verb that could accept would let an assistant attest that a human at the client agreed to a figure, which is the one act §F's rule that an assistant drafts and a human approves exists to prevent; `expire` closes an offer the client never answered, which is the same attestation wearing a different hat. Drafting and reading an offer are different in kind and are what a future tool should expose — §F names proposals among the things an assistant may draft — subject to four things it must keep: a sent offer is frozen including its lines, because the lines *are* the price and the correction is a new number in the series; a discount larger than the subtotal it discounts is refused, which no CHECK can express because it compares the header against the sum of its lines; an offer whose validity has run out cannot be accepted, which no CHECK can express either because it needs the current date; and a line's `costRial` and `passThrough` are internal, so any tool that reads a proposal has to decide which of the two shapes it is serving — the member's, with a margin, or the client's, in which those properties do not exist",
-    test: "integration/agency-proposals.integration.test.ts",
+    ops: {
+      listDetail: ["get_client_proposals"],
+      create: ["crm.client_proposal.save"],
+      update: ["crm.client_proposal.save"],
+    },
+    status: "route-only (by design)",
+    note: "issue #1128 §A + §D (agency module): reading (get_client_proposals) and drafting (crm.client_proposal.save, create/edit a draft only) are exposed and keep the service's rules — a sent offer and its lines stay frozen, a discount above the subtotal is refused, and nothing prices a receivable or posts. The read serves the member's internal shape (costRial/margin/passThrough) under the same crm.view gate as the route's own GET; the client-facing projection stays route-side. `accept`/`decline`/`expire` stay route-only because they record the client's decision with a name attached (and expiry needs the current date); `send`/`withdraw`/`reopen` and draft deletion (crm.delete) stay on the status route by design.",
+    test: "integration/agency-proposals.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "crm.client_campaigns",
@@ -665,8 +728,14 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     // crm.client_proposals either: a campaign runs *after* the offer is accepted and
     // is its own entity with its own chain, and neither row's prefix reaches these
     // files.
-    note: "issue #1128 §A + §C: the campaign as it ran for one client, downstream of the brief, the proposal, the contract and the project, so it may point at any of the four. Distinct from `growth_campaigns`, which has no client and cannot be given one honestly — its trigger vocabulary is exactly `pos_sale_settled` and its reward is `cashback`, so its party is the shopper earning money back. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion — and here, unlike the brief's `confirm` and the proposal's `accept`, no column *has* to stay a gap: `complete` and `cancel` record a member's own claim that a campaign finished, not a client's attestation, so §F's draft-and-approve rule does not bite. What a future tool must keep instead is four things about the figures. `metrics_source` has exactly two values, `manual` and `imported`, and that is the documentation: there is no ad-platform integration, so §C's «no fake campaign performance» is satisfied by having no third value to claim one. Attribution figures are a member's claim and `metrics_note` is where the method is recorded, because §C asks for *defensible* attribution and a number with no stated method is not defensible. Every ratio this row derives — CPL, CPA, ROAS, click-through — is `null` when its denominator is zero rather than zero, since a CPL of 0 on a lead-less campaign reads as the cheapest leads ever bought. And nothing here posts: media spend is §D's business and becomes real money there, so this record only reports what was spent. Period reports under [id]/reports add immutable evidence snapshots and corrections with manual reconciliation attestation; unconfirmed attribution suppresses CPL/CPA/ROAS and explicit zero revenue remains zero. They require CRM authority plus Workspace permission and project role when linked, preserve reported client/project scope, never post ledger entries and expose no automatic reporting/attestation tool. The bounded date-range calendar filters linked project membership/override and Workspace permission in SQL before pagination, exposes scheduled windows without financial totals, and excludes undated campaigns. CSV preparation is browser-local with explicit mapping/currency, a file fingerprint and one-row human preview; it neither posts nor attests automatically.",
-    test: "integration/agency-client-campaigns.integration.test.ts + integration/agency-campaign-reports.integration.test.ts",
+    ops: {
+      listDetail: ["get_client_campaigns"],
+      create: ["crm.client_campaign.save", "crm.client_campaign.lifecycle"],
+      update: ["crm.client_campaign.save", "crm.client_campaign.lifecycle"],
+    },
+    status: "route-only (by design)",
+    note: "issue #1128 §A + §C (agency module): list/detail via get_client_campaigns, create/edit via crm.client_campaign.save, and the member's own lifecycle (start/pause/resume/complete/cancel) via crm.client_campaign.lifecycle — these are the member's claims, not client attestations. The tool keeps the campaign's figure rules: metrics_source is only manual|imported, metrics_note records attribution method, derived ratios are null on zero denominators, and nothing posts to the ledger. Period reports under [id]/reports (immutable evidence snapshots + manual reconciliation attestation) and the bounded calendar (layered CRM + Workspace + project-role scope filtering in SQL) stay route-only by design, as does browser-local CSV preparation; no automatic reporting/attestation tool is exposed.",
+    test: "integration/agency-client-campaigns.integration.test.ts + integration/agency-campaign-reports.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "crm.segments-views",
@@ -994,22 +1063,26 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     module: "Accounting",
     entity: "Reimbursable client costs (media, print and production spent on a client's behalf)",
     routes: ["agency/reimbursable-costs"],
-    note: "issue #1128 §D: pass-through and reimbursable client costs versus agency-owned expenses, and the first thing in the product that can post to account 1270 — seeded in wave 1 and unreachable for eight waves, because the expense path refuses asset accounts and §D forbids an ad hoc journal entry. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion, and one of them has to stay a gap: `presentation` is §D's gross-versus-net choice, which the issue says must follow chosen business accounting policy and «must not be inferred solely from spend» — so a tool that guessed it from the size of a line or the presence of a vendor name would be performing exactly the forbidden inference, and moving money between cost of sale and a claim on a client is not a draft a human rubber-stamps. The gap is narrower now that the business-level policy exists (`…/policy`): a tool MAY read the policy the business adopted and pre-fill a new cost from it, because applying a choice somebody made is the opposite of inferring one from spend — what it must not do is choose silently, or save the policy itself, since that write decides whether the next media buy debits 1270 or 5197 and rides `finance.expenses_manage` with an audit row naming who moved it. Three more things a future tool must keep: a posted row is frozen except its note, because the amount, the presentation and the settlement decided which two accounts the entry landed in and the register may not contradict the ledger — the correction is a reversal and a new record; the entry is dated the day the money was *spent*, not the day it was recorded, because a member files a platform invoice days after the platform charged the card; and the recharge is a separate verb on the collection (`POST …/recharge`) that needs BOTH `ordersCreate` and `financeExpensesManage`, because it draws down the cost register and produces a sales invoice, and either permission alone would let a member act on a register they cannot read or raise a document they cannot invoice. A recharge is whole-or-nothing and one client at a time; it credits 1270 and recognises no revenue and no VAT, so what it clears is the claim and not a sale; and whether it happened is DERIVED from the invoice's live status rather than stored, because voiding an invoice reverses the entry and flips the order without touching this register, and a stored flag would be a second answer that disagrees with the ledger the first time somebody voided one",
-    test: "integration/agency-reimbursable-costs.integration.test.ts",
+    ops: { listDetail: ["get_reimbursable_costs"] },
+    status: "route-only (by design)",
+    note: "issue #1128 §D (agency module): reads (cost register, one cost, and the business's gross/net presentation policy) are exposed via get_reimbursable_costs, so a tool can read the adopted policy and pre-fill. Every write stays route-only by design: creating a cost posts to 1270/5197 through the domain-event engine and requires an explicit presentation (never inferred from spend); `vendorPartyId` adds a parties.view AND-gate the single-permission MCP model cannot express; posting a frozen row is corrected by reversal; recharge needs BOTH orders.create and finance.expenses_manage and issues a sales invoice; settle/reverse move payables (finance.payables_manage); saving the policy is an audited accounting-policy write",
+    test: "integration/agency-reimbursable-costs.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "agency.vendor_purchases", module: "Accounting", entity: "Agency supplier quotes and approved project purchases",
     routes: ["agency/vendor-purchases"],
-    ops: { lifecycle: ["workspace.approval.decide"] },
-    note: "#1128 §D: canonical supplier quote → shared Workspace approval → explicit expense posting. Approving commits but posts no expense. Booking requires workspace.manage and finance.expenses_manage plus project-manager capability; creates exactly one payable cost via the existing domain-event engine, inheriting the business presentation policy. The existing approval-gated decision tool uses the same register service; quote submission is register-only and no create/book/payment tool is added. Approved/unbooked cancellation requires workspace.manage plus workspace.approve and project-management capability, records immutable reason/actor/time, preserves the original approval and never reverses a ledger entry; no cancellation tool is exposed.",
-    test: "integration/agency-vendor-purchases.integration.test.ts",
+    ops: { listDetail: ["get_vendor_purchases"], lifecycle: ["workspace.approval.decide"] },
+    status: "route-only (by design)",
+    note: "#1128 §D (agency module): the per-project supplier quote/purchase register is readable via get_vendor_purchases under the same workspace access + project role check as the route, and the shared approval queue rides workspace.approval.decide. Creating/submitting quotes stays route-only by design: creation carries a workspace.manage + parties.view AND-gate and the route is register-only; booking requires workspace.manage + finance.expenses_manage + project-manager capability and creates exactly one payable cost from the presentation policy; approved/unbooked cancellation needs workspace.manage + workspace.approve and records immutable reason/actor/time — none fits the single-permission MCP write model, and no create/book/payment tool is added",
+    test: "integration/agency-vendor-purchases.integration.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
     id: "agency.vendor_settlements",
     module: "Accounting",
     entity: "Agency vendor payments and exact journal reversals",
     routes: ["agency/vendor-settlements"],
-    note: "Issue #1128 §D: payments on POST agency/reimbursable-costs/settle and reversals here both require finance.payables_manage. No MCP write verbs: moving money is not inferred from spend. Reversals mirror the original posted journal, preserving accounts, dimensions and project, and cost paid state is derived from the payment reversal stamp. Quote and purchase documents remain separate work.",
+    status: "route-only (by design)",
+    note: "Issue #1128 §D: payments on POST agency/reimbursable-costs/settle and reversals here both require finance.payables_manage. No MCP verbs by design: moving money is not inferred from spend; reversals mirror the original posted journal, preserving accounts, dimensions and project, and cost paid state is derived from the payment reversal stamp. Quote and purchase documents remain separate work.",
     test: "integration/agency-vendor-settlements.integration.test.ts",
   },
   {
@@ -1017,8 +1090,10 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     module: "Workspace",
     entity: "Agency commercial registers (billing schedule & milestones, change requests)",
     routes: ["agency"],
-    note: "issue #1128 §D: one project's billing schedule, the milestones in it and the change requests that revise its value. No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion — exposing these as tools has to satisfy §F's rule that an assistant drafts and a human approves, and agreeing more money with a client is exactly the kind of act that rule exists for. Two things a future tool must keep: approving a milestone does NOT bill it (issuing the invoice is a separate act gated on the invoice screen's own permissions, paymentsTake + ordersCreate, as well as workspaceApprove), and an approved change request moves only the engagement's revised value, never the figure the client signed. Project P&L now includes whole-project approved/unbooked vendor commitments, read in the same statement snapshot as ledger facts and kept outside posted margin; commitment rial totals are exact decimal text, not paginated register sums. Manual actual task time is a separate append-only self-reported register with same-project task scope, immutable own-entry corrections/voids, retry IDs and a tenant-wide per-member daily capacity ceiling. It never posts payroll/costs, bills or approves hours; no AI time-attestation tool is exposed. Planned resource reservations are separately manager-authorized, append-only task/member allocations with same-project active staff checks and serialized half-open interval conflict checks across all tenant projects; conflicts disclose no other project details. Rescheduling/cancellation retain history and never attest actual time, approve hours or post costs. No AI reservation-writing tool is added. Campaign expense allocation previews read only unreversed posted expense-debit lines, with same-tenant/project/client targets and exact basis-point rounding; ledger.view + ledger.approve + crm.view + workspace.manage and project management are required. This preview does not persist allocations, post costs or report campaign profit; no AI allocation tool is exposed.",
-    test: "src/lib/agency-commercial.test.ts",
+    ops: { listDetail: ["get_agency_commercial"] },
+    status: "route-only (by design)",
+    note: "issue #1128 §D (agency module): project commercial viewing — billing schedule, milestones, change requests and one milestone/change request by id — is exposed via get_agency_commercial under the same workspace access + project-role check as the routes. All writes remain route-only by design: milestone/change-request save, submit, approve/reject and invoice follow §F's draft-then-human-approve rule (approval decisions ride workspace.approve; approving a milestone does NOT bill it — invoicing separately needs paymentsTake + ordersCreate); an approved change request moves only the revised engagement value. Manual actual time and planned resource reservations are append-only self-reported/manager-authorized registers with no AI write/attestation tool; campaign expense allocation preview requires ledger.view + ledger.approve + crm.view + workspace.manage layered and persists nothing, so it stays route-only too.",
+    test: "src/lib/agency-commercial.test.ts + src/lib/mcp/tenant-parity-tools.test.ts",
   },
 
   // ============================ Business configuration ============================
@@ -1146,7 +1221,8 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
       listDetail: ["get_backup_status"],
       lifecycle: ["backup.restore.apply"],
     },
-    note: "Issue #903 §3 removed the create/update verbs: backup creation, scheduling and retention are Superadmin-only, so the tenant lane is status + verified restore. Restore is Owner-only whole-DB replacement on single-tenant installs, verify-only first; the bytes upload restore lanes — the site restore file, and on managed profiles the uploaded copy plus its signed-manifest import (issue #903 §2 item 4) — stay route-only because both carry a file upload no chat-side verb can complete",
+    status: "route-only (by design)",
+    note: "Issue #903 §3 removed the create/update verbs: backup creation, scheduling and retention are Superadmin-only, so the tenant lane is status (get_backup_status returns health + recent runs) + verified restore (backup.restore.apply, Owner-only, always-approve). Everything else stays route-only by design: health/config/artifacts/manifest reads either duplicate status or expose inventory/restore plumbing; recovery-kit exposes the desktop master key (credential-shaped); artifact download mints a short-lived ticket and streams bytes; export streams the whole tenant (SQL/XLSX/encrypted); restore upload/import are chunked file byte flows, restore preview binds a fresh session re-authentication fact, and the raw restore endpoint is a physical whole-DB replacement that must stay a deliberate in-app act",
     test: "integration/backup.integration.test.ts",
   },
   {
@@ -1220,7 +1296,8 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     // these files, and leaving them silently absorbed there would have a reader
     // believe list_media_assets covers them. It does not — a review round is a
     // different entity with a different state machine.
-    note: "issue #1128 §E: the agency's side of client review. A round, and not an asset, is the unit of approval — agencies send a batch, collect decisions, revise and resend, and the sequence of rounds over one asset is its version history (approved is terminal because the next round supersedes it). No MCP verbs yet, so every column is a real gap rather than a deliberate exclusion; exposing these has to satisfy §F's rule that an assistant drafts and a human approves, and sending work to a client for sign-off is precisely that kind of act. Three things a future tool must keep: a round in «sent» is frozen so a client never finds the batch changed underneath them, approving a round requires every item decided AND every item approved, and minting a link returns a plaintext token exactly once — it is unrecoverable afterwards, which makes it a poor fit for a request/response verb",
+    status: "route-only (by design)",
+    note: "issue #1128 §E: the agency's side of client review. A round, and not an asset, is the unit of approval — agencies assemble a batch, send it, collect decisions and revise; approving requires every item decided AND approved, and a sent round is frozen so the client never finds the batch changed underneath them. Kept route-only by design: every step exists to feed a human send to the client and the token-authorised client door (/api/media/review/[token], where the client — not a member — decides); minting a link returns a plaintext external-access credential exactly once (unrecoverable, so a poor fit for a request/response MCP verb), and the whole flow posts nothing to the ledger",
     test: "src/lib/media-review.test.ts",
   },
   {
@@ -1623,6 +1700,52 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     test: "integration/platform-mcp.integration.test.ts",
   },
   {
+    id: "platform.biz-reporting",
+    module: "Platform — Tenants",
+    entity: "Per-business usage and reporting families",
+    routes: ["platform/businesses"],
+    ops: {
+      listDetail: [
+        "get_business_usage",
+        "list_business_reports",
+        "get_business_report_day",
+        "get_business_report_overview",
+        "run_business_report",
+        "get_business_report_branches",
+        "get_business_report_crm",
+        "get_business_report_growth",
+        "get_business_report_websites",
+        "get_business_report_cms",
+        "get_business_report_health",
+      ],
+      create: ["run_business_report_query"],
+      // The shared `platform/businesses` prefix also carries the console's
+      // tenant write routes; those operations are served by the
+      // platform.biz-directory / platform.biz-lifecycle rows, listed here so
+      // the prefix-derived matrix does not read this read-only row as partial.
+      update: ["update_business", "rename_business_subdomain"],
+      lifecycle: [
+        "set_business_status",
+        "archive_business",
+        "restore_archived_business",
+        "reset_business",
+        "hard_delete_business",
+      ],
+    },
+    note:
+      "issue #1429: read-only MCP exposure of the console's usage snapshot and reporting families " +
+      "(catalog discovery, day, overview, standard reports, validated custom query, branches, CRM, " +
+      "growth, websites/CMS, health) through the existing tenant-scoped reporting boundary with " +
+      "business.reports.read; one explicit business per call, strict family-scoped options, bounded " +
+      "date ranges/limits, explicit Rial storage + display-unit currency metadata. The POST column is " +
+      "the custom-query read route (platform-report-route kind=query) — it writes nothing; report " +
+      "creation, raw SQL and cross-tenant unscoped reads stay out of scope. The write columns belong " +
+      "to the shared platform/businesses prefix (platform.biz-directory / platform.biz-lifecycle), " +
+      "not to this reporting row.",
+    test:
+      "integration/platform-mcp-reporting.integration.test.ts + src/lib/mcp/platform-reporting-tools.test.ts",
+  },
+  {
     id: "platform.biz-lifecycle",
     module: "Platform — Tenants",
     entity: "Tenant lifecycle (provision, status, suspend, delete)",
@@ -1651,7 +1774,8 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     ops: {
       listDetail: ["get_business_owner_profile"],
     },
-    note: "issue #1430: the profile READ rides the console's own GET/route gate (businesses.read) and returns the same DTO — name, email, membership state, safe MFA state and cross-business reach, never a credential — with otherBusinesses filtered to the credential's bridge list; profile PATCH, membership/MFA changes, role grants and impersonation sessions are the access/identity tier and stay console-side",
+    status: "route-only (by design)",
+    note: "issue #1430 + issue #1673 decision (verified route by route): the profile READ rides the console's own GET/route gate (businesses.read) and returns the same DTO — name, email, membership state, safe MFA state and cross-business reach, never a credential — with otherBusinesses filtered to the credential's bridge list. Every remaining route is the access/identity tier and stays console-side by design: PATCH /businesses/[id]/owner (business.edit, owner-only; edits the login email/phone/name/active state, cross-business confirmation required, audited); POST /businesses/[id]/impersonate (impersonate.readOnly/controlled/full; full requires recent auth + MFA; mints the tenant session or one-time handoff credential); DELETE /impersonation/[id] (impersonate.revoke, or ending one's own session); POST /impersonation/[id]/resume (re-mints a handoff into the same grant). The grant list GET /impersonation is the support-session audit view (operator identity, reason, ticket, mode, expiry); its started/resumed/ended/revoked/expired events are already readable through list_audit_log, so no separate grant-list verb is added. Same tier as config.team; no new MCP verb.",
     test: "integration/platform-mcp.integration.test.ts + integration/platform-business-management.integration.test.ts",
   },
   {
@@ -1766,10 +1890,11 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     module: "Platform — Billing",
     entity: "Per-service setup/hourly tariffs and data-retention policy",
     routes: ["platform/services", "platform/businesses/[id]/services"],
-    ops: { listDetail: ["get_business_service_status"] },
+    ops: { listDetail: ["get_business_service_status", "list_service_catalogue"] },
+    status: "route-only (by design)",
     note:
-      "issue #1041: publishing a tariff and editing a retention window decide money and data destruction, and every write is audited with before/after. The retention write is owner-only (retention.manage) and no chat-side verb may arm a purge; the per-business activation/hold/retry lanes live on the same console surface. Issue #1432 adds one read verb, get_business_service_status: live activation state, setup-paid flag, retention deadline/purge state, running intervals with settled/upcoming charges and the audited per-business overrides — it cannot quote, enable, disable, hold, settle, charge, purge or start consent.",
-    test: "integration/service-activation.integration.test.ts",
+      "issue #1041 + issue #1432 + issue #1673 decision: issue #1432's get_business_service_status is the per-business read (live activation state, setup-paid flag, retention deadline/purge state, running intervals with settled/upcoming charges and the audited per-business overrides — it cannot quote, enable, disable, hold, settle, charge, purge or start consent). Issue #1673 adds the missing safe platform read, list_service_catalogue (billing.view): the same composition GET /platform/services returns — every service identity with its current published tariff, setup fee, retention policy and eligibility, plus every price version — and the retention policies via the same canonical services. Every write stays console-side by design because it decides money or data destruction and is audited with before/after: POST /platform/services/pricing and POST/GET /platform/services/monthly-pricing (billing.manage price-policy versioning; monthly-pricing also needs recent auth and exposes unpublished versions), PUT /platform/services/retention (owner-only retention.manage — no chat-side verb may arm a purge), PUT /platform/services/signup-access (billing.manage commercial signup-app offer policy; same commercial-exception doctrine as platform.billing-grants), and PATCH /platform/businesses/[id]/services activation/hold/retry/settle/purge lanes (consent, money and destruction).",
+    test: "integration/service-activation.integration.test.ts + integration/platform-mcp.integration.test.ts",
   },
   {
     id: "platform.ai",
@@ -1831,11 +1956,22 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     entity: "Backup config, run, status, peers, tokens, restore",
     routes: ["platform/backup"],
     ops: {
-      listDetail: ["list_backup_runs", "get_backup_health", "get_business_backup_diagnostics"],
+      listDetail: [
+        "list_backup_runs",
+        "get_backup_health",
+        "get_business_backup_diagnostics",
+        "get_tenant_backup_service_health",
+        "verify_backup_cloud_object",
+        "get_backup_config",
+        "get_backup_status",
+        "get_tenant_backup_service_config",
+        "list_tenant_backup_plan_policies",
+      ],
       lifecycle: ["run_backup_now"],
     },
-    note: "batch BN: backup.read gets its runs and health, backup.run gets run_backup_now (stepUp, admin-audited). Issue #1432 adds the per-business managed-backup diagnosis (tenant_backup.read): destination/custody availability, artifact counts by state, drill result, RPO standing and operator action codes — read-only, with no object keys, URLs, credentials, bytes, retention change or restore. The write column stays console-side — config writes embed the encryption passphrase, restore/peers/tokens mint or redeem restore credentials, literally capability-split in the role table",
-    test: "integration/platform-backup.integration.test.ts",
+    status: "route-only (by design)",
+    note: "batch BN + issue #1432 + issue #1673 decision. Safe reads ride their console read capabilities: backup.read → list_backup_runs, get_backup_health, get_backup_config (masked: passphrase/S3 secret blanked, hasPassphrase/hasSecretAccessKey carry presence), get_backup_status (health + runs + local/cloud artifacts + recent restore runs + schema snapshot; no secret) and verify_backup_cloud_object (read-only HEAD/sha256 proof); tenant_backup.read → get_business_backup_diagnostics (per-business managed-backup diagnosis: destination/custody availability, artifact counts by state, drill result, RPO standing and operator codes — no object keys, URLs, credentials, bytes, retention change or restore), get_tenant_backup_service_health, get_tenant_backup_service_config (destination flags, region/bucket/prefix, access-key hint — never a sealed secret) and list_tenant_backup_plan_policies (fleet + per-plan policy view); backup.run → run_backup_now (stepUp, admin-audited). Remaining lanes stay console-side by design because they change custody or spend real egress: PUT /backup/config (backup.configure + recent auth; embeds the encryption passphrase/S3 secret), POST /backup/retry (upload spend is an operator decision), GET/POST /backup/restore (verify/apply restore; apply is owner-only + recent auth and replaces the whole database), peers CRUD/check (backup.peer.manage + recent auth), tokens list/mint/revoke (backup.share + recent auth; token custody), PUT /backup/service and POST /backup/service/check (tenant_backup.policy owner-only), GET /backup/service/margin (commercial figure, tenant_backup.policy), and PUT/DELETE /backup/service/plans policy writes (tenant_backup.policy).",
+    test: "integration/platform-system-backup.integration.test.ts + integration/platform-backup-cloud.integration.test.ts + integration/tenant-backup-service.integration.test.ts + integration/platform-mcp.integration.test.ts",
   },
   {
     id: "platform.security",
@@ -1880,7 +2016,7 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     entity: "Tour Studio authoring, publication and revision history",
     routes: ["platform/knowledge/tours"],
     ops: {
-      listDetail: ["list_guided_tours", "get_guided_tour"],
+      listDetail: ["list_guided_tours", "get_guided_tour", "get_guided_tour_authoring_options"],
       create: ["save_guided_tour"],
       update: ["save_guided_tour"],
       lifecycle: ["publish_guided_tour", "rollback_guided_tour", "archive_guided_tour", "delete_draft_guided_tour"],

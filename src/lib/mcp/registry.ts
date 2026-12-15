@@ -243,6 +243,23 @@ export const MCP_READ_REGISTRY: readonly McpReadRegistryEntry[] = [
   { name: "list_payroll_runs", kind: "read", app: "accounting", branchPolicy: "agnostic" },
   { name: "list_payroll_advances", kind: "read", app: "accounting", branchPolicy: "agnostic" },
   { name: "list_reconciliations", kind: "read", app: "accounting", branchPolicy: "business_wide" },
+  // #1673 — tenant MCP parity accounting reads.
+  { name: "get_ar_details", kind: "read", app: "accounting", branchPolicy: "business_wide" },
+  { name: "list_recurring_vouchers", kind: "read", app: "accounting", branchPolicy: "business_wide" },
+  { name: "list_currencies", kind: "read", app: "accounting", branchPolicy: "agnostic" },
+  { name: "get_accounting_registers", kind: "read", app: "accounting", branchPolicy: "business_wide" },
+  // #1673 — agency client registers (#1128). Module-gated to the agency trade
+  // (mcpModuleForReadTool/WriteAction route these names to "agency").
+  { name: "get_client_briefs", kind: "read", app: "crm", branchPolicy: "agnostic" },
+  { name: "get_client_proposals", kind: "read", app: "crm", branchPolicy: "agnostic" },
+  { name: "get_client_campaigns", kind: "read", app: "crm", branchPolicy: "agnostic" },
+  // #1673 — agency cost/vendor/commercial reads (module-gated to "agency")
+  // and automotive detail reads (module-gated to "automotive", branch-pinned).
+  { name: "get_reimbursable_costs", kind: "read", app: "accounting", branchPolicy: "agnostic" },
+  { name: "get_vendor_purchases", kind: "read", app: "workspace", branchPolicy: "agnostic" },
+  { name: "get_agency_commercial", kind: "read", app: "workspace", branchPolicy: "agnostic" },
+  { name: "get_automotive_overview", kind: "read", app: "pos", branchPolicy: "pinned" },
+  { name: "get_vehicle_detail", kind: "read", app: "pos", branchPolicy: "pinned" },
 
   // ---- CRM ----
   { name: "get_customer_profile", kind: "read", app: "crm", branchPolicy: "business_wide" },
@@ -359,6 +376,21 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
   { actionType: "journal.draft.reject", kind: "write", app: "accounting", risk: "low", approval: "mode" },
   { actionType: "expense.reverse", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
   { actionType: "ar.receipt.record", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
+  // #1673 — tenant MCP parity accounting writes. AR reversal and FX rate
+  // changes are ledger-affecting → step-up; recurring templates only propose
+  // drafts; currency settings are configuration.
+  { actionType: "ar.receipt.reverse", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
+  { actionType: "recurring_voucher.manage", kind: "write", app: "accounting", risk: "low", approval: "mode" },
+  { actionType: "currency.rate.manage", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
+  { actionType: "multicurrency.manage", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
+  { actionType: "opening_balance.manage", kind: "write", app: "accounting", risk: "low", approval: "mode" },
+  { actionType: "dimension.manage", kind: "write", app: "accounting", risk: "low", approval: "mode" },
+  // #1673 — agency client registers: draft/save and the member's own campaign
+  // lifecycle are ordinary record writes (no ledger effect).
+  { actionType: "crm.client_brief.save", kind: "write", app: "crm", risk: "low", approval: "mode" },
+  { actionType: "crm.client_proposal.save", kind: "write", app: "crm", risk: "low", approval: "mode" },
+  { actionType: "crm.client_campaign.save", kind: "write", app: "crm", risk: "low", approval: "mode" },
+  { actionType: "crm.client_campaign.lifecycle", kind: "write", app: "crm", risk: "low", approval: "mode" },
   { actionType: "ap.payment.record", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
   { actionType: "ap.payment.reverse", kind: "write", app: "accounting", risk: "high", approval: "always_approve" },
   { actionType: "cheque.create", kind: "write", app: "accounting", risk: "high", approval: "always_approve" }, // F7 #1567
@@ -817,6 +849,19 @@ export function mcpRegistryEntryForResource(uri: string): McpReadRegistryEntry |
 export function mcpModuleForReadTool(name: string): McpModuleKey {
   const entry = mcpReadRegistryEntry(name);
   if (entry?.module) return entry.module;
+  // #1673 — agency client registers are #1128 agency surfaces; keep them on
+  // the agency module so non-agency trades do not advertise them.
+  if (
+    name === "get_client_briefs" ||
+    name === "get_client_proposals" ||
+    name === "get_client_campaigns" ||
+    name === "get_reimbursable_costs" ||
+    name === "get_vendor_purchases" ||
+    name === "get_agency_commercial"
+  ) {
+    return "agency";
+  }
+  if (name === "get_automotive_overview" || name === "get_vehicle_detail") return "automotive";
   if (name === "list_jewelry_items") return "jewelry";
   if (name === "list_trade_goods_items") return "wholesale";
   if (
@@ -986,6 +1031,7 @@ export function mcpModuleForWriteAction(actionType: string): McpModuleKey {
   ) {
     return "customers";
   }
+  if (actionType.startsWith("crm.client_")) return "agency";
   if (actionType.startsWith("crm.")) return "crm";
   if (actionType.startsWith("loyalty.")) return "loyalty";
   if (actionType.startsWith("promotion.") || actionType.startsWith("gift_card.")) {

@@ -673,7 +673,16 @@ async function executeClaimedProposal(input: {
   }
 
   let targetLocationId = await executorTargetLocation(executorKey, input.payload);
-  if (targetLocationId === null && (executorKey === "expense" || executorKey === "journalDraft")) {
+  if (
+    targetLocationId === null &&
+    (executorKey === "expense" ||
+      executorKey === "journalDraft" ||
+      (executorKey === "multicurrencyManage" &&
+        (input.payload.action === undefined || input.payload.action === "post_entry" || input.payload.action === "settle")) ||
+      (executorKey === "recurringVoucherManage" &&
+        (input.payload.action === undefined || input.payload.action === "save") &&
+        typeof input.payload.templateId !== "string"))
+  ) {
     // These two file under a *chosen* branch — the payload's `locationId` when
     // present, otherwise the business default — rather than one resolved from a
     // target row. What the executor would file under IS what the branch gate

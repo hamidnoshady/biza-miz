@@ -432,7 +432,26 @@ import { fiscalPeriodLockErrorCode } from "./fiscal-periods";
 
 
 import { approveDraft, rejectDraft } from "./manual-journal-service";
-import { ArError, receivePayment } from "./ar-service";
+import { ArError, MissingLedgerAccountError as ArMissingLedgerAccountError, receivePayment, reverseReceipt } from "./ar-service";
+import {
+  createRecurringTemplate,
+  generateForTemplate,
+  RecurringVoucherError,
+  recurringAsOfDefault,
+  retryOccurrence,
+  setRecurringTemplateStatus,
+  skipOccurrence,
+  updateRecurringTemplate,
+} from "./recurring-voucher-service";
+import { parseRecurringTemplateBody } from "./recurring-voucher-input";
+import { MulticurrencyError, postMulticurrencyEntry, recordRate, reverseFxEntry, runFxRevaluation, settleForeignDocument, voidRate } from "./multicurrency-service";
+import { parseMulticurrencyEntryPayload, parseRatePayload, parseSettlementPayload } from "./multicurrency";
+import { createOpeningSet, generateCarryForward, OpeningBalanceError, submitOpeningSet, updateOpeningSetLines } from "./opening-balances-service";
+import { AccountingDimensionError, createDimensionValue, deleteDimensionValue, saveDimensionSettings, updateDimensionValue } from "./accounting-dimensions-service";
+import { createDimensionMapping, deleteDimensionMapping, updateDimensionMapping } from "./accounting-dimension-mappings-service";
+import { AgencyBriefError, createAgencyBrief, updateAgencyBrief } from "./agency-brief-service";
+import { AgencyProposalError, createAgencyProposal, updateAgencyProposal } from "./agency-proposal-service";
+import { AgencyCampaignError, applyAgencyCampaignAction, createAgencyCampaign, updateAgencyCampaign } from "./agency-campaign-service";
 import { ApError, payBill, reverseApPayment } from "./ap-service";
 import { ChequeError, recordCheque, transitionCheque } from "./cheques-service";
 import { CHEQUE_ACTIONS } from "./cheques";
@@ -1334,6 +1353,24 @@ export async function executorTargetLocation(
         );
         return rows[0]?.location_id ?? null;
       }
+      case "arReceiptReverse": {
+        const receiptId = str(payload.receiptId);
+        if (!receiptId) return null;
+        const { rows } = await query<{ location_id: string | null }>(
+          `SELECT location_id FROM ar_receipts WHERE id = $1`,
+          [receiptId],
+        );
+        return rows[0]?.location_id ?? null;
+      }
+      case "recurringVoucherManage": {
+        const templateId = str(payload.templateId);
+        if (!templateId) return str(payload.locationId);
+        const { rows } = await query<{ location_id: string | null }>(
+          `SELECT location_id FROM recurring_journal_templates WHERE id = $1`,
+          [templateId],
+        );
+        return rows[0]?.location_id ?? null;
+      }
       case "apPaymentReverse": {
         const paymentId = str(payload.paymentId);
         if (!paymentId) return null;
@@ -1519,7 +1556,6 @@ const expenseReverse: AutopilotExecutor = async (ctx) => {
       businessId: ctx.businessId,
       expenseId,
       actorId: actor,
-      reversalDate: str(ctx.payload.reversalDate),
       memo: str(ctx.payload.memo),
     });
     return { ok: true, result: reversal as unknown as Record<string, unknown> };
@@ -8463,6 +8499,420 @@ const orderReturnCreate: AutopilotExecutor = async (ctx) => {
   }
 };
 
+// ── #1673 tenant MCP parity: AR reverse, recurring templates, currencies ─────
+
+const arReceiptReverse: AutopilotExecutor = async (ctx) => {
+  const receiptId = str(ctx.payload.receiptId);
+  if (!receiptId) return fail("invalid_payload");
+  try {
+    const reversal = await reverseReceipt({
+      businessId: ctx.businessId,
+      receiptId,
+      actorId: actorOf(ctx),
+      reversalDate: str(ctx.payload.reversalDate),
+      memo: str(ctx.payload.memo),
+    });
+    return { ok: true, result: reversal as unknown as Record<string, unknown> };
+  } catch (err) {
+    if (err instanceof ArError) return fail(err.message);
+    if (err instanceof ArMissingLedgerAccountError) return fail("ledger_account_missing");
+    const lockCode = fiscalPeriodLockErrorCode(err);
+    if (lockCode) return fail(lockCode);
+    throw err;
+  }
+};
+
+const recurringVoucherManage: AutopilotExecutor = async (ctx) => {
+  const action = str(ctx.payload.action) ?? "save";
+  const templateId = str(ctx.payload.templateId);
+  const occurrenceId = str(ctx.payload.occurrenceId);
+  try {
+    if (action === "save") {
+      const rawRecord = ctx.payload.record;
+      const body =
+        rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+          ? (rawRecord as Record<string, unknown>)
+          : ctx.payload;
+      const parsed = parseRecurringTemplateBody(body);
+      if (!parsed.ok) return fail(parsed.problem);
+      if (templateId) {
+        const result = await updateRecurringTemplate({
+          businessId: ctx.businessId,
+          templateId,
+          actorId: actorOf(ctx),
+          input: parsed.value,
+        });
+        return { ok: true, result };
+      }
+      const branch = await chosenLocation(ctx.businessId, parsed.value.locationId ?? null);
+      if ("error" in branch) return fail(branch.error);
+      const result = await createRecurringTemplate({
+        businessId: ctx.businessId,
+        actorId: actorOf(ctx),
+        input: {
+          ...parsed.value,
+          locationId: parsed.value.locationId ?? branch.locationId,
+          ownerUserId: parsed.value.ownerUserId ?? actorOf(ctx),
+        },
+      });
+      return { ok: true, result };
+    }
+    if (action === "generate") {
+      if (!templateId) return fail("invalid_payload");
+      const result = await generateForTemplate({
+        businessId: ctx.businessId,
+        templateId,
+        asOfDate: str(ctx.payload.asOfDate) ?? (await recurringAsOfDefault(ctx.businessId)),
+      });
+      return { ok: true, result: result as unknown as Record<string, unknown> };
+    }
+    if (action === "pause" || action === "resume" || action === "cancel") {
+      if (!templateId) return fail("invalid_payload");
+      const status = action === "pause" ? "paused" : action === "resume" ? "active" : "cancelled";
+      const result = await setRecurringTemplateStatus({
+        businessId: ctx.businessId,
+        templateId,
+        actorId: actorOf(ctx),
+        status,
+      });
+      return { ok: true, result };
+    }
+    if (action === "retry" || action === "skip") {
+      if (!occurrenceId) return fail("occurrence_id_required");
+      if (action === "retry") {
+        const result = await retryOccurrence({ businessId: ctx.businessId, occurrenceId, actorId: actorOf(ctx) });
+        return { ok: true, result };
+      }
+      await skipOccurrence({ businessId: ctx.businessId, occurrenceId, actorId: actorOf(ctx) });
+      return { ok: true, result: { skipped: true } };
+    }
+    return fail("invalid_action");
+  } catch (err) {
+    if (err instanceof RecurringVoucherError) return fail(err.message);
+    throw err;
+  }
+};
+
+const multicurrencyManage: AutopilotExecutor = async (ctx) => {
+  const action = str(ctx.payload.action) ?? "post_entry";
+  const rawRecord = ctx.payload.record;
+  const body =
+    rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+      ? (rawRecord as Record<string, unknown>)
+      : ctx.payload;
+  const actor = actorOf(ctx);
+  try {
+    if (action === "post_entry") {
+      const parsed = parseMulticurrencyEntryPayload(body);
+      if (!parsed.ok) return fail(parsed.problem);
+      const branch = await chosenLocation(ctx.businessId, null);
+      if ("error" in branch) return fail(branch.error);
+      const posted = await postMulticurrencyEntry({
+        businessId: ctx.businessId,
+        locationId: branch.locationId,
+        entryDate: parsed.value.entryDate,
+        memo: parsed.value.memo,
+        currencyCode: parsed.value.currencyCode,
+        rateId: parsed.value.rateId,
+        lines: parsed.value.lines,
+        createdBy: actor,
+        idempotencyKey: parsed.value.idempotencyKey,
+        projectId: parsed.value.projectId,
+      });
+      return { ok: true, result: posted as unknown as Record<string, unknown> };
+    }
+    if (action === "reverse_entry") {
+      const entryId = str(ctx.payload.entryId) ?? str(body.entryId);
+      if (!entryId) return fail("invalid_payload");
+      const result = await reverseFxEntry({
+        businessId: ctx.businessId,
+        entryId,
+        actorId: actor,
+        memo: str(body.memo),
+        entryDate: str(body.entryDate),
+      });
+      return { ok: true, result };
+    }
+    if (action === "settle") {
+      const parsed = parseSettlementPayload(body);
+      if (!parsed.ok) return fail(parsed.problem);
+      const branch = await chosenLocation(ctx.businessId, null);
+      if ("error" in branch) return fail(branch.error);
+      const settlement = await settleForeignDocument({
+        businessId: ctx.businessId,
+        locationId: branch.locationId,
+        direction: parsed.value.direction,
+        partyId: parsed.value.partyId,
+        currencyCode: parsed.value.currencyCode,
+        rateId: parsed.value.rateId,
+        settlementAccountId: parsed.value.settlementAccountId,
+        autoAmount: parsed.value.autoAmount,
+        items: parsed.value.items,
+        entryDate: parsed.value.entryDate,
+        memo: parsed.value.memo,
+        projectId: parsed.value.projectId,
+        actorId: actor,
+        idempotencyKey: parsed.value.idempotencyKey,
+      });
+      return { ok: true, result: settlement as unknown as Record<string, unknown> };
+    }
+    if (action === "revalue") {
+      const currencyCode = str(body.currencyCode);
+      const asOf = str(body.asOf);
+      if (!currencyCode || !asOf) return fail("invalid_payload");
+      const result = await runFxRevaluation({
+        businessId: ctx.businessId,
+        currencyCode,
+        asOf,
+        rateId: str(body.rateId),
+        actorId: actor,
+        idempotencyKey: str(body.idempotencyKey) ?? ctx.operationId ?? null,
+      });
+      return { ok: true, result: result as unknown as Record<string, unknown> };
+    }
+    return fail("invalid_action");
+  } catch (err) {
+    if (err instanceof MulticurrencyError) return fail(err.message);
+    if (err instanceof MissingLedgerAccountError) return fail("ledger_account_missing");
+    const lockCode = fiscalPeriodLockErrorCode(err);
+    if (lockCode) return fail(lockCode);
+    throw err;
+  }
+};
+
+const openingBalanceManage: AutopilotExecutor = async (ctx) => {
+  const action = str(ctx.payload.action) ?? "create";
+  const rawRecord = ctx.payload.record;
+  const rec =
+    rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+      ? (rawRecord as Record<string, unknown>)
+      : ctx.payload;
+  const actor = actorOf(ctx);
+  if (!actor) return fail("no_authorizing_user");
+  const setId = str(ctx.payload.setId) ?? str(rec.setId);
+  try {
+    if (action === "create") {
+      const result = await createOpeningSet({
+        businessId: ctx.businessId,
+        fiscalYearLabel: str(rec.fiscalYearLabel) ?? undefined,
+        effectiveDate: str(rec.effectiveDate),
+        note: str(rec.note),
+        lines: rec.lines,
+        actorId: actor,
+      });
+      return { ok: true, result };
+    }
+    if (action === "update") {
+      if (!setId) return fail("invalid_payload");
+      const result = await updateOpeningSetLines({
+        businessId: ctx.businessId,
+        setId,
+        lines: rec.lines,
+        note: str(rec.note),
+        actorId: actor,
+      });
+      return { ok: true, result };
+    }
+    if (action === "submit") {
+      if (!setId) return fail("invalid_payload");
+      await submitOpeningSet({ businessId: ctx.businessId, setId, actorId: actor });
+      return { ok: true, result: { setId, submitted: true } };
+    }
+    if (action === "carry_forward") {
+      const fromYearId = str(ctx.payload.fromYearId) ?? str(rec.fromYearId);
+      const toYearId = str(ctx.payload.toYearId) ?? str(rec.toYearId);
+      if (!fromYearId || !toYearId) return fail("invalid_payload");
+      const result = await generateCarryForward({
+        businessId: ctx.businessId,
+        fromYearId,
+        toYearId,
+        actorId: actor,
+      });
+      return { ok: true, result: result as unknown as Record<string, unknown> };
+    }
+    return fail("invalid_action");
+  } catch (err) {
+    if (err instanceof OpeningBalanceError) return fail(err.message);
+    throw err;
+  }
+};
+
+const dimensionManage: AutopilotExecutor = async (ctx) => {
+  const action = str(ctx.payload.action);
+  if (!action) return fail("invalid_payload");
+  const rawRecord = ctx.payload.record;
+  const rec =
+    rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+      ? (rawRecord as Record<string, unknown>)
+      : ctx.payload;
+  const id = str(ctx.payload.id) ?? str(rec.id);
+  const actor = actorOf(ctx);
+  try {
+    if (action === "value_create") {
+      const value = await createDimensionValue(ctx.businessId, actor, {
+        kind: String(rec.kind ?? ""),
+        code: typeof rec.code === "string" ? rec.code : "",
+        name: typeof rec.name === "string" ? rec.name : "",
+        parentId: typeof rec.parentId === "string" ? rec.parentId : null,
+        locationId: typeof rec.locationId === "string" ? rec.locationId : null,
+        effectiveFrom: typeof rec.effectiveFrom === "string" ? rec.effectiveFrom : null,
+        effectiveTo: typeof rec.effectiveTo === "string" ? rec.effectiveTo : null,
+        isActive: typeof rec.isActive === "boolean" ? rec.isActive : true,
+      });
+      return { ok: true, result: value as unknown as Record<string, unknown> };
+    }
+    if (action === "value_update") {
+      if (!id) return fail("invalid_payload");
+      const patch: Record<string, unknown> = {};
+      for (const key of ["code", "name", "parentId", "locationId", "effectiveFrom", "effectiveTo", "isActive"]) {
+        if (key in rec) patch[key] = rec[key];
+      }
+      const value = await updateDimensionValue(ctx.businessId, actor, id, patch as never);
+      return { ok: true, result: value as unknown as Record<string, unknown> };
+    }
+    if (action === "value_delete") {
+      if (!id) return fail("invalid_payload");
+      return { ok: true, result: await deleteDimensionValue(ctx.businessId, id) };
+    }
+    if (action === "mapping_create") {
+      const mapping = await createDimensionMapping(ctx.businessId, rec as never, actor);
+      return { ok: true, result: mapping as unknown as Record<string, unknown> };
+    }
+    if (action === "mapping_update") {
+      if (!id) return fail("invalid_payload");
+      const mapping = await updateDimensionMapping(ctx.businessId, id, rec as never);
+      return { ok: true, result: mapping as unknown as Record<string, unknown> };
+    }
+    if (action === "mapping_delete") {
+      if (!id) return fail("invalid_payload");
+      await deleteDimensionMapping(ctx.businessId, id);
+      return { ok: true, result: { id, deleted: true } };
+    }
+    if (action === "settings_save") {
+      if (!Array.isArray(rec.changes) || rec.changes.length === 0 || rec.changes.length > 4) {
+        return fail("bad_request");
+      }
+      const settings = await saveDimensionSettings(ctx.businessId, actor, rec.changes as never);
+      return { ok: true, result: { settings } };
+    }
+    return fail("invalid_action");
+  } catch (err) {
+    if (err instanceof AccountingDimensionError) return fail(err.message);
+    throw err;
+  }
+};
+
+const currencyRateManage: AutopilotExecutor = async (ctx) => {
+  const action = str(ctx.payload.action) ?? "record";
+  const rawRecord = ctx.payload.record;
+  const body =
+    rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
+      ? (rawRecord as Record<string, unknown>)
+      : ctx.payload;
+  try {
+    if (action === "record") {
+      const parsed = parseRatePayload(body);
+      if (!parsed.ok) return fail(parsed.problem);
+      const rate = await recordRate({
+        businessId: ctx.businessId,
+        currencyCode: parsed.value.currencyCode,
+        rate: parsed.value.rate,
+        effectiveFrom: parsed.value.effectiveFrom,
+        actorId: actorOf(ctx),
+        source: "manual",
+      });
+      return { ok: true, result: rate as unknown as Record<string, unknown> };
+    }
+    if (action === "void") {
+      const rateId = str(body.rateId) ?? str(ctx.payload.rateId);
+      if (!rateId) return fail("invalid_payload");
+      const reason = body.reason;
+      await voidRate({
+        businessId: ctx.businessId,
+        rateId,
+        actorId: actorOf(ctx),
+        reason: typeof reason === "string" ? reason : null,
+      });
+      return { ok: true, result: { rateId, voided: true } };
+    }
+    return fail("invalid_action");
+  } catch (err) {
+    if (err instanceof MulticurrencyError) return fail(err.message);
+    throw err;
+  }
+};
+
+async function mcpActorName(userId: string | null): Promise<string> {
+  if (!userId) return "";
+  const { rows } = await query<{ full_name: string | null }>(
+    `SELECT full_name FROM users WHERE id = $1`,
+    [userId],
+  );
+  return rows[0]?.full_name ?? "";
+}
+
+const crmClientBriefSave: AutopilotExecutor = async (ctx) => {
+  const raw = ctx.payload.record;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("invalid_payload");
+  const briefId = str(ctx.payload.briefId);
+  const actor = { userId: actorOf(ctx), name: await mcpActorName(actorOf(ctx)) };
+  try {
+    const brief = briefId
+      ? await updateAgencyBrief(ctx.businessId, briefId, actor, raw as never)
+      : await createAgencyBrief(ctx.businessId, actor, raw as never);
+    return { ok: true, result: brief as unknown as Record<string, unknown> };
+  } catch (err) {
+    if (err instanceof AgencyBriefError) return fail(err.message);
+    throw err;
+  }
+};
+
+const crmClientProposalSave: AutopilotExecutor = async (ctx) => {
+  const raw = ctx.payload.record;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("invalid_payload");
+  const proposalId = str(ctx.payload.proposalId);
+  const actor = { userId: actorOf(ctx), name: await mcpActorName(actorOf(ctx)) };
+  try {
+    const proposal = proposalId
+      ? await updateAgencyProposal(ctx.businessId, proposalId, actor, raw as never)
+      : await createAgencyProposal(ctx.businessId, actor, raw as never);
+    return { ok: true, result: proposal as unknown as Record<string, unknown> };
+  } catch (err) {
+    if (err instanceof AgencyProposalError) return fail(err.message);
+    throw err;
+  }
+};
+
+const crmClientCampaignSave: AutopilotExecutor = async (ctx) => {
+  const raw = ctx.payload.record;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("invalid_payload");
+  const campaignId = str(ctx.payload.campaignId);
+  const actor = { userId: actorOf(ctx), name: await mcpActorName(actorOf(ctx)) };
+  try {
+    const campaign = campaignId
+      ? await updateAgencyCampaign(ctx.businessId, campaignId, actor, raw as never)
+      : await createAgencyCampaign(ctx.businessId, actor, raw as never);
+    return { ok: true, result: campaign as unknown as Record<string, unknown> };
+  } catch (err) {
+    if (err instanceof AgencyCampaignError) return fail(err.message);
+    throw err;
+  }
+};
+
+const crmClientCampaignLifecycle: AutopilotExecutor = async (ctx) => {
+  const campaignId = str(ctx.payload.campaignId);
+  const action = str(ctx.payload.action);
+  if (!campaignId || !action) return fail("invalid_payload");
+  const actor = { userId: actorOf(ctx), name: await mcpActorName(actorOf(ctx)) };
+  try {
+    const campaign = await applyAgencyCampaignAction(ctx.businessId, campaignId, actor, action);
+    return { ok: true, result: campaign as unknown as Record<string, unknown> };
+  } catch (err) {
+    if (err instanceof AgencyCampaignError) return fail(err.message);
+    throw err;
+  }
+};
+
 export const AUTOPILOT_EXECUTORS: Record<AutopilotExecutorKey, AutopilotExecutor> = {
   menuItemPatch,
   stockCount,
@@ -8487,6 +8937,16 @@ export const AUTOPILOT_EXECUTORS: Record<AutopilotExecutorKey, AutopilotExecutor
   journalDraftReject,
   expenseReverse,
   arReceiptRecord,
+  arReceiptReverse,
+  recurringVoucherManage,
+  currencyRateManage,
+  multicurrencyManage,
+  openingBalanceManage,
+  dimensionManage,
+  crmClientBriefSave,
+  crmClientProposalSave,
+  crmClientCampaignSave,
+  crmClientCampaignLifecycle,
   apPaymentRecord,
   apPaymentReverse,
   chequeCreate,

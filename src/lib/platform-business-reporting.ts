@@ -71,6 +71,9 @@ async function reportingContext(business: { id: string; industry: Industry }, op
 }
 type Context = Awaited<ReturnType<typeof reportingContext>>;
 
+/** Exported so the platform MCP reporting tools reuse the same tenant-scoped context type. */
+export type PlatformReportingContext = Context;
+
 export async function platformReportSection(context: Context, section: string) {
   const { businessId, industry, options, apps, reports, accounting } = context;
   switch (section) {
