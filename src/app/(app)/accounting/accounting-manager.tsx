@@ -606,8 +606,8 @@ export function AccountingManager({
               permissions={permissions}
             />
           ) : null}
-          {section === "receivables" ? <ArSection canSettle={canManageReceivables} /> : null}
-          {section === "payables" ? <ApSection canSettle={canManagePayables} /> : null}
+          {section === "receivables" ? <ArSection canSettle={canManageReceivables} initialPartyId={partyParam} /> : null}
+          {section === "payables" ? <ApSection canSettle={canManagePayables} initialPartyId={partyParam} /> : null}
           {section === "receipts" ? <ReceiptsPaymentsSection
             canManageReceivables={canManageReceivables}
             canManagePayables={canManagePayables}
@@ -625,6 +625,7 @@ export function AccountingManager({
               refreshKey={refreshKey}
               canManage={canManageFinancialAccounts}
               initialKind={searchParams.get("kind")}
+              initialFinancialAccountId={searchParams.get("account")}
               onKindChange={(kind) => {
                 const url = new URL(window.location.href);
                 if (kind === "all") url.searchParams.delete("kind");
@@ -662,7 +663,7 @@ export function AccountingManager({
             <ReconciliationSection busy={busy} run={run} canManage={canManageReconciliation} />
           ) : null}
           {section === "chart-of-accounts" ? (
-            <ChartOfAccountsSection busy={busy} run={run} canEdit={canEditAccounts} />
+            <ChartOfAccountsSection busy={busy} run={run} canEdit={canEditAccounts} canExport={canExportReports} />
           ) : null}
           {section === "dimensions" ? <DimensionsSection canManage={canEditAccounts} /> : null}
           {section === "payroll" ? (

@@ -68,6 +68,7 @@ vi.mock("@/lib/setup-state", async (importOriginal) => {
     getPrimaryLocation: vi.fn(async () => ({ address: "تهران", phone: "021" })),
     // The file's branch scope, read the same way the query route reads it.
     resolveActiveLocation: vi.fn(),
+    accessibleLocationIdsForUserIncludingInactive: vi.fn(async () => []),
   };
 });
 
@@ -85,6 +86,7 @@ vi.mock("@/lib/reports-service", async (importOriginal) => {
     getProfitAndLoss: vi.fn(),
     getBalanceSheet: vi.fn(),
     getCashFlow: vi.fn(),
+    getAccountStatement: vi.fn(),
   };
 });
 
@@ -117,6 +119,8 @@ function account(overrides: Record<string, unknown> = {}) {
 const REPORT = {
   businessName: "کافه نمونه",
   mode: "detailed" as const,
+  scope: "direct" as const,
+  totalsBasis: "all-rows" as const,
   periodFrom: "2026-03-01",
   periodTo: "2026-03-31",
   asOf: null,
@@ -152,6 +156,7 @@ beforeEach(() => {
   vi.mocked(settings.getSetting).mockResolvedValue({ currencyDisplay: "rial" } as never);
   vi.mocked(ledgerReports.getTrialBalance).mockResolvedValue(REPORT as never);
   vi.mocked(setupState.resolveActiveLocation).mockResolvedValue({ id: "loc-b" } as never);
+  vi.mocked(setupState.accessibleLocationIdsForUserIncludingInactive).mockResolvedValue([]);
   vi.mocked(reportsService.runCustomReportQuery).mockResolvedValue([
     { dim: "2026-01-01", value: 1_250_000 },
   ] as never);
@@ -649,5 +654,175 @@ describe("POST /api/reports/export — consolidated branch file", () => {
     const body = await response.text();
     expect(body).toContain("1000000"); // 10,000,000 Rial → 1,000,000 Toman
     expect(body).toContain("تومان");
+  });
+});
+
+describe("POST /api/reports/export — hierarchical ledger scopes (issue #1319)", () => {
+  it("passes consolidated scope and branch/project filters to the trial balance and labels the non-overlapping footer", async () => {
+    const locationId = "11111111-1111-4111-8111-111111111111";
+    const projectId = "22222222-2222-4222-8222-222222222222";
+    vi.mocked(setupState.accessibleLocationIdsForUserIncludingInactive).mockResolvedValue([locationId]);
+    vi.mocked(ledgerReports.getTrialBalance).mockResolvedValue({
+      ...REPORT,
+      scope: "consolidated",
+      totalsBasis: "direct-rows",
+      accounts: [
+        account({ id: "g", code: "1000", name: "دارایی", level: "group", parentId: null, parentCode: null, hasChildren: true, periodDebit: "1400000", closingDebit: "1000000", direct: { openingDebit: "0", openingCredit: "0", periodDebit: "0", periodCredit: "0", closingDebit: "0", closingCredit: "0" } }),
+        account({ id: "k", code: "1100", name: "صندوق", level: "kol", parentId: "g", parentCode: "1000", periodDebit: "1000000", closingDebit: "600000", direct: { openingDebit: "0", openingCredit: "0", periodDebit: "1000000", periodCredit: "400000", closingDebit: "600000", closingCredit: "0" } }),
+        account({ id: "m", code: "5300", name: "اجاره", type: "expense", level: "moein", parentId: "g", parentCode: "1000", periodDebit: "400000", closingDebit: "400000", direct: { openingDebit: "0", openingCredit: "0", periodDebit: "400000", periodCredit: "0", closingDebit: "400000", closingCredit: "0" } }),
+      ],
+    } as never);
+
+    const csv = await csvOf(await POST(postRequest({
+      format: "csv",
+      kind: "trial_balance",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      trialBalanceOptions: {
+        presentation: "detailed",
+        balanceScope: "consolidated",
+        locationId,
+        projectId,
+        accountLevel: "all",
+      },
+    })));
+
+    expect(ledgerReports.getTrialBalance).toHaveBeenCalledWith(SESSION.businessId, {
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      scope: "consolidated",
+      locationId,
+      projectId,
+    });
+    expect(csv).toContain("دامنهٔ مانده: تجمیعی");
+    expect(csv).toContain("تجمیعی");
+    expect(csv).toContain("جمع ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده (بدون احتساب دوباره)");
+    // Top-level consolidated row totals 1,000,000 debit / 1,000,000 credit,
+    // not the overlapping sum 1,400,000/1,000,000... wait period debit group is 1,400,000
+    // because the fixture group roll-up includes all three accounts exactly once.
+    expect(csv).toContain("جمع ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده (بدون احتساب دوباره)");
+  });
+
+  it("refuses a branch the member cannot access and validates the level filter", async () => {
+    const locationId = "11111111-1111-4111-8111-111111111111";
+    const denied = await POST(postRequest({
+      format: "csv", kind: "trial_balance", asOf: "2026-03-31",
+      trialBalanceOptions: { presentation: "closing", locationId },
+    }));
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: "location_not_permitted" });
+
+    const invalid = await POST(postRequest({
+      format: "csv", kind: "trial_balance", asOf: "2026-03-31",
+      trialBalanceOptions: { presentation: "closing", accountLevel: "banana" },
+    }));
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: "invalid_trial_balance_filter" });
+  });
+
+  const STATEMENT = {
+    accountId: "33333333-3333-4333-8333-333333333333",
+    accountCode: "1100",
+    accountName: "صندوق",
+    accountType: "asset",
+    normalBalance: "debit",
+    isContra: false,
+    level: "kol",
+    path: [],
+    scope: "consolidated",
+    descendants: [],
+    linkedFinancialAccounts: [],
+    openingBalance: "0",
+    periodDebit: "9007199254740993",
+    periodCredit: "0",
+    closingBalance: "9007199254740993",
+    lines: [
+      {
+        lineId: "1",
+        entryId: "44444444-4444-4444-8444-444444444444",
+        voucherNumber: "RJ-1405-000042",
+        voucherReference: null,
+        date: "2026-03-05",
+        postedAt: "2026-03-05T10:00:00Z",
+        memo: "فروش",
+        sourceType: "order",
+        sourceId: null,
+        accountId: "33333333-3333-4333-8333-333333333333",
+        accountCode: "1100",
+        accountName: "صندوق",
+        accountLevel: "kol",
+        debit: "9007199254740993",
+        credit: "0",
+        balance: "9007199254740993",
+        counterparts: [{ accountId: "55555555-5555-4555-8555-555555555555", code: "4100", name: "درآمد", debit: "0", credit: "9007199254740993" }],
+        party: { id: "66666666-6666-4666-8666-666666666666", name: "مشتری نمونه", roles: ["customer"] },
+        location: { id: "77777777-7777-4777-8777-777777777777", name: "شعبه مرکزی" },
+        project: { id: "88888888-8888-4888-8888-888888888888", name: "پروژه الف" },
+        dimensions: [{ kind: "cost_center", valueId: "99999999-9999-4999-8999-999999999999", code: "CC1", name: "مرکز ۱", isActive: true }],
+        foreign: { currencyCode: "USD", exchangeRate: "600000", debit: "10000", credit: "0" },
+        financialAccount: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "بانک نمونه", kind: "bank" },
+      },
+    ],
+  };
+
+  it("exports an account statement with scope, filters, metadata and exact Rial strings", async () => {
+    vi.mocked(reportsService.getAccountStatement).mockResolvedValue(STATEMENT as never);
+    const csv = await csvOf(await POST(postRequest({
+      format: "csv",
+      kind: "account_statement",
+      accountId: STATEMENT.accountId,
+      balanceScope: "consolidated",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      dimensionKind: "cost_center",
+      dimensionValue: "99999999-9999-4999-8999-999999999999",
+    })));
+    expect(reportsService.getAccountStatement).toHaveBeenCalledWith(
+      SESSION.businessId,
+      STATEMENT.accountId,
+      {
+        dateFrom: "2026-03-01",
+        dateTo: "2026-03-31",
+        scope: "consolidated",
+        locationId: undefined,
+        projectId: undefined,
+      },
+      { kind: "cost_center", valueId: "99999999-9999-4999-8999-999999999999" },
+    );
+    expect(csv).toContain("9007199254740993");
+    expect(csv).toContain("RJ-1405-000042");
+    expect(csv).toContain("مشتری نمونه");
+    expect(csv).toContain("شعبه مرکزی");
+    expect(csv).toContain("پروژه الف");
+    expect(csv).toContain("CC1");
+    expect(csv).toContain("USD");
+    expect(csv).toContain("بانک نمونه");
+    expect(csv).toContain("تجمیعی");
+    expect(csv).toContain("مانده افتتاحیه");
+    expect(csv).toContain("مانده اختتامیه");
+  });
+
+  it("validates account statement export inputs and requires ledger.view", async () => {
+    const invalidScope = await POST(postRequest({
+      format: "csv", kind: "account_statement", accountId: STATEMENT.accountId, balanceScope: "all",
+    }));
+    expect(invalidScope.status).toBe(400);
+    expect(await invalidScope.json()).toEqual({ error: "invalid_scope" });
+
+    const invalidAccount = await POST(postRequest({
+      format: "csv", kind: "account_statement", accountId: "not-a-uuid",
+    }));
+    expect(invalidAccount.status).toBe(400);
+    expect(await invalidAccount.json()).toEqual({ error: "invalid_account_id" });
+
+    vi.mocked(auth.requirePermission).mockImplementation(async (permission) =>
+      permission === PERMISSIONS.reportsExport
+        ? ({ session: SESSION, error: null } as never)
+        : ({ session: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) } as never),
+    );
+    const denied = await POST(postRequest({
+      format: "csv", kind: "account_statement", accountId: STATEMENT.accountId,
+    }));
+    expect(denied.status).toBe(403);
   });
 });

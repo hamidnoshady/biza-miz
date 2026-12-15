@@ -477,9 +477,9 @@ describe("a posted carry-forward is a snapshot of the ledger, not new history", 
       dateTo: D.end1405,
     });
     expect(statement).not.toBeNull();
-    expect(statement!.openingBalance).toBe(CASH_1404);
+    expect(statement!.openingBalance).toBe(String(CASH_1404));
     expect(statement!.lines, "the snapshot is not an account movement").toHaveLength(0);
-    expect(statement!.closingBalance).toBe(CASH_1404);
+    expect(statement!.closingBalance).toBe(String(CASH_1404));
 
     const drill = await reportsService.getAccountDrillDown(biz.id, "1100", {
       dateFrom: D.start1405,

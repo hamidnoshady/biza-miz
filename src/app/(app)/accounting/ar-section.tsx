@@ -182,6 +182,6 @@ export const RECEIVABLES_SIDE: SubledgerSide = {
  * `ledger.view` reads the balances, the aging and the statements, and sees no
  * receive action at all.
  */
-export function ArSection({ canSettle }: { canSettle: boolean }) {
-  return <SubledgerSection side={RECEIVABLES_SIDE} canSettle={canSettle} />;
+export function ArSection({ canSettle, initialPartyId = null }: { canSettle: boolean; initialPartyId?: string | null }) {
+  return <SubledgerSection side={RECEIVABLES_SIDE} canSettle={canSettle} initialPartyId={initialPartyId} />;
 }

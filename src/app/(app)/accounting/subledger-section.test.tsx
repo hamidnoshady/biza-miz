@@ -590,3 +590,19 @@ describe("payables capability gating (issue #829)", () => {
     expect(screen.queryByRole("button", { name: PAYABLES_SIDE.settle.actionLabel })).toBeNull();
   });
 });
+
+describe("deep link from a GL statement line (issue #1319)", () => {
+  it("opens the party's existing subledger statement without a click", async () => {
+    routeFetch(() => respond(balancePage([{ id: ALI, name: "علی رضایی", balance: 800_000 }])));
+    render(
+      <MoneyProvider unit="rial">
+        <SubledgerSection side={RECEIVABLES_SIDE} canSettle={false} initialPartyId={ALI} />
+      </MoneyProvider>,
+    );
+    expect(await screen.findAllByText("علی رضایی")).not.toHaveLength(0);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === `/api/ledger/ar/customers/${ALI}`)).toBe(true),
+    );
+    expect(await screen.findAllByText("سفارش ۱۲۳")).not.toHaveLength(0);
+  });
+});

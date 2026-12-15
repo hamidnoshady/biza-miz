@@ -36,6 +36,7 @@ export interface ExportRequest {
     | "cash_flow"
     | "business_overview"
     | "trial_balance"
+    | "account_statement"
     | "shift_orders"
     | "financial_ratios";
   /**
@@ -51,8 +52,17 @@ export interface ExportRequest {
     search?: string;
     accountType?: "all" | "asset" | "liability" | "equity" | "revenue" | "expense";
     accountStatus?: "all" | "active" | "archived";
+    accountLevel?: "all" | "group" | "kol" | "moein" | "tafsili";
+    balanceScope?: "direct" | "consolidated";
+    locationId?: string;
+    projectId?: string;
     includeZeroBalances?: boolean;
   };
+  /** Issue #1319: the account statement export's account and filters. */
+  accountId?: string;
+  balanceScope?: "direct" | "consolidated";
+  locationId?: string;
+  projectId?: string;
   /** The scope the screen actually loaded; used only by consolidated statement exports. */
   scope?: "branch" | "business-wide";
   /** The shift screen's own query string; only read by the `shift_orders` kind. */

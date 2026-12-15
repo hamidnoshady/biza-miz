@@ -349,7 +349,10 @@ describe("TrialBalanceSection — balances and BigInt safety", () => {
     stubFetch((url) => (url.startsWith("/api/ledger/fiscal-years") ? fiscalYearsResponse() : report()));
     await renderSection();
 
-    const cells = within(desktopRow(account().name)).getAllByRole("button").map((button) => button.textContent);
+    const cells = within(desktopRow(account().name))
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("title")?.startsWith("دیدن اسناد"))
+      .map((button) => button.textContent);
     // Rial 0/0 opening, 1,000,000/400,000 movement, 600,000/0 closing, shown in
     // Toman (the default with no MoneyProvider) so /10, unit per cell the way
     // the approved reference table prints money. The old screen printed the two
@@ -544,7 +547,9 @@ describe("TrialBalanceSection — controls", () => {
 
     await renderSection();
 
-    const closingDebitButton = within(desktopRow("صندوق")).getAllByRole("button")[4];
+    const closingDebitButton = within(desktopRow("صندوق"))
+      .getAllByRole("button")
+      .find((button) => button.getAttribute("title")?.includes("مانده پایان بدهکار"))!;
     await act(async () => {
       fireEvent.click(closingDebitButton);
     });
@@ -601,5 +606,107 @@ describe("TrialBalanceSection — source-level regressions", () => {
 
   it("does not fetch the chart of accounts", () => {
     expect(source).not.toContain("/api/ledger/accounts");
+  });
+});
+
+describe("TrialBalanceSection — direct and consolidated scopes (issue #1319)", () => {
+  function hierarchicalReport(scope: "direct" | "consolidated") {
+    const direct = (amount: string) => ({ openingDebit: "0", openingCredit: "0", periodDebit: amount, periodCredit: "0", closingDebit: amount, closingCredit: "0" });
+    return report({
+      scope,
+      totalsBasis: scope === "consolidated" ? "direct-rows" : "all-rows",
+      accounts: [
+        account({
+          id: "parent", code: "1100", name: "حساب‌های نقدی", level: "kol", parentId: null, hasChildren: true,
+          periodDebit: scope === "consolidated" ? "1000000" : "0",
+          closingDebit: scope === "consolidated" ? "1000000" : "0",
+          direct: direct("0"),
+        }),
+        account({
+          id: "child", code: "1110", name: "صندوق شعبه", level: "tafsili", parentId: "parent",
+          periodDebit: "1000000", closingDebit: "1000000",
+          direct: direct("1000000"),
+        }),
+      ],
+    });
+  }
+
+  it("sends an explicit consolidated scope, renders descendants and totals only the outermost rows", async () => {
+    const { calls } = stubFetch((url) => {
+      if (url.startsWith("/api/ledger/fiscal-years")) return fiscalYearsResponse();
+      if (url.startsWith("/api/ledger/dimensions")) return { settings: [], values: [] };
+      if (url.includes("scope=consolidated")) return hierarchicalReport("consolidated");
+      return hierarchicalReport("direct");
+    });
+    await renderSection({ unit: "rial" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تجمیعی" }));
+    });
+    await waitFor(() => expect(calls.some((call) => call.url.includes("scope=consolidated"))).toBe(true));
+    expect(within(desktopTable()).getByText("جمع ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده (بدون احتساب دوباره)")).toBeTruthy();
+    // The parent consolidated row shows 1,000,000; the footer uses only the
+    // top-level row, never the overlapping parent+child sum of 2,000,000.
+    expect(within(desktopTable()).queryByText(formatRialText("2000000"))).toBeNull();
+    expect(within(desktopTable()).getAllByText(formatRialText("1000000")).length).toBeGreaterThan(0);
+  });
+
+  it("filters by chart level", async () => {
+    stubFetch((url) => {
+      if (url.startsWith("/api/ledger/fiscal-years")) return fiscalYearsResponse();
+      if (url.startsWith("/api/ledger/dimensions")) return { settings: [], values: [] };
+      return hierarchicalReport("direct");
+    });
+    await renderSection();
+    expect(within(desktopTable()).getByText("صندوق شعبه")).toBeTruthy();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("فیلتر سطح حساب"), { target: { value: "kol" } });
+    });
+    await waitFor(() => expect(within(desktopTable()).queryByText("صندوق شعبه")).toBeNull());
+    expect(within(desktopTable()).getByText("حساب‌های نقدی")).toBeTruthy();
+  });
+
+  it("opens the account statement for a clicked account preserving the loaded scope and range", async () => {
+    const statementCalls: string[] = [];
+    stubFetch((url) => {
+      if (url.startsWith("/api/ledger/fiscal-years")) return fiscalYearsResponse();
+      if (url.startsWith("/api/ledger/dimensions")) return { settings: [], values: [] };
+      if (url.startsWith("/api/ledger/accounts/")) {
+        statementCalls.push(url);
+        return {
+          accountId: "parent",
+          accountCode: "1100",
+          accountName: "حساب‌های نقدی",
+          accountType: "asset",
+          normalBalance: "debit",
+          isContra: false,
+          level: "kol",
+          path: [],
+          scope: "consolidated",
+          descendants: [],
+          linkedFinancialAccounts: [],
+          openingBalance: "0",
+          periodDebit: "1000000",
+          periodCredit: "0",
+          closingBalance: "1000000",
+          lines: [],
+        };
+      }
+      if (url.includes("scope=consolidated")) return hierarchicalReport("consolidated");
+      return hierarchicalReport("direct");
+    });
+    await renderSection();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تجمیعی" }));
+    });
+    await waitFor(() => expect(within(desktopTable()).getByText("حساب‌های نقدی")).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(within(desktopTable()).getByRole("button", { name: "حساب‌های نقدی" }));
+    });
+    await waitFor(() => expect(statementCalls.length).toBeGreaterThan(0));
+    expect(statementCalls[0]).toContain("/accounts/parent/statement");
+    expect(statementCalls[0]).toContain("scope=consolidated");
+    expect(statementCalls[0]).toContain(`dateFrom=${MONTH_START}`);
+    expect(statementCalls[0]).toContain(`dateTo=${TODAY_ISO}`);
   });
 });

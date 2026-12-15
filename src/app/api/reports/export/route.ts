@@ -15,7 +15,7 @@ import { getBusinessIndustry } from "@/lib/industry-guard";
 import { shiftOrdersExportTable } from "@/lib/shift-orders-export";
 import { getShiftOrdersReport } from "@/lib/shift-orders-service";
 import type { ShiftOrder } from "@/lib/shift-orders";
-import { CASH_FLOW_ACTIVITY_LABELS, getBalanceSheet, getCashFlow, getProfitAndLoss, getBusinessOverview, runCustomReportQuery } from "@/lib/reports-service";
+import { CASH_FLOW_ACTIVITY_LABELS, getAccountStatement, getBalanceSheet, getCashFlow, getProfitAndLoss, getBusinessOverview, runCustomReportQuery } from "@/lib/reports-service";
 import { formatMoney, formatMoneyText, moneyToInput, type MoneyUnit } from "@/lib/money";
 import {
   customReportTable,
@@ -30,10 +30,16 @@ import { renderHtmlToPdf } from "@/lib/pdf-render";
 import { getTrialBalance } from "@/lib/ledger-reports-service";
 import { getFinancialRatios } from "@/lib/financial-ratios-service";
 import { parseDimensionFilter } from "@/lib/accounting-dimensions";
-import type { AccountType } from "@/lib/coa-template";
+import { parseLedgerBalanceScope, type LedgerBalanceScope } from "@/lib/ledger-hierarchy";
+import { accessibleLocationIdsForUserIncludingInactive } from "@/lib/setup-state";
+import { isUuid } from "@/lib/uuid";
+import { ledgerSourceLabel } from "@/lib/ledger-source-labels";
+import { journalMemoForDisplay } from "@/lib/journal-memo";
+import type { AccountLevel, AccountType } from "@/lib/coa-template";
 import { isValidIsoDate } from "@/lib/iso-date";
 import {
   filterTrialBalanceRows,
+  sumTrialBalanceRowsForFooter,
   type TrialBalanceAccountStatus,
   type TrialBalanceDisplayFilters,
   type TrialBalancePresentation,
@@ -50,6 +56,10 @@ interface TrialBalanceExportOptions {
   search?: string;
   accountType?: AccountType | "all";
   accountStatus?: TrialBalanceAccountStatus;
+  accountLevel?: AccountLevel | "all";
+  balanceScope?: LedgerBalanceScope;
+  locationId?: string;
+  projectId?: string;
   includeZeroBalances?: boolean;
 }
 
@@ -75,6 +85,7 @@ interface ExportBody {
     | "cash_flow"
     | "business_overview"
     | "trial_balance"
+    | "account_statement"
     | "shift_orders"
     | "financial_ratios";
   config?: ReportConfig;
@@ -82,6 +93,11 @@ interface ExportBody {
   dateTo?: string;
   asOf?: string;
   trialBalanceOptions?: TrialBalanceExportOptions;
+  /** Issue #1319: the account statement export's account and filters. */
+  accountId?: string;
+  balanceScope?: LedgerBalanceScope;
+  locationId?: string;
+  projectId?: string;
   /**
    * Which rows the file covers. Absent = the caller's own branch. `"business-wide"`
    * is honored only for the consolidated statement kinds *and* only with
@@ -182,8 +198,8 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
   const kind = body.kind ?? "chart";
   const validKinds = new Set<NonNullable<ExportBody["kind"]>>([
-    "chart", "pnl", "balance_sheet", "cash_flow", "business_overview", "trial_balance", "shift_orders",
-    "financial_ratios",
+    "chart", "pnl", "balance_sheet", "cash_flow", "business_overview", "trial_balance",
+    "account_statement", "shift_orders", "financial_ratios",
   ]);
   if (!validKinds.has(kind)) return NextResponse.json({ error: "invalid_kind" }, { status: 400 });
   if (body.title !== undefined && typeof body.title !== "string") {
@@ -260,6 +276,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
 
     const requestedOptions = (body.trialBalanceOptions ?? {}) as TrialBalanceExportOptions;
     const validTypes = new Set<AccountType>(["asset", "liability", "equity", "revenue", "expense"]);
+    const validLevels = new Set<AccountLevel>(["group", "kol", "moein", "tafsili"]);
     if (
       (requestedOptions.presentation !== undefined &&
         requestedOptions.presentation !== "detailed" && requestedOptions.presentation !== "closing") ||
@@ -267,6 +284,15 @@ export const POST = withTenantScope(async (request: NextRequest) => {
         requestedOptions.accountType !== "all" && !validTypes.has(requestedOptions.accountType)) ||
       (requestedOptions.accountStatus !== undefined &&
         !["all", "active", "archived"].includes(requestedOptions.accountStatus)) ||
+      (requestedOptions.accountLevel !== undefined &&
+        requestedOptions.accountLevel !== "all" && !validLevels.has(requestedOptions.accountLevel)) ||
+      (requestedOptions.balanceScope !== undefined &&
+        requestedOptions.balanceScope !== "direct" &&
+        requestedOptions.balanceScope !== "consolidated") ||
+      (requestedOptions.locationId !== undefined &&
+        (typeof requestedOptions.locationId !== "string" || !isUuid(requestedOptions.locationId))) ||
+      (requestedOptions.projectId !== undefined &&
+        (typeof requestedOptions.projectId !== "string" || !isUuid(requestedOptions.projectId))) ||
       (requestedOptions.includeZeroBalances !== undefined &&
         typeof requestedOptions.includeZeroBalances !== "boolean") ||
       (requestedOptions.search !== undefined &&
@@ -274,11 +300,32 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     ) {
       return NextResponse.json({ error: "invalid_trial_balance_filter" }, { status: 400 });
     }
-
-    const report = await getTrialBalance(
-      session.businessId,
-      asOf !== undefined ? { asOf } : { dateFrom: dateFrom!, dateTo: dateTo! },
-    );
+    if (requestedOptions.locationId !== undefined) {
+      const allowed = await accessibleLocationIdsForUserIncludingInactive(session.businessId, session.sub);
+      if (!allowed.includes(requestedOptions.locationId)) {
+        return NextResponse.json({ error: "location_not_permitted" }, { status: 403 });
+      }
+    }
+    const reportFilters = {
+      ...(asOf !== undefined ? { asOf } : { dateFrom: dateFrom!, dateTo: dateTo! }),
+      ...(requestedOptions.balanceScope ? { scope: requestedOptions.balanceScope } : {}),
+      ...(requestedOptions.locationId ? { locationId: requestedOptions.locationId } : {}),
+      ...(requestedOptions.projectId ? { projectId: requestedOptions.projectId } : {}),
+    };
+    let report: Awaited<ReturnType<typeof getTrialBalance>>;
+    try {
+      report = await getTrialBalance(session.businessId, reportFilters);
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "invalid_project") {
+        return NextResponse.json({ error: "invalid_project" }, { status: 400 });
+      }
+      if (cause instanceof Error && cause.message === "invalid_location") {
+        return NextResponse.json({ error: "invalid_location" }, { status: 400 });
+      }
+      throw cause;
+    }
+    const effectiveReportScope: LedgerBalanceScope =
+      requestedOptions.balanceScope ?? report.scope ?? "direct";
     const presentation: TrialBalancePresentation = report.mode;
     const displayFilters: TrialBalanceDisplayFilters = {
       ...requestedOptions,
@@ -286,12 +333,19 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       includeZeroBalances: requestedOptions.includeZeroBalances ?? false,
     };
     const accounts = filterTrialBalanceRows(report.accounts, displayFilters);
+    const displayedTotals = sumTrialBalanceRowsForFooter(accounts, effectiveReportScope);
     const title = body.title?.trim() || "تراز آزمایشی";
     const generatedAt = new Date();
     const generatedLabel = toPersianDigits(formatJalali(generatedAt, { withMonthName: true }));
     const scopeLabel = report.mode === "closing"
       ? `مانده در تاریخ ${toPersianDigits(formatJalali(report.periodTo))} — دفتر تجمیعی همهٔ شعب`
       : `${periodLabel(report.periodFrom ?? undefined, report.periodTo)} — دفتر تجمیعی همهٔ شعب`;
+    const balanceScopeLabel = effectiveReportScope === "consolidated"
+      ? "دامنهٔ مانده: تجمیعی (ثبت مستقیم همین حساب + همهٔ زیرمجموعه‌ها)"
+      : "دامنهٔ مانده: مستقیم (فقط ثبت مستقیم روی همین حساب)";
+    const totalsBasisLabel = effectiveReportScope === "consolidated"
+      ? "جمع ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده (بدون احتساب دوباره)"
+      : "جمع حساب‌های نمایش‌داده‌شده";
     // Lines, not entries: a journal header that arrived with no lines leaves
     // both columns at zero, and zero equals zero is not a verdict.
     const trialBalanceLabel = report.activity.lineCount === 0
@@ -325,17 +379,17 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       closingCredit: account.closingCredit,
     }));
     const totalRow: Record<string, unknown> = {
-      code: "جمع حساب‌های نمایش‌داده‌شده",
+      code: totalsBasisLabel,
       name: "",
       type: "",
       level: "",
       status: "",
-      ...reportRows.reduce<Record<string, string>>((sum, row) => {
-        for (const key of Object.keys(emptyAmounts)) {
-          sum[key] = (BigInt(sum[key] || "0") + BigInt(String(row[key] || "0"))).toString();
-        }
-        return sum;
-      }, { ...emptyAmounts }),
+      openingDebit: displayedTotals.openingDebit,
+      openingCredit: displayedTotals.openingCredit,
+      periodDebit: displayedTotals.periodDebit,
+      periodCredit: displayedTotals.periodCredit,
+      closingDebit: displayedTotals.closingDebit,
+      closingCredit: displayedTotals.closingCredit,
     };
     const statusRows: Record<string, unknown>[] = [
       { code: "وضعیت تراز کل گزارش", name: trialBalanceLabel, type: "", level: "", status: "", ...emptyAmounts },
@@ -345,6 +399,8 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       { code: "کسب‌وکار", name: report.businessName, type: "", level: "", status: "", ...emptyAmounts },
       { code: "گزارش", name: title, type: "", level: "", status: "", ...emptyAmounts },
       { code: "بازه", name: scopeLabel, type: "", level: "", status: "", ...emptyAmounts },
+      { code: "دامنهٔ مانده", name: balanceScopeLabel, type: "", level: "", status: "", ...emptyAmounts },
+      { code: "مبنای جمع", name: totalsBasisLabel, type: "", level: "", status: "", ...emptyAmounts },
       { code: "تاریخ تولید", name: generatedLabel, type: "", level: "", status: "", ...emptyAmounts },
     ];
     /*
@@ -392,7 +448,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
         business: await getBusinessInfo(session.businessId),
         title,
         generatedAt,
-        filterSummary: `${scopeLabel} — ${trialBalanceLabel} — ${ledgerHealthLabel}`,
+        filterSummary: `${scopeLabel} — ${balanceScopeLabel} — ${trialBalanceLabel} — ${ledgerHealthLabel}`,
         columns: [...identityColumns, ...amountColumns(unitLabel)],
         rows: pdfRows,
       });
@@ -404,6 +460,151 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       rows: [...metadataRows, ...reportRows, totalRow, ...statusRows],
     };
     return respondWithTable(table, title, format, session.businessId);
+  }
+
+  if (kind === "account_statement") {
+    const { error: ledgerViewError } = await requirePermission(PERMISSIONS.ledgerView);
+    if (ledgerViewError) return ledgerViewError;
+
+    if (typeof body.accountId !== "string" || !isUuid(body.accountId)) {
+      return NextResponse.json({ error: "invalid_account_id" }, { status: 400 });
+    }
+    const scope = parseLedgerBalanceScope(body.balanceScope);
+    if (!scope) return NextResponse.json({ error: "invalid_scope" }, { status: 400 });
+    const dimension = parseDimensionFilter(body.dimensionKind, body.dimensionValue);
+    if (!dimension.ok) return NextResponse.json({ error: "invalid_dimension" }, { status: 400 });
+    if (body.locationId !== undefined) {
+      if (typeof body.locationId !== "string" || !isUuid(body.locationId)) {
+        return NextResponse.json({ error: "invalid_location" }, { status: 400 });
+      }
+      const allowed = await accessibleLocationIdsForUserIncludingInactive(session.businessId, session.sub);
+      if (!allowed.includes(body.locationId)) {
+        return NextResponse.json({ error: "location_not_permitted" }, { status: 403 });
+      }
+    }
+    if (body.projectId !== undefined && (typeof body.projectId !== "string" || !isUuid(body.projectId))) {
+      return NextResponse.json({ error: "invalid_project" }, { status: 400 });
+    }
+    const stmtDateFrom = body.dateFrom || undefined;
+    const stmtDateTo = body.dateTo || undefined;
+    let statement: Awaited<ReturnType<typeof getAccountStatement>>;
+    try {
+      statement = await getAccountStatement(
+        session.businessId,
+        body.accountId,
+        {
+          dateFrom: stmtDateFrom,
+          dateTo: stmtDateTo,
+          scope,
+          locationId: body.locationId,
+          projectId: body.projectId,
+        },
+        dimension.filter,
+      );
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "invalid_project") {
+        return NextResponse.json({ error: "invalid_project" }, { status: 400 });
+      }
+      if (cause instanceof Error && cause.message === "invalid_location") {
+        return NextResponse.json({ error: "invalid_location" }, { status: 400 });
+      }
+      if (cause instanceof Error && cause.message === "invalid_statement_scope") {
+        return NextResponse.json({ error: "invalid_scope" }, { status: 400 });
+      }
+      if (cause instanceof Error && cause.message === "invalid_date_range") {
+        return NextResponse.json({ error: "invalid_date_range" }, { status: 400 });
+      }
+      throw cause;
+    }
+    if (!statement) return NextResponse.json({ error: "account_not_found" }, { status: 404 });
+
+    const title = body.title?.trim() || `گردش حساب ${statement.accountCode} ${statement.accountName}`;
+    const generatedAt = new Date();
+    const generatedLabel = toPersianDigits(formatJalali(generatedAt, { withMonthName: true }));
+    const scopeLabel = statement.scope === "consolidated"
+      ? "تجمیعی (ثبت مستقیم همین حساب + همهٔ زیرمجموعه‌ها)"
+      : "مستقیم (فقط ثبت مستقیم روی همین حساب)";
+    const labelUnit = format === "pdf" ? (unit === "rial" ? "ریال" : "تومان") : "ریال";
+    const fmtAmount = (value: string) => (format === "pdf" ? formatMoneyText(value, unit) : value);
+    const columns = [
+      { key: "date", label: "تاریخ" },
+      { key: "voucher", label: "شماره سند / مرجع" },
+      { key: "accountCode", label: "کد حساب" },
+      { key: "accountName", label: "نام حساب" },
+      { key: "memo", label: "شرح" },
+      { key: "source", label: "منبع" },
+      { key: "counterparts", label: "حساب‌های مقابل" },
+      { key: "party", label: "طرف‌حساب" },
+      { key: "location", label: "شعبه" },
+      { key: "project", label: "پروژه" },
+      { key: "dimensions", label: "ابعاد حسابداری" },
+      { key: "financialAccount", label: "حساب مالی" },
+      { key: "foreign", label: "ارز و نرخ" },
+      { key: "debit", label: `بدهکار (${labelUnit})` },
+      { key: "credit", label: `بستانکار (${labelUnit})` },
+      { key: "balance", label: `مانده (${labelUnit})` },
+    ];
+    const blank = {
+      date: "", voucher: "", accountCode: "", accountName: "", memo: "", source: "",
+      counterparts: "", party: "", location: "", project: "", dimensions: "",
+      financialAccount: "", foreign: "", debit: "", credit: "", balance: "",
+    };
+    const rows: Record<string, unknown>[] = [
+      { ...blank, accountCode: "کسب‌وکار", accountName: (await getBusinessInfo(session.businessId)).name },
+      { ...blank, accountCode: "گزارش", accountName: title },
+      { ...blank, accountCode: "بازه", accountName: periodLabel(stmtDateFrom, stmtDateTo) },
+      { ...blank, accountCode: "دامنهٔ مانده", accountName: scopeLabel },
+      { ...blank, accountCode: "تاریخ تولید", accountName: generatedLabel },
+      {
+        ...blank,
+        memo: "مانده افتتاحیه",
+        accountCode: statement.accountCode,
+        accountName: statement.accountName,
+        balance: fmtAmount(statement.openingBalance),
+      },
+      ...statement.lines.map((line) => ({
+        date: toPersianDigits(formatJalali(line.date)),
+        voucher: [line.voucherNumber, line.voucherReference].filter(Boolean).join(" / "),
+        accountCode: line.accountCode,
+        accountName: line.accountName,
+        memo: journalMemoForDisplay(line.memo, line.sourceType) ?? "",
+        source: ledgerSourceLabel(line.sourceType),
+        counterparts: line.counterparts.map((c) => `${c.code} ${c.name}`).join("، "),
+        party: line.party?.name ?? "",
+        location: line.location?.name ?? "",
+        project: line.project?.name ?? "",
+        dimensions: line.dimensions
+          .map((d) => `${d.code} ${d.name}${d.isActive ? "" : " (بایگانی)"}`)
+          .join("، "),
+        financialAccount: line.financialAccount?.name ?? "",
+        foreign: line.foreign
+          ? `${line.foreign.currencyCode}${line.foreign.exchangeRate ? ` @ ${line.foreign.exchangeRate}` : ""} (${line.foreign.debit}/${line.foreign.credit})`
+          : "",
+        debit: line.debit === "0" ? "" : fmtAmount(line.debit),
+        credit: line.credit === "0" ? "" : fmtAmount(line.credit),
+        balance: fmtAmount(line.balance),
+      })),
+      {
+        ...blank,
+        memo: "جمع گردش دوره",
+        accountCode: statement.accountCode,
+        accountName: statement.accountName,
+        debit: fmtAmount(statement.periodDebit),
+        credit: fmtAmount(statement.periodCredit),
+      },
+      {
+        ...blank,
+        memo: "مانده اختتامیه",
+        accountCode: statement.accountCode,
+        accountName: statement.accountName,
+        balance: fmtAmount(statement.closingBalance),
+      },
+    ];
+    const table: ReportTable = { columns, rows };
+    return respondWithTable(table, title, format, session.businessId, {
+      dateFrom: stmtDateFrom,
+      dateTo: stmtDateTo,
+    });
   }
 
   if (kind === "chart") {

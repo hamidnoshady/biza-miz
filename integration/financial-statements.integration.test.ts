@@ -257,11 +257,11 @@ describe("getAccountStatement", () => {
     const statement = await reportsService.getAccountStatement(biz.id, acct.revenue);
     expect(statement).not.toBeNull();
     expect(statement!.normalBalance).toBe("credit");
-    expect(statement!.openingBalance).toBe(0);
+    expect(statement!.openingBalance).toBe("0");
     // Oldest first, regardless of insertion order.
     expect(statement!.lines.map((l) => l.date)).toEqual(["2025-04-03", "2025-04-05"]);
-    expect(statement!.lines.map((l) => l.balance)).toEqual([40_000, 140_000]);
-    expect(statement!.closingBalance).toBe(140_000);
+    expect(statement!.lines.map((l) => l.balance)).toEqual(["40000", "140000"]);
+    expect(statement!.closingBalance).toBe("140000");
   });
 
   it("computes a running balance for a debit-normal (expense) account", async () => {
@@ -270,8 +270,8 @@ describe("getAccountStatement", () => {
 
     const statement = await reportsService.getAccountStatement(biz.id, acct.expense);
     expect(statement!.normalBalance).toBe("debit");
-    expect(statement!.lines.map((l) => l.balance)).toEqual([50_000, 70_000]);
-    expect(statement!.closingBalance).toBe(70_000);
+    expect(statement!.lines.map((l) => l.balance)).toEqual(["50000", "70000"]);
+    expect(statement!.closingBalance).toBe("70000");
   });
 
   it("carries movement before dateFrom into openingBalance, and only lists lines within range", async () => {
@@ -283,18 +283,18 @@ describe("getAccountStatement", () => {
       dateFrom: "2025-04-01",
       dateTo: "2025-04-30",
     });
-    expect(statement!.openingBalance).toBe(500_000);
+    expect(statement!.openingBalance).toBe("500000");
     expect(statement!.lines).toHaveLength(1);
     expect(statement!.lines[0].entryId).toBe(e2);
-    expect(statement!.lines[0].balance).toBe(600_000);
-    expect(statement!.closingBalance).toBe(600_000);
+    expect(statement!.lines[0].balance).toBe("600000");
+    expect(statement!.closingBalance).toBe("600000");
   });
 
   it("an account with no postings has a zero opening and closing balance and no lines", async () => {
     const statement = await reportsService.getAccountStatement(biz.id, acct.salaries);
-    expect(statement!.openingBalance).toBe(0);
+    expect(statement!.openingBalance).toBe("0");
     expect(statement!.lines).toEqual([]);
-    expect(statement!.closingBalance).toBe(0);
+    expect(statement!.closingBalance).toBe("0");
   });
 });
 

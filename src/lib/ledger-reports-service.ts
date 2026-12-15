@@ -13,17 +13,25 @@ import { businessToday } from "./business-day-service";
 import { notCarryForwardSnapshotSql } from "./carry-forward-exclusion";
 import { classifyAccounts, isClearing, type AccountRole } from "./account-classification";
 import { isValidIsoDate } from "./iso-date";
+import { isUuid } from "./uuid";
 import {
   DIMENSION_COLUMN,
   UNASSIGNED_DIMENSION,
   isDimensionUuid,
 } from "./accounting-dimensions";
+import {
+  LEDGER_BALANCE_SCOPES,
+  effectiveAccountNormalBalance,
+  type LedgerBalanceScope,
+} from "./ledger-hierarchy";
 import type { AccountLevel, AccountType, NormalBalance } from "./coa-template";
-import type {
-  TrialBalanceFilters,
-  TrialBalanceReport,
-  TrialBalanceRow,
-  TrialBalanceTotals,
+import {
+  rollupTrialBalanceFigures,
+  type TrialBalanceFilters,
+  type TrialBalanceRawFigures,
+  type TrialBalanceReport,
+  type TrialBalanceRow,
+  type TrialBalanceTotals,
 } from "./trial-balance";
 
 /**
@@ -203,6 +211,7 @@ interface TrialBalanceSqlRow extends Record<string, unknown> {
   period_credit: string;
   raw_closing_debit: string;
   raw_closing_credit: string;
+  matched_entry_count: string;
 }
 
 function splitSignedBalance(signed: bigint): { debit: string; credit: string } {
@@ -224,16 +233,32 @@ export async function getTrialBalance(
   if (dimension && dimension.valueId !== UNASSIGNED_DIMENSION && !isDimensionUuid(dimension.valueId)) {
     throw new Error("invalid_trial_balance_scope");
   }
+  const scope: LedgerBalanceScope = filters.scope ?? "direct";
+  if (!LEDGER_BALANCE_SCOPES.includes(scope)) throw new Error("invalid_trial_balance_scope");
+  if (filters.locationId) {
+    if (!isUuid(filters.locationId)) throw new Error("invalid_trial_balance_scope");
+    const { rows } = await query<{ id: string }>(
+      `SELECT id FROM locations WHERE id = $1 AND business_id = $2`,
+      [filters.locationId, businessId],
+    );
+    if (!rows[0]) throw new Error("invalid_location");
+  }
+  if (filters.projectId) {
+    if (!isUuid(filters.projectId)) throw new Error("invalid_trial_balance_scope");
+    const { rows } = await query<{ id: string }>(
+      `SELECT id FROM ai_projects WHERE id = $1 AND business_id = $2`,
+      [filters.projectId, businessId],
+    );
+    if (!rows[0]) throw new Error("invalid_project");
+  }
   // A dimension filter restricts the LINES. The predicate sits on the line join,
   // so an account with no matching line still appears (at zero), and every
   // figure is the same subset as every other: nothing is summed twice.
   const dimensionPredicate = !dimension
-    ? "TRUE"
+    ? "$4::uuid IS NULL"
     : dimension.valueId === UNASSIGNED_DIMENSION
-      ? `jl.${DIMENSION_COLUMN[dimension.kind]} IS NULL`
+      ? `($4::uuid IS NULL AND jl.${DIMENSION_COLUMN[dimension.kind]} IS NULL)`
       : `jl.${DIMENSION_COLUMN[dimension.kind]} = $4::uuid`;
-  const dimensionArgs: unknown[] =
-    dimension && dimension.valueId !== UNASSIGNED_DIMENSION ? [dimension.valueId] : [];
   const closingOnly = Boolean(filters.asOf);
   const dateFrom = closingOnly ? null : filters.dateFrom;
   const dateTo = closingOnly ? filters.asOf : filters.dateTo;
@@ -267,22 +292,54 @@ export async function getTrialBalance(
                   AND je.entry_date <= $3::date
               ), 0)::text AS period_credit,
               COALESCE(SUM(jl.debit) FILTER (WHERE je.id IS NOT NULL), 0)::text AS raw_closing_debit,
-              COALESCE(SUM(jl.credit) FILTER (WHERE je.id IS NOT NULL), 0)::text AS raw_closing_credit
+              COALESCE(SUM(jl.credit) FILTER (WHERE je.id IS NOT NULL), 0)::text AS raw_closing_credit,
+              COUNT(je.id)::text AS matched_entry_count
          FROM accounts a
          LEFT JOIN accounts parent ON parent.id = a.parent_id AND parent.business_id = $1
          LEFT JOIN journal_lines jl ON jl.account_id = a.id AND ${dimensionPredicate}
          LEFT JOIN journal_entries je
            ON je.id = jl.entry_id AND je.business_id = $1 AND je.entry_date <= $3::date
            AND ${notCarryForwardSnapshotSql("je")}
+           AND ($5::uuid IS NULL OR je.location_id = $5::uuid)
+           AND ($6::uuid IS NULL OR je.project_id = $6::uuid)
         WHERE a.business_id = $1
         GROUP BY a.id, parent.code
-       HAVING a.is_active OR COUNT(je.id) > 0
         ORDER BY a.code`,
-      [businessId, dateFrom, dateTo, ...dimensionArgs],
+      [
+        businessId,
+        dateFrom,
+        dateTo,
+        dimension && dimension.valueId !== UNASSIGNED_DIMENSION ? dimension.valueId : null,
+        filters.locationId ?? null,
+        filters.projectId ?? null,
+      ],
     ),
     ledgerIntegritySummary(businessId, dateTo),
     query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [businessId]),
   ]);
+
+  const directFigures = new Map<string, TrialBalanceRawFigures>();
+  for (const row of accountsResult.rows) {
+    directFigures.set(row.id, {
+      openingDebit: row.opening_debit,
+      openingCredit: row.opening_credit,
+      periodDebit: row.period_debit,
+      periodCredit: row.period_credit,
+      rawClosingDebit: row.raw_closing_debit,
+      rawClosingCredit: row.raw_closing_credit,
+      matchedEntryCount: Number(row.matched_entry_count ?? 0),
+    });
+  }
+  const rolled = rollupTrialBalanceFigures(
+    accountsResult.rows.map((row) => ({ id: row.id, parentId: row.parent_id })),
+    directFigures,
+    scope,
+  );
+  const visibleRows = accountsResult.rows.filter((row) => {
+    if (row.is_active) return true;
+    const figures = rolled.get(row.id);
+    return (figures?.matchedEntryCount ?? 0) > 0;
+  });
 
   const totals: TrialBalanceTotals = {
     openingDebit: "0",
@@ -293,31 +350,53 @@ export async function getTrialBalance(
     closingCredit: "0",
     closingDifference: "0",
   };
-  const accounts = accountsResult.rows.map((row) => {
-    const opening = splitSignedBalance(BigInt(row.opening_debit) - BigInt(row.opening_credit));
-    const closingNet = BigInt(row.raw_closing_debit) - BigInt(row.raw_closing_credit);
+  const accounts = visibleRows.map((row) => {
+    const figures = rolled.get(row.id) ?? {
+      openingDebit: "0",
+      openingCredit: "0",
+      periodDebit: "0",
+      periodCredit: "0",
+      rawClosingDebit: "0",
+      rawClosingCredit: "0",
+      matchedEntryCount: 0,
+    };
+    const opening = splitSignedBalance(BigInt(figures.openingDebit) - BigInt(figures.openingCredit));
+    const closingNet = BigInt(figures.rawClosingDebit) - BigInt(figures.rawClosingCredit);
     const closing = splitSignedBalance(closingNet);
-    const normalBalance: NormalBalance = row.is_contra
-      ? row.normal_balance === "debit" ? "credit" : "debit"
-      : row.normal_balance;
+    const normalBalance: NormalBalance = effectiveAccountNormalBalance(
+      row.normal_balance,
+      row.is_contra,
+    );
     // A detailed report must reconcile: what came in plus what moved is what
     // went out. The compact as-of view deliberately does not compute opening or
     // movement at all, so there is nothing there to reconcile against.
     if (!closingOnly) {
-      const openingNet = BigInt(row.opening_debit) - BigInt(row.opening_credit);
-      const movementNet = BigInt(row.period_debit) - BigInt(row.period_credit);
+      const openingNet = BigInt(figures.openingDebit) - BigInt(figures.openingCredit);
+      const movementNet = BigInt(figures.periodDebit) - BigInt(figures.periodCredit);
       if (closingNet !== openingNet + movementNet) {
         throw new Error("trial_balance_scope_did_not_reconcile");
       }
     }
 
-    totals.openingDebit = (BigInt(totals.openingDebit) + BigInt(opening.debit)).toString();
-    totals.openingCredit = (BigInt(totals.openingCredit) + BigInt(opening.credit)).toString();
-    totals.periodDebit = (BigInt(totals.periodDebit) + BigInt(row.period_debit)).toString();
-    totals.periodCredit = (BigInt(totals.periodCredit) + BigInt(row.period_credit)).toString();
-    totals.closingDebit = (BigInt(totals.closingDebit) + BigInt(closing.debit)).toString();
-    totals.closingCredit = (BigInt(totals.closingCredit) + BigInt(closing.credit)).toString();
-    totals.closingDifference = (BigInt(totals.closingDifference) + closingNet).toString();
+    const direct = directFigures.get(row.id);
+    const directOpening = direct
+      ? splitSignedBalance(BigInt(direct.openingDebit) - BigInt(direct.openingCredit))
+      : opening;
+    const directClosingNet = direct
+      ? BigInt(direct.rawClosingDebit) - BigInt(direct.rawClosingCredit)
+      : closingNet;
+    const directClosing = splitSignedBalance(directClosingNet);
+
+    // Totals are the canonical direct-posted account rows in both scopes:
+    // non-overlapping, identical to the historical direct report, and never a
+    // sum of rolled-up parent rows (which would double-count descendants).
+    totals.openingDebit = (BigInt(totals.openingDebit) + BigInt(directOpening.debit)).toString();
+    totals.openingCredit = (BigInt(totals.openingCredit) + BigInt(directOpening.credit)).toString();
+    totals.periodDebit = (BigInt(totals.periodDebit) + BigInt(direct?.periodDebit ?? "0")).toString();
+    totals.periodCredit = (BigInt(totals.periodCredit) + BigInt(direct?.periodCredit ?? "0")).toString();
+    totals.closingDebit = (BigInt(totals.closingDebit) + BigInt(directClosing.debit)).toString();
+    totals.closingCredit = (BigInt(totals.closingCredit) + BigInt(directClosing.credit)).toString();
+    totals.closingDifference = (BigInt(totals.closingDifference) + directClosingNet).toString();
 
     return {
       id: row.id,
@@ -334,10 +413,22 @@ export async function getTrialBalance(
       isAbnormalBalance: closingNet !== 0n && (normalBalance === "debit" ? closingNet < 0n : closingNet > 0n),
       openingDebit: opening.debit,
       openingCredit: opening.credit,
-      periodDebit: row.period_debit,
-      periodCredit: row.period_credit,
+      periodDebit: figures.periodDebit,
+      periodCredit: figures.periodCredit,
       closingDebit: closing.debit,
       closingCredit: closing.credit,
+      ...(scope === "consolidated" && direct
+        ? {
+            direct: {
+              openingDebit: directOpening.debit,
+              openingCredit: directOpening.credit,
+              periodDebit: direct.periodDebit,
+              periodCredit: direct.periodCredit,
+              closingDebit: directClosing.debit,
+              closingCredit: directClosing.credit,
+            },
+          }
+        : {}),
     };
   });
 
@@ -347,6 +438,8 @@ export async function getTrialBalance(
   return {
     businessName: businessResult.rows[0]?.name ?? "",
     mode: closingOnly ? "closing" : "detailed",
+    scope,
+    totalsBasis: scope === "consolidated" ? "direct-rows" : "all-rows",
     periodFrom: dateFrom ?? null,
     periodTo: dateTo,
     asOf: closingOnly ? dateTo : null,

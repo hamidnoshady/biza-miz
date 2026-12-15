@@ -21,13 +21,26 @@ import {
 } from "./reports";
 import { addDays } from "./rollup";
 import { dimensionLinePredicate } from "./accounting-dimension-reports";
-import type { DimensionFilter } from "./accounting-dimensions";
+import type { DimensionFilter, DimensionKind } from "./accounting-dimensions";
+import { isValidIsoDate } from "./iso-date";
+import { isUuid } from "./uuid";
+import {
+  accountAncestorPath,
+  accountSubtreeIds,
+  accountSubtreeOrdered,
+  effectiveAccountNormalBalance,
+  rollupAccountMovements,
+  signedMovement,
+  type AccountMovementBuckets,
+  type LedgerBalanceScope,
+} from "./ledger-hierarchy";
 import { reportScopeLocationId, type ReportScope } from "./report-scope";
 import { notCarryForwardSnapshotSql } from "./carry-forward-exclusion";
 import {
   costOfSalesCodesForIndustry,
   isNonCurrentCode,
   WELL_KNOWN_CODES,
+  type AccountLevel,
   type AccountType,
   type NormalBalance,
 } from "./coa-template";
@@ -909,15 +922,86 @@ export async function getAccountDrillDown(
 // Account statement (دفتر معین / گردش حساب) — Phase 22 Wave 5, issue #160 §7.3
 // ---------------------------------------------------------------------------
 
+export interface AccountStatementFilters extends DateRangeFilters {
+  /** Issue #1319: direct (default) or consolidated (self + all descendants). */
+  scope?: LedgerBalanceScope;
+  locationId?: string;
+  projectId?: string;
+  dimension?: DimensionFilter | null;
+}
+
+export interface AccountStatementCounterpart {
+  accountId: string;
+  code: string;
+  name: string;
+  debit: string;
+  credit: string;
+}
+
+export interface AccountStatementDimension {
+  kind: DimensionKind;
+  valueId: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+}
+
 export interface AccountStatementLine {
+  lineId: string;
   entryId: string;
+  voucherNumber: string | null;
+  voucherReference: string | null;
   date: string;
+  postedAt: string;
   memo: string | null;
   sourceType: string | null;
-  debit: number;
-  credit: number;
-  /** Running balance after this line, signed per the account's own normal balance (see below). */
-  balance: number;
+  sourceId: string | null;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountLevel: AccountLevel;
+  /** Exact integer Rial as decimal strings — never JavaScript numbers. */
+  debit: string;
+  credit: string;
+  /** Running balance after this line, signed per the selected account's effective normal side. */
+  balance: string;
+  counterparts: AccountStatementCounterpart[];
+  party: { id: string; name: string; roles: string[] } | null;
+  location: { id: string; name: string } | null;
+  project: { id: string; name: string } | null;
+  dimensions: AccountStatementDimension[];
+  foreign: { currencyCode: string; exchangeRate: string | null; debit: string; credit: string } | null;
+  financialAccount: { id: string; name: string; kind: string } | null;
+}
+
+export interface AccountStatementPathNode {
+  id: string;
+  code: string;
+  name: string;
+  level: AccountLevel;
+  isActive: boolean;
+}
+
+export interface AccountStatementDescendant {
+  id: string;
+  code: string;
+  name: string;
+  level: AccountLevel;
+  depth: number;
+  isActive: boolean;
+  isContra: boolean;
+  normalBalance: NormalBalance;
+  openingBalance: string;
+  periodDebit: string;
+  periodCredit: string;
+  closingBalance: string;
+}
+
+export interface AccountStatementLinkedFinancialAccount {
+  id: string;
+  name: string;
+  kind: string;
+  isActive: boolean;
 }
 
 export interface AccountStatement {
@@ -925,31 +1009,98 @@ export interface AccountStatement {
   accountCode: string;
   accountName: string;
   accountType: AccountType;
+  /** Effective normal side (a contra account mirrors its stored normal balance). */
   normalBalance: NormalBalance;
+  isContra: boolean;
+  level: AccountLevel;
+  path: AccountStatementPathNode[];
+  scope: LedgerBalanceScope;
+  descendants: AccountStatementDescendant[];
+  linkedFinancialAccounts: AccountStatementLinkedFinancialAccount[];
   /** Net movement before `dateFrom` (0 if `dateFrom` is omitted — the statement then covers all history). */
-  openingBalance: number;
+  openingBalance: string;
+  periodDebit: string;
+  periodCredit: string;
   lines: AccountStatementLine[];
-  closingBalance: number;
+  closingBalance: string;
+}
+
+interface StatementAccountRow extends Record<string, unknown> {
+  id: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  parent_id: string | null;
+  level: AccountLevel;
+  is_active: boolean;
+  is_contra: boolean;
+  normal_balance: NormalBalance;
+}
+
+interface StatementLineSqlRow extends Record<string, unknown> {
+  line_id: string;
+  entry_id: string;
+  entry_date: string;
+  posted_at: string;
+  voucher_number: string | null;
+  voucher_reference: string | null;
+  memo: string | null;
+  source_type: string | null;
+  source_id: string | null;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  account_level: AccountLevel;
+  debit: string;
+  credit: string;
+  foreign_debit: string;
+  foreign_credit: string;
+  currency_code: string | null;
+  exchange_rate: string | null;
+  party_id: string | null;
+  party_name: string | null;
+  party_roles: string[] | null;
+  location_id: string | null;
+  location_name: string | null;
+  project_id: string | null;
+  project_name: string | null;
+  financial_account_id: string | null;
+  financial_account_name: string | null;
+  financial_account_kind: string | null;
+  cc_id: string | null;
+  cc_code: string | null;
+  cc_name: string | null;
+  cc_active: boolean | null;
+  pc_id: string | null;
+  pc_code: string | null;
+  pc_name: string | null;
+  pc_active: boolean | null;
+  dep_id: string | null;
+  dep_code: string | null;
+  dep_name: string | null;
+  dep_active: boolean | null;
+  det_id: string | null;
+  det_code: string | null;
+  det_name: string | null;
+  det_active: boolean | null;
 }
 
 /**
  * One account's full ledger for a period — opening balance, every movement
  * chronologically with a running balance, closing balance — the standard
- * دفتر معین/گردش حساب presentation `getAccountDrillDown` above doesn't
- * provide (that's a flat, newest-first list for one report figure; this is
- * a browsable per-account statement, reached from the chart-of-accounts
- * tab). `null` if the account doesn't exist or isn't this business's.
+ * دفتر معین/گردش حساب presentation. `scope: "consolidated"` (issue #1319)
+ * includes the selected account plus every descendant account recursively,
+ * each posting counted once; `scope: "direct"` (the default) preserves the
+ * historical per-account statement. `null` if the account doesn't exist or
+ * isn't this business's.
  *
- * A debit-normal account's balance moves by (debit − credit) each line, a
- * credit-normal account's by (credit − debit) — the same convention
- * getProfitAndLoss/getBalanceSheet already use per `account.type`, now read
- * directly off the stored `normal_balance` column (Wave 2) instead of
- * re-deriving it from type inline.
+ * Every amount is an exact decimal Rial string from PostgreSQL BIGINT through
+ * BigInt arithmetic — no `Number` conversion anywhere.
  */
 export async function getAccountStatement(
   businessId: string,
   accountId: string,
-  filters: DateRangeFilters = {},
+  filters: AccountStatementFilters = {},
   /**
    * Issue #868 — the cost-centre account card: the same account, restricted to
    * the lines that carry one dimension value (or none). The opening balance is
@@ -957,86 +1108,406 @@ export async function getAccountStatement(
    */
   dimension: DimensionFilter | null = null,
 ): Promise<AccountStatement | null> {
-  const { rows: accountRows } = await query<{
-    code: string;
-    name: string;
-    type: AccountType;
-    normal_balance: NormalBalance;
-  }>(`SELECT code, name, type, normal_balance FROM accounts WHERE id = $1 AND business_id = $2`, [
-    accountId,
-    businessId,
-  ]);
-  const account = accountRows[0];
-  if (!account) return null;
-  const sign = account.normal_balance === "debit" ? 1 : -1;
-
-  let openingBalance = 0;
-  if (filters.dateFrom) {
-    const openingParams: unknown[] = [businessId, accountId, filters.dateFrom];
-    const openingDimension = dimensionLinePredicate(dimension, (value) => {
-      openingParams.push(value);
-      return `$${openingParams.length}`;
-    });
-    const { rows } = await query<{ debit: string; credit: string }>(
-      `SELECT COALESCE(SUM(jl.debit), 0)::text AS debit, COALESCE(SUM(jl.credit), 0)::text AS credit
-         FROM journal_lines jl
-         JOIN journal_entries je ON je.id = jl.entry_id
-        WHERE je.business_id = $1 AND jl.account_id = $2 AND je.entry_date < $3
-          AND ${notCarryForwardSnapshotSql("je")} AND ${openingDimension}`,
-      openingParams,
+  if (!isUuid(accountId)) return null;
+  const scope: LedgerBalanceScope = filters.scope ?? "direct";
+  if (scope !== "direct" && scope !== "consolidated") throw new Error("invalid_statement_scope");
+  const effectiveDimension = filters.dimension ?? dimension ?? null;
+  if (
+    effectiveDimension &&
+    effectiveDimension.valueId !== "unassigned" &&
+    !isUuid(effectiveDimension.valueId)
+  ) {
+    throw new Error("invalid_statement_scope");
+  }
+  if (filters.dateFrom !== undefined && !isValidIsoDate(filters.dateFrom)) {
+    throw new Error("invalid_statement_scope");
+  }
+  if (filters.dateTo !== undefined && !isValidIsoDate(filters.dateTo)) {
+    throw new Error("invalid_statement_scope");
+  }
+  if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
+    throw new Error("invalid_date_range");
+  }
+  if (filters.locationId) {
+    if (!isUuid(filters.locationId)) throw new Error("invalid_statement_scope");
+    const { rows } = await query<{ id: string }>(
+      `SELECT id FROM locations WHERE id = $1 AND business_id = $2`,
+      [filters.locationId, businessId],
     );
-    openingBalance = sign * (Number(rows[0].debit) - Number(rows[0].credit));
+    if (!rows[0]) throw new Error("invalid_location");
+  }
+  if (filters.projectId) {
+    if (!isUuid(filters.projectId)) throw new Error("invalid_statement_scope");
+    const { rows } = await query<{ id: string }>(
+      `SELECT id FROM ai_projects WHERE id = $1 AND business_id = $2`,
+      [filters.projectId, businessId],
+    );
+    if (!rows[0]) throw new Error("invalid_project");
   }
 
-  const params: unknown[] = [businessId, accountId];
-  const where = ["je.business_id = $1", "jl.account_id = $2", notCarryForwardSnapshotSql("je")];
-  if (filters.dateFrom) {
-    params.push(filters.dateFrom);
-    where.push(`je.entry_date >= $${params.length}`);
-  }
-  if (filters.dateTo) {
-    params.push(filters.dateTo);
-    where.push(`je.entry_date <= $${params.length}`);
-  }
-  where.push(
-    dimensionLinePredicate(dimension, (value) => {
+  const { rows: accountRows } = await query<StatementAccountRow>(
+    `SELECT id, code, name, type::text AS type, parent_id, level::text AS level,
+            is_active, is_contra, normal_balance::text AS normal_balance
+       FROM accounts WHERE business_id = $1 ORDER BY code`,
+    [businessId],
+  );
+  const account = accountRows.find((row) => row.id === accountId);
+  if (!account) return null;
+  const effectiveNormal = effectiveAccountNormalBalance(account.normal_balance, account.is_contra);
+  const accountNodes = accountRows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    parentId: row.parent_id,
+    level: row.level,
+  }));
+  const includedIds =
+    scope === "consolidated"
+      ? accountSubtreeIds(accountNodes, accountId)
+      : new Set<string>([accountId]);
+  const includedList = [...includedIds];
+
+  const buildWhere = (
+    params: unknown[],
+    options: { opening?: boolean } = {},
+  ): string[] => {
+    params.push(businessId, includedList);
+    const clauses = [
+      "je.business_id = $1",
+      "jl.account_id = ANY($2::uuid[])",
+      notCarryForwardSnapshotSql("je"),
+    ];
+    const push = (value: unknown): string => {
       params.push(value);
       return `$${params.length}`;
-    }),
+    };
+    if (options.opening) {
+      if (filters.dateFrom) clauses.push(`je.entry_date < ${push(filters.dateFrom)}::date`);
+    } else {
+      if (filters.dateFrom) clauses.push(`je.entry_date >= ${push(filters.dateFrom)}::date`);
+      if (filters.dateTo) clauses.push(`je.entry_date <= ${push(filters.dateTo)}::date`);
+    }
+    clauses.push(
+      dimensionLinePredicate(effectiveDimension, (value) => push(value)),
+    );
+    if (filters.locationId) clauses.push(`je.location_id = ${push(filters.locationId)}::uuid`);
+    if (filters.projectId) clauses.push(`je.project_id = ${push(filters.projectId)}::uuid`);
+    return clauses;
+  };
+
+  // Per-account direct buckets (opening + period) for the selected subtree.
+  // The opening aggregate uses `entry_date < dateFrom`; the period aggregate
+  // uses the inclusive date bounds — both share every other filter so opening,
+  // movement and closing stay on one line set. `rollupAccountMovements` then
+  // folds descendants in for the consolidated scope.
+  const openingParams: unknown[] = [];
+  const openingWhere = buildWhere(openingParams, { opening: true });
+  const periodParams: unknown[] = [];
+  const periodWhere = buildWhere(periodParams);
+
+  const [openingAgg, periodAgg] = await Promise.all([
+    filters.dateFrom
+      ? query<{ account_id: string; debit: string; credit: string }>(
+          `SELECT jl.account_id, COALESCE(SUM(jl.debit), 0)::text AS debit,
+                  COALESCE(SUM(jl.credit), 0)::text AS credit
+             FROM journal_lines jl
+             JOIN journal_entries je ON je.id = jl.entry_id
+            WHERE ${openingWhere.join(" AND ")}
+            GROUP BY jl.account_id`,
+          openingParams,
+        )
+      : Promise.resolve({ rows: [] as { account_id: string; debit: string; credit: string }[] }),
+    query<{ account_id: string; debit: string; credit: string }>(
+      `SELECT jl.account_id, COALESCE(SUM(jl.debit), 0)::text AS debit,
+              COALESCE(SUM(jl.credit), 0)::text AS credit
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.entry_id
+        WHERE ${periodWhere.join(" AND ")}
+        GROUP BY jl.account_id`,
+      periodParams,
+    ),
+  ]);
+
+  const directBuckets = new Map<string, AccountMovementBuckets>();
+  for (const row of openingAgg.rows) {
+    const existing = directBuckets.get(row.account_id) ?? {
+      openingDebit: "0",
+      openingCredit: "0",
+      periodDebit: "0",
+      periodCredit: "0",
+    };
+    existing.openingDebit = row.debit;
+    existing.openingCredit = row.credit;
+    directBuckets.set(row.account_id, existing);
+  }
+  for (const row of periodAgg.rows) {
+    const existing = directBuckets.get(row.account_id) ?? {
+      openingDebit: "0",
+      openingCredit: "0",
+      periodDebit: "0",
+      periodCredit: "0",
+    };
+    existing.periodDebit = row.debit;
+    existing.periodCredit = row.credit;
+    directBuckets.set(row.account_id, existing);
+  }
+  const rolled = rollupAccountMovements(
+    accountRows.map((row) => ({ id: row.id, parentId: row.parent_id })),
+    directBuckets,
+    scope,
   );
-  const { rows } = await query<{
-    entry_id: string;
-    entry_date: string;
-    memo: string | null;
-    source_type: string | null;
-    debit: string;
-    credit: string;
-  }>(
-    `SELECT je.id AS entry_id, je.entry_date::text AS entry_date, je.memo, je.source_type, jl.debit, jl.credit
+  const selectedBuckets = rolled.get(accountId) ?? {
+    openingDebit: "0",
+    openingCredit: "0",
+    periodDebit: "0",
+    periodCredit: "0",
+  };
+  const openingBalance = signedMovement(
+    selectedBuckets.openingDebit,
+    selectedBuckets.openingCredit,
+    effectiveNormal,
+  );
+  const closingBalance = (
+    BigInt(openingBalance) +
+    BigInt(signedMovement(selectedBuckets.periodDebit, selectedBuckets.periodCredit, effectiveNormal))
+  ).toString();
+
+  const lineParams: unknown[] = [];
+  const lineWhere = buildWhere(lineParams);
+  const { rows } = await query<StatementLineSqlRow>(
+    `SELECT jl.id::text AS line_id, je.id AS entry_id, je.entry_date::text AS entry_date,
+            je.posted_at::text AS posted_at, je.voucher_number, je.voucher_reference,
+            je.memo, je.source_type, je.source_id,
+            jl.account_id, a.code AS account_code, a.name AS account_name, a.level::text AS account_level,
+            jl.debit::text AS debit, jl.credit::text AS credit,
+            jl.foreign_debit::text AS foreign_debit, jl.foreign_credit::text AS foreign_credit,
+            je.currency_code, je.exchange_rate,
+            jl.party_id, p.name AS party_name, p.roles AS party_roles,
+            je.location_id, loc.name AS location_name,
+            je.project_id, proj.name AS project_name,
+            jl.financial_account_id, fa.name AS financial_account_name, fa.kind AS financial_account_kind,
+            jl.cost_center_id AS cc_id, cc.code AS cc_code, cc.name AS cc_name, cc.is_active AS cc_active,
+            jl.profit_center_id AS pc_id, pc.code AS pc_code, pc.name AS pc_name, pc.is_active AS pc_active,
+            jl.department_id AS dep_id, dep.code AS dep_code, dep.name AS dep_name, dep.is_active AS dep_active,
+            jl.detail_dimension_id AS det_id, det.code AS det_code, det.name AS det_name, det.is_active AS det_active
        FROM journal_lines jl
        JOIN journal_entries je ON je.id = jl.entry_id
-      WHERE ${where.join(" AND ")}
-      ORDER BY je.entry_date ASC, je.posted_at ASC`,
-    params,
+       JOIN accounts a ON a.id = jl.account_id
+       LEFT JOIN parties p ON p.id = jl.party_id AND p.business_id = $1
+       LEFT JOIN locations loc ON loc.id = je.location_id AND loc.business_id = $1
+       LEFT JOIN ai_projects proj ON proj.id = je.project_id AND proj.business_id = $1
+       LEFT JOIN financial_accounts fa ON fa.id = jl.financial_account_id AND fa.business_id = $1
+       LEFT JOIN accounting_dimension_values cc ON cc.id = jl.cost_center_id AND cc.business_id = $1
+       LEFT JOIN accounting_dimension_values pc ON pc.id = jl.profit_center_id AND pc.business_id = $1
+       LEFT JOIN accounting_dimension_values dep ON dep.id = jl.department_id AND dep.business_id = $1
+       LEFT JOIN accounting_dimension_values det ON det.id = jl.detail_dimension_id AND det.business_id = $1
+      WHERE ${lineWhere.join(" AND ")}
+      ORDER BY je.entry_date ASC, je.posted_at ASC, jl.id ASC`,
+    lineParams,
   );
 
-  let balance = openingBalance;
-  const lines: AccountStatementLine[] = rows.map((r) => {
-    const debit = Number(r.debit);
-    const credit = Number(r.credit);
-    balance += sign * (debit - credit);
-    return { entryId: r.entry_id, date: r.entry_date, memo: r.memo, sourceType: r.source_type, debit, credit, balance };
+  // Counterpart accounts for every entry appearing in the statement, aggregated
+  // per account — multi-line / multi-counterpart vouchers are the norm, never
+  // an assumption of exactly one opposite line. The current line's own account
+  // is removed when the line is built, so sibling accounts inside a consolidated
+  // parent still show as counterparts.
+  const entryIds = [...new Set(rows.map((row) => row.entry_id))];
+  const counterpartsByEntry = new Map<string, AccountStatementCounterpart[]>();
+  if (entryIds.length > 0) {
+    const { rows: counterpartRows } = await query<{
+      entry_id: string;
+      account_id: string;
+      code: string;
+      name: string;
+      debit: string;
+      credit: string;
+    }>(
+      `SELECT jl.entry_id, a.id AS account_id, a.code, a.name,
+              COALESCE(SUM(jl.debit), 0)::text AS debit,
+              COALESCE(SUM(jl.credit), 0)::text AS credit
+         FROM journal_lines jl
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE jl.entry_id = ANY($1::uuid[])
+        GROUP BY jl.entry_id, a.id, a.code, a.name
+        ORDER BY a.code`,
+      [entryIds],
+    );
+    for (const row of counterpartRows) {
+      const list = counterpartsByEntry.get(row.entry_id) ?? [];
+      list.push({
+        accountId: row.account_id,
+        code: row.code,
+        name: row.name,
+        debit: row.debit,
+        credit: row.credit,
+      });
+      counterpartsByEntry.set(row.entry_id, list);
+    }
+  }
+
+  let running = BigInt(openingBalance);
+  const sign = effectiveNormal === "debit" ? 1n : -1n;
+  const lines: AccountStatementLine[] = rows.map((row) => {
+    running += (BigInt(row.debit) - BigInt(row.credit)) * sign;
+    const dimensionDefs: Array<{
+      kind: DimensionKind;
+      id: string | null;
+      code: string | null;
+      name: string | null;
+      active: boolean | null;
+    }> = [
+      { kind: "cost_center", id: row.cc_id, code: row.cc_code, name: row.cc_name, active: row.cc_active },
+      { kind: "profit_center", id: row.pc_id, code: row.pc_code, name: row.pc_name, active: row.pc_active },
+      { kind: "department", id: row.dep_id, code: row.dep_code, name: row.dep_name, active: row.dep_active },
+      { kind: "detail", id: row.det_id, code: row.det_code, name: row.det_name, active: row.det_active },
+    ];
+    const dimensions: AccountStatementDimension[] = dimensionDefs
+      .filter((def): def is typeof def & { id: string; code: string; name: string } =>
+        Boolean(def.id && def.code && def.name))
+      .map((def) => ({
+        kind: def.kind,
+        valueId: def.id,
+        code: def.code,
+        name: def.name,
+        isActive: def.active !== false,
+      }));
+    return {
+      lineId: row.line_id,
+      entryId: row.entry_id,
+      voucherNumber: row.voucher_number,
+      voucherReference: row.voucher_reference,
+      date: row.entry_date,
+      postedAt: row.posted_at,
+      memo: row.memo,
+      sourceType: row.source_type,
+      sourceId: row.source_id,
+      accountId: row.account_id,
+      accountCode: row.account_code,
+      accountName: row.account_name,
+      accountLevel: row.account_level,
+      debit: row.debit,
+      credit: row.credit,
+      balance: running.toString(),
+      counterparts: (counterpartsByEntry.get(row.entry_id) ?? []).filter(
+        (counterpart) => counterpart.accountId !== row.account_id,
+      ),
+      party:
+        row.party_id && row.party_name
+          ? {
+              id: row.party_id,
+              name: row.party_name,
+              roles: Array.isArray(row.party_roles) ? row.party_roles : [],
+            }
+          : null,
+      location:
+        row.location_id && row.location_name
+          ? { id: row.location_id, name: row.location_name }
+          : null,
+      project:
+        row.project_id && row.project_name
+          ? { id: row.project_id, name: row.project_name }
+          : null,
+      dimensions,
+      foreign: row.currency_code
+        ? {
+            currencyCode: row.currency_code,
+            exchangeRate: row.exchange_rate,
+            debit: row.foreign_debit,
+            credit: row.foreign_credit,
+          }
+        : null,
+      financialAccount:
+        row.financial_account_id && row.financial_account_name
+          ? {
+              id: row.financial_account_id,
+              name: row.financial_account_name,
+              kind: row.financial_account_kind ?? "",
+            }
+          : null,
+    };
   });
+
+  const pathNodes = accountAncestorPath(accountNodes, accountId);
+  const path: AccountStatementPathNode[] = pathNodes.map((node) => {
+    const meta = accountRows.find((row) => row.id === node.id)!;
+    return {
+      id: node.id,
+      code: node.code,
+      name: node.name,
+      level: node.level!,
+      isActive: meta.is_active,
+    };
+  });
+
+  const descendants: AccountStatementDescendant[] =
+    scope === "consolidated"
+      ? accountSubtreeOrdered(accountNodes, accountId)
+          .slice(1)
+          .map(({ account: node, depth }) => {
+            const meta = accountRows.find((row) => row.id === node.id)!;
+            const normal = effectiveAccountNormalBalance(meta.normal_balance, meta.is_contra);
+            const buckets = rolled.get(node.id) ?? {
+              openingDebit: "0",
+              openingCredit: "0",
+              periodDebit: "0",
+              periodCredit: "0",
+            };
+            const opening = signedMovement(buckets.openingDebit, buckets.openingCredit, normal);
+            const closing = (
+              BigInt(opening) + BigInt(signedMovement(buckets.periodDebit, buckets.periodCredit, normal))
+            ).toString();
+            return {
+              id: node.id,
+              code: node.code,
+              name: node.name,
+              level: meta.level,
+              depth,
+              isActive: meta.is_active,
+              isContra: meta.is_contra,
+              normalBalance: normal,
+              openingBalance: opening,
+              periodDebit: buckets.periodDebit,
+              periodCredit: buckets.periodCredit,
+              closingBalance: closing,
+            };
+          })
+      : [];
+
+  const { rows: linkedRows } = await query<{
+    id: string;
+    name: string;
+    kind: string;
+    is_active: boolean;
+  }>(
+    `SELECT id, name, kind, is_active
+       FROM financial_accounts
+      WHERE business_id = $1 AND gl_account_id = $2
+      ORDER BY name`,
+    [businessId, accountId],
+  );
 
   return {
     accountId,
     accountCode: account.code,
     accountName: account.name,
     accountType: account.type,
-    normalBalance: account.normal_balance,
+    normalBalance: effectiveNormal,
+    isContra: account.is_contra,
+    level: account.level,
+    path,
+    scope,
+    descendants,
+    linkedFinancialAccounts: linkedRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      isActive: row.is_active,
+    })),
     openingBalance,
+    periodDebit: selectedBuckets.periodDebit,
+    periodCredit: selectedBuckets.periodCredit,
     lines,
-    closingBalance: balance,
+    closingBalance,
   };
 }
 

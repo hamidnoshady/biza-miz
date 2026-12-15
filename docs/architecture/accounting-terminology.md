@@ -12,16 +12,18 @@ future wave's PR that touches accounting-adjacent UI copy.**
 |---|---|---|
 | Account hierarchy — group | گروه | Wave 2, `chart-of-accounts-section.tsx` only |
 | Account hierarchy — general ledger account | حساب کل (کل) | Wave 2 |
-| Account hierarchy — subsidiary ledger account | حساب معین (معین) | Wave 2. Don't introduce a "دفتر معین" *page* — that's Wave 5 scope, not a labeling fix |
+| Account hierarchy — subsidiary ledger account | حساب معین (معین) | Wave 2. The account statement panel is the per-account گردش حساب surface (issue #1319), not a second chart of accounts |
 | Account hierarchy — detail ledger account | حساب تفصیلی (تفصیلی) | Wave 2 |
 | Debit / debit-natured | بدهکار | |
 | Credit / credit-natured | بستانکار | Never "کم شدن"/"اضافه شدن" for a debit/credit column |
 | Contra account | حساب کاهنده | Suffix form: «(کاهنده)» next to the account name |
+| Direct balance scope | مستقیم | Only postings made directly to the selected account; the default and historical behavior |
+| Consolidated balance scope | تجمیعی | The selected account plus every descendant recursively, each posting once; a leaf's direct and consolidated results are identical |
 | Accounting voucher / journal entry | سند حسابداری, یا کوتاه: سند | Not «رسید» or «فاکتور» unless it genuinely is a receipt/invoice (e.g. a goods-receipt note, a supplier bill) |
 | Recording a manual entry (the action) | ثبت سند (دستی) | Not «ایجاد سند» — pick one verb and keep it |
 | Approving a draft entry (the action) | تأیید | Not «تصویب» — the codebase has standardized on تأیید (see `PERMISSIONS.ledgerApprove` → «تأیید سند») |
 | General journal (chronological) | دفتر روزنامه | `entries-section.tsx` |
-| General ledger book (per-account) | دفتر کل | Not yet a dedicated page — Wave 5 scope (§7.3) |
+| General ledger book (per-account) | دفتر کل | The trial balance plus the account statement panel drill (کل ← معین ← تفصیلی ← سند); no separate copy of the chart |
 | Trial balance | تراز آزمایشی | |
 | Balance sheet | ترازنامه | |
 | Profit & loss / income statement | صورت سود و زیان | |
@@ -31,7 +33,7 @@ future wave's PR that touches accounting-adjacent UI copy.**
 | Retained earnings | سود (زیان) انباشته | |
 | Owners' equity (account type) | حقوق صاحبان سرمایه | Wave 3 fix: `accounts-settings.tsx` said «حقوق مالکانه» and `setup/accounts/page.tsx` said «سرمایه» — both now match `chart-of-accounts-section.tsx`/`trial-balance-section.tsx` |
 | Balance (of an account) | مانده | |
-| Turnover / movement (an account's activity in a period) | گردش | No dedicated «گردش حساب» statement page yet — Wave 5 scope |
+| Turnover / movement (an account's activity in a period) | گردش | In the account statement panel (دفتر معین و گردش حساب) and its export |
 | Opening / closing | افتتاحیه / اختتامیه | |
 | System / non-deletable account | سیستمی (badge) | `chart-of-accounts-section.tsx` only, Wave 2 |
 | Vague status label | Avoid bare «وضعیت» where the referent isn't obvious from context | Use «وضعیت سند», «وضعیت تطبیق», etc. A table column literally titled by its row entity (e.g. a «دوره» table's «وضعیت» column) is fine as-is |

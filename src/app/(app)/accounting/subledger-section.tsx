@@ -485,7 +485,16 @@ function StatementEntryDetail({ entryId, failedMessage, onClose }: { entryId: st
   );
 }
 
-export function SubledgerSection({ side, canSettle }: { side: SubledgerSide; canSettle: boolean }) {
+export function SubledgerSection({
+  side,
+  canSettle,
+  initialPartyId = null,
+}: {
+  side: SubledgerSide;
+  canSettle: boolean;
+  /** Deep link from a GL statement line (`?party=<parties.id>`); opens that party's statement. */
+  initialPartyId?: string | null;
+}) {
   const money = useMoney();
   const [parties, setParties] = useState<SubledgerPartyRow[] | null>(null);
   const [partiesTotal, setPartiesTotal] = useState(0);
@@ -500,6 +509,7 @@ export function SubledgerSection({ side, canSettle }: { side: SubledgerSide; can
   const [agingFailed, setAgingFailed] = useState(false);
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
   const [settleTarget, setSettleTarget] = useState<SubledgerPartyRow | null>(null);
+  const openedInitialPartyRef = useRef<string | null>(null);
   // Bumped by a successful settlement and by either «تلاش دوباره» — one key,
   // both refetches, so a retry never leaves one of the two views stale.
   const [refreshKey, setRefreshKey] = useState(0);
@@ -563,6 +573,17 @@ export function SubledgerSection({ side, canSettle }: { side: SubledgerSide; can
       pageOwner.current = null;
     };
   }, [refreshKey, search, side]);
+
+  useEffect(() => {
+    if (!initialPartyId || !parties || openedInitialPartyRef.current === initialPartyId) return;
+    const match = parties.find(
+      (row) => row.id === initialPartyId || row.partyId === initialPartyId,
+    );
+    if (match) {
+      openedInitialPartyRef.current = initialPartyId;
+      setStatementTarget(match);
+    }
+  }, [initialPartyId, parties]);
 
   useEffect(() => {
     if (view !== "aging") return;

@@ -20,7 +20,7 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
  *    `finance.accounts_manage` reads the register and sees masked identifiers, and
  *    the screen says so rather than drawing a broken field.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMoney } from "@/components/money/money-context";
 import {
@@ -273,6 +273,7 @@ export function FinancialAccountsSection({
   refreshKey,
   canManage,
   initialKind,
+  initialFinancialAccountId,
   onKindChange,
 }: {
   busy: boolean;
@@ -280,6 +281,8 @@ export function FinancialAccountsSection({
   canManage: boolean;
   /** Sidebar's «حساب بانکی» deep link opens the bank filter. */
   initialKind?: string | null;
+  /** GL statement deep link (`?account=<financial_accounts.id>`); opens that card. */
+  initialFinancialAccountId?: string | null;
   onKindChange?: (kind: KindTab) => void;
 }) {
   const money = useMoney();
@@ -297,7 +300,7 @@ export function FinancialAccountsSection({
     setKind(next);
     onKindChange?.(next);
   }
-  const [status, setStatus] = useState<StatusFilter>("active");
+  const [status, setStatus] = useState<StatusFilter>(initialFinancialAccountId ? "all" : "active");
   const [search, setSearch] = useState("");
   const [locationId, setLocationId] = useState("");
   const [defaultOnly, setDefaultOnly] = useState(false);
@@ -405,6 +408,18 @@ export function FinancialAccountsSection({
     },
     [],
   );
+
+  const openedInitialFinancialAccountRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialFinancialAccountId || !data || openedInitialFinancialAccountRef.current === initialFinancialAccountId) {
+      return;
+    }
+    const target = data.accounts.find((account) => account.id === initialFinancialAccountId);
+    if (target) {
+      openedInitialFinancialAccountRef.current = initialFinancialAccountId;
+      openCard(target);
+    }
+  }, [data, initialFinancialAccountId, openCard]);
 
   useEffect(() => {
     if (!cardAccount) return;
