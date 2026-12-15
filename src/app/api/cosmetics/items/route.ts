@@ -6,19 +6,21 @@ import { resolveActiveLocation } from "@/lib/setup-state";
 import { createItem, createVariantChild, getItem } from "@/lib/items-service";
 import { listCosmeticBoard } from "@/lib/cosmetics-service";
 import { validateVariantAttributes, type VariantAttributeInput } from "@/lib/items";
+import { canSeeCatalogueCost, redactVariantCost } from "@/lib/catalogue-cost-policy";
 
 /** The cosmetics board: every product family and its variants, with attributes, stock and pricing. */
 export const GET = withTenantScope(async () => {
-  const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
   const industryError = await requireIndustryForApi(session, "cosmetics");
   if (industryError) return industryError;
 
+  const canSeeCost = canSeeCatalogueCost(membership.permissions);
   const location = await resolveActiveLocation(session);
-  if (!location) return NextResponse.json({ items: [] });
+  if (!location) return NextResponse.json({ items: [], canSeeCost });
 
   const items = await listCosmeticBoard(location.id);
-  return NextResponse.json({ items });
+  return NextResponse.json({ items: redactVariantCost(items, canSeeCost), canSeeCost });
 });
 
 /**

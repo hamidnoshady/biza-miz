@@ -9,16 +9,18 @@ import {
   type WatchItemAttributesInput,
 } from "@/lib/watch-attributes-service";
 import { createWatchModel } from "@/lib/specialist-product-creation";
+import { canSeeCatalogueCost } from "@/lib/catalogue-cost-policy";
 
 /** The watch catalogue: one `tracking: 'serial'` item per model; its physical units live under /api/watch/units. */
 export const GET = withTenantScope(async () => {
-  const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
   const industryError = await requireIndustryForApi(session, "watch");
   if (industryError) return industryError;
 
+  const canSeeCost = canSeeCatalogueCost(membership.permissions);
   const location = await resolveActiveLocation(session);
-  if (!location) return NextResponse.json({ items: [] });
+  if (!location) return NextResponse.json({ items: [], canSeeCost });
 
   // Phase 6 (issue #795): the models list carries the structured
   // attributes, one extra query for the whole catalogue.
@@ -27,6 +29,7 @@ export const GET = withTenantScope(async () => {
     listWatchAttributes(location.id),
   ]);
   return NextResponse.json({
+    canSeeCost,
     items: items
       .filter((i) => i.tracking === "serial")
       .map((i) => ({ ...i, attributes: attributes.get(i.id) ?? null })),

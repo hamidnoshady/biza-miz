@@ -6,22 +6,24 @@ import { resolveActiveLocation } from "@/lib/setup-state";
 import { addSerial, getItem } from "@/lib/items-service";
 import { listSerialUnits } from "@/lib/watch-sales-service";
 import { recordItemEvent } from "@/lib/item-audit-service";
+import { canSeeCatalogueCost, redactSerialCost } from "@/lib/catalogue-cost-policy";
 
 /** Every physical unit at this branch, with its model, cost basis and live warranty window. */
   // Cashier included on the read side only: selling from the invoice screen
   // means listing what is in stock, exactly as /api/menu's GET is readable by
   // every floor role. The write handlers below stay owner/manager.
 export const GET = withTenantScope(async () => {
-  const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
   const industryError = await requireIndustryForApi(session, "watch");
   if (industryError) return industryError;
 
+  const canSeeCost = canSeeCatalogueCost(membership.permissions);
   const location = await resolveActiveLocation(session);
-  if (!location) return NextResponse.json({ units: [] });
+  if (!location) return NextResponse.json({ units: [], canSeeCost });
 
   const units = await listSerialUnits(location.id);
-  return NextResponse.json({ units });
+  return NextResponse.json({ units: redactSerialCost(units, canSeeCost), canSeeCost });
 });
 
 /** Registers one physical unit of a model, with the cost the shop paid and the warranty term it will be sold with. */

@@ -29,6 +29,8 @@ import {
   setTradeGoodsUnitPrice,
 } from "./trade-goods-service";
 import { tradeGoodsEventPrefix, type TradeGoodsIndustry } from "./trade-goods";
+import { memberAccessFor } from "./member-access";
+import { canSeeCatalogueCost, redactVariantCost } from "./catalogue-cost-policy";
 
 type RoleGuard = () => Promise<{ session: SessionPayload; error: null } | { session: null; error: NextResponse }>;
 
@@ -42,13 +44,15 @@ export function tradeGoodsItemsGet(industry: TradeGoodsIndustry, roleGuard: Role
     const industryError = await requireIndustryForApi(session, industry);
     if (industryError) return industryError;
 
+    const access = await memberAccessFor(session);
+    const canSeeCost = access ? canSeeCatalogueCost(access.permissions) : false;
     const location = await resolveActiveLocation(session);
-    if (!location) return NextResponse.json({ items: [] });
+    if (!location) return NextResponse.json({ items: [], canSeeCost });
 
     const board = await listVariantBoard(location.id);
     // GH #1567 6D — consigned (امانی) variants sell from their contract's on-hand.
     const items = industry === "fashion_apparel" ? await withConsignedStock(session.businessId, location.id, board) : board;
-    return NextResponse.json({ items });
+    return NextResponse.json({ items: redactVariantCost(items, canSeeCost), canSeeCost });
   });
 }
 
