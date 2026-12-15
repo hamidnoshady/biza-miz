@@ -158,7 +158,8 @@
     },
     "source-map-js": "^1.2.2",
     "@azure/msal-node": "^7.1.0",
-    "unzipper": "^0.12.5"
+    "unzipper": "^0.12.5",
+    "tedious": "^20.4.4"
   },
   "description": "Persian-first (RTL, Jalali calendar, Toman display) point-of-sale system for cafes and restaurants. Built with Next.js + PostgreSQL.",
   "main": "index.js",

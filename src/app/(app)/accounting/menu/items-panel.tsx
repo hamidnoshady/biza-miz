@@ -56,7 +56,7 @@ import {
   Td,
   Th,
 } from "@/app/dashboard/data-table";
-import { EmptyState, SectionCard, StatusBadge } from "@/app/dashboard/page-chrome";
+import { EmptyState, StatusBadge } from "@/app/dashboard/page-chrome";
 import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
 import { ErrorBox, Field, api } from "@/app/dashboard/ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -70,16 +70,16 @@ import type {
 } from "@/lib/restaurant-menu";
 import { PRICE_SOURCE_LABELS } from "@/lib/menu-price-sources";
 import type { LatestChanges, Runner } from "./menu-workspace";
+import styles from "./menu-v19.module.css";
 
 type StatusFilter = "all" | "active" | "inactive";
-type SortKey = "menu" | "name" | "price-desc" | "price-asc";
 
-const SORT_OPTIONS: ReadonlyArray<{ value: SortKey; label: string }> = [
-  { value: "menu", label: "ترتیب منو" },
-  { value: "name", label: "نام (الفبا)" },
-  { value: "price-desc", label: "قیمت: زیاد به کم" },
-  { value: "price-asc", label: "قیمت: کم به زیاد" },
-];
+/**
+ * The three sortable columns of the approved café table. «ترتیب منو» (the
+ * stored sale order) is the default and is what the manual arrows change;
+ * pressing a header sorts the view without touching that stored order.
+ */
+type SortKey = "menu" | "name" | "category" | "price";
 
 export function ItemsPanel({
   data,
@@ -100,16 +100,22 @@ export function ItemsPanel({
   onChangePrice: (item: RestaurantMenuItem) => void;
   onNotice: (message: string) => void;
 }) {
-  const { format } = useMoney();
+  const money = useMoney();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [categoryId, setCategoryId] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [sort, setSort] = useState<SortKey>("menu");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "menu", dir: 1 });
   const [moveTarget, setMoveTarget] = useState<RestaurantMenuItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RestaurantMenuItem | null>(null);
   const [dialogError, setDialogError] = useState("");
   const [reorderError, setReorderError] = useState("");
+
+  function sortBy(key: SortKey) {
+    setSort((current) =>
+      current.key === key ? { key, dir: current.dir === 1 ? -1 : 1 } : { key, dir: 1 },
+    );
+  }
 
   /**
    * Each item's position inside its own category, in the stored order — the
@@ -183,41 +189,67 @@ export function ItemsPanel({
     return map;
   }, [itemModifierGroups]);
 
+  const statusCounts = useMemo(() => {
+    let active = 0;
+    for (const item of data.items) if (item.isActive) active += 1;
+    return { all: data.items.length, active, inactive: data.items.length - active };
+  }, [data.items]);
+
+  /** Category id → item count, for the category chips' counts. */
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of data.items) {
+      const key = item.categoryId ?? "";
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [data.items]);
+
   const filtersActive =
-    search.trim() !== "" || categoryId !== "" || status !== "all" || sort !== "menu";
+    search.trim() !== "" || categoryId !== "" || status !== "all" || sort.key !== "menu";
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
+    const categoryOrder = new Map(data.categories.map((c) => [c.id, c.sortOrder]));
     let rows = data.items.filter((item) => {
       if (categoryId && item.categoryId !== categoryId) return false;
       if (status === "active" && !item.isActive) return false;
       if (status === "inactive" && item.isActive) return false;
       if (q) {
-        const haystack = `${item.name} ${item.sku ?? ""}`.toLowerCase();
+        const haystack = `${item.name} ${item.sku ?? ""} ${item.description ?? ""}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-    if (sort === "name") rows = [...rows].sort((a, b) => a.name.localeCompare(b.name, "fa"));
-    else if (sort === "price-desc") rows = [...rows].sort((a, b) => b.price - a.price);
-    else if (sort === "price-asc") rows = [...rows].sort((a, b) => a.price - b.price);
+    const dir = sort.dir;
+    if (sort.key === "name") {
+      rows = [...rows].sort((a, b) => a.name.localeCompare(b.name, "fa") * dir);
+    } else if (sort.key === "price") {
+      rows = [...rows].sort((a, b) => (a.price - b.price) * dir);
+    } else if (sort.key === "category") {
+      rows = [...rows].sort((a, b) => {
+        const ca = categoryOrder.get(a.categoryId ?? "") ?? Number.MAX_SAFE_INTEGER;
+        const cb = categoryOrder.get(b.categoryId ?? "") ?? Number.MAX_SAFE_INTEGER;
+        return (ca - cb || a.sortOrder - b.sortOrder) * dir;
+      });
+    } else {
+      // «ترتیب منو» — the order the till sells from: category order, then the
+      // item's own stored position inside it.
+      rows = [...rows].sort((a, b) => {
+        const ca = categoryOrder.get(a.categoryId ?? "") ?? Number.MAX_SAFE_INTEGER;
+        const cb = categoryOrder.get(b.categoryId ?? "") ?? Number.MAX_SAFE_INTEGER;
+        return ca - cb || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "fa");
+      });
+    }
     return rows;
-  }, [data.items, deferredSearch, categoryId, status, sort]);
+  }, [data.items, data.categories, deferredSearch, categoryId, status, sort]);
 
   const clearFilters = () => {
     setSearch("");
     setCategoryId("");
     setStatus("all");
-    setSort("menu");
+    setSort({ key: "menu", dir: 1 });
   };
-
-  const categoryOptions = useMemo(
-    () => [
-      { value: "", label: "همهٔ دسته‌ها" },
-      ...data.categories.map((c) => ({ value: c.id, label: c.name })),
-    ],
-    [data.categories],
-  );
 
   async function toggleActive(item: RestaurantMenuItem) {
     await run(() =>
@@ -228,49 +260,99 @@ export function ItemsPanel({
     );
   }
 
+  function SortTh({ sortKey, label, numeric }: { sortKey: SortKey; label: string; numeric?: boolean }) {
+    const active = sort.key === sortKey;
+    return (
+      <Th numeric={numeric}>
+        <button
+          type="button"
+          onClick={() => sortBy(sortKey)}
+          aria-label={`مرتب‌سازی بر اساس ${label}`}
+          className="inline-flex items-center gap-1 text-inherit"
+        >
+          {label}
+          <span aria-hidden="true" className="text-xs opacity-70">
+            {active ? (sort.dir === 1 ? "▲" : "▼") : "↕"}
+          </span>
+        </button>
+      </Th>
+    );
+  }
+
+  const categoryChips = data.categories.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+
   return (
-    <div className="space-y-4">
-      {/* Toolbar — search is full-width on a phone; chips scroll horizontally
-          rather than wrapping into a block that pushes the list down. */}
+    <div className="space-y-3">
+      <div className={styles.panelHead}>
+        <div>
+          <h2 className={styles.panelTitle}>آیتم‌های منوی کافه و رستوران</h2>
+          <p className={styles.panelDesc}>
+            کنترل لحظه‌ای موجودی در صندوق، تغییر قیمت با ثبت خودکار در تاریخچه و اتصال به
+            افزودنی‌ها.
+          </p>
+        </div>
+        <span className={styles.countPill}>{toPersianDigits(String(filtered.length))} آیتم</span>
+      </div>
+
+      {/* Toolbar — search, then the approved category chips carrying real
+          counts; the availability filter sits at the end so search and the
+          category stay the primary way to find an item. */}
       <div className="space-y-2.5">
         <SearchField
           value={search}
           onChange={setSearch}
           label="جستجوی آیتم بر اساس نام یا کد کالا"
-          placeholder="جستجوی نام یا کد کالا…"
+          placeholder="جستجوی نام آیتم یا توضیحات…"
           className="w-full sm:max-w-sm"
         />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <FilterChipRow
-            label="فیلتر وضعیت آیتم"
+            label="فیلتر دسته‌بندی منو"
             className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
           >
-            <FilterChip selected={status === "all"} onClick={() => setStatus("all")}>
+            <FilterChip selected={categoryId === ""} onClick={() => setCategoryId("")}>
               همه
+              <span className="ms-1 tabular-nums opacity-70">
+                {toPersianDigits(String(statusCounts.all))}
+              </span>
             </FilterChip>
-            <FilterChip selected={status === "active"} onClick={() => setStatus("active")}>
-              فعال
-            </FilterChip>
-            <FilterChip selected={status === "inactive"} onClick={() => setStatus("inactive")}>
-              غیرفعال
-            </FilterChip>
+            {categoryChips.map((category) => (
+              <FilterChip
+                key={category.id}
+                selected={categoryId === category.id}
+                onClick={() => setCategoryId(category.id)}
+              >
+                {category.name}
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(String(categoryCounts.get(category.id) ?? 0))}
+                </span>
+              </FilterChip>
+            ))}
           </FilterChipRow>
           <div className="flex flex-wrap items-center gap-2">
-            <SearchableSelect
-              value={categoryId}
-              onChange={setCategoryId}
-              options={categoryOptions}
-              placeholder="دسته"
-              ariaLabel="فیلتر دسته"
-              className="min-w-40 sm:w-48"
-            />
-            <SearchableSelect
-              value={sort}
-              onChange={(value) => setSort(value as SortKey)}
-              options={SORT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-              ariaLabel="مرتب‌سازی آیتم‌ها"
-              className="min-w-40 sm:w-48"
-            />
+            <FilterChipRow
+              label="فیلتر وضعیت آیتم"
+              className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            >
+              <FilterChip selected={status === "all"} onClick={() => setStatus("all")}>
+                همه
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(String(statusCounts.all))}
+                </span>
+              </FilterChip>
+              <FilterChip selected={status === "active"} onClick={() => setStatus("active")}>
+                موجود
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(String(statusCounts.active))}
+                </span>
+              </FilterChip>
+              <FilterChip selected={status === "inactive"} onClick={() => setStatus("inactive")}>
+                ناموجود
+                <span className="ms-1 tabular-nums opacity-70">
+                  {toPersianDigits(String(statusCounts.inactive))}
+                </span>
+              </FilterChip>
+            </FilterChipRow>
             {filtersActive ? (
               <Button variant="ghost" size="sm" onClick={clearFilters}>
                 پاک‌کردن فیلترها
@@ -298,7 +380,7 @@ export function ItemsPanel({
               canEdit ? (
                 <Button onClick={() => onOpenItem(null)}>
                   <PlusIcon className="size-4" data-icon="inline-start" />
-                  افزودن آیتم
+                  افزودن آیتم منو
                 </Button>
               ) : undefined
             }
@@ -308,108 +390,149 @@ export function ItemsPanel({
         )
       ) : (
         <>
-          {/* Desktop — the canonical table */}
+          {/* Desktop — the approved four columns */}
           <div className="hidden md:block">
             <DataTable caption="فهرست آیتم‌های منو">
               <DataTableHead>
-                <tr>
-                  <Th>آیتم</Th>
-                  <Th>دسته</Th>
-                  <Th numeric>قیمت فروش</Th>
-                  <Th>افزودنی‌ها</Th>
-                  <Th>وضعیت</Th>
-                  <Th>آخرین تغییر قیمت</Th>
-                  <Th>
-                    <span className="sr-only">ترتیب در منو</span>
-                  </Th>
-                  <Th>
-                    <span className="sr-only">عملیات</span>
-                  </Th>
-                </tr>
+                <SortTh sortKey="name" label="آیتم منو" />
+                <SortTh sortKey="category" label="دسته‌بندی" />
+                <SortTh sortKey="price" label="قیمت و آخرین تغییر" numeric />
+                <Th>
+                  <span>وضعیت و عملیات</span>
+                </Th>
               </DataTableHead>
               <DataTableBody>
                 {filtered.map((item) => {
                   const linkCount = (linksByItem.get(item.id) ?? []).length;
                   const lastChange = latest[item.id];
+                  const delta = lastChange
+                    ? lastChange.newPriceRial - lastChange.oldPriceRial
+                    : 0;
                   return (
-                    <DataTableRow
-                      key={item.id}
-                      onClick={() => onOpenItem(item)}
-                      aria-label={`ویرایش ${item.name}`}
-                    >
+                    <DataTableRow key={item.id}>
                       <Td>
-                        <span className="flex min-w-0 items-center gap-3">
+                        <span className={styles.itemCell}>
                           <MenuItemImage
                             mediaId={item.imageMediaId}
                             url={item.imageUrl}
-                            className="size-9 shrink-0 rounded-lg"
+                            className={styles.itemThumb}
                             iconClassName="size-4"
                           />
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">{item.name}</span>
-                            {item.sku ? (
-                              <span className="block truncate text-xs text-muted-foreground" dir="ltr">
-                                {item.sku}
-                              </span>
-                            ) : null}
+                          <span className={styles.itemBlock}>
+                            <span className={styles.itemNameLine}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenItem(item)}
+                                className={styles.itemName}
+                                aria-label={`ویرایش ${item.name}`}
+                              >
+                                {item.name}
+                              </button>
+                              {linkCount > 0 ? (
+                                <span className={styles.optionChip}>
+                                  {toPersianDigits(String(linkCount))} گروه افزودنی
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className={styles.metaLine}>
+                              {item.description?.trim() ||
+                                item.sku ||
+                                (item.isActive ? "آماده سفارش در صندوق" : "موقتاً ناموجود")}
+                            </span>
                           </span>
                         </span>
                       </Td>
-                      <Td muted>
-                        {item.categoryId
-                          ? (categoriesById.get(item.categoryId)?.name ?? "—")
-                          : "بدون دسته"}
-                      </Td>
-                      <Td numeric>{format(item.price)}</Td>
-                      <Td numeric>{toPersianDigits(linkCount)}</Td>
                       <Td>
-                        <StatusBadge tone={item.isActive ? "positive" : "neutral"}>
-                          {item.isActive ? "فعال" : "غیرفعال"}
-                        </StatusBadge>
+                        <span className={styles.optionChip}>
+                          {item.categoryId
+                            ? (categoriesById.get(item.categoryId)?.name ?? "بدون دسته")
+                            : "بدون دسته"}
+                        </span>
                       </Td>
-                      <Td muted nowrap>
-                        {lastChange ? (
-                          <span className="block">
-                            <span className="block text-foreground">
-                              {formatJalali(lastChange.changedAt, { withTime: true })}
-                            </span>
-                            <span className="block text-xs">
-                              {PRICE_SOURCE_LABELS[lastChange.source]}
-                            </span>
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </Td>
-                      <Td>
-                        {canEdit ? (
-                          <ItemOrderButtons
-                            item={item}
-                            busy={busy}
-                            canMoveUp={canMoveItem(item, -1)}
-                            canMoveDown={canMoveItem(item, 1)}
-                            onMove={(direction) => void moveItem(item, direction)}
-                          />
-                        ) : null}
+                      <Td numeric>
+                        <span className={styles.priceStrong}>{money.format(item.price)}</span>
+                        <span className={styles.metaLine}>
+                          {lastChange ? (
+                            <>
+                              <span className="tabular-nums">
+                                {formatJalali(lastChange.changedAt, { withTime: true })}
+                              </span>
+                              {delta !== 0 ? (
+                                <>
+                                  {" · "}
+                                  <bdi dir="ltr" className="tabular-nums">
+                                    {delta > 0 ? "+" : "−"}
+                                    {money.format(Math.abs(delta))}
+                                  </bdi>
+                                </>
+                              ) : null}
+                              {` · ${PRICE_SOURCE_LABELS[lastChange.source]}`}
+                            </>
+                          ) : (
+                            "بدون تغییر ثبت‌شده"
+                          )}
+                        </span>
                       </Td>
                       <Td>
-                        {canEdit ? (
-                          <ItemActionsMenu
-                            item={item}
-                            onEdit={() => onOpenItem(item)}
-                            onAddons={() => onOpenItem(item, true)}
-                            onPrice={() => onChangePrice(item)}
-                            onToggle={() => void toggleActive(item)}
-                            onMove={() => {
-                              setDialogError("");
-                              setMoveTarget(item);
-                            }}
-                            onDelete={() => {
-                              setDialogError("");
-                              setDeleteTarget(item);
-                            }}
-                          />
-                        ) : null}
+                        <span className={styles.rowActions}>
+                          {canEdit ? (
+                            <>
+                              <ItemOrderButtons
+                                item={item}
+                                busy={busy}
+                                canMoveUp={canMoveItem(item, -1)}
+                                canMoveDown={canMoveItem(item, 1)}
+                                onMove={(direction) => void moveItem(item, direction)}
+                              />
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={item.isActive}
+                                aria-label={`وضعیت موجودی ${item.name}`}
+                                className={styles.switchBtn}
+                                disabled={busy}
+                                onClick={() => void toggleActive(item)}
+                              >
+                                <span className={styles.switchTrack} aria-hidden="true">
+                                  <span className={styles.switchThumb} />
+                                </span>
+                                <span>{item.isActive ? "موجود" : "ناموجود"}</span>
+                              </button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => onChangePrice(item)}
+                                disabled={busy}
+                              >
+                                تغییر قیمت
+                              </Button>
+                              <Button size="sm" onClick={() => onOpenItem(item)}>
+                                ویرایش
+                              </Button>
+                            </>
+                          ) : (
+                            <StatusBadge tone={item.isActive ? "positive" : "neutral"}>
+                              {item.isActive ? "موجود" : "ناموجود"}
+                            </StatusBadge>
+                          )}
+                          {canEdit ? (
+                            <ItemActionsMenu
+                              item={item}
+                              onEdit={() => onOpenItem(item)}
+                              onAddons={() => onOpenItem(item, true)}
+                              onPrice={() => onChangePrice(item)}
+                              onToggle={() => void toggleActive(item)}
+                              onMove={() => {
+                                setDialogError("");
+                                setMoveTarget(item);
+                              }}
+                              onDelete={() => {
+                                setDialogError("");
+                                setDeleteTarget(item);
+                              }}
+                            />
+                          ) : null}
+                        </span>
                       </Td>
                     </DataTableRow>
                   );
@@ -429,7 +552,7 @@ export function ItemsPanel({
                     tabIndex={0}
                     onClick={(event) => {
                       const control = (event.target as Element).closest?.(
-                        "button, [role='menuitem'], [role='menu']",
+                        "button, [role='menuitem'], [role='menu'], [role='switch']",
                       );
                       if (control) return;
                       onOpenItem(item);
@@ -452,17 +575,17 @@ export function ItemsPanel({
                       <span className="flex items-center gap-2">
                         <span className="truncate font-medium">{item.name}</span>
                         <StatusBadge tone={item.isActive ? "positive" : "neutral"}>
-                          {item.isActive ? "فعال" : "غیرفعال"}
+                          {item.isActive ? "موجود" : "ناموجود"}
                         </StatusBadge>
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                         {item.categoryId
                           ? (categoriesById.get(item.categoryId)?.name ?? "بدون دسته")
                           : "بدون دسته"}
-                        {linkCount > 0 ? ` · ${toPersianDigits(linkCount)} افزودنی` : ""}
+                        {linkCount > 0 ? ` · ${toPersianDigits(String(linkCount))} افزودنی` : ""}
                       </span>
                       <span className="mt-0.5 block text-sm font-medium tabular-nums">
-                        {format(item.price)}
+                        {money.format(item.price)}
                       </span>
                     </span>
                     {canEdit ? (
@@ -637,7 +760,7 @@ function ItemActionsMenu({
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onToggle}>
           <PowerIcon className="size-4" />
-          {item.isActive ? "غیرفعال کردن" : "فعال کردن"}
+          {item.isActive ? "ناموجود کردن" : "موجود کردن"}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onMove}>
           <MoveIcon className="size-4" />

@@ -67,6 +67,7 @@ const STATE = {
     provisionedBusinessId: null,
   },
   industries: [{ key: "food_service", label: "کافه و رستوران" }],
+  industryVisible: true,
   membershipsExist: false,
   provisioned: false,
 };
@@ -181,6 +182,15 @@ describe("the onboarding mutation API", () => {
     const response = await post({ action: "submit" });
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ error: "missing_business_name" });
+  });
+
+  it("refuses a stale hidden business type with a conflict, not a server error", async () => {
+    readOnboardingIdentity.mockResolvedValue("11111111-1111-4111-8111-111111111111");
+    submitOnboarding.mockResolvedValue({ ok: false, error: "industry_hidden" });
+
+    const response = await post({ action: "submit" });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: "industry_hidden" });
   });
 
   it("sends an existing membership to sign-in instead of a second business", async () => {
