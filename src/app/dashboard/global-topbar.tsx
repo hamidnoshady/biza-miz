@@ -23,6 +23,7 @@ import {
   SIDEBAR_TOGGLE_EVENT,
 } from "@/lib/dashboard-events";
 import { PlatformUserMenu } from "./platform-user-menu";
+import { BranchSwitcher } from "./branch-switcher";
 
 const APP_LABELS: { prefix: string; label: string }[] = [
   { prefix: "/accounting", label: "حسابداری" },
@@ -59,6 +60,7 @@ export function GlobalTopBar({
   navItems,
   canRunShift,
   isPinRole,
+  siteBusiness,
 }: {
   role: string;
   fullName: string;
@@ -69,6 +71,13 @@ export function GlobalTopBar({
   navItems: readonly GlobalTopBarNavItem[];
   canRunShift: boolean;
   isPinRole: boolean;
+  /**
+   * #1573 — a desktop site (Hybrid / Full Offline) shows its business and its
+   * pinned branch in the persistent header, beside the route context. The
+   * compact branch control reuses the switcher's own three modes, so a
+   * one-branch install stays uncluttered.
+   */
+  siteBusiness?: { name: string; account: string } | null;
 }) {
   const pathname = usePathname();
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
@@ -150,6 +159,21 @@ export function GlobalTopBar({
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1.5 md:gap-2">
+        {siteBusiness ? (
+          <div
+            className="hidden min-w-0 items-center gap-2 md:flex"
+            role="group"
+            aria-label="کسب‌وکار و شعبهٔ فعال"
+          >
+            <span
+              className="hidden max-w-36 truncate text-xs font-semibold text-foreground lg:inline"
+              title={siteBusiness.name}
+            >
+              {siteBusiness.name}
+            </span>
+            <BranchSwitcher compact quietLoading account={siteBusiness.account} />
+          </div>
+        ) : null}
         {aiEnabled ? (
           <button
             type="button"

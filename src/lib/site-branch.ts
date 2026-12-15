@@ -28,6 +28,63 @@ export interface SiteBranchConfig {
   locationId?: string | null;
 }
 
+/** The three deployment profiles (`src/lib/deployment-mode.ts`). */
+export type LocalSiteProfile = "cloud" | "hybrid" | "local";
+
+/**
+ * The local branch a site process may act as, decided from the same facts the
+ * sync push guard reads — and, for a Full Offline install, from its Cloud
+ * activation record.
+ *
+ * This is the write-side half of #1573. `resolveSiteBranch` above answers
+ * "which branch may this site *push*"; this answers "which branch may this
+ * site *act* as at all" for orders, payments, shifts, stock and print jobs.
+ * The two must agree, so both build on `resolveSiteBranch` for Hybrid.
+ *
+ * A Full Offline install is enrolled against a Cloud location, but that
+ * activation stores the *Cloud's* location id — which is only the same id as a
+ * local branch when the install was seeded by pairing. The branch the Cloud
+ * bundle actually updates is the local row whose id matches, otherwise the
+ * oldest local row (`applyCloudAuthoritativeBusinessBundleLocally`), so that
+ * is the rule used here. An unenrolled local install is not tied to a Cloud
+ * location at all and keeps its previous behaviour unless it has exactly one
+ * branch, in which case pinning it changes nothing.
+ */
+export interface LocalSiteBranchInput {
+  /** `deploymentRole()` — a central server is never pinned. */
+  runtimeRole: "central" | "site";
+  /** `readDeploymentProfile(...).profile`. */
+  profile: LocalSiteProfile;
+  /** Hybrid: the stored `server_sync.config`. */
+  config?: SiteBranchConfig | null;
+  /** Full Offline: whether `local_cloud_activations` has a row for this business. */
+  enrolled?: boolean;
+  /** Full Offline: that row's `cloud_location_id` (may not name a local branch). */
+  cloudLocationId?: string | null;
+  /** Every local location id, oldest first (`businessLocations` order). */
+  localLocationIds: readonly string[];
+}
+
+export function resolveLocalSiteBranch(input: LocalSiteBranchInput): SiteBranchResolution {
+  if (input.runtimeRole !== "site" || input.profile === "cloud") return { paired: false };
+
+  if (input.profile === "hybrid") {
+    return resolveSiteBranch(input.config ?? null, input.localLocationIds);
+  }
+
+  // Full Offline (profile 'local').
+  const localIds = input.localLocationIds;
+  if (!input.enrolled) {
+    return localIds.length === 1
+      ? { paired: true, ok: true, locationId: localIds[0] }
+      : { paired: false };
+  }
+  const cloudId = typeof input.cloudLocationId === "string" ? input.cloudLocationId.trim() : "";
+  const locationId = cloudId && localIds.includes(cloudId) ? cloudId : localIds[0] ?? null;
+  if (!locationId) return { paired: true, ok: false, reason: "branch_unresolved" };
+  return { paired: true, ok: true, locationId };
+}
+
 export type SiteBranchResolution =
   /** Not a paired site (legacy business-wide token): nothing to enforce here. */
   | { paired: false }
@@ -66,4 +123,31 @@ export function eventAllowedForSiteBranch(
 ): boolean {
   if (!resolution.paired) return true;
   return resolution.ok && resolution.locationId === locationId;
+}
+
+export type SiteBranchSwitchDecision =
+  | { ok: true }
+  | {
+      ok: false;
+      error: "site_branch_unresolved";
+      reason: "branch_unresolved" | "branch_not_local";
+    }
+  | { ok: false; error: "site_branch_mismatch"; locationId: string };
+
+/**
+ * Whether a branch-switch request may move this session to `targetLocationId`.
+ * Kept here so the route and its tests read the same rule the sync guard uses.
+ */
+export function decideSiteBranchSwitch(
+  resolution: SiteBranchResolution,
+  targetLocationId: string,
+): SiteBranchSwitchDecision {
+  if (!resolution.paired) return { ok: true };
+  if (!resolution.ok) {
+    return { ok: false, error: "site_branch_unresolved", reason: resolution.reason };
+  }
+  if (resolution.locationId !== targetLocationId) {
+    return { ok: false, error: "site_branch_mismatch", locationId: resolution.locationId };
+  }
+  return { ok: true };
 }

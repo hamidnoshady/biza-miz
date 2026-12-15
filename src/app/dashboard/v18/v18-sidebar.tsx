@@ -45,6 +45,8 @@ import { flattenNav } from "@/lib/nav-tree";
 import { BRAND_NAME_FA } from "@/lib/brand";
 import { toPersianDigits } from "@/lib/digits";
 import { BRANCH_CHANGED_EVENT } from "../branch-switcher";
+import { invalidateResourceIdentity } from "../resource-identity";
+import { rememberBranch } from "@/lib/branch-preference";
 import { navIconFor } from "../sidebar-nav-icons";
 import { SIDEBAR_STATE_EVENT, SIDEBAR_TOGGLE_EVENT, DASHBOARD_HISTORY_EVENT } from "@/lib/dashboard-events";
 import type { NavItem } from "../dashboard-sidebar";
@@ -83,6 +85,8 @@ interface ActiveResponse {
   locations: Branch[];
   canSwitch: boolean;
   businessLocationCount?: number;
+  sitePinned?: boolean;
+  siteBranchError?: "branch_unresolved" | "branch_not_local" | "branch_not_accessible" | null;
 }
 
 type WalletState =
@@ -714,15 +718,26 @@ function V18ContextCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ locationId }),
       });
-      if (response.status === 409) {
-        setBranchError("شیفت باز در شعبهٔ فعلی؛ اول شیفت را ببندید.");
-        return;
-      }
       if (!response.ok) {
-        setBranchError("تغییر شعبه انجام نشد؛ دوباره تلاش کنید.");
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setBranchError(
+          data.error === "shift_open_at_branch"
+            ? "شیفت شما در شعبهٔ فعلی باز است. برای تغییر شعبه، ابتدا شیفت را ببندید یا از مدیر بخواهید آن را ببندد."
+            : data.error === "site_branch_mismatch"
+              ? "این دستگاه به یک شعبهٔ مشخص متصل است و عملیات محلی فقط در همان شعبه انجام می‌شود."
+              : data.error === "site_branch_unresolved"
+                ? "شعبهٔ اتصال این دستگاه مشخص نیست. دستگاه را دوباره متصل کنید."
+                : data.error === "forbidden"
+                  ? "دسترسی به این شعبه برای شما مجاز نیست."
+                  : "تغییر شعبه انجام نشد؛ دوباره تلاش کنید.",
+        );
         return;
       }
+      rememberBranch(window.localStorage, account, locationId);
       window.dispatchEvent(new CustomEvent(BRANCH_CHANGED_EVENT));
+      // Same identity-change signal the shared BranchSwitcher fires: without
+      // it, `useResourceState`-backed sections keep the previous branch's data.
+      invalidateResourceIdentity();
       router.refresh();
     } catch {
       setBranchError("تغییر شعبه انجام نشد؛ اتصال را بررسی کنید.");
