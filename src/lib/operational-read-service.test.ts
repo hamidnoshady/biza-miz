@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  filterAndSortMovements,
   operationalAdapterForIndustry,
   paginate,
+  parseMovementFilters,
   parsePaging,
+  signedQuantity,
   unsupportedAdapterAnswer,
+  vehiclePermissionRefusal,
+  type OperationalMovementRow,
 } from "./operational-read-adapters";
 import { parseCatalogueListQuery } from "./operational-catalogue-read-service";
 import { parseStockListQuery } from "./operational-stock-read-service";
@@ -32,14 +37,37 @@ describe("ESH-249 operational adapters", () => {
     expect(operationalAdapterForIndustry(null)).toBe("unsupported");
   });
 
-  it("reports automotive and service trades as unsupported, never as empty lists", () => {
-    const automotive = unsupportedAdapterAnswer("automotive", "stock.list");
-    expect(automotive.supported).toBe(false);
-    expect(automotive.code).toBe("adapter_not_covered:stock.list");
-    expect(automotive.message.length).toBeGreaterThan(10);
+  it("reports service trades as unsupported, never as empty lists, and refuses automotive without vehicles.view", () => {
     const service = unsupportedAdapterAnswer("unsupported", "catalogue.summary");
     expect(service.supported).toBe(false);
     expect(service.code).toBe("no_sellable_catalogue:catalogue.summary");
+    expect(service.message.length).toBeGreaterThan(10);
+    const refusal = vehiclePermissionRefusal("stock.list");
+    expect(refusal).toMatchObject({ supported: false, adapter: "automotive", code: "vehicles_view_required:stock.list" });
+    expect(refusal.message).toMatch(/vehicles\.view/);
+  });
+
+  it("filters and orders derived movement rows newest first with inclusive dates and exact item ids", () => {
+    const rows: OperationalMovementRow[] = [
+      { id: "b", sourceType: "s", sourceId: "2", itemId: "item-1", itemName: "One", type: "sold", quantityDelta: "-1", unit: "physical-unit", occurredAt: "2026-12-02T10:00:00Z", occurredOn: "2026-12-02", branchId: "branch" },
+      { id: "a", sourceType: "s", sourceId: "1", itemId: "item-1", itemName: "One", type: "purchase_received", quantityDelta: "+2", unit: "physical-unit", occurredAt: "2026-12-02T10:00:00Z", occurredOn: "2026-12-02", branchId: "branch" },
+      { id: "c", sourceType: "s", sourceId: "3", itemId: "item-2", itemName: "Two", type: "sold", quantityDelta: "-1", unit: "physical-unit", occurredAt: "2026-12-05", occurredOn: "2026-12-05", branchId: "branch" },
+      { id: "d", sourceType: "s", sourceId: "4", itemId: "item-1", itemName: "One", type: "sold", quantityDelta: "-1", unit: "physical-unit", occurredAt: "2026-12-01T09:00:00Z", occurredOn: "2026-12-01", branchId: "branch" },
+    ];
+    const all = filterAndSortMovements(rows, { itemId: null, dateFrom: null, dateTo: null });
+    expect(all.map((r) => r.id)).toEqual(["c", "b", "a", "d"]);
+    expect(filterAndSortMovements(rows, { itemId: "item-1", dateFrom: null, dateTo: null }).map((r) => r.id)).toEqual(["b", "a", "d"]);
+    expect(filterAndSortMovements(rows, { itemId: null, dateFrom: "2026-12-02", dateTo: "2026-12-02" }).map((r) => r.id)).toEqual(["b", "a"]);
+    expect(filterAndSortMovements(rows, { itemId: null, dateFrom: "2026-12-03", dateTo: "2026-12-05" }).map((r) => r.id)).toEqual(["c"]);
+
+    expect(parseMovementFilters({ itemId: "not-a-uuid" })).toMatchObject({ error: "invalid_product_id" });
+    expect(parseMovementFilters({ dateFrom: "2026-12-01", dateTo: "bogus" })).toEqual({
+      itemId: null, dateFrom: "2026-12-01", dateTo: null,
+    });
+    expect(signedQuantity("5.000000000", -1)).toBe("-5.000000000");
+    expect(signedQuantity("-1.000000000", -1)).toBe("+1.000000000");
+    expect(signedQuantity("3", 1)).toBe("+3");
+    expect(signedQuantity("0.000000000", -1)).toBe("0.000000000");
   });
 
   it("clamps pagination and reports the next offset", () => {

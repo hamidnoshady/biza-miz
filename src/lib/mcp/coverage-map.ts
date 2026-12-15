@@ -175,7 +175,23 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     module: "Automotive",
     entity: "Vehicles, leads, reservations and transfers",
     routes: ["automotive"],
-    note: "landed on main after this map's batch; no MCP verb yet",
+    ops: {
+      // ESH-249 follow-up (#1674): the shared operational catalogue/stock
+      // reads cover automotive vehicle models and physical cars through the
+      // same listVehicles/getVehicle services the vehicle routes use, with
+      // vehicles.view + inventory.view and vehicles.cost_view redaction.
+      listDetail: [
+        "list_products",
+        "get_product",
+        "get_catalogue_summary",
+        "list_stock_levels",
+        "get_stock_item",
+        "get_stock_summary",
+        "list_stock_movements",
+      ],
+    },
+    note: "ESH-249 follow-up (#1674): vehicle catalogue, stock and derived movement reads are covered by the shared operational reads (models vs physical cars, availability counts, cost redaction). Vehicle leads, reservations/reservation releases, transfers, acquisitions, sales, trade-ins and price/cost writes stay in the permissioned vehicle API: no MCP write verbs yet",
+    test: "integration/accounting-operational-reads.integration.test.ts",
   },
   {
     id: "accounting.ar",
@@ -429,7 +445,7 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
       lifecycle: ["inventory.item.delete"],
       bulk: ["barcode.bulkMint"],
     },
-    note: "batch BG: item masters close the row; the delete mirrors the screen's reference check (a referenced item deactivates instead, deactivated:true comes back); the stock reads and adjustment-propose lanes were already covered, and the bulk column the bare inventory prefix pulls in (inventory/barcodes/bulk) rides barcode.bulkMint like the barcodes row. ESH-249 adds the shared operational catalogue/stock reads (retail/variant, watch models vs serial units, jewellery pieces, F&B inventory) through the same service the UI APIs use; automotive and other uncovered adapters answer explicitly unsupported",
+    note: "batch BG: item masters close the row; the delete mirrors the screen's reference check (a referenced item deactivates instead, deactivated:true comes back); the stock reads and adjustment-propose lanes were already covered, and the bulk column the bare inventory prefix pulls in (inventory/barcodes/bulk) rides barcode.bulkMint like the barcodes row. ESH-249 adds the shared operational catalogue/stock reads (retail/variant, watch models vs serial units, jewellery pieces, F&B inventory, automotive models vs physical cars) through the same service the UI APIs use; list_stock_movements reads F&B stock_movements and derives retail/watch/jewellery/automotive movement history from their immutable source documents, naming unsupported movement classes explicitly; trades with no sellable catalogue answer explicitly unsupported",
     test: "integration/inventory-barcodes.integration.test.ts + inventory-visual-count.integration.test.ts + integration/accounting-operational-reads.integration.test.ts",
   },
   {

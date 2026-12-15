@@ -144,7 +144,9 @@ import {
   getOperationalProduct,
   listOperationalProducts,
   parseCatalogueListQuery,
+  type CatalogueReadContext,
 } from "./operational-catalogue-read-service";
+import { operationalAdapterForIndustry } from "./operational-read-adapters";
 import {
   getOperationalStockItem,
   getOperationalStockSummary,
@@ -1796,12 +1798,16 @@ export async function runReadTool(
   // reads: the Accounting app must be usable right now, the branch is the
   // connection's authorized branch (or the primary branch for a trusted
   // system read), and the industry selects the adapter.
+  // ESH-249 follow-up (#1674): the vehicle permissions ride the same explicit
+  // effective permission set the executor already enforces. `vehicles.view`
+  // is required in addition to `inventory.view` for automotive reads (the
+  // vehicle API's own gate); `vehicles.cost_view` decides the cost/margin
+  // fields, and is fail-closed (redacted) unless explicitly granted.
+  const canViewVehicles = permissions === undefined ? true : permissions.has(PERMISSIONS.vehiclesView);
+  const canSeeVehicleCost = permissions !== undefined && permissions.has(PERMISSIONS.vehiclesCostView);
   const operationalReadContext = async (
     locationId?: string | null,
-  ): Promise<
-    | { ok: true; ctx: { businessId: string; locationId: string; industry: Awaited<ReturnType<typeof getBusinessIndustry>> } }
-    | { ok: false; result: ToolResult }
-  > => {
+  ): Promise<{ ok: true; ctx: CatalogueReadContext } | { ok: false; result: ToolResult }> => {
     try {
       if (!(await isAppAvailable(businessId, "accounting"))) {
         return {
@@ -1839,7 +1845,31 @@ export async function runReadTool(
     }
     if (!resolved) return { ok: false, result: noBranchAccess };
     const industry = await getBusinessIndustry(businessId);
-    return { ok: true, ctx: { businessId, locationId: resolved, industry } };
+    // The automotive adapter is the same industry gate the vehicle API applies
+    // (`requireIndustryForApi(session, "automotive")`); a caller without
+    // vehicles.view is refused before any vehicle query runs.
+    if (operationalAdapterForIndustry(industry) === "automotive" && !canViewVehicles) {
+      return {
+        ok: false,
+        result: {
+          ok: false,
+          data: {
+            error: "MISSING_PERMISSION",
+            permission: PERMISSIONS.vehiclesView,
+            message: "برای خواندن کاتالوگ و موجودی خودرو مجوز «مشاهدهٔ خودرو» (vehicles.view) لازم است.",
+          },
+        },
+      };
+    }
+    return {
+      ok: true,
+      ctx: {
+        businessId,
+        locationId: resolved,
+        industry,
+        access: { canViewVehicles, canSeeVehicleCost },
+      },
+    };
   };
 
   switch (name) {

@@ -106,4 +106,38 @@ describe("ESH-249 MCP operational parity tools", () => {
     ).map((tool) => tool.descriptor.name);
     for (const name of PARITY_TOOLS) expect(names, name).toContain(name);
   });
+
+  it("offers the automotive adapter only with vehicles.view in addition to inventory.view", () => {
+    const allowed = mcpToolCatalogue(
+      ["pos.read"],
+      new Set([PERMISSIONS.inventoryView, PERMISSIONS.vehiclesView]),
+      appGrants("pos"),
+      { industry: "automotive" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(allowed, name).toContain(name);
+
+    const missingVehiclesView = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("pos"),
+      { industry: "automotive" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(missingVehiclesView, name).not.toContain(name);
+    // The extra vehicle permission is automotive-only: retail keeps its tools.
+    const retail = mcpToolCatalogue(
+      ["pos.read"],
+      inventoryPermissions,
+      appGrants("pos"),
+      { industry: "accessories" },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(retail, name).toContain(name);
+
+    const automotiveDisabled = mcpToolCatalogue(
+      ["pos.read"],
+      new Set([PERMISSIONS.inventoryView, PERMISSIONS.vehiclesView]),
+      appGrants("pos"),
+      { industry: "automotive", unavailableApps: new Set(["pos", "accounting"]) },
+    ).map((tool) => tool.descriptor.name);
+    for (const name of PARITY_TOOLS) expect(automotiveDisabled, name).not.toContain(name);
+  });
 });
