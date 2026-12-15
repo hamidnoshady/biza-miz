@@ -14,10 +14,11 @@
  * deserves, the verbose facts sit behind «جزئیات», and a flagged duplicate
  * opens the review instead of a publication.
  */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
+import { __resetResourceIdentityForTests, invalidateResourceIdentity } from "../resource-identity";
 import { ProductsListSection } from "./products-list-section";
 
 // The sticky panel wrapper measures its container with a ResizeObserver, which
@@ -30,11 +31,13 @@ class StubResizeObserver {
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  __resetResourceIdentityForTests();
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  __resetResourceIdentityForTests();
 });
 
 function item(overrides: Record<string, unknown> = {}) {
@@ -240,6 +243,90 @@ describe("ProductsListSection", () => {
     renderSection();
     await screen.findByText("پیراهن آبی");
     expect(screen.getAllByText("پیش‌نویس").length).toBeGreaterThan(0);
+  });
+});
+
+describe("branch switches never paint a stale branch's catalogue", () => {
+  function okJson(body: unknown) {
+    return { ok: true, status: 200, json: async () => body } as unknown as Response;
+  }
+
+  it("aborts the old branch request and ignores its delayed answer", async () => {
+    let resolveFirst!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const signals: AbortSignal[] = [];
+    let itemsCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/products/items") {
+          itemsCalls += 1;
+          if (init?.signal) signals.push(init.signal);
+          if (itemsCalls === 1) return first;
+          return okJson({ items: [item({ id: "item-2", name: "شلوار خاکی", sku: "SKU-2" })] });
+        }
+        if (url === "/api/products/duplicates?summary=1") return okJson({ skus: [] });
+        return okJson({ links: [] });
+      }),
+    );
+
+    renderSection();
+    // First branch read is still pending; switch the branch in place.
+    await act(async () => {
+      invalidateResourceIdentity();
+    });
+    expect(await screen.findByText("شلوار خاکی")).toBeTruthy();
+    expect(signals[0]?.aborted).toBe(true);
+
+    // The old request answers late — it must not replace the new branch's row.
+    await act(async () => {
+      resolveFirst(okJson({ items: [item({ id: "item-1", name: "پیراهن آبی" })] }));
+      await first;
+    });
+    expect(screen.queryByText("پیراهن آبی")).toBeNull();
+    expect(screen.getByText("شلوار خاکی")).toBeTruthy();
+  });
+
+  it("closes an open detail drawer and clears the old rows on a branch switch", async () => {
+    let resolveSecond!: (response: Response) => void;
+    const second = new Promise<Response>((resolve) => {
+      resolveSecond = resolve;
+    });
+    let itemsCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/products/items") {
+          itemsCalls += 1;
+          if (itemsCalls === 1) return okJson({ items: [item()] });
+          return second;
+        }
+        if (url === "/api/products/duplicates?summary=1") return okJson({ skus: [] });
+        return okJson({ links: [] });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderSection();
+    await screen.findByText("پیراهن آبی");
+    await user.click(screen.getByRole("button", { name: /جزئیات/ }));
+    expect(await screen.findByRole("dialog", { name: "پیراهن آبی" })).toBeTruthy();
+
+    await act(async () => {
+      invalidateResourceIdentity();
+    });
+    // No old drawer and no old row stay on screen while the new branch loads.
+    expect(screen.queryByRole("dialog", { name: "پیراهن آبی" })).toBeNull();
+    expect(screen.queryByText("پیراهن آبی")).toBeNull();
+
+    await act(async () => {
+      resolveSecond(okJson({ items: [item({ id: "item-2", name: "شلوار خاکی", sku: "SKU-2" })] }));
+      await second;
+    });
+    expect(await screen.findByText("شلوار خاکی")).toBeTruthy();
+    expect(screen.queryByText("پیراهن آبی")).toBeNull();
   });
 });
 

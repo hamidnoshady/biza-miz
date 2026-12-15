@@ -11,10 +11,11 @@
  * - and a read-only member still sees the strip (it is information, not a
  *   control) but no create action.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MenuTreePayload } from "@/lib/restaurant-menu";
+import { __resetResourceIdentityForTests, invalidateResourceIdentity } from "@/app/dashboard/resource-identity";
 import { MenuWorkspace } from "./menu-workspace";
 
 const TREE: MenuTreePayload = {
@@ -64,6 +65,7 @@ function reply(data: unknown) {
 }
 
 beforeEach(() => {
+  __resetResourceIdentityForTests();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -77,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  __resetResourceIdentityForTests();
 });
 
 describe("MenuWorkspace — the V19 café shell", () => {
@@ -134,5 +137,90 @@ describe("MenuWorkspace — the V19 café shell", () => {
     await screen.findByText("کل آیتم‌های منو");
     expect(screen.queryByRole("button", { name: /افزودن آیتم منو/ })).toBeNull();
     expect(screen.getByRole("button", { name: /به‌روزرسانی/ })).toBeTruthy();
+  });
+
+  it("aborts the old branch read, ignores its late answer and closes a stale drawer", async () => {
+    const firstTree = new Promise<Response>((resolve) => {
+      // resolved after the branch switch below
+      setTimeout(
+        () =>
+          resolve(
+            reply({
+              ...TREE,
+              items: [{ ...TREE.items[0], name: "آیتم شعبهٔ قبلی" }],
+            }),
+          ),
+        30,
+      );
+    });
+    const signals: AbortSignal[] = [];
+    let menuCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/menu/price-history")) return reply({ latest: {} });
+        menuCalls += 1;
+        if (init?.signal) signals.push(init.signal);
+        if (menuCalls === 1) return firstTree;
+        return reply(TREE);
+      }),
+    );
+
+    render(<MenuWorkspace canEdit />);
+    await act(async () => {
+      invalidateResourceIdentity();
+    });
+    expect(await screen.findByText("اسپرسو")).toBeTruthy();
+    expect(signals[0]?.aborted).toBe(true);
+
+    // The old branch's delayed answer lands after the new branch's rows.
+    await act(async () => {
+      await firstTree;
+    });
+    expect(screen.queryByText("آیتم شعبهٔ قبلی")).toBeNull();
+    expect(screen.getByText("اسپرسو")).toBeTruthy();
+  });
+
+  it("closes an open item drawer and clears the old rows when the branch changes", async () => {
+    let secondMenu!: (response: Response) => void;
+    const second = new Promise<Response>((resolve) => {
+      secondMenu = resolve;
+    });
+    let menuCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith("/api/menu/price-history")) return reply({ latest: {} });
+        menuCalls += 1;
+        if (menuCalls === 1) return reply(TREE);
+        return second;
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<MenuWorkspace canEdit />);
+    await screen.findByText("اسپرسو");
+    await user.click(screen.getByRole("button", { name: "ویرایش اسپرسو" }));
+    expect(await screen.findByRole("dialog", { name: /ویرایش «اسپرسو»/ })).toBeTruthy();
+
+    await act(async () => {
+      invalidateResourceIdentity();
+    });
+    expect(screen.queryByRole("dialog", { name: /ویرایش «اسپرسو»/ })).toBeNull();
+    expect(screen.queryByText("اسپرسو")).toBeNull();
+
+    await act(async () => {
+      secondMenu(
+        reply({
+          ...TREE,
+          items: [{ ...TREE.items[0], id: "i3", name: "چای تازه" }],
+        }),
+      );
+      await second;
+    });
+    expect(await screen.findByText("چای تازه")).toBeTruthy();
+    expect(screen.queryByText("اسپرسو")).toBeNull();
   });
 });

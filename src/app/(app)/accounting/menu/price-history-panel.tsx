@@ -24,10 +24,15 @@ import {
   Th,
 } from "@/app/dashboard/data-table";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
-import { SearchField } from "@/app/dashboard/filters";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { ErrorBox, api, inputClass } from "@/app/dashboard/ui";
 import { Button } from "@/components/ui/button";
+import {
+  CataloguePanel,
+  CatalogueSearch,
+  CatalogueToolbar,
+} from "@/app/dashboard/catalogue/catalogue-ui";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
@@ -36,7 +41,6 @@ import { PRICE_CHANGE_SOURCES, PRICE_SOURCE_LABELS } from "@/lib/menu-price-sour
 import type { PriceChangeSource } from "@/lib/menu-price-sources";
 import type { PriceHistoryRow } from "@/lib/menu-price-service";
 import type { RestaurantMenuData } from "@/lib/restaurant-menu";
-import styles from "./menu-v19.module.css";
 
 interface MemberOption {
   id: string;
@@ -154,85 +158,82 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
   );
 
   return (
-    <div className="space-y-3">
-      <div className={styles.panelHead}>
-        <div>
-          <h2 className={styles.panelTitle}>تاریخچه تغییرات قیمت منو</h2>
-          <p className={styles.panelDesc}>
-            گزارش ممیزی تمام تغییرات قیمت با تاریخ و ساعت شمسی؛ هر تغییر از تب «آیتم‌ها» بلافاصله
-            اینجا ثبت می‌شود.
-          </p>
-        </div>
-        {rows ? (
-          <span className={styles.countPill}>{toPersianDigits(String(rows.length))} ثبت</span>
-        ) : null}
-      </div>
-
-      {/* Filters */}
-      <div className="space-y-2.5">
-        <SearchField
-          value={search}
-          onChange={setSearch}
-          label="جستجوی آیتم در تاریخچهٔ قیمت"
-          placeholder="جستجوی نام آیتم…"
-          className="w-full sm:max-w-sm"
-        />
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-36 grow sm:max-w-52">
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">دسته</label>
-            <SearchableSelect
-              value={categoryId}
-              onChange={setCategoryId}
-              options={categoryOptions}
-              ariaLabel="فیلتر دسته"
-            />
-          </div>
-          <div className="min-w-36 grow sm:max-w-48">
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">منبع تغییر</label>
-            <SearchableSelect
-              value={source}
-              onChange={setSource}
-              options={sourceOptions}
-              ariaLabel="فیلتر منبع تغییر"
-            />
-          </div>
-          {memberOptions ? (
-            <div className="min-w-36 grow sm:max-w-48">
-              <label className="mb-1 block text-xs font-medium text-muted-foreground">تغییردهنده</label>
-              <SearchableSelect
-                value={changedBy}
-                onChange={setChangedBy}
-                options={memberOptions}
-                ariaLabel="فیلتر تغییردهنده"
+    <CataloguePanel
+      title="تاریخچه تغییرات قیمت منو"
+      titleId="menu-price-history-title"
+      description="گزارش ممیزی تمام تغییرات قیمت با تاریخ و ساعت شمسی؛ هر تغییر از تب «آیتم‌ها» بلافاصله اینجا ثبت می‌شود."
+      count={rows ? `${toPersianDigits(String(rows.length))} ثبت` : undefined}
+      toolbar={
+        <CatalogueToolbar
+          start={
+            <>
+              <CatalogueSearch
+                value={search}
+                onChange={setSearch}
+                label="جستجوی آیتم در تاریخچهٔ قیمت"
+                placeholder="جستجوی نام آیتم…"
               />
-            </div>
-          ) : null}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">از تاریخ</label>
-            <JalaliDatePicker
-              value={from}
-              onChange={setFrom}
-              className={`${inputClass} w-40`}
-              ariaLabel="از تاریخ"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">تا تاریخ</label>
-            <JalaliDatePicker
-              value={to}
-              onChange={setTo}
-              className={`${inputClass} w-40`}
-              ariaLabel="تا تاریخ"
-            />
-          </div>
-          {filtersActive ? (
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
-              پاک‌کردن فیلترها
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
+              <div className="flex min-w-0 flex-wrap items-end gap-2">
+                <div className="min-w-32 grow sm:max-w-48">
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">دسته</label>
+                  <SearchableSelect
+                    value={categoryId}
+                    onChange={setCategoryId}
+                    options={categoryOptions}
+                    ariaLabel="فیلتر دسته"
+                  />
+                </div>
+                <div className="min-w-32 grow sm:max-w-44">
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">منبع تغییر</label>
+                  <SearchableSelect
+                    value={source}
+                    onChange={setSource}
+                    options={sourceOptions}
+                    ariaLabel="فیلتر منبع تغییر"
+                  />
+                </div>
+                {memberOptions ? (
+                  <div className="min-w-32 grow sm:max-w-44">
+                    <label className="mb-1 block text-xs font-medium text-muted-foreground">تغییردهنده</label>
+                    <SearchableSelect
+                      value={changedBy}
+                      onChange={setChangedBy}
+                      options={memberOptions}
+                      ariaLabel="فیلتر تغییردهنده"
+                    />
+                  </div>
+                ) : null}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">از تاریخ</label>
+                  <JalaliDatePicker
+                    value={from}
+                    onChange={setFrom}
+                    className={`${inputClass} w-40`}
+                    ariaLabel="از تاریخ"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">تا تاریخ</label>
+                  <JalaliDatePicker
+                    value={to}
+                    onChange={setTo}
+                    className={`${inputClass} w-40`}
+                    ariaLabel="تا تاریخ"
+                  />
+                </div>
+              </div>
+            </>
+          }
+          end={
+            filtersActive ? (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                پاک‌کردن فیلترها
+              </Button>
+            ) : null
+          }
+        />
+      }
+    >
       {loadFailed ? (
         <ErrorBox>بارگذاری تاریخچهٔ قیمت ممکن نشد. دوباره تلاش کنید.</ErrorBox>
       ) : rows === null ? (
@@ -246,85 +247,52 @@ export function PriceHistoryPanel({ data }: { data: RestaurantMenuData }) {
             : "هر تغییر قیمت — دستی، وارداتی، از سوی هوش مصنوعی یا همگام‌سازی — اینجا با تاریخ و دلیل ثبت می‌شود."}
         </EmptyState>
       ) : (
-        <>
-          {/* Desktop table */}
-          <div className="hidden md:block">
-            <DataTable caption="تاریخچهٔ تغییرات قیمت منو">
-              <DataTableHead>
-                <Th>آیتم</Th>
-                <Th numeric>قیمت قبلی</Th>
-                <Th numeric>قیمت جدید</Th>
-                <Th numeric>تغییر</Th>
-                <Th>منبع</Th>
-                <Th>تاریخ و ساعت شمسی</Th>
-              </DataTableHead>
-              <DataTableBody>
-                {rows.map((row) => (
-                  <DataTableRow key={row.id}>
-                    <Td>
-                      <span className="block truncate font-medium">{row.itemName}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {row.categoryName ? `${row.categoryName} · ` : ""}
-                        {row.reason ?? "بدون دلیل ثبت‌شده"}
-                      </span>
-                    </Td>
-                    <Td numeric muted>{money.format(row.oldPriceRial)}</Td>
-                    <Td numeric>{money.format(row.newPriceRial)}</Td>
-                    <Td numeric>
-                      <PercentBadge percent={row.deltaPercent} deltaRial={row.deltaRial} />
-                    </Td>
-                    <Td>
-                      <StatusBadge tone={row.source === "manual" ? "active" : "neutral"}>
-                        {PRICE_SOURCE_LABELS[row.source]}
-                      </StatusBadge>
-                    </Td>
-                    <Td nowrap muted>
-                      <span className="block tabular-nums">
-                        {formatJalali(row.changedAt, { withTime: true })}
-                      </span>
-                      <span className="block text-xs">{row.changedByName ?? "—"}</span>
-                    </Td>
-                  </DataTableRow>
-                ))}
-              </DataTableBody>
-            </DataTable>
-          </div>
-
-          {/* Mobile list */}
-          <ul className="space-y-2.5 md:hidden">
+        <DataTable
+          caption="تاریخچهٔ تغییرات قیمت منو"
+          frame={false}
+          className={catalogueStyles.tableWrap}
+          tableClassName={catalogueStyles.table}
+        >
+          <DataTableHead>
+            <Th>آیتم</Th>
+            <Th numeric>قیمت قبلی</Th>
+            <Th numeric>قیمت جدید</Th>
+            <Th numeric>تغییر</Th>
+            <Th>منبع</Th>
+            <Th>تاریخ و ساعت شمسی</Th>
+          </DataTableHead>
+          <DataTableBody>
             {rows.map((row) => (
-              <li
-                key={row.id}
-                className="rounded-xl border border-border/80 bg-card p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{row.itemName}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {row.changedByName ?? "—"} · {formatJalali(row.changedAt, { withTime: true })}
-                    </span>
+              <DataTableRow key={row.id}>
+                <Td>
+                  <span className="block truncate font-medium">{row.itemName}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {row.categoryName ? `${row.categoryName} · ` : ""}
+                    {row.reason ?? "بدون دلیل ثبت‌شده"}
                   </span>
+                </Td>
+                <Td numeric muted>{money.format(row.oldPriceRial)}</Td>
+                <Td numeric>{money.format(row.newPriceRial)}</Td>
+                <Td numeric>
+                  <PercentBadge percent={row.deltaPercent} deltaRial={row.deltaRial} />
+                </Td>
+                <Td>
                   <StatusBadge tone={row.source === "manual" ? "active" : "neutral"}>
                     {PRICE_SOURCE_LABELS[row.source]}
                   </StatusBadge>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
-                  <span className="text-muted-foreground line-through decoration-border">
-                    {money.format(row.oldPriceRial)}
+                </Td>
+                <Td nowrap muted>
+                  <span className="block tabular-nums">
+                    {formatJalali(row.changedAt, { withTime: true })}
                   </span>
-                  <span aria-hidden>→</span>
-                  <span className="font-medium">{money.format(row.newPriceRial)}</span>
-                  <PercentBadge percent={row.deltaPercent} deltaRial={row.deltaRial} />
-                </div>
-                {row.reason ? (
-                  <p className="mt-1 text-xs text-muted-foreground">دلیل: {row.reason}</p>
-                ) : null}
-              </li>
+                  <span className="block text-xs">{row.changedByName ?? "—"}</span>
+                </Td>
+              </DataTableRow>
             ))}
-          </ul>
-        </>
+          </DataTableBody>
+        </DataTable>
       )}
-    </div>
+    </CataloguePanel>
   );
 }
 

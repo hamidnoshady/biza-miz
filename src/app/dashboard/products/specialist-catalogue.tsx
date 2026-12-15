@@ -2,53 +2,67 @@
 
 /**
  * «لیست محصولات» for the specialist trades — a projection of the native
- * branch APIs (never a second product master), presented in the same compact
- * RTL table as the variants catalogue (Issue #1207 §B / product-list
- * unification): a card header with the result count, a search/status/order
- * toolbar, the shared `DataTable`, per-row status badges and expandable
- * details, and the shared pager. Each trade keeps its own API, its own row
- * subject and its own fields:
+ * branch APIs (never a second product master), presented in the unified
+ * Accounting catalogue board shared with `/accounting/menu` and the retail
+ * trades.
  *
+ * Each trade keeps its own API, row subject and fields:
  *   * watch — one row per model with the serial-numbered units registered
  *     under it in the active branch (available count, zero-unit models
- *     included);
+ *     included); the drawer separates the model specification from serial /
+ *     warranty facts;
  *   * jewelry — one row per weighted piece with its purity, weight and
  *     consignment facts.
  *
  * Reads are branch-scoped server-side; the effect re-runs on the shared
  * resource-identity generation so switching branch in place re-reads the list
- * instead of leaving the previous branch's rows on screen, and the
- * AbortController stops a late answer from the old branch from overwriting
- * the new one.
+ * instead of leaving the previous branch's rows (or an open detail drawer) on
+ * screen, and the AbortController stops a late answer from the old branch from
+ * overwriting the new one.
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
+  CheckCircle2Icon,
+  ClockIcon,
+  LayersIcon,
+  PackageIcon,
   PackageSearchIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ScaleIcon,
+  ShieldCheckIcon,
+  TriangleAlertIcon,
+  WatchIcon,
 } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { V18Button } from "../v18/v18-ui";
 import { useMoney } from "@/components/money/money-context";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { normalizeListSearch, pageWindow } from "@/lib/product-list";
-import { cn } from "@/lib/utils";
 import type { WatchItemAttributes } from "@/lib/watch-attributes-service";
-import { FilterChip, FilterChipRow, SearchField } from "../filters";
-import {
-  EmptyState,
-  LoadingSkeleton,
-  SectionCard,
-  StatusBadge,
-} from "../page-chrome";
-import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
-import { api, inputClass } from "../ui";
+import { api } from "../ui";
 import { useResourceIdentityGeneration } from "../resource-identity";
 import { PURITY_LABELS, WEIGHT_ITEM_STATUS_LABELS, type WeightItem } from "../jewelry/jewelry-manager";
 import { SERIAL_STATUS_LABELS, type SerialUnit } from "../watch/watch-manager";
-import styles from "./products-kpi-strip.module.css";
+import {
+  CatalogueChip,
+  CatalogueChipGroup,
+  CatalogueDrawer,
+  CatalogueHeader,
+  CatalogueKpiStrip,
+  CatalogueKpiStripSkeleton,
+  CataloguePanel,
+  CataloguePill,
+  CatalogueSearch,
+  CatalogueSkeletonList,
+  CatalogueState,
+  CatalogueToolbar,
+  type CatalogueMetricTile,
+  type CataloguePillTone,
+} from "../catalogue/catalogue-ui";
+import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
+import catalogueStyles from "../catalogue/catalogue.module.css";
 
 interface Model {
   id: string;
@@ -57,62 +71,127 @@ interface Model {
   isActive: boolean;
   attributes: WatchItemAttributes | null;
 }
-type Catalogue = { kind: "jewelry"; items: WeightItem[] } | { kind: "watch"; models: Model[]; units: SerialUnit[] };
+type Catalogue =
+  | { kind: "jewelry"; items: WeightItem[] }
+  | { kind: "watch"; models: Model[]; units: SerialUnit[] };
+type DrawerTab = "detail" | "units";
 const PAGE_SIZE = 20;
-const MOVEMENT_LABELS: Record<string, string> = { automatic: "اتوماتیک", quartz: "کوارتز", manual: "کوکی", solar: "سولار", kinetic: "کینتیک", smart: "هوشمند" };
-const GENDER_LABELS: Record<string, string> = { men: "مردانه", women: "زنانه", unisex: "یونیسکس" };
+const MOVEMENT_LABELS: Record<string, string> = {
+  automatic: "اتوماتیک",
+  quartz: "کوارتز",
+  manual: "کوکی",
+  solar: "سولار",
+  kinetic: "کینتیک",
+  smart: "هوشمند",
+};
+const GENDER_LABELS: Record<string, string> = {
+  men: "مردانه",
+  women: "زنانه",
+  unisex: "یونیسکس",
+};
 
-/** The status pill's tone, from the trade's own status vocabulary. */
-function statusTone(status: string): "active" | "positive" | "neutral" | "danger" {
-  if (status === "in_stock") return "positive";
-  if (status === "reserved") return "active";
-  if (status === "supplier_returned" || status === "written_off") return "danger";
+function statusTone(status: string): CataloguePillTone {
+  if (status === "in_stock") return "ok";
+  if (status === "reserved") return "warn";
+  if (status === "supplier_returned" || status === "written_off") return "bad";
+  if (status === "sold") return "neutral";
   return "neutral";
 }
 
-export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry" | "watch"; canEdit: boolean }) {
+export function SpecialistCatalogue({
+  industry,
+  canEdit,
+  canSeeCost: canSeeCostProp = false,
+  locationName = null,
+  helpSlot,
+}: {
+  industry: "jewelry" | "watch";
+  canEdit: boolean;
+  canSeeCost?: boolean;
+  locationName?: string | null;
+  helpSlot?: ReactNode;
+}) {
   const [data, setData] = useState<Catalogue | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [canSeeCost, setCanSeeCost] = useState(canSeeCostProp);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState("");
   const [movement, setMovement] = useState("");
+  const [consignment, setConsignment] = useState("");
   const [order, setOrder] = useState<"ascending" | "descending">("ascending");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState<{ id: string; tab: DrawerTab } | null>(null);
   const money = useMoney();
-  // A branch switch stays mounted (branch-switcher.tsx calls router.refresh,
-  // not a navigation), so the list must re-read when the effective identity
-  // changes rather than keep the previous branch's rows.
   const identityGeneration = useResourceIdentityGeneration();
+  const requestSeq = useRef(0);
+  const lastIdentityRef = useRef<number | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(false);
     if (industry === "jewelry") {
-      const response = await api<{ items?: WeightItem[] }>("/api/jewelry/items", { signal });
-      if (signal?.aborted) return;
-      if (!response.ok || !Array.isArray(response.data.items)) setError(true);
-      else setData({ kind: "jewelry", items: response.data.items });
+      const response = await api<{ items?: WeightItem[]; canSeeCost?: boolean }>("/api/jewelry/items", { signal });
+      if (signal?.aborted || seq !== requestSeq.current || response.aborted) return;
+      if (!response.ok || !Array.isArray(response.data.items)) {
+        setError(true);
+      } else {
+        const allowed = typeof response.data.canSeeCost === "boolean" ? response.data.canSeeCost : canSeeCostProp;
+        setCanSeeCost(allowed);
+        setData({
+          kind: "jewelry",
+          items: allowed
+            ? response.data.items
+            : response.data.items.map((item) => ({ ...item, unitCostPerGram: null, stoneCost: 0 })),
+        });
+        setLoadedAt(Date.now());
+      }
     } else {
       const [models, units] = await Promise.all([
-        api<{ items?: Model[] }>("/api/watch/items", { signal }),
-        api<{ units?: SerialUnit[] }>("/api/watch/units", { signal }),
+        api<{ items?: Model[]; canSeeCost?: boolean }>("/api/watch/items", { signal }),
+        api<{ units?: SerialUnit[]; canSeeCost?: boolean }>("/api/watch/units", { signal }),
       ]);
-      if (signal?.aborted) return;
-      if (!models.ok || !units.ok || !Array.isArray(models.data.items) || !Array.isArray(units.data.units)) setError(true);
-      else setData({ kind: "watch", models: models.data.items, units: units.data.units });
+      if (signal?.aborted || seq !== requestSeq.current || models.aborted || units.aborted) return;
+      if (!models.ok || !units.ok || !Array.isArray(models.data.items) || !Array.isArray(units.data.units)) {
+        setError(true);
+      } else {
+        const allowed =
+          typeof units.data.canSeeCost === "boolean"
+            ? units.data.canSeeCost
+            : typeof models.data.canSeeCost === "boolean"
+              ? models.data.canSeeCost
+              : canSeeCostProp;
+        setCanSeeCost(allowed);
+        setData({
+          kind: "watch",
+          models: models.data.items,
+          units: allowed
+            ? units.data.units
+            : units.data.units.map((unit) => ({ ...unit, unitCost: null })),
+        });
+        setLoadedAt(Date.now());
+      }
     }
-    setLoading(false);
-  }, [industry]);
+    if (seq === requestSeq.current) setLoading(false);
+  }, [industry, canSeeCostProp]);
+
 
   useEffect(() => {
     const controller = new AbortController();
+    // Branch switch: drop the old branch's rows and close its drawer before
+    // the new read lands; the aborted response can no longer paint over it.
+    if (lastIdentityRef.current !== identityGeneration) {
+      lastIdentityRef.current = identityGeneration;
+      setData(null);
+      setLoadedAt(null);
+    }
+    setDrawer(null);
     void load(controller.signal);
     return () => controller.abort();
   }, [load, identityGeneration]);
 
-  /** Units grouped by model — one pass, read by the row, the filter and the pager. */
   const unitsByModel = useMemo(() => {
     const grouped = new Map<string, SerialUnit[]>();
     if (data?.kind !== "watch") return grouped;
@@ -129,18 +208,17 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
     const needle = normalizeListSearch(search);
     if (data.kind === "jewelry") {
       return data.items
-        .filter(
-          (item) =>
-            (!status || item.status === status) &&
-            normalizeListSearch(`${item.name} ${item.sku ?? ""} ${item.consignorName ?? ""}`).includes(needle),
-        )
+        .filter((item) => {
+          if (status && item.status !== status) return false;
+          if (consignment === "owned" && (item.consignorId || item.consignorName)) return false;
+          if (consignment === "consigned" && !(item.consignorId || item.consignorName)) return false;
+          return normalizeListSearch(`${item.name} ${item.sku ?? ""} ${item.consignorName ?? ""}`).includes(needle);
+        })
         .sort((a, b) => a.name.localeCompare(b.name, "fa") * (order === "ascending" ? 1 : -1));
     }
     return data.models
       .filter((model) => {
         const units = unitsByModel.get(model.id) ?? [];
-        // A model with no registered units still belongs in the list; only an
-        // explicit device-status filter narrows it out.
         if (status && !units.some((unit) => unit.status === status)) return false;
         if (movement && model.attributes?.movement !== movement) return false;
         return normalizeListSearch(
@@ -148,10 +226,10 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
         ).includes(needle);
       })
       .sort((a, b) => a.name.localeCompare(b.name, "fa") * (order === "ascending" ? 1 : -1));
-  }, [data, search, status, movement, order, unitsByModel]);
+  }, [data, search, status, movement, consignment, order, unitsByModel]);
 
   const searching = search.trim().length > 0;
-  const filtering = searching || status !== "" || movement !== "" || order !== "ascending";
+  const filtering = searching || status !== "" || movement !== "" || consignment !== "" || order !== "ascending";
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
@@ -159,33 +237,29 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
   const rangeStart = currentPage * PAGE_SIZE + 1;
   const rangeEnd = Math.min((currentPage + 1) * PAGE_SIZE, filtered.length);
   const total = data === null ? 0 : data.kind === "jewelry" ? data.items.length : data.models.length;
+  const unitWord = industry === "watch" ? "مدل" : "قطعه";
 
   const description = loading
     ? "در حال خواندن کالاها…"
     : error
       ? "خواندن کالاها ممکن نشد"
-      : searching || status
-        ? `${toPersianDigits(filtered.length)} نتیجه از ${toPersianDigits(total)} ${industry === "watch" ? "مدل" : "قطعه"}`
-        : `${toPersianDigits(filtered.length)} ${industry === "watch" ? "مدل" : "قطعه"} در فهرست`;
+      : filtering
+        ? `${toPersianDigits(filtered.length)} نتیجه از ${toPersianDigits(total)} ${unitWord}`
+        : `${toPersianDigits(filtered.length)} ${unitWord} در فهرست`;
 
   function clearFilters() {
     setSearch("");
     setStatus("");
     setMovement("");
+    setConsignment("");
     setOrder("ascending");
     setPage(0);
-  }
-
-  function toggleExpanded(id: string) {
-    setExpandedId((current) => (current === id ? null : id));
   }
 
   const jewelryStatusCounts = useMemo(() => {
     const counts = new Map<string, number>();
     if (data?.kind !== "jewelry") return counts;
-    for (const piece of data.items) {
-      counts.set(piece.status, (counts.get(piece.status) ?? 0) + 1);
-    }
+    for (const piece of data.items) counts.set(piece.status, (counts.get(piece.status) ?? 0) + 1);
     return counts;
   }, [data]);
 
@@ -199,7 +273,6 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
     return counts;
   }, [data]);
 
-  /** The trade's own figures — every tile reads the rows on screen. */
   const metrics = useMemo(() => {
     if (!data) return null;
     if (data.kind === "jewelry") {
@@ -208,9 +281,7 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
         kind: "jewelry" as const,
         total: data.items.length,
         inStock: data.items.filter((piece) => piece.status === "in_stock").length,
-        consignment: data.items.filter(
-          (piece) => Boolean(piece.consignorId) || Boolean(piece.consignorName),
-        ).length,
+        consignment: data.items.filter((piece) => Boolean(piece.consignorId) || Boolean(piece.consignorName)).length,
         netWeightText: formatQuantity(String(netWeight)),
       };
     }
@@ -220,542 +291,704 @@ export function SpecialistCatalogue({ industry, canEdit }: { industry: "jewelry"
       kind: "watch" as const,
       total: data.models.length,
       available: allUnits.filter((unit) => unit.status === "in_stock").length,
-      warrantied: allUnits.filter(
-        (unit) => unit.warrantyEnd !== null && new Date(unit.warrantyEnd) >= now,
-      ).length,
-      noUnits: data.models.filter(
-        (model) => (unitsByModel.get(model.id) ?? []).length === 0,
-      ).length,
+      warrantied: allUnits.filter((unit) => unit.warrantyEnd !== null && new Date(unit.warrantyEnd) >= now).length,
+      noUnits: data.models.filter((model) => (unitsByModel.get(model.id) ?? []).length === 0).length,
     };
   }, [data, unitsByModel]);
 
-  return (
-    <div className="space-y-4">
-      <SpecialistMetricStrip industry={industry} metrics={metrics} loading={loading} error={error} />
-      <SectionCard
-      title={industry === "watch" ? "مدل‌های ساعت" : "قطعات طلا و جواهر"}
-      description={description}
-      flush
-    >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/80 bg-muted/30 px-4 py-3 sm:gap-3 sm:px-5">
-        <SearchField
-          value={search}
-          onChange={(value) => {
-            setSearch(value);
-            setPage(0);
-          }}
-          placeholder={
-            industry === "watch"
-              ? "جستجوی نام مدل، کد کالا، رفرنس یا شماره سریال…"
-              : "جستجوی نام، کد کالا یا امانت‌گذار…"
-          }
-          label={industry === "watch" ? "جستجوی مدل، کد یا سریال" : "جستجوی نام، کد یا امانت‌گذار"}
-          className="w-full min-w-0 sm:w-auto sm:flex-1"
-        />
-        {industry === "jewelry" ? (
-          <FilterChipRow
-            label="فیلتر وضعیت قطعه"
-            className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-          >
-            <FilterChip
-              selected={status === ""}
-              onClick={() => {
-                setStatus("");
-                setPage(0);
-              }}
-            >
-              همه
-              <span className="ms-1 tabular-nums opacity-70">
-                {toPersianDigits(data?.kind === "jewelry" ? data.items.length : 0)}
-              </span>
-            </FilterChip>
-            {Object.entries(WEIGHT_ITEM_STATUS_LABELS).map(([key, label]) => (
-              <FilterChip
-                key={key}
-                selected={status === key}
-                onClick={() => {
-                  setStatus(key);
-                  setPage(0);
-                }}
-              >
-                {label}
-                <span className="ms-1 tabular-nums opacity-70">
-                  {toPersianDigits(jewelryStatusCounts.get(key) ?? 0)}
-                </span>
-              </FilterChip>
-            ))}
-          </FilterChipRow>
-        ) : (
-          <>
-            <FilterChipRow
-              label="فیلتر نوع موتور"
-              className="flex-nowrap overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
-            >
-              <FilterChip
-                selected={movement === ""}
-                onClick={() => {
-                  setMovement("");
-                  setPage(0);
-                }}
-              >
-                همه
-                <span className="ms-1 tabular-nums opacity-70">
-                  {toPersianDigits(data?.kind === "watch" ? data.models.length : 0)}
-                </span>
-              </FilterChip>
-              {Object.entries(MOVEMENT_LABELS).map(([key, label]) => (
-                <FilterChip
-                  key={key}
-                  selected={movement === key}
-                  onClick={() => {
-                    setMovement(key);
-                    setPage(0);
-                  }}
-                >
-                  {label}
-                  <span className="ms-1 tabular-nums opacity-70">
-                    {toPersianDigits(movementCounts.get(key) ?? 0)}
-                  </span>
-                </FilterChip>
-              ))}
-            </FilterChipRow>
-            <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
-              وضعیت دستگاه
-              <select
-                className={`${inputClass} w-auto`}
-                value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value);
-                  setPage(0);
-                }}
-                aria-label="وضعیت دستگاه در مدل"
-              >
-                <option value="">همهٔ وضعیت‌ها</option>
-                {Object.entries(SERIAL_STATUS_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
-        <label className="flex w-full shrink-0 items-center gap-2 text-xs text-muted-foreground sm:w-auto">
-          ترتیب نام
-          <select
-            className={`${inputClass} w-auto`}
-            value={order}
-            onChange={(event) => {
-              setOrder(event.target.value as "ascending" | "descending");
-              setPage(0);
-            }}
-            aria-label="ترتیب نام"
-          >
-            <option value="ascending">صعودی</option>
-            <option value="descending">نزولی</option>
-          </select>
-        </label>
-      </div>
+  const tiles: CatalogueMetricTile[] = metrics
+    ? metrics.kind === "jewelry"
+      ? [
+          {
+            key: "total",
+            label: "کل قطعات",
+            value: `${toPersianDigits(metrics.total)} قطعه`,
+            hint: "در فهرست شعبه",
+            icon: PackageIcon,
+          },
+          {
+            key: "in_stock",
+            label: "موجود در ویترین",
+            value: `${toPersianDigits(metrics.inStock)} قطعه`,
+            hint: "آمادهٔ فروش",
+            icon: CheckCircle2Icon,
+            tone: "ok",
+          },
+          {
+            key: "weight",
+            label: "مجموع وزن خالص",
+            value: `${metrics.netWeightText} گرم`,
+            hint: "بر پایهٔ وزن خالص قطعات",
+            icon: ScaleIcon,
+          },
+          {
+            key: "consignment",
+            label: "قطعات امانی",
+            value: `${toPersianDigits(metrics.consignment)} قطعه`,
+            hint: "با امانت‌گذار ثبت‌شده",
+            icon: LayersIcon,
+          },
+        ]
+      : [
+          {
+            key: "total",
+            label: "کل مدل‌ها",
+            value: `${toPersianDigits(metrics.total)} مدل`,
+            hint: "در فهرست شعبه",
+            icon: WatchIcon,
+          },
+          {
+            key: "available",
+            label: "سریال‌های موجود",
+            value: `${toPersianDigits(metrics.available)} دستگاه`,
+            hint: "آمادهٔ فروش",
+            icon: CheckCircle2Icon,
+            tone: "ok",
+          },
+          {
+            key: "warrantied",
+            label: "دارای گارانتی فعال",
+            value: `${toPersianDigits(metrics.warrantied)} دستگاه`,
+            hint: "تا امروز معتبر",
+            icon: ShieldCheckIcon,
+          },
+          {
+            key: "no_units",
+            label: "مدل‌های بدون دستگاه",
+            value: `${toPersianDigits(metrics.noUnits)} مدل`,
+            hint: "هنوز سریالی ثبت نشده",
+            icon: ClockIcon,
+          },
+        ]
+    : [];
 
-      {loading ? (
-        <div className="p-4 sm:p-5">
-          <LoadingSkeleton rows={6} label="در حال خواندن کالاها" />
-        </div>
-      ) : error ? (
-        <div className="p-4 sm:p-5">
-          <div role="alert" className="rounded-xl border border-dashed border-rose-300 py-6 text-center text-sm dark:border-rose-500/40">
-            <p className="text-rose-600 dark:text-rose-400">فهرست دریافت نشد؛ اتصال و دسترسی را بررسی کنید.</p>
-            <Button type="button" variant="outline" size="sm" className="mt-3 min-h-9" onClick={() => void load()}>
-              تلاش دوباره
-            </Button>
-          </div>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="p-4 sm:p-5">
-          {data && total > 0 && filtering ? (
-            <EmptyState
-              icon={PackageSearchIcon}
-              title="موردی مطابق جستجو پیدا نشد."
-              action={
-                <Button type="button" variant="outline" size="sm" className="min-h-9" onClick={clearFilters}>
-                  پاک کردن فیلترها
-                </Button>
-              }
-            >
-              عبارت جستجو یا وضعیت را تغییر دهید.
-            </EmptyState>
-          ) : (
-            <EmptyState>هنوز کالایی در این شعبه ثبت نشده است.</EmptyState>
-          )}
-        </div>
-      ) : (
-        <>
-          <DataTable caption={industry === "watch" ? "مدل‌های ساعت و دستگاه‌های سریال‌دار" : "قطعات طلا و جواهر"}>
-            <DataTableHead>
-              <Th>{industry === "watch" ? "مدل و کد" : "قطعه و کد"}</Th>
-              {industry === "watch" ? <Th>نوع موتور و جنسیت</Th> : null}
-              <Th>{industry === "watch" ? "سریال‌های موجود" : "وزن خالص و عیار"}</Th>
-              {industry === "watch" ? null : <Th>وضعیت و امانت</Th>}
-              <Th aria-label="عملیات" />
-            </DataTableHead>
-            <DataTableBody>
-              {visible.map((row) => {
-                const isWatch = data?.kind === "watch";
-                const model = isWatch ? (row as Model) : null;
-                const piece = !isWatch ? (row as WeightItem) : null;
-                const units = model ? unitsByModel.get(model.id) ?? [] : [];
-                const available = units.filter((unit) => unit.status === "in_stock").length;
-                const open = expandedId === row.id;
-                return (
-                  <Fragment key={row.id}>
-                    <DataTableRow selected={open}>
-                      <Td>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="min-w-0 font-medium text-foreground">{row.name}</span>
-                            {piece && !piece.isActive ? <StatusBadge tone="neutral">غیرفعال</StatusBadge> : null}
-                            {model && !model.isActive ? <StatusBadge tone="neutral">غیرفعال</StatusBadge> : null}
-                          </div>
-                          <p dir="ltr" className="mt-0.5 text-xs text-muted-foreground">
-                            {row.sku ?? "بدون کد کالا"}
-                          </p>
-                          {model?.attributes?.referenceNo ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              رفرنس{" "}
-                              <bdi dir="ltr" className="tabular-nums">
-                                {model.attributes.referenceNo}
-                              </bdi>
-                            </p>
-                          ) : null}
-                        </div>
-                      </Td>
-                      {model ? (
-                        <Td>
-                          <span className="text-xs text-muted-foreground">
-                            {model.attributes?.movement
-                              ? (MOVEMENT_LABELS[model.attributes.movement] ?? model.attributes.movement)
-                              : "نوع موتور ثبت نشده"}
-                            {" · "}
-                            {model.attributes?.gender
-                              ? (GENDER_LABELS[model.attributes.gender] ?? model.attributes.gender)
-                              : "جنسیت ثبت نشده"}
-                          </span>
-                          {model.attributes?.caseMaterial ? (
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {model.attributes.caseMaterial}
-                            </span>
-                          ) : null}
-                        </Td>
-                      ) : null}
-                      <Td>
-                        {piece ? (
-                          <span className="text-xs text-muted-foreground">
-                            {PURITY_LABELS[piece.purity]} · وزن خالص {formatQuantity(piece.netWeight)} گرم · ناخالص{" "}
-                            {formatQuantity(piece.grossWeight)} گرم
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <StatusBadge tone={available > 0 ? "positive" : "neutral"}>
-                              {toPersianDigits(available)} دستگاه موجود
-                            </StatusBadge>
-                            <span className="text-xs text-muted-foreground">
-                              از {toPersianDigits(units.length)} دستگاه ثبت‌شده
-                            </span>
-                          </div>
-                        )}
-                      </Td>
-                      {piece ? (
-                        <Td>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <StatusBadge tone={statusTone(piece.status)}>
-                              {WEIGHT_ITEM_STATUS_LABELS[piece.status]}
-                            </StatusBadge>
-                            <span className="text-xs text-muted-foreground">
-                              {piece.consignorName ? `امانی: ${piece.consignorName}` : "—"}
-                            </span>
-                          </div>
-                        </Td>
-                      ) : null}
-                      <Td>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-8 whitespace-nowrap px-2 text-xs"
-                          aria-expanded={open}
-                          aria-controls={`specialist-details-${row.id}`}
-                          onClick={() => toggleExpanded(row.id)}
+  const sync: { tone: "ready" | "loading" | "error"; label: string } = error
+    ? { tone: "error", label: "ارتباط برقرار نشد" }
+    : loading
+      ? { tone: "loading", label: "در حال دریافت" }
+      : {
+          tone: "ready",
+          label: `همگام${loadedAt ? ` · ${formatJalali(new Date(loadedAt), { withTime: true, timeZone: "Asia/Tehran" })}` : ""}`,
+        };
+
+  const drawerRow = drawer
+    ? data?.kind === "watch"
+      ? (data.models.find((model) => model.id === drawer.id) ?? null)
+      : data?.kind === "jewelry"
+        ? (data.items.find((piece) => piece.id === drawer.id) ?? null)
+        : null
+    : null;
+
+  useEffect(() => {
+    if (drawer && data && !drawerRow) setDrawer(null);
+  }, [drawer, data, drawerRow]);
+
+  return (
+    <div className="v18-surface-root">
+      <div className={`v18-page-content ${catalogueStyles.page}`}>
+        <CatalogueHeader
+          title="محصولات"
+          description={
+            industry === "watch"
+              ? "مدل‌ها، واحدهای سریال‌دار، وضعیت فروش و گارانتی."
+              : "قطعات شعبهٔ فعال، وزن و عیار، وضعیت فروش و امانت."
+          }
+          sync={sync}
+          scope={
+            <>
+              <LayersIcon size={12} aria-hidden="true" />
+              {locationName ? `${locationName} · شعبهٔ فعال` : "شعبهٔ فعال"}
+            </>
+          }
+          actions={
+            <>
+              {canEdit ? (
+                <Link className="v18-btn is-primary is-sm" href="/accounting/products/new">
+                  <PlusIcon size={14} aria-hidden="true" />
+                  {industry === "watch" ? "افزودن مدل" : "افزودن قطعه"}
+                </Link>
+              ) : null}
+              <V18Button
+                size="sm"
+                icon={RefreshCwIcon}
+                onClick={() => void load()}
+                busy={loading}
+                busyLabel="در حال دریافت…"
+              >
+                به‌روزرسانی
+              </V18Button>
+              {canEdit ? (
+                <Link
+                  className="v18-btn is-sm"
+                  href={industry === "watch" ? "/accounting/watch" : "/accounting/jewelry"}
+                >
+                  مدیریت تخصصی {industry === "watch" ? "ساعت" : "طلا و جواهر"}
+                </Link>
+              ) : null}
+              {helpSlot}
+            </>
+          }
+        />
+
+        {loading && !data ? (
+          <CatalogueKpiStripSkeleton
+            label={`در حال خواندن شاخص‌های ${industry === "watch" ? "ساعت" : "طلا و جواهر"}`}
+          />
+        ) : (
+        <CatalogueKpiStrip
+          ariaLabel={`شاخص‌های ${industry === "watch" ? "ساعت" : "طلا و جواهر"}`}
+          loading={loading && !data}
+          tiles={
+            tiles.length > 0
+              ? tiles
+              : [
+                  {
+                    key: "total",
+                    label: industry === "watch" ? "کل مدل‌ها" : "کل قطعات",
+                    value: "—",
+                    hint: error ? "خواندن کالاها ممکن نشد" : "در حال خواندن",
+                    icon: PackageIcon,
+                  },
+                ]
+          }
+        />
+        )}
+
+        <CataloguePanel
+          title={industry === "watch" ? "مدل‌های ساعت" : "قطعات طلا و جواهر"}
+          titleId={`specialist-${industry}-title`}
+          description={description}
+          count={
+            data
+              ? `${toPersianDigits(filtered.length)} ${unitWord}`
+              : "—"
+          }
+          footerNote={
+            industry === "watch"
+              ? "سریال و گارانتی در سطح هر واحد ثبت می‌شوند."
+              : "وضعیت فروش و امانت هر قطعه جداگانه ثبت می‌شود."
+          }
+          footerCount={
+            filtered.length > 0
+              ? `نمایش ${toPersianDigits(rangeStart)} تا ${toPersianDigits(rangeEnd)} از ${toPersianDigits(filtered.length)}`
+              : ""
+          }
+          toolbar={
+            <CatalogueToolbar
+              start={
+                <>
+                  <CatalogueSearch
+                    value={search}
+                    onChange={(value) => {
+                      setSearch(value);
+                      setPage(0);
+                    }}
+                    placeholder={
+                      industry === "watch"
+                        ? "جستجوی مدل، کد یا شماره سریال…"
+                        : "جستجوی نام، کد یا امانت‌گذار…"
+                    }
+                    label={industry === "watch" ? "جستجوی مدل، کد یا سریال" : "جستجوی نام، کد یا امانت‌گذار"}
+                  />
+                  {industry === "jewelry" ? (
+                    <CatalogueChipGroup label="فیلتر وضعیت قطعه">
+                      <CatalogueChip
+                        selected={status === ""}
+                        onClick={() => {
+                          setStatus("");
+                          setPage(0);
+                        }}
+                        count={data?.kind === "jewelry" ? data.items.length : 0}
+                      >
+                        همه
+                      </CatalogueChip>
+                      {Object.entries(WEIGHT_ITEM_STATUS_LABELS).map(([key, label]) => (
+                        <CatalogueChip
+                          key={key}
+                          selected={status === key}
+                          onClick={() => {
+                            setStatus(key);
+                            setPage(0);
+                          }}
+                          count={jewelryStatusCounts.get(key) ?? 0}
                         >
-                          جزئیات
-                          <ChevronDownIcon
-                            aria-hidden="true"
-                            className={cn("size-3.5 transition-transform", open && "rotate-180")}
-                          />
-                        </Button>
-                      </Td>
-                    </DataTableRow>
-                    {open ? (
-                      <DataTableRow>
-                        <Td colSpan={4} id={`specialist-details-${row.id}`}>
-                          <div className="rounded-xl border border-amber-200/70 bg-amber-50/60 p-3 sm:p-4 dark:border-amber-500/25 dark:bg-amber-500/10">
-                            {model ? <WatchDetails model={model} units={units} /> : piece ? <PieceDetails piece={piece} /> : null}
+                          {label}
+                        </CatalogueChip>
+                      ))}
+                    </CatalogueChipGroup>
+                  ) : (
+                    <CatalogueChipGroup label="فیلتر نوع موتور">
+                      <CatalogueChip
+                        selected={movement === ""}
+                        onClick={() => {
+                          setMovement("");
+                          setPage(0);
+                        }}
+                        count={data?.kind === "watch" ? data.models.length : 0}
+                      >
+                        همه
+                      </CatalogueChip>
+                      {Object.entries(MOVEMENT_LABELS).map(([key, label]) => (
+                        <CatalogueChip
+                          key={key}
+                          selected={movement === key}
+                          onClick={() => {
+                            setMovement(key);
+                            setPage(0);
+                          }}
+                          count={movementCounts.get(key) ?? 0}
+                        >
+                          {label}
+                        </CatalogueChip>
+                      ))}
+                    </CatalogueChipGroup>
+                  )}
+                </>
+              }
+              end={
+                <>
+                  {industry === "jewelry" ? (
+                    <select
+                      className={catalogueStyles.select}
+                      value={consignment}
+                      onChange={(event) => {
+                        setConsignment(event.target.value);
+                        setPage(0);
+                      }}
+                      aria-label="فیلتر نوع مالکیت"
+                    >
+                      <option value="">همهٔ انواع ثبت</option>
+                      <option value="owned">ملکی</option>
+                      <option value="consigned">امانی</option>
+                    </select>
+                  ) : (
+                    <select
+                      className={catalogueStyles.select}
+                      value={status}
+                      onChange={(event) => {
+                        setStatus(event.target.value);
+                        setPage(0);
+                      }}
+                      aria-label="وضعیت دستگاه در مدل"
+                    >
+                      <option value="">همهٔ وضعیت‌ها</option>
+                      {Object.entries(SERIAL_STATUS_LABELS).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <select
+                    className={catalogueStyles.select}
+                    value={order}
+                    onChange={(event) => {
+                      setOrder(event.target.value as "ascending" | "descending");
+                      setPage(0);
+                    }}
+                    aria-label="ترتیب نام"
+                  >
+                    <option value="ascending">نام، صعودی</option>
+                    <option value="descending">نام، نزولی</option>
+                  </select>
+                  {filtering ? (
+                    <V18Button size="sm" variant="ghost" onClick={clearFilters}>
+                      پاک‌کردن فیلترها
+                    </V18Button>
+                  ) : null}
+                </>
+              }
+            />
+          }
+        >
+          {loading && !data ? (
+            <CatalogueSkeletonList rows={6} label="در حال خواندن کالاها" />
+          ) : error ? (
+            <CatalogueState
+              tone="error"
+              role="alert"
+              icon={TriangleAlertIcon}
+              title="فهرست دریافت نشد؛ اتصال و دسترسی را بررسی کنید."
+              action={
+                <V18Button size="sm" icon={RefreshCwIcon} onClick={() => void load()}>
+                  تلاش دوباره
+                </V18Button>
+              }
+            />
+          ) : filtered.length === 0 ? (
+            data && total > 0 && filtering ? (
+              <CatalogueState
+                icon={PackageSearchIcon}
+                title="موردی مطابق جستجو پیدا نشد."
+                action={
+                  <V18Button size="sm" onClick={clearFilters}>
+                    پاک کردن فیلترها
+                  </V18Button>
+                }
+              >
+                عبارت جستجو یا وضعیت را تغییر دهید.
+              </CatalogueState>
+            ) : (
+              <CatalogueState icon={PackageIcon} title="هنوز کالایی در این شعبه ثبت نشده است." />
+            )
+          ) : (
+            <>
+              <DataTable
+                caption={industry === "watch" ? "مدل‌های ساعت و دستگاه‌های سریال‌دار" : "قطعات طلا و جواهر"}
+                frame={false}
+                className={catalogueStyles.tableWrap}
+                tableClassName={catalogueStyles.table}
+              >
+                <DataTableHead>
+                  <Th>{industry === "watch" ? "مدل و کد" : "قطعه و کد"}</Th>
+                  <Th>{industry === "watch" ? "سریال‌ها و گارانتی" : "وزن خالص و عیار"}</Th>
+                  <Th>{industry === "watch" ? "وضعیت فروش" : "وضعیت و امانت"}</Th>
+                  <Th aria-label="عملیات">عملیات</Th>
+                </DataTableHead>
+                <DataTableBody>
+                  {visible.map((row) => {
+                    const isWatch = data?.kind === "watch";
+                    const model = isWatch ? (row as Model) : null;
+                    const piece = !isWatch ? (row as WeightItem) : null;
+                    const units = model ? (unitsByModel.get(model.id) ?? []) : [];
+                    const available = units.filter((unit) => unit.status === "in_stock").length;
+                    const open = drawer?.id === row.id;
+                    return (
+                      <DataTableRow key={row.id} selected={open}>
+                        <Td>
+                          <div className={catalogueStyles.identity}>
+                            <span className={catalogueStyles.itemIcon} aria-hidden="true">
+                              {isWatch ? <WatchIcon size={16} /> : <LayersIcon size={16} />}
+                            </span>
+                            <div className={catalogueStyles.identityCopy}>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <button
+                                  type="button"
+                                  className={catalogueStyles.rowTitle}
+                                  onClick={() => setDrawer({ id: row.id, tab: "detail" })}
+                                >
+                                  {row.name}
+                                </button>
+                                {piece && !piece.isActive ? <CataloguePill tone="neutral">غیرفعال</CataloguePill> : null}
+                                {model && !model.isActive ? <CataloguePill tone="neutral">غیرفعال</CataloguePill> : null}
+                              </div>
+                              <div className={catalogueStyles.subline}>
+                                <bdi dir="ltr" className={catalogueStyles.monocode}>
+                                  {row.sku ?? "بدون کد کالا"}
+                                </bdi>
+                                {model?.attributes?.referenceNo ? (
+                                  <span>
+                                    رفرنس{" "}
+                                    <bdi dir="ltr" className="tabular-nums">
+                                      {model.attributes.referenceNo}
+                                    </bdi>
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </Td>
+                        <Td>
+                          {piece ? (
+                            <div>
+                              <span className={catalogueStyles.dataMain}>
+                                {formatQuantity(piece.netWeight)} گرم
+                              </span>
+                              <span className={catalogueStyles.subline}>
+                                <CataloguePill tone="neutral">{PURITY_LABELS[piece.purity]}</CataloguePill>
+                                <span>ناخالص {formatQuantity(piece.grossWeight)} گرم</span>
+                              </span>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <CataloguePill tone={available > 0 ? "ok" : "neutral"} icon={available > 0 ? "check" : undefined}>
+                                  {toPersianDigits(available)} دستگاه موجود
+                                </CataloguePill>
+                              </div>
+                              <span className={catalogueStyles.subline}>
+                                از {toPersianDigits(units.length)} دستگاه ثبت‌شده
+                              </span>
+                              {(() => {
+                                const warrantyEnd = units.find((unit) => unit.warrantyEnd)?.warrantyEnd;
+                                return warrantyEnd ? (
+                                  <span className={catalogueStyles.subline}>
+                                    گارانتی تا {formatJalali(warrantyEnd, { timeZone: "Asia/Tehran" })}
+                                  </span>
+                                ) : null;
+                              })()}
+                            </div>
+                          )}
+                        </Td>
+                        <Td>
+                          {piece ? (
+                            <div className={catalogueStyles.statusStack}>
+                              <CataloguePill tone={statusTone(piece.status)}>
+                                {WEIGHT_ITEM_STATUS_LABELS[piece.status]}
+                              </CataloguePill>
+                              <span className="text-xs text-muted-foreground">
+                                {piece.consignorName ? `امانی: ${piece.consignorName}` : "ملکی"}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className={catalogueStyles.statusStack}>
+                              {units.length === 0 ? (
+                                <CataloguePill tone="neutral">بدون دستگاه</CataloguePill>
+                              ) : (
+                                statusSummary(units).map(([key, count]) => (
+                                  <CataloguePill key={key} tone={statusTone(key)}>
+                                    {SERIAL_STATUS_LABELS[key as keyof typeof SERIAL_STATUS_LABELS] ?? key}: {toPersianDigits(count)}
+                                  </CataloguePill>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </Td>
+                        <Td>
+                          <div className={catalogueStyles.rowActions}>
+                            <V18Button
+                              size="sm"
+                              aria-expanded={open}
+                              aria-controls={`specialist-drawer-${row.id}`}
+                              onClick={() => setDrawer({ id: row.id, tab: "detail" })}
+                            >
+                              جزئیات
+                            </V18Button>
                           </div>
                         </Td>
                       </DataTableRow>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </DataTableBody>
-          </DataTable>
-          {filtered.length > 0 ? (
-            <nav
-              aria-label="صفحه‌بندی فهرست کالاها"
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 bg-muted/40 px-4 py-3 sm:px-5"
-            >
-              <p className="text-xs text-muted-foreground">
-                نمایش {toPersianDigits(rangeStart)} تا {toPersianDigits(rangeEnd)} از {toPersianDigits(filtered.length)}{" "}
-                {industry === "watch" ? "مدل" : "قطعه"}
-              </p>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="size-8 p-0"
-                  disabled={currentPage === 0}
-                  onClick={() => setPage(currentPage - 1)}
-                  aria-label="صفحهٔ قبل"
-                >
-                  <ChevronRightIcon aria-hidden="true" className="size-4" />
-                </Button>
-                {pages.map((pageNumber) => {
-                  const active = pageNumber - 1 === currentPage;
-                  return (
-                    <Button
-                      key={pageNumber}
-                      type="button"
-                      variant="outline"
+                    );
+                  })}
+                </DataTableBody>
+              </DataTable>
+              {filtered.length > 0 ? (
+                <nav aria-label="صفحه‌بندی فهرست کالاها" className={catalogueStyles.panelFoot}>
+                  <p>
+                    نمایش {toPersianDigits(rangeStart)} تا {toPersianDigits(rangeEnd)} از {toPersianDigits(filtered.length)}{" "}
+                    {unitWord}
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <V18Button
                       size="sm"
-                      aria-label={`صفحهٔ ${toPersianDigits(pageNumber)}`}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => setPage(pageNumber - 1)}
-                      className={cn(
-                        "size-8 p-0 text-xs tabular-nums",
-                        active &&
-                          "border-amber-200 bg-amber-100 font-semibold text-amber-950 hover:bg-amber-100 hover:text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/20 dark:hover:text-amber-200",
-                      )}
+                      variant="ghost"
+                      disabled={currentPage === 0}
+                      onClick={() => setPage(currentPage - 1)}
+                      aria-label="صفحهٔ قبل"
                     >
-                      {toPersianDigits(pageNumber)}
-                    </Button>
-                  );
-                })}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="size-8 p-0"
-                  disabled={currentPage >= pageCount - 1}
-                  onClick={() => setPage(currentPage + 1)}
-                  aria-label="صفحهٔ بعد"
-                >
-                  <ChevronLeftIcon aria-hidden="true" className="size-4" />
-                </Button>
+                      ›
+                    </V18Button>
+                    {pages.map((pageNumber) => {
+                      const active = pageNumber - 1 === currentPage;
+                      return (
+                        <V18Button
+                          key={pageNumber}
+                          size="sm"
+                          variant={active ? "soft" : "ghost"}
+                          aria-label={`صفحهٔ ${toPersianDigits(pageNumber)}`}
+                          aria-current={active ? "page" : undefined}
+                          onClick={() => setPage(pageNumber - 1)}
+                        >
+                          {toPersianDigits(pageNumber)}
+                        </V18Button>
+                      );
+                    })}
+                    <V18Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={currentPage >= pageCount - 1}
+                      onClick={() => setPage(currentPage + 1)}
+                      aria-label="صفحهٔ بعد"
+                    >
+                      ‹
+                    </V18Button>
+                  </div>
+                </nav>
+              ) : null}
+            </>
+          )}
+        </CataloguePanel>
+
+        {drawer && drawerRow ? (
+          <CatalogueDrawer
+            open
+            onClose={() => setDrawer(null)}
+            title={drawerRow.name}
+            subtitle={`کد ${drawerRow.sku ?? "—"}`}
+            tabs={[
+              { key: "detail" as DrawerTab, label: industry === "watch" ? "مدل ساعت" : "مشخصات قطعه" },
+              { key: "units" as DrawerTab, label: industry === "watch" ? "سریال و گارانتی" : "وضعیت و امانت" },
+            ]}
+            activeTab={drawer.tab}
+            onTabChange={(tab) => setDrawer({ id: drawer.id, tab })}
+            idPrefix={`specialist-drawer-${drawer.id}`}
+            footer={
+              <div className={catalogueStyles.drawerFooter}>
+                <div className={catalogueStyles.drawerFooterGroup}>
+                  <V18Button size="sm" variant="ghost" onClick={() => setDrawer(null)}>
+                    بستن
+                  </V18Button>
+                </div>
               </div>
-            </nav>
-          ) : null}
-        </>
-      )}
-
-      {canEdit ? (
-        <div className="border-t border-border/80 px-4 py-3 sm:px-5">
-          <Link
-            className={buttonVariants({ variant: "outline" })}
-            href={industry === "watch" ? "/accounting/watch" : "/accounting/jewelry"}
+            }
           >
-            مدیریت تخصصی {industry === "watch" ? "ساعت" : "طلا و جواهر"}
-          </Link>
-        </div>
-      ) : null}
-    </SectionCard>
-    </div>
-  );
-}
-
-type SpecialistMetrics =
-  | {
-      kind: "jewelry";
-      total: number;
-      inStock: number;
-      consignment: number;
-      netWeightText: string;
-    }
-  | {
-      kind: "watch";
-      total: number;
-      available: number;
-      warrantied: number;
-      noUnits: number;
-    };
-
-/**
- * The dark four-tile service bar of the approved gold / watch modes
- * (`docs/design/bizamiz-products-v19.html`). It is the same strip the retail
- * catalogue carries, over this trade's own rows: gold counts pieces, weight
- * and consignment; watch counts models, available serials, live warranties and
- * models with no device registered yet.
- */
-function SpecialistMetricStrip({
-  industry,
-  metrics,
-  loading,
-  error,
-}: {
-  industry: "jewelry" | "watch";
-  metrics: SpecialistMetrics | null;
-  loading: boolean;
-  error: boolean;
-}) {
-  const tiles: Array<{ label: string; value: string; sub: string; tone?: "clear" }> = metrics
-    ? metrics.kind === "jewelry"
-      ? [
-          { label: "کل قطعات", value: `${toPersianDigits(metrics.total)} قطعه`, sub: "ثبت‌شده در شعبهٔ فعال" },
-          { label: "موجود در ویترین", value: `${toPersianDigits(metrics.inStock)} قطعه`, sub: "آماده فروش", tone: "clear" },
-          { label: "مجموع وزن خالص", value: `${metrics.netWeightText} گرم`, sub: "بر پایهٔ وزن خالص قطعات" },
-          { label: "قطعات امانی", value: `${toPersianDigits(metrics.consignment)} قطعه`, sub: "با امانت‌گذار ثبت‌شده" },
-        ]
-      : [
-          { label: "کل مدل‌ها", value: `${toPersianDigits(metrics.total)} مدل`, sub: "ثبت‌شده در شعبهٔ فعال" },
-          { label: "سریال‌های موجود", value: `${toPersianDigits(metrics.available)} دستگاه`, sub: "آماده فروش", tone: "clear" },
-          { label: "دارای گارانتی فعال", value: `${toPersianDigits(metrics.warrantied)} دستگاه`, sub: "تا امروز معتبر" },
-          { label: "مدل‌های بدون دستگاه", value: `${toPersianDigits(metrics.noUnits)} مدل`, sub: "هنوز سریالی ثبت نشده" },
-        ]
-    : [
-        { label: industry === "watch" ? "کل مدل‌ها" : "کل قطعات", value: loading ? "…" : "—", sub: "در حال خواندن" },
-        { label: industry === "watch" ? "سریال‌های موجود" : "موجود در ویترین", value: loading ? "…" : "—", sub: "در حال خواندن", tone: "clear" },
-        { label: industry === "watch" ? "دارای گارانتی فعال" : "مجموع وزن خالص", value: loading ? "…" : "—", sub: "در حال خواندن" },
-        { label: industry === "watch" ? "مدل‌های بدون دستگاه" : "قطعات امانی", value: loading ? "…" : "—", sub: "در حال خواندن" },
-      ];
-
-  return (
-    <div
-      className={styles.bar}
-      role="group"
-      aria-label={`شاخص‌های ${industry === "watch" ? "ساعت" : "طلا و جواهر"}`}
-    >
-      <span className={cn(styles.crosshair, styles.tl)} aria-hidden="true">+</span>
-      <span className={cn(styles.crosshair, styles.tr)} aria-hidden="true">+</span>
-      <span className={cn(styles.crosshair, styles.bl)} aria-hidden="true">+</span>
-      <span className={cn(styles.crosshair, styles.br)} aria-hidden="true">+</span>
-      <div className={styles.grid}>
-        {tiles.map((tile) => (
-          <div
-            key={tile.label}
-            className={cn(styles.metric, tile.tone === "clear" && styles.isClear)}
-          >
-            <div className={styles.label}>
-              <span>{tile.label}</span>
+            <div className={catalogueStyles.drawerStack}>
+              {data?.kind === "watch" ? (
+                drawerRow === null ? null : (
+                  <>
+                    {drawer.tab === "detail" ? <WatchModelDetails model={drawerRow as Model} /> : null}
+                    <section aria-label="واحدهای سریال‌دار" className={catalogueStyles.drawerStack}>
+                      <h3 className="text-sm font-semibold">واحدهای سریال‌دار</h3>
+                      <WatchUnitsDetails
+                        units={unitsByModel.get(drawerRow.id) ?? []}
+                        canSeeCost={canSeeCost}
+                        money={money}
+                      />
+                    </section>
+                  </>
+                )
+              ) : drawer.tab === "detail" ? (
+                <PieceDetails piece={drawerRow as WeightItem} canSeeCost={canSeeCost} money={money} />
+              ) : (
+                <PieceOwnership piece={drawerRow as WeightItem} />
+              )}
             </div>
-            <div className={styles.value}>{tile.value}</div>
-            <div className={styles.sub}>{error ? "خواندن کالاها ممکن نشد" : tile.sub}</div>
-          </div>
-        ))}
+          </CatalogueDrawer>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** One labelled fact inside an expanded row. */
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+function statusSummary(units: SerialUnit[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const unit of units) counts.set(unit.status, (counts.get(unit.status) ?? 0) + 1);
+  return [...counts.entries()];
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="break-words text-xs text-foreground">{children}</p>
+    <div className={catalogueStyles.fact}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </div>
   );
 }
 
-/** A watch model's specifications and its serial-numbered units. */
-function WatchDetails({ model, units }: { model: Model; units: SerialUnit[] }) {
-  const money = useMoney();
+function WatchModelDetails({ model }: { model: Model }) {
   const attributes = model.attributes;
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="mb-2 text-sm font-semibold text-amber-950 dark:text-amber-200">مشخصات مدل</p>
-        <div className="grid min-w-0 gap-x-4 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-          <Detail label="کد کالا">
-            <span dir="ltr">{model.sku ?? "—"}</span>
-          </Detail>
-          <Detail label="رفرنس">
-            <span dir="ltr">{attributes?.referenceNo ?? "—"}</span>
-          </Detail>
-          {attributes?.movement ? (
-            <Detail label="نوع موتور">{MOVEMENT_LABELS[attributes.movement] ?? attributes.movement}</Detail>
-          ) : null}
-          {attributes?.caseMaterial ? <Detail label="جنس قاب">{attributes.caseMaterial}</Detail> : null}
-          {attributes?.caseDiameterMm != null ? (
-            <Detail label="قطر قاب">{formatQuantity(attributes.caseDiameterMm)} میلی‌متر</Detail>
-          ) : null}
-          {attributes?.caseDimensionsMm?.length ? (
-            <Detail label="ابعاد قاب">
-              {attributes.caseDimensionsMm.map((dimension) => formatQuantity(dimension)).join(" × ")} میلی‌متر
-            </Detail>
-          ) : null}
-          {attributes?.caseColor ? <Detail label="رنگ قاب">{attributes.caseColor}</Detail> : null}
-          {attributes?.caseShape ? <Detail label="شکل قاب">{attributes.caseShape}</Detail> : null}
-          {attributes?.waterResistanceM != null ? (
-            <Detail label="مقاومت در برابر آب">{formatQuantity(attributes.waterResistanceM)} متر</Detail>
-          ) : null}
-          {attributes?.dialColor ? <Detail label="رنگ صفحه">{attributes.dialColor}</Detail> : null}
-          {attributes?.braceletMaterial ? <Detail label="جنس بند">{attributes.braceletMaterial}</Detail> : null}
-          {attributes?.braceletColor ? <Detail label="رنگ بند">{attributes.braceletColor}</Detail> : null}
-          {attributes?.claspType ? <Detail label="نوع قفل">{attributes.claspType}</Detail> : null}
-          {attributes?.gender ? <Detail label="دسته‌بندی">{GENDER_LABELS[attributes.gender] ?? attributes.gender}</Detail> : null}
-        </div>
-      </div>
+    <dl className={catalogueStyles.facts}>
+      <Fact label="کد کالا">
+        <span dir="ltr">{model.sku ?? "—"}</span>
+      </Fact>
+      <Fact label="رفرنس">
+        <span dir="ltr">{attributes?.referenceNo ?? "—"}</span>
+      </Fact>
+      {attributes?.movement ? (
+        <Fact label="نوع موتور">{MOVEMENT_LABELS[attributes.movement] ?? attributes.movement}</Fact>
+      ) : null}
+      {attributes?.caseMaterial ? <Fact label="جنس قاب">{attributes.caseMaterial}</Fact> : null}
+      {attributes?.caseDiameterMm != null ? (
+        <Fact label="قطر قاب">{formatQuantity(attributes.caseDiameterMm)} میلی‌متر</Fact>
+      ) : null}
+      {attributes?.caseDimensionsMm?.length ? (
+        <Fact label="ابعاد قاب">
+          {attributes.caseDimensionsMm.map((dimension) => formatQuantity(dimension)).join(" × ")} میلی‌متر
+        </Fact>
+      ) : null}
+      {attributes?.caseColor ? <Fact label="رنگ قاب">{attributes.caseColor}</Fact> : null}
+      {attributes?.caseShape ? <Fact label="شکل قاب">{attributes.caseShape}</Fact> : null}
+      {attributes?.waterResistanceM != null ? (
+        <Fact label="مقاومت در برابر آب">{formatQuantity(attributes.waterResistanceM)} متر</Fact>
+      ) : null}
+      {attributes?.dialColor ? <Fact label="رنگ صفحه">{attributes.dialColor}</Fact> : null}
+      {attributes?.braceletMaterial ? <Fact label="جنس بند">{attributes.braceletMaterial}</Fact> : null}
+      {attributes?.braceletColor ? <Fact label="رنگ بند">{attributes.braceletColor}</Fact> : null}
+      {attributes?.claspType ? <Fact label="نوع قفل">{attributes.claspType}</Fact> : null}
+      {attributes?.gender ? (
+        <Fact label="دسته‌بندی">{GENDER_LABELS[attributes.gender] ?? attributes.gender}</Fact>
+      ) : null}
+      <Fact label="وضعیت مدل">{model.isActive ? "فعال" : "غیرفعال"}</Fact>
+    </dl>
+  );
+}
 
-      <div>
-        <p className="mb-2 text-sm font-semibold text-amber-950 dark:text-amber-200">دستگاه‌های سریال‌دار</p>
-        {units.length === 0 ? (
-          <p className="text-xs text-muted-foreground">دستگاهی برای این مدل ثبت نشده است.</p>
-        ) : (
-          <ul className="space-y-2">
-            {units.map((unit) => (
-              <li key={unit.id} className="min-w-0 rounded-lg border border-border bg-card p-2">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <bdi dir="ltr" className="break-all text-xs font-medium tabular-nums">
-                    {unit.serialNumber}
-                  </bdi>
-                  <StatusBadge tone={statusTone(unit.status)}>{SERIAL_STATUS_LABELS[unit.status]}</StatusBadge>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  بهای دستگاه: {unit.unitCost == null ? "تعیین نشده" : money.format(unit.unitCost)} · گارانتی:{" "}
-                  {toPersianDigits(unit.warrantyMonths)} ماه
-                  {unit.warrantyEnd ? ` · پایان: ${formatJalali(unit.warrantyEnd)}` : ""}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+function WatchUnitsDetails({
+  units,
+  canSeeCost,
+  money,
+}: {
+  units: SerialUnit[];
+  canSeeCost: boolean;
+  money: ReturnType<typeof useMoney>;
+}) {
+  return (
+    <div className={catalogueStyles.drawerStack}>
+      {units.length === 0 ? (
+        <p className={catalogueStyles.note}>دستگاهی برای این مدل ثبت نشده است.</p>
+      ) : (
+        <ul className="space-y-2">
+          {units.map((unit) => (
+            <li key={unit.id} className={catalogueStyles.note}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <bdi dir="ltr" className="break-all text-xs font-medium tabular-nums">
+                  {unit.serialNumber}
+                </bdi>
+                <CataloguePill tone={statusTone(unit.status)}>{SERIAL_STATUS_LABELS[unit.status]}</CataloguePill>
+              </div>
+              <p className="mt-1 text-xs">
+                {unit.unitCost == null ? (
+                  <>بهای دستگاه: تعیین نشده · </>
+                ) : canSeeCost ? (
+                  <>بهای دستگاه: {money.format(unit.unitCost)} · </>
+                ) : null}
+                گارانتی: {toPersianDigits(unit.warrantyMonths)} ماه
+                {unit.warrantyEnd ? ` · پایان: ${formatJalali(unit.warrantyEnd, { timeZone: "Asia/Tehran" })}` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-/** A weighted piece's accounting-adjacent facts. */
-function PieceDetails({ piece }: { piece: WeightItem }) {
-  const money = useMoney();
+function PieceDetails({
+  piece,
+  canSeeCost,
+  money,
+}: {
+  piece: WeightItem;
+  canSeeCost: boolean;
+  money: ReturnType<typeof useMoney>;
+}) {
   return (
-    <div className="grid min-w-0 gap-x-4 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-      <Detail label="عیار">{PURITY_LABELS[piece.purity]}</Detail>
-      <Detail label="وزن خالص">{formatQuantity(piece.netWeight)} گرم</Detail>
-      <Detail label="وزن ناخالص">{formatQuantity(piece.grossWeight)} گرم</Detail>
-      <Detail label="وضعیت قطعه">
-        {piece.isActive ? WEIGHT_ITEM_STATUS_LABELS[piece.status] : "غیرفعال"}
-      </Detail>
-      <Detail label="امانت‌گذار">{piece.consignorName ?? "—"}</Detail>
-      <Detail label="بهای سنگ‌ها">{piece.stoneCost > 0 ? money.format(piece.stoneCost) : "تعیین نشده"}</Detail>
-    </div>
+    <dl className={catalogueStyles.facts}>
+      <Fact label="کد کالا">
+        <span dir="ltr">{piece.sku ?? "—"}</span>
+      </Fact>
+      <Fact label="عیار">{PURITY_LABELS[piece.purity]}</Fact>
+      <Fact label="وزن خالص">{formatQuantity(piece.netWeight)} گرم</Fact>
+      <Fact label="وزن ناخالص">{formatQuantity(piece.grossWeight)} گرم</Fact>
+      <Fact label="وضعیت قطعه">{piece.isActive ? WEIGHT_ITEM_STATUS_LABELS[piece.status] : "غیرفعال"}</Fact>
+      {canSeeCost ? (
+        <>
+          <Fact label="بهای هر گرم">{piece.unitCostPerGram ? money.format(Number(piece.unitCostPerGram)) : "تعیین نشده"}</Fact>
+          <Fact label="بهای سنگ‌ها">{piece.stoneCost > 0 ? money.format(piece.stoneCost) : "تعیین نشده"}</Fact>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+function PieceOwnership({ piece }: { piece: WeightItem }) {
+  const consigned = Boolean(piece.consignorId) || Boolean(piece.consignorName);
+  return (
+    <dl className={catalogueStyles.facts}>
+      <Fact label="وضعیت فروش">{WEIGHT_ITEM_STATUS_LABELS[piece.status]}</Fact>
+      <Fact label="وضعیت قطعه">{piece.isActive ? "فعال" : "غیرفعال"}</Fact>
+      <Fact label="نوع مالکیت">{consigned ? "امانی" : "ملکی"}</Fact>
+      <Fact label="امانت‌گذار">{piece.consignorName ?? "—"}</Fact>
+    </dl>
   );
 }

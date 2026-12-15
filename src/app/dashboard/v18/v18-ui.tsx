@@ -332,6 +332,7 @@ export function V18SlideOver({
   title,
   eyebrow,
   description,
+  tabs,
   children,
   footer,
   width = "md",
@@ -342,6 +343,8 @@ export function V18SlideOver({
   eyebrow?: string;
   /** One line under the title — the inventory V20 drawers explain their rule here. */
   description?: string;
+  /** Optional tab strip fixed under the header (the unified catalogue drawers). */
+  tabs?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   /** `sm` is the inventory V20 500px drawer; the V19 operators use `md`/`lg`. */
@@ -421,6 +424,7 @@ export function V18SlideOver({
           </div>
           <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost" onClick={onClose} />
         </header>
+        {tabs ? <div className="v18-slideover-tabs">{tabs}</div> : null}
         <div className="v18-slideover-body">{children}</div>
         {footer ? <footer className="v18-slideover-foot">{footer}</footer> : null}
       </aside>
