@@ -13,6 +13,12 @@ import { lockoutMessage } from "@/lib/team";
  * `team.manage` gate as every membership write plus `team.permissions.manage`,
  * because a rehire re-grants the stored role and permission set and the
  * service re-checks the whole grant against the actor's own capabilities.
+ *
+ * Issue #1005 — a password-role member with no retained (verified) email cannot
+ * be relinked synchronously. When the request supplies an email (or the
+ * membership has only an unverified one), the service issues a recovery
+ * invitation and this route returns its one-time link; the membership is
+ * restored only after the person completes the verified-identity acceptance.
  */
 export const POST = withTenantScope(async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
   const { session, error } = await requirePermission(PERMISSIONS.teamManage);
@@ -27,6 +33,8 @@ export const POST = withTenantScope(async (request: NextRequest, context: { para
     defaultLocationId?: string | null;
     locationScope?: "all" | "selected" | "home" | "none";
     pin?: string;
+    /** Issue #1005 — email for a password-role member with none on the row. */
+    email?: string;
     reason?: string;
   };
   try {
@@ -43,7 +51,7 @@ export const POST = withTenantScope(async (request: NextRequest, context: { para
   }
 
   try {
-    await rehireMembership({
+    const result = await rehireMembership({
       businessId: session.businessId,
       userId: id,
       actorId: session.sub,
@@ -51,12 +59,24 @@ export const POST = withTenantScope(async (request: NextRequest, context: { para
       defaultLocationId: body.defaultLocationId,
       locationScope: body.locationScope,
       pin: body.pin,
+      email: body.email,
       reason: body.reason,
     });
+    if (result.status === "recovery_invited") {
+      const url = new URL(
+        `/invite/${result.recovery.token}`,
+        request.nextUrl.origin,
+      ).toString();
+      return NextResponse.json({
+        ok: true,
+        recovery: { url, email: result.recovery.email },
+      });
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof TeamError) {
-      const reasonText = err.message === "last_owner" ? lockoutMessage("last_owner") : undefined;
+      const reasonText =
+        err.reason ?? (err.message === "last_owner" ? lockoutMessage("last_owner") : undefined);
       return NextResponse.json({ error: err.message, reason: reasonText }, { status: err.status });
     }
     throw err;

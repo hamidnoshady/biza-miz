@@ -524,3 +524,56 @@ describe("hard membership removal is offered, gated and explained (issue #1007)"
     expect(AUDIT).toContain('"team.member_deleted": "حذف دائمی عضو تیم"');
   });
 });
+
+describe("email-less rehire recovery and permitted email edits (issue #1005)", () => {
+  const ACCEPT_INVITE = here("../../invite/[token]/accept-invite.tsx");
+  const ACCEPT_ROUTE = here("../../api/auth/accept-invite/route.ts");
+  const AUDIT = here("../../../lib/audit.ts");
+
+  it("offers an email field in the rehire dialog for password roles without a verified email", () => {
+    expect(TEAM_MANAGER).toContain("needsEmailInput");
+    expect(TEAM_MANAGER).toContain('label="ایمیل عضویت *"');
+    // The typed address travels with the rehire request so the service can
+    // issue the verified recovery invitation instead of dead-ending.
+    expect(TEAM_MANAGER).toContain("...(needsEmailInput ? { email: trimmedEmail } : {})");
+    expect(TEAM_MANAGER).toContain("emailUnverified");
+  });
+
+  it("shows the one-time recovery link returned by the rehire route instead of closing", () => {
+    expect(TEAM_MANAGER).toContain("res.data.recovery?.url");
+    expect(TEAM_MANAGER).toContain('aria-label="لینک بازگشت به کار"');
+    expect(TEAM_MANAGER).toContain("کپی لینک");
+    expect(TEAM_MANAGER).toContain("setRecoveryLink(res.data.recovery.url)");
+  });
+
+  it("replaces the dead-end identity_required copy with an actionable instruction", () => {
+    expect(TEAM_MANAGER).not.toContain("هویت ورودش قابل بازیابی نیست.");
+    expect(TEAM_MANAGER).toContain("ایمیل او را در همین فرم یا در ویرایش عضو وارد کنید");
+    expect(TEAM_MANAGER).toContain("email_required");
+  });
+
+  it("lets the member editor set an email only while no login identity is linked, and sends it", () => {
+    expect(TEAM_MANAGER).toContain("if (emailChanged) accessFields.email = email.trim();");
+    expect(TEAM_MANAGER).toContain("disabled={member.hasLogin}");
+    expect(TEAM_MANAGER).toContain("برای فعال‌شدن ورود با ایمیل");
+  });
+
+  it("uses the existing verified-identity acceptance flow for recovery links and existing accounts", () => {
+    expect(ACCEPT_INVITE).toContain("preview?.recovery");
+    expect(ACCEPT_INVITE).toContain("تأیید و بازگشت به کار");
+    // An existing-login link still shows the password field and submits it —
+    // the route authenticates the existing identity instead of linking on the
+    // strength of holding the link.
+    expect(ACCEPT_INVITE).toMatch(
+      /preview\.hasExistingLogin[\s\S]{0,600}رمز عبور حساب فعلی[\s\S]{0,400}type="password"/,
+    );
+    expect(ACCEPT_ROUTE).toContain("reason: err.reason");
+  });
+
+  it("audits the recovery invitation and the email change with Persian labels", () => {
+    expect(TEAM_SERVICE).toContain('action: "team.rehire_recovery_invited"');
+    expect(TEAM_SERVICE).toContain('action: "team.member_email_changed"');
+    expect(AUDIT).toContain('"team.rehire_recovery_invited": "ساخت لینک بازگشت به کار با تأیید هویت"');
+    expect(AUDIT).toContain('"team.member_email_changed": "تغییر ایمیل عضو تیم"');
+  });
+});

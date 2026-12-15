@@ -65,6 +65,7 @@ import {
 } from "./membership-authority";
 import { lockMembership, lockPlatformIdentity } from "./membership-lock";
 import { maySelfServiceWrite } from "./credential-authority";
+import { normalizeIdentityEmail } from "./iam/identity-credentials";
 // Issue #947 (TEAM-F04/F05) — the one membership → personnel-file guarantee, called
 // by every door that creates or changes a membership. Static import: the module
 // reaches `parties-service`, which does not reach back here, so there is no cycle.
@@ -96,6 +97,8 @@ export interface TeamMember {
   customRoleName: string | null;
   fullName: string;
   email: string | null;
+  /** Issue #1005 — an owner-set email not yet proven through an invitation. */
+  emailUnverified: boolean;
   isActive: boolean;
   status: "invited" | "active" | "suspended" | "locked" | "inactive" | "offboarded";
   locationScope: "all" | "selected" | "home" | "none";
@@ -147,6 +150,7 @@ interface MemberRow extends Record<string, unknown> {
   custom_role_permissions: string[] | null;
   full_name: string;
   email: string | null;
+  email_unverified: boolean;
   is_active: boolean;
   membership_status: TeamMember["status"];
   location_scope: TeamMember["locationScope"];
@@ -180,6 +184,7 @@ function toMember(row: MemberRow): TeamMember {
     customRoleName: row.custom_role_name,
     fullName: row.full_name,
     email: row.email,
+    emailUnverified: row.email_unverified,
     isActive: row.is_active,
     status: row.membership_status,
     locationScope: row.location_scope,
@@ -356,6 +361,7 @@ export async function listMembers(businessId: string): Promise<TeamMember[]> {
             u.full_name,
             -- Login resolves the identity email; keep users.email for rehire.
             COALESCE(p.email::text, u.email::text) AS email,
+            u.email_unverified,
             u.is_active,
             u.membership_status, u.location_scope,
             (u.pin_hash IS NOT NULL OR EXISTS (
@@ -933,6 +939,13 @@ export interface UpdateMembershipInput {
   role?: Role;
   customRoleId?: string | null;
   fullName?: string;
+  /**
+   * Issue #1005 — set the membership's email. Permitted only while no global
+   * identity is linked (a linked identity's email belongs to the person), and
+   * stored unverified: it becomes a login identity only through the invitation
+   * recovery ceremony.
+   */
+  email?: string;
   isActive?: boolean;
   overrides?: PermissionOverrides;
   locationIds?: string[];
@@ -1074,7 +1087,7 @@ export async function updateMembership(
 ): Promise<void> {
   const profile = (await readDeploymentProfile(input.businessId)).profile;
   if (profile === "hybrid") {
-    const attemptsExpansion = input.role !== undefined || input.customRoleId !== undefined || input.fullName !== undefined || input.isActive === true ||
+    const attemptsExpansion = input.role !== undefined || input.customRoleId !== undefined || input.fullName !== undefined || input.email !== undefined || input.isActive === true ||
       (input.overrides?.granted?.length ?? 0) > 0 || input.locationScope === "all";
     if (attemptsExpansion) throw new TeamError("cloud_confirmation_required", 409);
     await restrictSiteMember({ businessId: input.businessId, userId: input.userId, actorId: input.actorId ?? input.userId,
@@ -1108,7 +1121,7 @@ export async function updateMembership(
     }
 
     const { rows: beforeRows } = await client.query(
-      `SELECT role, full_name, email, is_active, permissions, location_id, custom_role_id
+      `SELECT role, full_name, email, is_active, permissions, location_id, custom_role_id, platform_user_id
          FROM users WHERE id = $1 AND business_id = $2`,
       [input.userId, input.businessId],
     );
@@ -1150,6 +1163,46 @@ export async function updateMembership(
         throw new TeamError(validated.error, 400);
       }
       accessChangeReason = validated.reason;
+    }
+
+    /**
+     * Issue #1005 — an owner-set email is stored as an unverified contact
+     * address, never a silent identity link. A membership whose login already
+     * points at a global identity cannot have that person's recovery address
+     * rewritten by a business administrator; the member changes it themselves.
+     */
+    let emailToWrite: string | null = null;
+    let emailChanged = false;
+    if (input.email !== undefined) {
+      const normalized = normalizeIdentityEmail(input.email);
+      if (!normalized) {
+        await client.query("ROLLBACK");
+        throw new TeamError("invalid_email", 400);
+      }
+      const currentEmail = before.email
+        ? String(before.email).trim().toLowerCase()
+        : null;
+      if (normalized !== currentEmail) {
+        if (before.platform_user_id) {
+          await client.query("ROLLBACK");
+          throw new TeamError(
+            "email_managed_by_member",
+            409,
+            "ایمیل ورود این عضو به حساب کاربری خودش متصل است و فقط خود عضو می‌تواند آن را تغییر دهد.",
+          );
+        }
+        const { rows: taken } = await client.query(
+          `SELECT 1 FROM users
+            WHERE business_id = $1 AND id <> $2 AND lower(email::text) = $3`,
+          [input.businessId, input.userId, normalized],
+        );
+        if (taken.length > 0) {
+          await client.query("ROLLBACK");
+          throw new TeamError("email_taken", 409);
+        }
+        emailToWrite = normalized;
+        emailChanged = true;
+      }
     }
 
     /**
@@ -1250,6 +1303,8 @@ export async function updateMembership(
                 WHEN $10::text IS NOT NULL THEN $10::location_scope
                 WHEN $9::boolean THEN $13::location_scope
                 ELSE location_scope END,
+              email = CASE WHEN $14::boolean THEN $15::text ELSE email END,
+              email_unverified = CASE WHEN $14::boolean THEN true ELSE email_unverified END,
               membership_revision = membership_revision + 1,
               updated_at  = now()
         WHERE id = $1 AND business_id = $2`,
@@ -1268,6 +1323,8 @@ export async function updateMembership(
         input.customRoleId ?? null,
         // $13 — the policy for the «named an assignment set, named no policy» case.
         assignedPolicy,
+        emailChanged,
+        emailToWrite,
       ],
     );
 
@@ -1330,6 +1387,17 @@ export async function updateMembership(
         permissionsChanged: changesPermissions,
       },
     });
+
+    if (emailChanged) {
+      await auditMembership(client, {
+        businessId: input.businessId,
+        actorId: input.actorId,
+        action: "team.member_email_changed",
+        targetUserId: input.userId,
+        before: { email: before.email ?? null },
+        after: { email: emailToWrite, emailUnverified: true },
+      });
+    }
 
     await client.query("COMMIT");
   } catch (err) {
@@ -1708,9 +1776,30 @@ export interface RehireMembershipInput {
    * rehire is refused rather than leaving an active member without a door.
    */
   pin?: string;
+  /**
+   * Issue #1005 — the email to restore a password-role member with when the
+   * membership has none (or only an unverified owner-set address). The rehire
+   * then issues a recovery invitation instead of linking an identity silently.
+   */
+  email?: string;
   /** Issue #854 (P2.4) — a rehire re-grants access, so it carries a reason. */
   reason?: string;
 }
+
+/**
+ * Issue #1005 — what the rehire ceremony did.
+ *
+ * A member with a retained, previously linked email comes back immediately
+ * (`rehired`, unchanged); a password-role member with no proven email gets a
+ * recovery invitation (`recovery_invited`) and the membership stays offboarded
+ * until the person completes the verified-identity acceptance ceremony.
+ */
+export type RehireMembershipResult =
+  | { status: "rehired" }
+  | {
+      status: "recovery_invited";
+      recovery: { token: string; invitationId: string; email: string };
+    };
 
 /**
  * Issue #854 (pass 4, gap 4) — the explicit rehire ceremony.
@@ -1752,7 +1841,7 @@ export interface RehireMembershipInput {
  * Nothing is deleted anywhere in this path — the membership row, its history
  * and the audit trail only ever grow.
  */
-export async function rehireMembership(input: RehireMembershipInput): Promise<void> {
+export async function rehireMembership(input: RehireMembershipInput): Promise<RehireMembershipResult> {
   const profile = (await readDeploymentProfile(input.businessId)).profile;
   if (profile === "hybrid") {
     // Rehire expands access; a Hybrid site may only restrict (the cloud owns
@@ -1786,12 +1875,13 @@ export async function rehireMembership(input: RehireMembershipInput): Promise<vo
       custom_role_id: string | null;
       full_name: string;
       email: string | null;
+      email_unverified: boolean;
       is_active: boolean;
       membership_status: string;
       permissions: unknown;
       location_id: string | null;
     }>(
-      `SELECT role, custom_role_id, full_name, email, is_active, membership_status, permissions, location_id
+      `SELECT role, custom_role_id, full_name, email, email_unverified, is_active, membership_status, permissions, location_id
          FROM users WHERE id = $1 AND business_id = $2`,
       [input.userId, input.businessId],
     );
@@ -1910,22 +2000,123 @@ export async function rehireMembership(input: RehireMembershipInput): Promise<vo
     const homeLocationId = policy.defaultLocationId ?? locations.defaultLocationId;
 
     /**
-     * Relink the global identity. The membership's email survived offboarding
-     * (the row is never deleted, and per-business email uniqueness means no
-     * other membership could have taken it), so the identity it points at is
-     * the member's own — an admin cannot aim the relink anywhere else. The
-     * lookup spans tenants by nature, exactly like the creation path's.
+     * Issue #1005 — the identity half for a password-role member.
+     *
+     * A retained email that survived offboarding is the membership's own
+     * previously linked address, so the existing ceremony relinks the global
+     * identity it points at. An email supplied now, or an owner-set email that
+     * was never verified (`email_unverified`), is **not** proof of identity:
+     * linking a global account from a typed address would hand that account's
+     * memberships to whoever typed it. Instead the ceremony issues a recovery
+     * invitation tied to this membership; the person proves the address through
+     * the ordinary invitation flow (password, MFA) before the membership is
+     * restored. The membership stays offboarded until then, and nothing about
+     * it is mutated yet — a failure leaves it untouched.
      */
     let platformUserId: string | null = null;
     if (loginCredentialModelForRole(before.role) === "password") {
-      if (!before.email) {
+      const storedEmail = before.email ? String(before.email).trim().toLowerCase() : null;
+      const submittedEmail =
+        input.email !== undefined ? normalizeIdentityEmail(input.email) : null;
+      if (input.email !== undefined && !submittedEmail) {
         await client.query("ROLLBACK");
-        throw new TeamError("identity_required", 409);
+        throw new TeamError("invalid_email", 400);
       }
+      const retainedEmail =
+        storedEmail && !before.email_unverified ? storedEmail : null;
+      const sameAsRetained =
+        submittedEmail !== null &&
+        retainedEmail !== null &&
+        submittedEmail === retainedEmail;
+      const emailToVerify =
+        submittedEmail !== null
+          ? sameAsRetained
+            ? null
+            : submittedEmail
+          : retainedEmail
+            ? null
+            : storedEmail;
+
+      if (emailToVerify) {
+        const { rows: taken } = await client.query(
+          `SELECT 1 FROM users
+            WHERE business_id = $1 AND id <> $2 AND lower(email::text) = $3`,
+          [input.businessId, input.userId, emailToVerify],
+        );
+        if (taken.length > 0) {
+          await client.query("ROLLBACK");
+          throw new TeamError("email_taken", 409);
+        }
+        // Supersede any prior pending link for this membership or address: the
+        // pending-email unique index allows one live invitation per address.
+        await client.query(
+          `UPDATE invitations SET revoked_at = now()
+            WHERE business_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+              AND (recovery_user_id = $2 OR lower(email::text) = $3)`,
+          [input.businessId, input.userId, emailToVerify],
+        );
+        const { token, tokenHash } = generateInvitationToken();
+        const { rows: invitationRows } = await client.query<{ id: string }>(
+          `INSERT INTO invitations
+             (business_id, email, role, full_name, permissions, location_ids, token_hash,
+              expires_at, invited_by, location_scope, default_location_id, custom_role_id,
+              reason, recovery_user_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           RETURNING id`,
+          [
+            input.businessId,
+            emailToVerify,
+            before.role,
+            before.full_name,
+            JSON.stringify(parseOverrides(before.permissions)),
+            locations.locationIds,
+            tokenHash,
+            invitationExpiry(),
+            input.actorId,
+            policy.scope,
+            homeLocationId,
+            before.custom_role_id,
+            reason,
+            input.userId,
+          ],
+        );
+        await auditMembership(client, {
+          businessId: input.businessId,
+          actorId: input.actorId,
+          action: "team.rehire_recovery_invited",
+          targetUserId: input.userId,
+          after: {
+            email: emailToVerify,
+            role: before.role,
+            locationScope: policy.scope,
+            invitationId: invitationRows[0].id,
+          },
+          reason,
+        });
+        await client.query("COMMIT");
+        return {
+          status: "recovery_invited",
+          recovery: {
+            token,
+            invitationId: invitationRows[0].id,
+            email: emailToVerify,
+          },
+        };
+      }
+
+      if (!retainedEmail) {
+        await client.query("ROLLBACK");
+        throw new TeamError(
+          "email_required",
+          409,
+          "این عضو ایمیل ثبت‌شده ندارد؛ برای بازگشت به کار ایمیل او را وارد کنید تا لینک تأیید هویت ساخته شود.",
+        );
+      }
+
       await client.query("SELECT set_config('app.rls_bypass', 'on', true)");
       const { rows: identityRows } = await client.query<{ id: string }>(
         "SELECT id FROM platform_users WHERE email = $1",
-        [before.email],
+        [retainedEmail],
       );
       await client.query("SELECT set_config('app.rls_bypass', '', true)");
       await client.query("SELECT set_config('app.business_id', $1, true)", [input.businessId]);
@@ -2109,6 +2300,7 @@ export async function rehireMembership(input: RehireMembershipInput): Promise<vo
    * lookup, where a missing file costs a payroll row with no person.
    */
   await ensurePersonnelFileForMembership(input.businessId, input.userId);
+  return { status: "rehired" };
 }
 
 // ---------------------------------------------------------------------------
@@ -2817,6 +3009,8 @@ export interface InvitationPreview {
   role: Role;
   /** True when this email already has a platform login, so no password is needed. */
   hasExistingLogin: boolean;
+  /** Issue #1005 — true when this link restores an offboarded membership. */
+  recovery?: boolean;
 }
 
 /**
@@ -2838,10 +3032,12 @@ export async function previewInvitation(
       accepted_at: Date | null;
       revoked_at: Date | null;
       has_login: boolean;
+      recovery: boolean;
     }>(
       `SELECT i.email::text AS email, i.full_name, i.role, b.name AS business_name,
               i.expires_at, i.accepted_at, i.revoked_at,
-              EXISTS (SELECT 1 FROM platform_users p WHERE p.email = i.email) AS has_login
+              EXISTS (SELECT 1 FROM platform_users p WHERE p.email = i.email) AS has_login,
+              (i.recovery_user_id IS NOT NULL) AS recovery
          FROM invitations i
          JOIN businesses b ON b.id = i.business_id
         WHERE i.token_hash = $1`,
@@ -2864,6 +3060,7 @@ export async function previewInvitation(
       fullName: invitation.full_name,
       role: invitation.role,
       hasExistingLogin: invitation.has_login,
+      ...(invitation.recovery ? { recovery: true } : {}),
     };
   });
 }
@@ -3017,7 +3214,7 @@ export async function completeInvitationAcceptance(staged: {
               b.subdomain::text AS business_subdomain, i.email::text AS email,
               i.role, i.full_name, i.permissions, i.location_ids, i.location_scope,
               i.default_location_id, i.custom_role_id, i.reason, i.expires_at, i.accepted_at,
-              i.revoked_at, i.accepted_user_id
+              i.revoked_at, i.accepted_user_id, i.recovery_user_id, i.invited_by
          FROM invitations i
          JOIN businesses b ON b.id = i.business_id
         WHERE i.id = $1 FOR UPDATE OF i`,
@@ -3057,7 +3254,9 @@ export async function completeInvitationAcceptance(staged: {
       throw new TeamError(`invitation_${status}`, 409);
     }
 
-    const result = await writeInvitationMembership(client, invitation, staged.platformUserId);
+    const result = invitation.recovery_user_id
+      ? await recoverInvitationMembership(client, invitation, staged.platformUserId)
+      : await writeInvitationMembership(client, invitation, staged.platformUserId);
     // Invitation acceptance is another Team creation door. Pin the canonical
     // party writer to this acceptance transaction so a newly accepted member
     // never commits without the personnel account payroll needs.
@@ -3122,6 +3321,8 @@ interface InvitationRow extends Record<string, unknown> {
   accepted_at: Date | null;
   revoked_at: Date | null;
   accepted_user_id: string | null;
+  recovery_user_id: string | null;
+  invited_by: string | null;
 }
 
 /** Lock the invitation row by token hash and refuse anything not still pending. */
@@ -3134,7 +3335,7 @@ async function lockPendingInvitation(
             b.subdomain::text AS business_subdomain, i.email::text AS email,
             i.role, i.full_name, i.permissions, i.location_ids, i.location_scope,
             i.default_location_id, i.custom_role_id, i.reason, i.expires_at, i.accepted_at,
-            i.revoked_at, i.accepted_user_id
+            i.revoked_at, i.accepted_user_id, i.recovery_user_id, i.invited_by
        FROM invitations i
        JOIN businesses b ON b.id = i.business_id
       WHERE i.token_hash = $1 FOR UPDATE OF i`,
@@ -3185,17 +3386,25 @@ async function authenticateInvitee(
 ): Promise<{ platformUserId: string; identityExisted: boolean }> {
   const { rows: identityRows } = await client.query<{
     id: string;
-    password_hash: string;
+    password_hash: string | null;
+    is_active: boolean;
   }>(
-    "SELECT id, password_hash FROM platform_users WHERE email = $1 AND is_active = true",
+    "SELECT id, password_hash, is_active FROM platform_users WHERE email = $1",
     [email],
   );
 
   if (identityRows[0]) {
+    if (identityRows[0].is_active !== true) {
+      throw new TeamError("identity_inactive", 409);
+    }
     if (!password || password.length === 0) {
       throw new TeamError("authentication_required", 401);
     }
-    const authentic = await bcrypt.compare(password, identityRows[0].password_hash);
+    const hash = identityRows[0].password_hash;
+    // Migration 0303 allows a passwordless identity; a password ceremony
+    // cannot authenticate one, and bcrypt would throw on a null hash.
+    if (!hash) throw new TeamError("invalid_credentials", 401);
+    const authentic = await bcrypt.compare(password, hash);
     if (!authentic) throw new TeamError("invalid_credentials", 401);
     return { platformUserId: identityRows[0].id, identityExisted: true };
   }
@@ -3237,6 +3446,241 @@ async function invitationResult(
     fullName: invitation.full_name,
     locationId: member.location_id,
     locationScope: member.location_scope,
+  };
+}
+
+/**
+ * Issue #1005 — complete a recovery invitation: the verified-identity ceremony
+ * (token → password/MFA) has proven the address, so restore the offboarded
+ * membership row it belongs to — keeping its stored role, permissions and
+ * history, and applying the branch policy the owner chose when re-inviting.
+ *
+ * This is the deferred half of the rehire ceremony: everything rehire checks
+ * synchronously (grant authority, custom role, seat ceiling, branch policy) is
+ * re-checked here inside the locked acceptance transaction, because the link
+ * may sit in somebody's hands for a while.
+ */
+async function recoverInvitationMembership(
+  client: PoolClient,
+  invitation: InvitationRow,
+  platformUserId: string,
+): Promise<AcceptInvitationResult> {
+  const businessId = invitation.business_id;
+  const userId = invitation.recovery_user_id;
+  if (!userId) throw new TeamError("invalid_invitation", 404);
+
+  await lockMembership(client, businessId, userId);
+  await lockPlatformIdentity(client, platformUserId);
+
+  const { rows } = await client.query<{
+    role: Role;
+    custom_role_id: string | null;
+    full_name: string;
+    email: string | null;
+    permissions: unknown;
+    membership_status: string;
+  }>(
+    `SELECT role, custom_role_id, full_name, email, permissions, membership_status
+       FROM users WHERE id = $1 AND business_id = $2 FOR UPDATE`,
+    [userId, businessId],
+  );
+  const before = rows[0];
+  if (!before) throw new TeamError("invalid_invitation", 404);
+
+  if (before.membership_status !== "offboarded") {
+    throw new TeamError("not_offboarded", 409);
+  }
+
+  const email = invitation.email.trim().toLowerCase();
+
+  const { rows: dup } = await client.query(
+    "SELECT 1 FROM users WHERE business_id = $1 AND platform_user_id = $2 AND id <> $3",
+    [businessId, platformUserId, userId],
+  );
+  if (dup.length > 0) throw new TeamError("already_a_member", 409);
+  const { rows: taken } = await client.query(
+    `SELECT 1 FROM users
+      WHERE business_id = $1 AND id <> $2 AND lower(email::text) = $3`,
+    [businessId, userId, email],
+  );
+  if (taken.length > 0) throw new TeamError("email_taken", 409);
+
+  // Rehire expands access; a Hybrid site may only restrict (same rule as the
+  // synchronous rehire ceremony, re-checked because the site's mode can change
+  // while the link is outstanding).
+  const profile = (await pinToClient(client, () => readDeploymentProfile(businessId))).profile;
+  if (profile === "hybrid") {
+    throw new TeamError("cloud_confirmation_required", 409);
+  }
+  const eventOrigin = profile === "local" ? "local" : "cloud";
+
+  const actor = invitation.invited_by
+    ? await pinToClient(client, () =>
+        resolveMembershipAuthority(businessId, invitation.invited_by as string),
+      )
+    : null;
+  if (!actor) throw new TeamError("forbidden", 403);
+  const customRole = before.custom_role_id
+    ? await pinToClient(client, () =>
+        loadCustomRole(businessId, before.custom_role_id as string),
+      )
+    : null;
+  if (before.custom_role_id && !customRole) {
+    throw new TeamError("custom_role_not_found", 404);
+  }
+  const refusal = membershipGrantRefusal({
+    actor,
+    nextRole: before.role,
+    currentPermissions: new Set(),
+    nextPermissions: projectGrantedPermissions({
+      role: before.role,
+      overrides: parseOverrides(before.permissions),
+      customRolePermissions: customRole?.permissions ?? null,
+    }),
+    customRole,
+    isSelf: invitation.invited_by === userId,
+    isCreation: false,
+    roleChanges: false,
+    changesAccess: true,
+  });
+  if (refusal) throw new TeamError(refusal, 403);
+
+  const ceiling = await resolveLimitCeiling(businessId, "member_limit", client);
+  if (ceiling.limit !== null && (await activeMemberCount(businessId, client)) >= ceiling.limit) {
+    throw new TeamError("member_limit_exceeded", 403);
+  }
+
+  const assignedLocations = await resolveMemberLocations(
+    client,
+    businessId,
+    invitation.location_ids ?? [],
+    null,
+  );
+  const homeLocation = await resolveMemberLocations(
+    client,
+    businessId,
+    [],
+    invitation.default_location_id ?? null,
+  );
+  const resolvedLocationIds = assignedLocations.locationIds;
+  const storedScope = invitation.location_scope;
+  const scope: LocationScope =
+    before.role === "owner"
+      ? "all"
+      : (storedScope ??
+        (resolvedLocationIds.length > 0
+          ? "selected"
+          : homeLocation.defaultLocationId
+            ? "home"
+            : "none"));
+  if (scope === "selected" && resolvedLocationIds.length === 0) {
+    throw new TeamError("selected_locations_required", 400);
+  }
+  if (scope === "home" && !homeLocation.defaultLocationId) {
+    throw new TeamError("home_location_required", 400);
+  }
+  const homeLocationId = homeLocation.defaultLocationId;
+
+  const { rows: after } = await client.query<{ membership_revision: string }>(
+    `UPDATE users
+        SET is_active = true,
+            membership_status = 'active',
+            platform_user_id = $3,
+            email = $4,
+            email_unverified = false,
+            location_scope = $5::location_scope,
+            location_id = $6,
+            membership_revision = membership_revision + 1,
+            updated_at = now()
+      WHERE id = $1 AND business_id = $2 RETURNING membership_revision`,
+    [userId, businessId, platformUserId, email, scope, homeLocationId],
+  );
+  const revision = Number(after[0]?.membership_revision ?? 1);
+
+  await client.query("DELETE FROM user_locations WHERE user_id = $1", [userId]);
+  if (resolvedLocationIds.length > 0) {
+    await client.query(
+      "INSERT INTO user_locations (user_id, location_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING",
+      [userId, resolvedLocationIds],
+    );
+  }
+
+  await assertRoleTransitionKeepsLoginPath(client, {
+    businessId,
+    userId,
+    fromRole: before.role,
+    toRole: before.role,
+    priorActive: false,
+    willBeActive: true,
+  });
+
+  await appendIamEvent(client, {
+    businessId,
+    type: "membership.rehired",
+    entityId: userId,
+    payload: {
+      membership: {
+        id: userId,
+        businessId,
+        cloudIdentityRef: platformUserId,
+        role: before.role,
+        customRoleId: before.custom_role_id,
+        fullName: before.full_name,
+        email,
+        isActive: true,
+        status: "active",
+        overrides: parseOverrides(before.permissions),
+        locationScope: scope,
+        defaultLocationId: homeLocationId,
+        locationIds: resolvedLocationIds,
+        revision,
+      },
+      revision,
+      reason: invitation.reason,
+    },
+    actorUserId: invitation.invited_by,
+    origin: eventOrigin,
+  });
+
+  await auditMembership(client, {
+    businessId,
+    actorId: invitation.invited_by,
+    action: "team.member_rehired",
+    targetUserId: userId,
+    before: {
+      membershipStatus: "offboarded",
+      isActive: false,
+      role: before.role,
+      platformLinked: false,
+    },
+    after: {
+      membershipStatus: "active",
+      isActive: true,
+      role: before.role,
+      platformLinked: true,
+      email,
+      locationScope: scope,
+      recoveryInvitationId: invitation.id,
+    },
+    reason: invitation.reason,
+    accessChange: { role: null, customRoleId: null, permissionsChanged: false },
+  });
+
+  await client.query(
+    "UPDATE invitations SET accepted_at = now(), accepted_user_id = $2 WHERE id = $1",
+    [invitation.id, userId],
+  );
+
+  return {
+    businessId,
+    businessSlug: invitation.business_slug,
+    businessSubdomain: invitation.business_subdomain,
+    userId,
+    platformUserId,
+    role: before.role,
+    fullName: before.full_name,
+    locationId: homeLocationId,
+    locationScope: scope,
   };
 }
 

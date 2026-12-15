@@ -28,7 +28,7 @@ import { getMfaPolicy } from "@/lib/mfa-policy";
 function errorResponse(err: unknown): NextResponse {
   if (err instanceof TeamError) {
     return NextResponse.json(
-      { error: err.message, message: authErrorMessage(err.message) },
+      { error: err.message, message: authErrorMessage(err.message), reason: err.reason },
       { status: err.status },
     );
   }

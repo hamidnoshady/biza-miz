@@ -40,6 +40,8 @@ export const PATCH = withTenantScope(async (request: NextRequest, context: { par
     customRoleId?: string | null;
     fullName?: string;
     isActive?: boolean;
+    /** Issue #1005 — owner-set membership email (stored unverified). */
+    email?: string;
     locationIds?: string[];
     defaultLocationId?: string | null;
     locationScope?: "all" | "selected" | "home" | "none";
@@ -181,6 +183,7 @@ export const PATCH = withTenantScope(async (request: NextRequest, context: { par
       role: body.role,
       customRoleId: body.customRoleId,
       fullName: body.fullName,
+      email: body.email,
       isActive: body.isActive,
       locationIds: body.locationIds,
       defaultLocationId: body.defaultLocationId,
