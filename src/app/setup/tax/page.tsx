@@ -9,6 +9,8 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { api, ErrorBox, errorMessage, Field, InfoBox, inputClass, PrimaryButton, StepShell } from "../ui";
 import { nextPath } from "../steps";
 import { useSetupIndustry } from "../industry-context";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 interface Category {
   id: string;
@@ -30,6 +32,7 @@ export default function TaxStep() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     api<TaxResponse>("/api/setup/tax").then(({ data }) => {
@@ -46,8 +49,7 @@ export default function TaxStep() {
     return Number(toLatinDigits(s).replace(/[٫]/g, "."));
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveAndContinue(): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -60,12 +62,25 @@ export default function TaxStep() {
       });
       if (!ok) {
         setError(errorMessage(data.error, undefined, status));
-        return;
+        return false;
       }
       router.push(nextPath("tax"));
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await saveAndContinue();
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if ("defaultRate" in fields) {
+      setDefaultRate(fields.defaultRate === null || fields.defaultRate === undefined ? "" : String(fields.defaultRate));
+    }
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!loaded) return <SetupDataSkeleton rows={4} />;
@@ -82,6 +97,8 @@ export default function TaxStep() {
             className={`${inputClass} w-28`}
             dir="ltr"
             inputMode="decimal"
+            data-setup-field="defaultRate"
+            data-provenance={fieldMeta.defaultRate?.source}
             value={defaultRate}
             onChange={(e) => setDefaultRate(e.target.value)}
             required
@@ -122,6 +139,15 @@ export default function TaxStep() {
           <PrimaryButton disabled={busy}>ذخیره و ادامه</PrimaryButton>
         </div>
       </form>
+      <SetupInlineAssistant
+        step="tax"
+        values={{ defaultRate }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={saveAndContinue}
+        canSave={!busy}
+        schemaContext={{ industry }}
+      />
     </StepShell>
   );
 }

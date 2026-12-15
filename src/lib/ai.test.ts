@@ -184,12 +184,12 @@ describe("resolveActionEndpoint", () => {
 });
 
 describe("prompts and tools", () => {
-  it("wizard prompt names the current step and lists actions", () => {
+  it("wizard prompt names the current step and the field-patch tool", () => {
     const prompt = buildSystemPrompt({ mode: "wizard", currentStep: "tax", businessName: "کافه بهار" });
     expect(prompt).toContain("کافه بهار");
     expect(prompt).toContain("مالیات");
-    expect(prompt).toContain("propose_action");
-    expect(prompt).toContain("setup.tax");
+    expect(prompt).toContain("propose_setup_fields");
+    expect(prompt).not.toContain("انواع عملیات مجاز برای propose_action");
   });
 
   it("dashboard prompt mentions reports", () => {
@@ -197,14 +197,14 @@ describe("prompts and tools", () => {
     expect(prompt).toContain("run_report");
   });
 
-  it("dashboard tools expose reports + propose_action; wizard trims report list", () => {
+  it("dashboard tools expose reports + propose_action; wizard swaps to the field-patch tool", () => {
     const dash = toolDefinitions("dashboard").map((t) => t.function.name);
     expect(dash).toContain("run_report");
     expect(dash).toContain("list_reports");
     expect(dash).toContain("propose_action");
 
     const wiz = toolDefinitions("wizard").map((t) => t.function.name);
-    expect(wiz).toContain("propose_action");
+    expect(wiz).not.toContain("propose_action");
     expect(wiz).toContain("get_setup_state");
     expect(wiz).not.toContain("run_report");
   });

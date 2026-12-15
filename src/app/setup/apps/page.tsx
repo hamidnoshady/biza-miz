@@ -19,6 +19,8 @@ import {
 } from "../ui";
 import { nextPath, stepsFor } from "../steps";
 import { useSetupIndustry } from "../industry-context";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import { appOptionOverrides, type SetupFieldMeta } from "@/lib/setup-fields";
 
 const REASON_LABEL: Record<NonNullable<SetupAppCard["unavailableReason"]>, string> = {
   industry: "نوع کسب‌وکار شما با این برنامه سازگار نیست.",
@@ -45,6 +47,7 @@ export default function AppsStep() {
   const [selected, setSelected] = useState<Set<AppKey>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     void api<SetupAppCatalogData>("/api/setup/apps")
@@ -84,7 +87,7 @@ export default function AppsStep() {
     });
   }
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -98,13 +101,31 @@ export default function AppsStep() {
             ? "یکی از برنامه‌های انتخاب‌شدهٔ قابل انتخاب نیست؛ فهرست را تازه کنید."
             : "ذخیرهٔ انتخاب برنامه‌ها ممکن نشد.",
         );
-        return;
+        return false;
       }
       setData(saved);
       router.push(nextPath("apps", steps));
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if (Array.isArray(fields.selectedApps) && data) {
+      const selectable = new Set(
+        data.cards.filter((card) => card.selectable).map((card) => card.key as string),
+      );
+      setSelected(
+        new Set(
+          fields.selectedApps
+            .filter((key): key is string => typeof key === "string")
+            .filter((key) => selectable.has(key) || selected.has(key as AppKey))
+            .map((key) => key as AppKey),
+        ),
+      );
+    }
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!data) {
@@ -314,6 +335,18 @@ export default function AppsStep() {
           </span>
         </div>
       </section>
+      <SetupInlineAssistant
+        step="apps"
+        values={{ selectedApps: [...selected] }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={save}
+        canSave={!busy}
+        schemaContext={{
+          industry,
+          optionOverrides: appOptionOverrides(data.cards),
+        }}
+      />
     </StepShell>
   );
 }

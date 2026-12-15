@@ -6,6 +6,8 @@ import { api, ErrorBox, errorMessage, InfoBox, PrimaryButton, SetupDataSkeleton,
 import { nextPath, skipToPath, stepsFor } from "../steps";
 import { useSetupIndustry } from "../industry-context";
 import { industryProfile, type SalesModel } from "@/lib/industry-profile";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 type Method = "fifo" | "lifo" | "weighted_average";
 type System = "perpetual" | "periodic";
@@ -114,6 +116,7 @@ export default function CostingStep() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     if (!available) {
@@ -138,11 +141,10 @@ export default function CostingStep() {
   if (!available) return null;
   if (!loaded) return <SetupDataSkeleton rows={2} />;
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveAndContinue(): Promise<boolean> {
     if (locked) {
       router.push(nextPath("costing"));
-      return;
+      return true;
     }
     setBusy(true);
     setError("");
@@ -153,12 +155,30 @@ export default function CostingStep() {
       });
       if (!ok) {
         setError(errorMessage(data.error, undefined, status));
-        return;
+        return false;
       }
       router.push(nextPath("costing"));
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await saveAndContinue();
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if (!locked) {
+      if (fields.method === "fifo" || fields.method === "lifo" || fields.method === "weighted_average") {
+        setMethod(fields.method);
+      }
+      if (fields.system === "perpetual" || fields.system === "periodic") {
+        setSystem(fields.system);
+      }
+    }
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   const radioCard = (checked: boolean) =>
@@ -186,6 +206,8 @@ export default function CostingStep() {
                 <input
                   type="radio"
                   name="system"
+                  data-setup-field="system"
+                  data-provenance={fieldMeta.system?.source}
                   checked={system === o.value}
                   disabled={locked}
                   onChange={() => setSystem(o.value)}
@@ -210,6 +232,8 @@ export default function CostingStep() {
                 <input
                   type="radio"
                   name="method"
+                  data-setup-field="method"
+                  data-provenance={fieldMeta.method?.source}
                   checked={method === o.value}
                   disabled={locked}
                   onChange={() => setMethod(o.value)}
@@ -224,6 +248,17 @@ export default function CostingStep() {
           <PrimaryButton disabled={busy}>{locked ? "ادامه" : "انتخاب و ادامه"}</PrimaryButton>
         </div>
       </form>
+      <SetupInlineAssistant
+        step="costing"
+        values={{ system, method }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={saveAndContinue}
+        canSave={!busy}
+        disabled={locked}
+        saveLabel={locked ? "ادامه" : "تأیید و ذخیره و ادامه"}
+        schemaContext={{ industry }}
+      />
     </StepShell>
   );
 }

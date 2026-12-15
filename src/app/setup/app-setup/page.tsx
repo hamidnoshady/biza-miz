@@ -24,6 +24,8 @@ import {
 import { nextPath, stepIndex, stepsFor } from "../steps";
 import { toPersianDigits } from "@/lib/digits";
 import { useSetupIndustry } from "../industry-context";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import { schemaForServiceWizardStep, type SetupFieldMeta } from "@/lib/setup-fields";
 
 interface WizardResponse {
   wizard: {
@@ -54,6 +56,7 @@ export default function AppSetupStep() {
   const [error, setError] = useState("");
   const [fieldFault, setFieldFault] = useState<{ field: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
   const finishing = useRef(false);
   // The wizard position, so this custom multi-app screen still tells the owner
   // where it sits in the whole sequence (the sidebar is not the only answer).
@@ -71,6 +74,11 @@ export default function AppSetupStep() {
   const activeCard = activeIndex >= 0 ? selected[activeIndex] : null;
   const steps = useMemo(() => (activeKey ? wizardStepsFor("app", activeKey) : []), [activeKey]);
   const progress = useMemo(() => wizardProgress(steps, answers), [steps, answers]);
+  const currentServiceStep = progress.nextStep;
+  const assistantSchema = useMemo(
+    () => (currentServiceStep ? schemaForServiceWizardStep(currentServiceStep) : null),
+    [currentServiceStep],
+  );
 
   useEffect(() => {
     void api<SetupAppCatalogData>("/api/setup/apps")
@@ -90,6 +98,7 @@ export default function AppSetupStep() {
     let cancelled = false;
     setWizardLoaded(false);
     setAnswers({});
+    setFieldMeta({});
     setFieldFault(null);
     void api<WizardResponse>(`/api/services/app/${activeKey}/wizard`)
       .then(({ ok, data: loaded }) => {
@@ -119,8 +128,8 @@ export default function AppSetupStep() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  async function finishAll() {
-    if (finishing.current) return;
+  async function finishAll(): Promise<boolean> {
+    if (finishing.current) return false;
     finishing.current = true;
     setBusy(true);
     setError("");
@@ -135,12 +144,13 @@ export default function AppSetupStep() {
             ? "ثبت مرحلهٔ راه‌اندازی برنامه‌ها ممکن نشد. صفحه را دوباره باز کنید."
             : "ادامه به پایان راه‌اندازی ممکن نشد.",
         );
-        if (status === 0) return;
-        return;
+        if (status === 0) return false;
+        return false;
       }
       // Issue #1535 / ESH-218 — the optional import step follows the selected
       // apps' setup and precedes Accounting's configuration steps.
       router.push(nextPath("app_setup", stepsFor(industry, data?.selected ?? null)));
+      return true;
     } finally {
       setBusy(false);
       finishing.current = false;
@@ -152,15 +162,15 @@ export default function AppSetupStep() {
     if (fieldFault?.field === key) setFieldFault(null);
   }
 
-  async function saveStep() {
-    if (!activeKey || !progress.nextStep) return;
+  async function saveStep(): Promise<boolean> {
+    if (!activeKey || !progress.nextStep) return false;
     const fault = validateWizardStep(progress.nextStep, answers);
     if (fault) {
       setFieldFault({
         field: fault.field,
         message: WIZARD_ERROR_MESSAGES[fault.code] ?? "مقدار واردشده معتبر نیست.",
       });
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
@@ -194,12 +204,40 @@ export default function AppSetupStep() {
                 : "ذخیرهٔ پاسخ‌های این برنامه ممکن نشد.",
           );
         }
-        return;
+        return false;
       }
       setAnswers((saved.wizard?.progress ?? {}) as Record<string, string>);
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function confirmAndAdvance(): Promise<boolean> {
+    const completing = progress.completedSteps.length === steps.length - 1;
+    const ok = await saveStep();
+    if (!ok) return false;
+    if (completing) {
+      if (activeIndex >= 0 && activeIndex < selected.length - 1) {
+        nextApp();
+        return true;
+      }
+      return finishAll();
+    }
+    return true;
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    setAnswers((current) => {
+      const next = { ...current };
+      for (const [key, value] of Object.entries(fields)) {
+        if (value === null || value === undefined) delete next[key];
+        else next[key] = String(value);
+      }
+      return next;
+    });
+    setFieldFault(null);
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   function nextApp() {
@@ -286,6 +324,8 @@ export default function AppSetupStep() {
                 {field.kind === "select" ? (
                   <select
                     className={inputClass}
+                    data-setup-field={field.key}
+                    data-provenance={fieldMeta[field.key]?.source}
                     value={answers[field.key] ?? ""}
                     onChange={(e) => setAnswer(field.key, e.target.value)}
                   >
@@ -299,6 +339,8 @@ export default function AppSetupStep() {
                 ) : (
                   <input
                     className={inputClass}
+                    data-setup-field={field.key}
+                    data-provenance={fieldMeta[field.key]?.source}
                     value={answers[field.key] ?? ""}
                     onChange={(e) => setAnswer(field.key, e.target.value)}
                     maxLength={field.maxLength}
@@ -314,6 +356,25 @@ export default function AppSetupStep() {
           <PrimaryButton type="button" onClick={() => void saveStep()} disabled={busy}>
             ذخیره و ادامه
           </PrimaryButton>
+          {activeKey && currentStep ? (
+            <SetupInlineAssistant
+              key={`${activeKey}:${currentStep.key}`}
+              step="app_setup"
+              values={answers}
+              fieldMeta={fieldMeta}
+              onApplyPatch={applyAssistantPatch}
+              onConfirmedSave={confirmAndAdvance}
+              canSave={!busy}
+              persistDraft={false}
+              saveLabel={steps.length > 1 && progress.completedSteps.length < steps.length - 1 ? "تأیید و ذخیره" : "تأیید، ذخیره و ادامه"}
+              schema={assistantSchema}
+              extraChatBody={{
+                setupServiceApp: activeKey,
+                setupServiceStep: currentStep.key,
+                setupValues: answers,
+              }}
+            />
+          ) : null}
         </>
       ) : (
         <section className={`${cardClass} p-5`}>
