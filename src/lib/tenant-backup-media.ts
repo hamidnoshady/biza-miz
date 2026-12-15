@@ -109,6 +109,7 @@ export async function listCapturableMedia(businessId: string): Promise<Capturabl
 
 function s3ConfigOf(config: ExtendedMediaStorageConfig): S3Config {
   return {
+    forcePathStyle: config.forcePathStyle,
     endpoint: config.endpoint,
     region: config.region,
     bucket: config.bucket,

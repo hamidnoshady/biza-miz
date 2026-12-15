@@ -4,7 +4,8 @@ import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { MAX_TRANSFORM_DIMENSION, MEDIA_MAX_BYTES, parseMediaTransformInput } from "@/lib/media";
 import { MediaTransformError, applyMediaTransform } from "@/lib/media-transform";
-import { getMediaConfig, isMediaStorageReady, readMediaObject, storeMediaAsset } from "@/lib/media-service";
+import { getMediaConfig, isMediaStorageReady, storeMediaAsset } from "@/lib/media-service";
+import { readMediaForRoute } from "../../media-read";
 
 /**
  * The lightweight Cloudinary/Canva-style tier (migration 0175): crop, rotate,
@@ -27,7 +28,15 @@ export const POST = withTenantScope(async (request: NextRequest, context: { para
     return NextResponse.json({ error: "storage_not_configured" }, { status: 503 });
   }
 
-  const stored = await readMediaObject(session.businessId, id, config).catch(() => null);
+  const read = await readMediaForRoute({
+    businessId: session.businessId,
+    assetId: id,
+    config,
+    operation: "tenant.media.transform",
+    request,
+  });
+  if ("response" in read) return read.response;
+  const stored = read.stored;
   if (!stored) return NextResponse.json({ error: "asset_not_found" }, { status: 404 });
   if (stored.asset.kind !== "image" || stored.asset.mimeType === "image/svg+xml") {
     return NextResponse.json(

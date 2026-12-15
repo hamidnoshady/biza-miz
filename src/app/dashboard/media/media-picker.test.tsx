@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaImageField, MediaPickerDialog } from "./media-picker";
 
@@ -166,5 +167,74 @@ describe("MediaPickerDialog & MediaImageField", () => {
       "/api/media/foldered-asset-1",
       expect.objectContaining({ headers: { "Content-Type": "application/json" } }),
     );
+  });
+
+  it("shows the failure stage, support reference and live status for a failed picker upload", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/media?")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ assets: [], total: 0, storage: { ready: true, enhancePriceRial: 0 } }),
+        };
+      }
+      if (url === "/api/media" && init?.method === "POST") {
+        return {
+          ok: false,
+          status: 502,
+          json: async () => ({
+            error: "storage_access_denied",
+            message: "سرویس ذخیره‌سازی اجازهٔ این عملیات را نداد.",
+            stage: "s3_upload",
+            reference: "pick-ref-1",
+            retryable: false,
+          }),
+        };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<MediaPickerDialog title="انتخاب تصویر" allowEdit={false} onPick={() => {}} onClose={() => {}} />);
+    await screen.findByText("تصویری در کتابخانه نیست؛ با «بارگذاری تصویر» اولین تصویر را اضافه کنید.");
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      await userEvent.upload(input, new File(["x"], "bad.png", { type: "image/png" }));
+    });
+
+    const live = await screen.findByRole("status", { name: "وضعیت بارگذاری فایل‌ها" });
+    expect(live.textContent).toContain("pick-ref-1");
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByText(/مرحله: بارگذاری ابری/)).toBeTruthy();
+  });
+
+  it("reports a missing asset when opening the editor instead of synthesizing a fake media row", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/media/deleted-asset") {
+        return { ok: false, status: 404, json: async () => ({ error: "asset_not_found" }) };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MediaImageField label="تصویر اصلی محصول" value="deleted-asset" onChange={() => {}} allowEdit />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ویرایش / هوش مصنوعی" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "فایل انتخاب‌شده در کتابخانهٔ رسانه یافت نشد یا حذف شده است.",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders an accessible unavailable placeholder when a stored thumbnail fails to load", async () => {
+    render(<MediaImageField label="تصویر اصلی محصول" value="missing-thumb" onChange={() => {}} />);
+    const image = document.querySelector("img") as HTMLImageElement;
+    expect(image).toBeTruthy();
+    fireEvent.error(image);
+    expect(await screen.findByRole("img", { name: "تصویر در دسترس نیست" })).toBeTruthy();
   });
 });

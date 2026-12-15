@@ -14,7 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Button } from "@/components/ui/button";
 import { toPersianDigits } from "@/lib/digits";
 import { MAX_PRODUCT_GALLERY_MEDIA } from "@/lib/product-input";
-import { uploadFiles, type UploadProgressEvent } from "@/lib/media-uploader";
+import { uploadFiles, uploadStageLabel, type UploadProgressEvent } from "@/lib/media-uploader";
 import type { MediaKind } from "@/lib/media";
 import { AssetDrawer, type AssetRow } from "./media-manager";
 import { cardClass, EmptyState, LoadingSkeleton } from "../page-chrome";
@@ -43,6 +43,50 @@ export interface PickedMedia {
 
 export function mediaFileUrl(id: string): string {
   return `/api/media/${id}/file`;
+}
+
+/**
+ * Library thumbnail with an explicit unavailable state: a deleted/missing
+ * object must not render as a silent broken-image icon in a picker or form.
+ */
+function MediaThumbnail({
+  id,
+  fileName,
+  alt,
+  className,
+  loading,
+}: {
+  id: string;
+  fileName: string;
+  alt: string;
+  className: string;
+  loading?: "lazy" | "eager";
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [id]);
+  if (failed) {
+    const label = fileName.trim() ? `تصویر ${fileName} در دسترس نیست` : "تصویر در دسترس نیست";
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title="تصویر در دسترس نیست"
+        className={`${className} flex items-center justify-center text-muted-foreground`}
+      >
+        ⚠
+      </span>
+    );
+  }
+  return (
+    <img
+      src={mediaFileUrl(id)}
+      alt={alt}
+      loading={loading}
+      draggable={false}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 export function MediaPickerDialog({
@@ -280,12 +324,16 @@ export function MediaPickerDialog({
         {notice ? <p className="mb-3 text-xs text-muted-foreground">{notice}</p> : null}
 
         {uploadEvents.length > 0 ? (
-          <div className="mb-3 rounded-xl border border-border bg-muted/40 p-2.5 text-xs space-y-1">
+          <div className="mb-3 rounded-xl border border-border bg-muted/40 p-2.5 text-xs space-y-1" role="status" aria-live="polite" aria-label="وضعیت بارگذاری فایل‌ها">
             {uploadEvents.map((ev) => (
-              <div key={ev.id} className="flex items-center justify-between gap-2">
-                <span className="truncate">{ev.file.name}</span>
-                <span className={ev.status === "error" ? "text-destructive" : "text-muted-foreground"}>
+              <div key={ev.id} className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5">
+                <span className="min-w-0 flex-1 truncate" title={ev.file.name}>{ev.file.name}</span>
+                <span className={`min-w-0 max-w-full break-words text-end ${ev.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>
                   {UPLOAD_STATUS_LABELS[ev.status]}
+                  {ev.status === "error" && ev.message ? ` — ${ev.message}` : ""}
+                  {ev.status === "error" && ev.stage ? (
+                    <span className="block">مرحله: {uploadStageLabel(ev.stage)}</span>
+                  ) : null}
                 </span>
               </div>
             ))}
@@ -326,6 +374,7 @@ export function MediaPickerDialog({
                 type="file"
                 multiple={multiple}
                 accept={ACCEPTED_FILE_TYPES[kind]}
+                aria-label={kind === "image" ? "بارگذاری تصویر" : "بارگذاری فایل"}
                 className="hidden"
                 onChange={(e) => {
                   void upload(e.target.files);
@@ -369,7 +418,13 @@ export function MediaPickerDialog({
                     >
                       <span className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-muted">
                         {asset.mimeType.startsWith("image/") ? (
-                          <img src={mediaFileUrl(asset.id)} alt={asset.fileName} loading="lazy" className="size-full object-cover" />
+                          <MediaThumbnail
+                            id={asset.id}
+                            fileName={asset.fileName}
+                            alt={asset.fileName}
+                            loading="lazy"
+                            className="size-full object-cover"
+                          />
                         ) : asset.mimeType.startsWith("video/") ? (
                           <video src={mediaFileUrl(asset.id)} aria-label={asset.fileName} muted preload="metadata" className="size-full object-cover" />
                         ) : (
@@ -443,10 +498,11 @@ export function MediaPickerDialog({
 
 async function fetchSingleAssetForEdit(
   assetId: string,
-): Promise<{ asset: AssetRow | null; enhancePriceRial: number }> {
+): Promise<{ asset: AssetRow | null; enhancePriceRial: number; error?: "not_found" | "unavailable" }> {
   const direct = await api<{
     asset?: AssetRow;
     enhancePriceRial?: number;
+    error?: string;
   }>(`/api/media/${assetId}`);
   if (direct.ok && direct.data.asset) {
     return {
@@ -454,35 +510,21 @@ async function fetchSingleAssetForEdit(
       enhancePriceRial: direct.data.enhancePriceRial ?? 0,
     };
   }
+  // A 404/403 is a definitive answer: do not synthesize a placeholder asset or
+  // scan the library for an id the server just said is unavailable.
+  if (direct.status === 404 || direct.status === 403) {
+    return { asset: null, enhancePriceRial: 0, error: "not_found" };
+  }
   const { ok, data } = await api<{
     assets: AssetRow[];
     storage: { enhancePriceRial?: number };
   }>(`/api/media?folderId=any&kind=image&limit=60`);
-  if (!ok) return { asset: null, enhancePriceRial: 0 };
+  if (!ok) return { asset: null, enhancePriceRial: 0, error: "unavailable" };
   const match = data.assets.find((a) => a.id === assetId) ?? null;
   if (match) {
     return { asset: match, enhancePriceRial: data.storage.enhancePriceRial ?? 0 };
   }
-  return {
-    asset: {
-      id: assetId,
-      folderId: null,
-      kind: "image",
-      fileName: "تصویر انتخاب‌شده",
-      mimeType: "image/jpeg",
-      byteSize: 0,
-      category: null,
-      tags: [],
-      aiStatus: "none",
-      aiLabels: {},
-      variant: "original",
-      sourceAssetId: null,
-      source: "upload",
-      createdByAi: false,
-      createdAt: new Date().toISOString(),
-    },
-    enhancePriceRial: data.storage.enhancePriceRial ?? 0,
-  };
+  return { asset: null, enhancePriceRial: 0, error: "not_found" };
 }
 
 /**
@@ -505,15 +547,24 @@ export function MediaImageField({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<{ asset: AssetRow; enhancePriceRial: number } | null>(null);
   const [loadingEditor, setLoadingEditor] = useState(false);
+  const [editorError, setEditorError] = useState("");
+  useEffect(() => setEditorError(""), [value]);
 
   async function openEditor() {
     if (!value) return;
     setLoadingEditor(true);
+    setEditorError("");
     const resolved = await fetchSingleAssetForEdit(value);
     setLoadingEditor(false);
     if (resolved.asset) {
       setEditing({ asset: resolved.asset, enhancePriceRial: resolved.enhancePriceRial });
+      return;
     }
+    setEditorError(
+      resolved.error === "not_found"
+        ? "فایل انتخاب‌شده در کتابخانهٔ رسانه یافت نشد یا حذف شده است."
+        : "خواندن اطلاعات فایل انتخاب‌شده ناموفق بود؛ دوباره تلاش کنید.",
+    );
   }
 
   return (
@@ -522,7 +573,12 @@ export function MediaImageField({
       <div className="flex flex-wrap items-center gap-3">
         {value ? (
           <span className="block size-14 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-            <img src={mediaFileUrl(value)} alt="" className="size-full object-cover" />
+            <MediaThumbnail
+              id={value}
+              fileName=""
+              alt=""
+              className="size-full object-cover"
+            />
           </span>
         ) : (
           <span className="flex size-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-border text-lg text-muted-foreground" aria-hidden>
@@ -550,6 +606,9 @@ export function MediaImageField({
             </Button>
           ) : null}
         </div>
+        {editorError ? (
+          <p role="alert" className="basis-full text-xs text-destructive">{editorError}</p>
+        ) : null}
       </div>
       {open ? (
         <MediaPickerDialog
@@ -611,12 +670,21 @@ export function MediaGalleryField({
     asset: AssetRow;
     enhancePriceRial: number;
   } | null>(null);
+  const [editorError, setEditorError] = useState("");
+  useEffect(() => setEditorError(""), [values]);
 
   async function openItemEditor(id: string, index: number) {
+    setEditorError("");
     const resolved = await fetchSingleAssetForEdit(id);
     if (resolved.asset) {
       setEditing({ index, asset: resolved.asset, enhancePriceRial: resolved.enhancePriceRial });
+      return;
     }
+    setEditorError(
+      resolved.error === "not_found"
+        ? "فایل انتخاب‌شده در کتابخانهٔ رسانه یافت نشد یا حذف شده است."
+        : "خواندن اطلاعات فایل انتخاب‌شده ناموفق بود؛ دوباره تلاش کنید.",
+    );
   }
 
   return (
@@ -634,7 +702,7 @@ export function MediaGalleryField({
             className="flex flex-col items-center gap-1 rounded-xl border border-border bg-muted/40 p-1.5"
           >
             <span className="block size-14 overflow-hidden rounded-lg border border-border bg-muted">
-              <img src={mediaFileUrl(id)} alt="" className="size-full object-cover" />
+              <MediaThumbnail id={id} fileName="" alt="" className="size-full object-cover" />
             </span>
             <div className="flex items-center gap-1">
               {allowEdit ? (
@@ -670,6 +738,9 @@ export function MediaGalleryField({
           {values.length > 0 ? "مدیریت گالری" : "افزودن تصاویر گالری"}
         </Button>
       </div>
+      {editorError ? (
+        <p role="alert" className="mt-2 text-xs text-destructive">{editorError}</p>
+      ) : null}
 
       {open ? (
         <MediaPickerDialog

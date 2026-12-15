@@ -44,6 +44,7 @@ import {
   summarizeDuplicateDetails,
   summarizeUploadResults,
   uploadFiles,
+  uploadStageLabel,
   type UploadDuplicateMode,
   type UploadProgressEvent,
 } from "@/lib/media-uploader";
@@ -100,6 +101,9 @@ interface MediaAssetUsage {
   documents?: MediaAssetUsageRef[];
   transfers?: MediaAssetUsageRef[];
   products?: MediaAssetUsageRef[];
+  supplierReturns?: MediaAssetUsageRef[];
+  pettyCash?: MediaAssetUsageRef[];
+  reviewRounds?: MediaAssetUsageRef[];
   protectedItems?: ProtectedMediaUsageItem[];
 }
 
@@ -115,6 +119,9 @@ function collectMediaUsageRefs(u?: MediaAssetUsage | null): MediaAssetUsageRef[]
     ...(u.workspaceDocuments ?? u.documents ?? []),
     ...(u.transfers ?? []),
     ...(u.products ?? []),
+    ...(u.supplierReturns ?? []),
+    ...(u.pettyCash ?? []),
+    ...(u.reviewRounds ?? []),
   ];
 }
 
@@ -519,6 +526,10 @@ export function MediaManager() {
   useEffect(() => {
     loadCollections();
   }, [loadCollections]);
+
+  // Leaving the library cancels any upload still in flight so the browser
+  // aborts the request and the server can remove its staged bytes.
+  useEffect(() => () => uploadCancelRef.current?.(), []);
 
   function reload() {
     load(0, false);
@@ -1096,23 +1107,23 @@ export function MediaManager() {
           replaced (not merged) the next time a batch starts. */}
       {uploadEvents.length > 0 ? (
         <SectionCard title="وضعیت بارگذاری">
-          <div className="space-y-1.5">
+          <div className="space-y-1.5" role="status" aria-live="polite" aria-label="وضعیت بارگذاری فایل‌ها">
             {uploadEvents.map((event) => (
-              <div key={event.id} className="flex items-center justify-between gap-3 text-xs">
-                <span className="truncate">{event.file.name}</span>
+              <div key={event.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5 text-xs">
+                <span className="min-w-0 flex-1 truncate" title={event.file.name}>{event.file.name}</span>
                 <span
-                  className={
+                  className={`min-w-0 max-w-full break-words text-end ${
                     event.status === "error"
                       ? "text-destructive"
                       : event.status === "success"
                         ? "text-emerald-600 dark:text-emerald-400"
                         : "text-muted-foreground"
-                  }
+                  }`}
                 >
                   {UPLOAD_STATUS_LABELS[event.status]}
                   {event.status === "error" && event.message ? ` — ${event.message}` : ""}
                   {event.status === "error" && event.stage ? (
-                    <span className="block">مرحله: {({ config: "پیکربندی", temp_file: "فایل موقت", s3_upload: "بارگذاری ابری", s3_read: "خواندن ابری", database: "پایگاه داده", aborted: "لغو درخواست" } as Record<string, string>)[event.stage] ?? "نامشخص"}</span>
+                    <span className="block">مرحله: {uploadStageLabel(event.stage)}</span>
                   ) : null}
                 </span>
               </div>

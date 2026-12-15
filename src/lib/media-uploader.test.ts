@@ -6,7 +6,7 @@
  * for anything that does not need a rendered component (see vitest.config.ts).
  */
 import { describe, expect, it, vi } from "vitest";
-import { summarizeUploadResults, uploadFiles, type UploadProgressEvent } from "./media-uploader";
+import { summarizeUploadResults, uploadFiles, uploadStageLabel, type UploadProgressEvent } from "./media-uploader";
 
 function file(name: string, bytes = "x"): File {
   return new File([bytes], name, { type: "image/png" });
@@ -182,4 +182,15 @@ it("preserves failure stage and support reference without retrying permanent pro
   expect(result).toMatchObject({ status: "error", stage: "s3_upload", reference: "safe-ref", attempt: 1 });
   expect(result.message).toContain("safe-ref");
   expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+it("maps every server failure stage to a localized label", () => {
+  expect(uploadStageLabel("config")).toBe("پیکربندی");
+  expect(uploadStageLabel("temp_file")).toBe("فایل موقت");
+  expect(uploadStageLabel("s3_upload")).toBe("بارگذاری ابری");
+  expect(uploadStageLabel("s3_read")).toBe("خواندن ابری");
+  expect(uploadStageLabel("database")).toBe("پایگاه داده");
+  expect(uploadStageLabel("aborted")).toBe("لغو درخواست");
+  expect(uploadStageLabel(undefined)).toBe("نامشخص");
+  expect(uploadStageLabel("future_stage")).toBe("نامشخص");
 });

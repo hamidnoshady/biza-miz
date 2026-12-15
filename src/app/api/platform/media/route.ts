@@ -14,6 +14,7 @@ import {
 import {
   countAllStoredMediaAssets,
   getMediaConfig,
+  isMediaMigrationLockHeld,
   listMediaMigrationAudits,
   listMediaOrphanScans,
   migrateMediaStorage,
@@ -45,7 +46,7 @@ function mediaConfigErrorMessage(code: string): string {
 export const GET = withPlatformScope(async () => {
   const { error } = await requirePlatformAdmin();
   if (error) return error;
-  const [config, statsRows, migrations, orphanScans] = await Promise.all([
+  const [config, statsRows, migrations, orphanScans, migrationActive] = await Promise.all([
     getMediaConfig(),
     query<{ businesses: string; assets: string; bytes: string }>(
       `SELECT COUNT(DISTINCT business_id) AS businesses, COUNT(*) AS assets, COALESCE(SUM(byte_size), 0) AS bytes
@@ -53,10 +54,12 @@ export const GET = withPlatformScope(async () => {
     ),
     listMediaMigrationAudits(10),
     listMediaOrphanScans(10),
+    isMediaMigrationLockHeld(),
   ]);
   return NextResponse.json({
     config: maskMediaConfig(config),
     migrationState: config.migrationState ?? "idle",
+    migrationActive,
     canRollback: Boolean(config.previousFallback),
     previousStorage: config.previousFallback
       ? {
@@ -318,7 +321,9 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
   // tenant as a side effect of moving bytes. Enabling the library is its own
   // explicit action on the PUT path (the console's checkbox), never a migration
   // side effect.
-  const validated = validateMediaConfigInput({ ...body, enabled: current.enabled }, current);
+  const validated = validateMediaConfigInput({ ...body, enabled: current.enabled }, current, {
+    requireConnection: true,
+  });
   if (!validated.ok) {
     return NextResponse.json(
       { error: validated.error, message: mediaConfigErrorMessage(validated.error) },
