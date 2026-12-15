@@ -291,16 +291,16 @@ describe("§3 the trial balance and the cost-centre account card", () => {
       { kind: "cost_center", valueId: val.ccHq },
     );
     expect(card).not.toBeNull();
-    expect(card!.openingBalance).toBe(600_000);
+    expect(card!.openingBalance).toBe("600000");
     expect(card!.lines).toEqual([]);
-    expect(card!.closingBalance).toBe(600_000);
+    expect(card!.closingBalance).toBe("600000");
 
     const whole = await statements.getAccountStatement(biz.id, acct.rent, { dateFrom: FROM, dateTo: TO }, {
       kind: "cost_center",
       valueId: val.ccSales,
     });
-    expect(whole!.lines.map((l) => l.debit)).toEqual([300_000]);
-    expect(whole!.closingBalance).toBe(300_000);
+    expect(whole!.lines.map((l) => l.debit)).toEqual(["300000"]);
+    expect(whole!.closingBalance).toBe("300000");
   });
 });
 

@@ -394,3 +394,24 @@ describe("the account card", () => {
     expect(await screen.findByText(/مغایرت با دفتر کل/)).toBeTruthy();
   });
 });
+
+describe("deep link from a GL statement line (issue #1319)", () => {
+  it("opens the linked financial account card on mount", async () => {
+    stubFetch();
+    render(
+      <MoneyProvider unit="rial">
+        <FinancialAccountsSection
+          busy={false}
+          refreshKey={0}
+          canManage={false}
+          initialKind={null}
+          initialFinancialAccountId="fa-1"
+        />
+      </MoneyProvider>,
+    );
+    await waitFor(() => expect(cardCalls.length).toBeGreaterThan(0));
+    expect(cardCalls[0]).toContain("/api/ledger/financial-accounts/fa-1/card");
+    // The card exists only after the register read loaded the account.
+    expect(registerCalls.some((url) => url.includes("status=all"))).toBe(true);
+  });
+});

@@ -119,6 +119,7 @@ export function ChartOfAccountsSection({
   busy,
   run,
   canEdit = true,
+  canExport = false,
 }: {
   busy: boolean;
   run: Runner;
@@ -129,6 +130,8 @@ export function ChartOfAccountsSection({
    * so the buttons follow the same permission the routes check.
    */
   canEdit?: boolean;
+  /** `reports.export` — the account-statement dialog's export buttons. */
+  canExport?: boolean;
 }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
   const [localError, setLocalError] = useState("");
@@ -746,6 +749,7 @@ export function ChartOfAccountsSection({
           accountId={statementAccount.id}
           accountCode={statementAccount.code}
           accountName={statementAccount.name}
+          canExport={canExport}
           onClose={() => setStatementAccount(null)}
         />
       ) : null}

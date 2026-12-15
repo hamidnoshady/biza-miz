@@ -72,14 +72,14 @@ describe("the capability the settle action is drawn from", () => {
     expect(SECTION_SOURCE).not.toMatch(/PERMISSIONS\./);
     expect(SECTION_SOURCE).not.toMatch(/role\s*===\s*["']/);
     // Everything the actions hang off is the one prop.
-    expect(SECTION_SOURCE).toMatch(/\{ side, canSettle \}: \{ side: SubledgerSide; canSettle: boolean \}/);
+    expect(SECTION_SOURCE).toMatch(/\{[\s\S]*?side,[\s\S]*?canSettle,[\s\S]*?\}:\s*\{[\s\S]*?side: SubledgerSide;[\s\S]*?canSettle: boolean;/);
     expect(SECTION_SOURCE).toMatch(/canSettle && settleTarget \?/);
     expect(SECTION_SOURCE).toMatch(/\{canSettle \? <Th>اقدام<\/Th> : null\}/);
   });
 
   it("keeps one screen for both sides — no second balance table, no shared logic in the side files", () => {
-    expect(AR_SOURCE).toMatch(/<SubledgerSection side=\{RECEIVABLES_SIDE\} canSettle=\{canSettle\} \/>/);
-    expect(AP_SOURCE).toMatch(/<SubledgerSection side=\{PAYABLES_SIDE\} canSettle=\{canSettle\} \/>/);
+    expect(AR_SOURCE).toMatch(/<SubledgerSection side=\{RECEIVABLES_SIDE\} canSettle=\{canSettle\}[\s\S]*?\/>/);
+    expect(AP_SOURCE).toMatch(/<SubledgerSection side=\{PAYABLES_SIDE\} canSettle=\{canSettle\}[\s\S]*?\/>/);
     for (const side of [AR_SOURCE, AP_SOURCE]) {
       expect(side).not.toMatch(/DataTable|useEffect|fetch\(/);
     }

@@ -28,6 +28,8 @@ import { formatJalali, isValidIsoDate, jalaliToIsoDate, todayJalali } from "@/li
 // import the DB-touching service, not even for types.
 import {
   filterTrialBalanceRows,
+  sumTrialBalanceRowsForFooter,
+  type AccountLevel,
   type AccountType,
   type TrialBalanceAccountStatus,
   type TrialBalancePresentation,
@@ -36,6 +38,12 @@ import {
   type TrialBalanceTotals,
 } from "@/lib/trial-balance";
 import { DrillDownPanel, type DrillDownTarget } from "@/app/dashboard/reports/drill-down-panel";
+import { AccountStatementPanel } from "./account-statement-panel";
+import {
+  LEDGER_BALANCE_SCOPE_DESCRIPTIONS,
+  LEDGER_BALANCE_SCOPE_LABELS,
+  type LedgerBalanceScope,
+} from "@/lib/ledger-hierarchy";
 import printStyles from "./trial-balance-print.module.css";
 
 interface FiscalYear {
@@ -127,26 +135,6 @@ function formatRange(from: string | null, to: string): string {
     : `تا ${toPersianDigits(formatJalali(to))}`;
 }
 
-function addTotals(rows: readonly TrialBalanceRow[]): TrialBalanceTotals {
-  const totals: TrialBalanceTotals = {
-    openingDebit: "0",
-    openingCredit: "0",
-    periodDebit: "0",
-    periodCredit: "0",
-    closingDebit: "0",
-    closingCredit: "0",
-    closingDifference: "0",
-  };
-  const keys = ["openingDebit", "openingCredit", "periodDebit", "periodCredit", "closingDebit", "closingCredit"] as const;
-  for (const row of rows) {
-    for (const key of keys) {
-      totals[key] = (BigInt(totals[key]) + BigInt(row[key])).toString();
-    }
-  }
-  totals.closingDifference = (BigInt(totals.closingDebit) - BigInt(totals.closingCredit)).toString();
-  return totals;
-}
-
 type DrillableAmount = Exclude<keyof TrialBalanceTotals, "closingDifference">;
 
 function amountLabel(field: DrillableAmount, presentation: TrialBalancePresentation): string {
@@ -186,6 +174,13 @@ export function TrialBalanceSection({
   const [search, setSearch] = useState("");
   const [accountType, setAccountType] = useState<AccountType | "all">("all");
   const [accountStatus, setAccountStatus] = useState<TrialBalanceAccountStatus>("all");
+  const [accountLevel, setAccountLevel] = useState<AccountLevel | "all">("all");
+  const [balanceScope, setBalanceScope] = useState<LedgerBalanceScope>("direct");
+  const [locationId, setLocationId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [statementAccount, setStatementAccount] = useState<{ id: string; code: string; name: string } | null>(null);
   const [includeZeroBalances, setIncludeZeroBalances] = useState(false);
   // Issue #868: the report can be read for one dimension value. Off until a kind
   // and a value are both chosen, and then every figure is that subset.
@@ -209,6 +204,21 @@ export function TrialBalanceSection({
   const [portalReady, setPortalReady] = useState(false);
   useEffect(() => {
     setPortalReady(true);
+  }, []);
+
+  // Branch / project filters (issue #1319) are best-effort: a member without
+  // `workspace.view` simply has no project list rather than a broken filter.
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ locations?: { id: string; name: string }[] }>("/api/locations/active").then(({ ok, data }) => {
+      if (!cancelled && ok) setLocations(data.locations ?? []);
+    });
+    void api<{ projects?: { id: string; name: string }[] }>("/api/workspace/projects?limit=200").then(({ ok, data }) => {
+      if (!cancelled && ok) setProjects(data.projects ?? []);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const selectedPeriod = fiscalPeriods?.find((period) => period.id === selectedPeriodId) ?? null;
@@ -299,8 +309,8 @@ export function TrialBalanceSection({
   // Delegated to the shared `useResourceState` (issue #909 §13) — see its
   // doc comment for what each status means.
   const scopeKey = useMemo(
-    () => JSON.stringify({ presentation, dateFrom, dateTo, dimensionKind, dimensionValue }),
-    [presentation, dateFrom, dateTo, dimensionKind, dimensionValue],
+    () => JSON.stringify({ presentation, dateFrom, dateTo, dimensionKind, dimensionValue, balanceScope, locationId, projectId }),
+    [presentation, dateFrom, dateTo, dimensionKind, dimensionValue, balanceScope, locationId, projectId],
   );
 
   const {
@@ -332,6 +342,9 @@ export function TrialBalanceSection({
         params.set("dimension", dimensionKind);
         params.set("value", dimensionValue);
       }
+      if (balanceScope !== "direct") params.set("scope", balanceScope);
+      if (locationId) params.set("locationId", locationId);
+      if (projectId) params.set("projectId", projectId);
       const result = await api<TrialBalanceReport & { error?: string }>(`/api/ledger/trial-balance?${params}`, {
         signal,
         onSlow: markSlow,
@@ -351,7 +364,9 @@ export function TrialBalanceSection({
                 ? "بازهٔ تاریخ نامعتبر است؛ تاریخ شروع باید پیش از تاریخ پایان باشد."
                 : code === "invalid_report_scope"
                   ? "بازهٔ گزارش معتبر نیست؛ سال و دورهٔ مالی یا یک بازهٔ تاریخ انتخاب کنید."
-                  : "بارگذاری تراز آزمایشی ناموفق بود؛ دوباره تلاش کنید.",
+                  : code === "location_not_permitted"
+                    ? "به این شعبه دسترسی گزارش‌گیری ندارید."
+                    : "بارگذاری تراز آزمایشی ناموفق بود؛ دوباره تلاش کنید.",
     },
   );
   const loading = reportStatus === "initial" || reportStatus === "changed-scope" || reportStatus === "refreshing";
@@ -362,13 +377,17 @@ export function TrialBalanceSection({
     search,
     accountType,
     accountStatus,
+    accountLevel,
     includeZeroBalances,
-  }), [presentation, search, accountType, accountStatus, includeZeroBalances]);
+  }), [presentation, search, accountType, accountStatus, accountLevel, includeZeroBalances]);
   const rows = useMemo(
     () => data ? filterTrialBalanceRows(data.accounts, displayFilters) : [],
     [data, displayFilters],
   );
-  const totals = useMemo(() => addTotals(rows), [rows]);
+  const totals = useMemo(() => sumTrialBalanceRowsForFooter(rows, balanceScope), [rows, balanceScope]);
+  const totalsLabel = balanceScope === "consolidated"
+    ? "جمع ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده (بدون احتساب دوباره)"
+    : "جمع حساب‌های نمایش‌داده‌شده";
   const rangeLabel = !dateTo
     ? "تاریخی برای گزارش انتخاب نشده است"
     : presentation === "closing"
@@ -475,8 +494,10 @@ export function TrialBalanceSection({
   function renderAmountButton(account: TrialBalanceRow, field: DrillableAmount) {
     const value = account[field];
     // The drill-down reads every line of the account; it has no dimension
-    // predicate, so a filtered cell would open lines that never made it up.
-    if (dimensionActive) return amount(value);
+    // predicate and is direct-only, so a filtered or consolidated cell must not
+    // open a line set that never made up its rolled-up figure. Consolidated
+    // rows drill through the account statement (click the account name).
+    if (dimensionActive || balanceScope === "consolidated") return amount(value);
     return (
       <button
         type="button"
@@ -495,6 +516,10 @@ export function TrialBalanceSection({
     search,
     accountType,
     accountStatus,
+    accountLevel,
+    balanceScope,
+    ...(locationId ? { locationId } : {}),
+    ...(projectId ? { projectId } : {}),
     includeZeroBalances,
   } as const;
 
@@ -627,6 +652,21 @@ export function TrialBalanceSection({
             ) : null}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="دامنهٔ ماندهٔ تراز آزمایشی">
+            {(["direct", "consolidated"] as const).map((candidate) => (
+              <FilterChip
+                key={candidate}
+                selected={balanceScope === candidate}
+                onClick={() => setBalanceScope(candidate)}
+              >
+                {LEDGER_BALANCE_SCOPE_LABELS[candidate]}
+              </FilterChip>
+            ))}
+            <span className="text-xs leading-5 text-muted-foreground">
+              {LEDGER_BALANCE_SCOPE_DESCRIPTIONS[balanceScope]}
+            </span>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 xl:items-end">
             <label className="block">
               <span className="mb-1.5 block text-xs text-muted-foreground">جست‌وجو در کد یا نام حساب</span>
@@ -664,6 +704,46 @@ export function TrialBalanceSection({
                 <option value="archived">فقط بایگانی‌شده</option>
               </select>
             </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-muted-foreground">سطح حساب</span>
+              <select
+                className={inputClass}
+                value={accountLevel}
+                onChange={(event) => setAccountLevel(event.target.value as AccountLevel | "all")}
+                aria-label="فیلتر سطح حساب"
+              >
+                <option value="all">همهٔ سطح‌ها</option>
+                {Object.entries(LEVEL_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            {locations.length > 1 ? (
+              <label className="block">
+                <span className="mb-1.5 block text-xs text-muted-foreground">شعبه</span>
+                <select
+                  className={inputClass}
+                  value={locationId}
+                  onChange={(event) => setLocationId(event.target.value)}
+                  aria-label="فیلتر شعبهٔ تراز آزمایشی"
+                >
+                  <option value="">همهٔ شعبه‌ها</option>
+                  {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                </select>
+              </label>
+            ) : null}
+            {projects.length > 0 ? (
+              <label className="block">
+                <span className="mb-1.5 block text-xs text-muted-foreground">پروژه</span>
+                <select
+                  className={inputClass}
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  aria-label="فیلتر پروژهٔ تراز آزمایشی"
+                >
+                  <option value="">همهٔ پروژه‌ها</option>
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                </select>
+              </label>
+            ) : null}
             {dimensionCatalogError ? (
               <DimensionCatalogError error={dimensionCatalogError} onRetry={retryDimensionCatalog} />
             ) : historicalKinds(dimSettings, dimAllValues).length > 0 ? (
@@ -716,6 +796,9 @@ export function TrialBalanceSection({
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
             حساب‌های گروه و زیرحساب‌ها به ترتیب کد و با تورفتگی نمایش داده می‌شوند؛ جمع گروه دوباره به ماندهٔ دفتر افزوده نمی‌شود. حساب بایگانی‌شده‌ای که در تاریخ گزارش سابقه دارد حفظ می‌شود.
+            {balanceScope === "consolidated"
+              ? " در دامنهٔ تجمیعی، مانده و گردش هر حساب شامل ثبت مستقیم همان حساب و همهٔ زیرمجموعه‌هایش است؛ جمع پایین جدول ثبت‌های مستقیم حساب‌های نمایش‌داده‌شده را بدون احتساب دوباره می‌شمارد."
+              : " در دامنهٔ مستقیم، هر حساب فقط ثبت‌های مستقیم خودش را نشان می‌دهد."}
           </p>
         </div>
 
@@ -817,7 +900,14 @@ export function TrialBalanceSection({
                         <Td muted nowrap className="font-medium">{toPersianDigits(account.code)}</Td>
                         <Td className={account.hasChildren ? "font-semibold" : "font-medium"}>
                           <span className="inline-flex items-center gap-1.5" style={{ paddingInlineStart: `${LEVEL_INDENT[account.level] * 0.75}rem` }}>
-                            <span>{account.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => setStatementAccount({ id: account.id, code: account.code, name: account.name })}
+                              title={`بازکردن گردش حساب ${account.name}`}
+                              className="rounded-sm text-start underline decoration-dotted decoration-amber-600/40 underline-offset-4 hover:text-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 dark:hover:text-amber-300"
+                            >
+                              {account.name}
+                            </button>
                             {account.hasChildren ? <span className="text-[10px] text-muted-foreground">گروه</span> : null}
                             {account.isAbnormalBalance ? <StatusBadge tone="danger">ماندهٔ غیرعادی</StatusBadge> : null}
                             {!account.isActive ? <StatusBadge>بایگانی‌شده</StatusBadge> : null}
@@ -846,7 +936,7 @@ export function TrialBalanceSection({
                   </DataTableBody>
                   <DataTableFoot>
                     <tr>
-                      <Th scope="row" colSpan={5}>جمع حساب‌های نمایش‌داده‌شده</Th>
+                      <Th scope="row" colSpan={5}>{totalsLabel}</Th>
                       {presentation === "detailed" ? (
                         <>
                           <Td numeric nowrap>{amount(totals.openingDebit)}</Td>
@@ -869,7 +959,15 @@ export function TrialBalanceSection({
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-muted-foreground">{toPersianDigits(account.code)} · {TYPE_LABELS[account.type]}</p>
                         <h3 className={`mt-1 flex flex-wrap items-center gap-1.5 text-sm text-foreground ${account.hasChildren ? "font-bold" : "font-semibold"}`}>
-                          <span style={{ paddingInlineStart: `${LEVEL_INDENT[account.level] * 0.75}rem` }}>{account.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setStatementAccount({ id: account.id, code: account.code, name: account.name })}
+                            title={`بازکردن گردش حساب ${account.name}`}
+                            className="rounded-sm text-start underline decoration-dotted decoration-amber-600/40 underline-offset-4 hover:text-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 dark:hover:text-amber-300"
+                            style={{ paddingInlineStart: `${LEVEL_INDENT[account.level] * 0.75}rem` }}
+                          >
+                            {account.name}
+                          </button>
                           <span className="text-[10px] font-normal text-muted-foreground">{LEVEL_LABELS[account.level]}</span>
                           {account.isAbnormalBalance ? <StatusBadge tone="danger">ماندهٔ غیرعادی</StatusBadge> : null}
                           {!account.isActive ? <StatusBadge>بایگانی‌شده</StatusBadge> : null}
@@ -927,6 +1025,7 @@ export function TrialBalanceSection({
             <p>{data.businessName}</p>
             <h1>تراز آزمایشی</h1>
             <p>{rangeLabel} — دفتر تجمیعی همهٔ شعب</p>
+            <p>دامنهٔ مانده: {LEDGER_BALANCE_SCOPE_LABELS[balanceScope]} — {LEDGER_BALANCE_SCOPE_DESCRIPTIONS[balanceScope]}</p>
             <p>تاریخ تولید: {toPersianDigits(formatJalali(new Date(), { withMonthName: true }))}</p>
             <p>{balanceStatus} — {healthStatus}</p>
           </header>
@@ -955,7 +1054,7 @@ export function TrialBalanceSection({
                 </tr>
               ))}
               <tr>
-                <th colSpan={presentation === "detailed" ? 3 : 3}>جمع حساب‌های نمایش‌داده‌شده</th>
+                <th colSpan={presentation === "detailed" ? 3 : 3}>{totalsLabel}</th>
                 {presentation === "detailed" ? <>
                   <td>{amount(totals.openingDebit)}</td><td>{amount(totals.openingCredit)}</td>
                   <td>{amount(totals.periodDebit)}</td><td>{amount(totals.periodCredit)}</td>
@@ -970,6 +1069,21 @@ export function TrialBalanceSection({
         : null}
 
       {drillTarget ? <DrillDownPanel target={drillTarget} onClose={() => setDrillTarget(null)} /> : null}
+      {statementAccount ? (
+        <AccountStatementPanel
+          accountId={statementAccount.id}
+          accountCode={statementAccount.code}
+          accountName={statementAccount.name}
+          initialDateFrom={presentation === "detailed" ? dateFrom : undefined}
+          initialDateTo={dateTo || undefined}
+          initialScope={balanceScope}
+          initialLocationId={locationId || undefined}
+          initialProjectId={projectId || undefined}
+          dimension={dimensionActive ? { kind: dimensionKind as DimensionKind, valueId: dimensionValue } : null}
+          canExport={canExport}
+          onClose={() => setStatementAccount(null)}
+        />
+      ) : null}
     </>
   );
 }

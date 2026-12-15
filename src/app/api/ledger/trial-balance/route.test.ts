@@ -12,8 +12,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import * as auth from "@/lib/auth";
 import * as ledgerReports from "@/lib/ledger-reports-service";
+import * as setupState from "@/lib/setup-state";
 import { PERMISSIONS } from "@/lib/permissions";
 import { GET } from "./route";
 
@@ -29,6 +31,11 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 vi.mock("@/lib/ledger-reports-service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ledger-reports-service")>();
   return { ...actual, getTrialBalance: vi.fn() };
+});
+
+vi.mock("@/lib/setup-state", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/setup-state")>();
+  return { ...actual, accessibleLocationIdsForUserIncludingInactive: vi.fn() };
 });
 
 const SESSION = { businessId: "business-1" };
@@ -57,8 +64,9 @@ function request(qs: string): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
+  vi.mocked(auth.requirePermission).mockResolvedValue({ session: { ...SESSION, sub: "user-1" }, error: null } as never);
   vi.mocked(ledgerReports.getTrialBalance).mockResolvedValue(REPORT as never);
+  vi.mocked(setupState.accessibleLocationIdsForUserIncludingInactive).mockResolvedValue([]);
 });
 
 describe("GET /api/ledger/trial-balance", () => {
@@ -133,5 +141,46 @@ describe("GET /api/ledger/trial-balance", () => {
     const body = await response.json();
     for (const value of Object.values(body.totals)) expect(typeof value).toBe("string");
     expect(typeof body.integrity.balanceDifference).toBe("string");
+  });
+
+  it("passes an explicit consolidated scope through and keeps absent scope direct/default", async () => {
+    await GET(request("?dateFrom=2026-03-01&dateTo=2026-03-31&scope=consolidated"));
+    expect(ledgerReports.getTrialBalance).toHaveBeenLastCalledWith(SESSION.businessId, {
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      scope: "consolidated",
+    });
+    expect(ledgerReports.getTrialBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it("400s an unknown scope rather than treating it as direct", async () => {
+    const response = await GET(request("?asOf=2026-03-31&scope=all"));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_scope" });
+    expect(ledgerReports.getTrialBalance).not.toHaveBeenCalled();
+  });
+
+  it("enforces branch access for a location filter", async () => {
+    const allowed = randomUUID();
+    const denied = await GET(request(`?asOf=2026-03-31&locationId=${randomUUID()}`));
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: "location_not_permitted" });
+    expect(ledgerReports.getTrialBalance).not.toHaveBeenCalled();
+
+    vi.mocked(setupState.accessibleLocationIdsForUserIncludingInactive).mockResolvedValue([allowed]);
+    await GET(request(`?asOf=2026-03-31&locationId=${allowed}`));
+    expect(ledgerReports.getTrialBalance).toHaveBeenCalledWith(SESSION.businessId, {
+      asOf: "2026-03-31",
+      locationId: allowed,
+    });
+  });
+
+  it("validates project ids at the boundary and maps the service's tenant refusal", async () => {
+    expect((await GET(request("?asOf=2026-03-31&projectId=nope"))).status).toBe(400);
+
+    vi.mocked(ledgerReports.getTrialBalance).mockRejectedValueOnce(new Error("invalid_project"));
+    const response = await GET(request(`?asOf=2026-03-31&projectId=${randomUUID()}`));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_project" });
   });
 });

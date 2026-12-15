@@ -209,6 +209,6 @@ export const PAYABLES_SIDE: SubledgerSide = {
  * `finance.payables_manage`, the permission `ap/payments` enforces. See
  * `ar-section.tsx` for why it is a configuration value and not a check here.
  */
-export function ApSection({ canSettle }: { canSettle: boolean }) {
-  return <SubledgerSection side={PAYABLES_SIDE} canSettle={canSettle} />;
+export function ApSection({ canSettle, initialPartyId = null }: { canSettle: boolean; initialPartyId?: string | null }) {
+  return <SubledgerSection side={PAYABLES_SIDE} canSettle={canSettle} initialPartyId={initialPartyId} />;
 }
