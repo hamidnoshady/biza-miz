@@ -40,6 +40,7 @@ vi.mock("@/lib/media-service", () => ({
   isMediaStorageReady: vi.fn(() => true),
   readMediaObject: vi.fn(),
   storeMediaAsset: vi.fn(),
+  deleteMediaAsset: vi.fn(async () => true),
 }));
 
 vi.mock("@/lib/wallet-service", async (importOriginal) => {
@@ -69,6 +70,7 @@ const STORED_ASSET = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
+  vi.mocked(aiConfig.isPlatformAiConfigured).mockReturnValue(true);
   vi.mocked(mediaService.getMediaConfig).mockResolvedValue({ enhancePriceRial: 5000, enhanceModel: "gpt-image-1" } as never);
   vi.mocked(mediaService.isMediaStorageReady).mockReturnValue(true);
   vi.mocked(mediaService.readMediaObject).mockResolvedValue({ asset: STORED_ASSET, bytes: Buffer.from("x") } as never);
@@ -125,5 +127,23 @@ describe("POST /api/media/[id]/upscale", () => {
     expect(res.status).toBe(503);
     expect(mediaService.readMediaObject).toHaveBeenCalled();
     expect(aiRuntime.resolveAiConfigFor).toHaveBeenCalled();
+  });
+
+  it("does not charge the wallet when the derived asset cannot be stored", async () => {
+    vi.mocked(aiMediaService.runMediaUpscale).mockResolvedValue({ bytes: Buffer.from("png-bytes"), costUsd: 0.01 });
+    vi.mocked(mediaService.storeMediaAsset).mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(POST(req(), ctx())).rejects.toThrow("storage unavailable");
+    expect(walletService.chargeFeatureUse).not.toHaveBeenCalled();
+  });
+
+  it("removes the stored asset when charging fails after upload", async () => {
+    vi.mocked(aiMediaService.runMediaUpscale).mockResolvedValue({ bytes: Buffer.from("png-bytes"), costUsd: 0.01 });
+    vi.mocked(walletService.chargeFeatureUse).mockRejectedValueOnce(new Error("wallet db down"));
+    await expect(POST(req(), ctx())).rejects.toThrow("wallet db down");
+    expect(mediaService.deleteMediaAsset).toHaveBeenCalledWith(
+      SESSION.businessId,
+      "new-asset",
+      expect.objectContaining({ enhanceModel: "gpt-image-1" }),
+    );
   });
 });

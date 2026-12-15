@@ -214,7 +214,10 @@ export async function WorkspaceShell({
       session.businessId,
       () =>
         Promise.all([
-          query<{ industry: Industry }>("SELECT industry FROM businesses WHERE id = $1", [session.businessId]),
+          query<{ industry: Industry; name: string }>(
+            "SELECT industry, name FROM businesses WHERE id = $1",
+            [session.businessId],
+          ),
           getSetting<{ currencyDisplay?: "toman" | "rial" }>(session.businessId, SETTING_KEYS.businessPrefs),
           // Migration 0128 — the app's own state («به‌زودی», «در حال تعمیر», …),
           // resolved platform row + per-business override. Orthogonal to the
@@ -278,6 +281,7 @@ export async function WorkspaceShell({
         )
       : null;
   const industry = industryResult.rows[0]?.industry ?? "food_service";
+  const businessName = industryResult.rows[0]?.name ?? session.businessSlug ?? "";
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const permissions = member.permissions;
   const settingsTabs = visibleSettingsTabs(permissions, { role: member.role, features, industry });
@@ -509,6 +513,11 @@ export async function WorkspaceShell({
                 navItems={topBarNav}
                 canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
                 isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+                siteBusiness={
+                  runtimeRole === "site"
+                    ? { name: businessName, account: `${session.businessId}:${session.sub}` }
+                    : null
+                }
               />
             )
           }

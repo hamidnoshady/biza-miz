@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   getMediaConfig: vi.fn(),
   streamMediaObject: vi.fn(),
+  s3Delete: vi.fn(),
+  s3GetToFile: vi.fn(),
+  s3Head: vi.fn(),
+  s3PutFile: vi.fn(),
 }));
 
 vi.mock("./db", () => ({ query: mocks.query }));
@@ -16,10 +20,10 @@ vi.mock("./media-service", () => ({
   streamMediaObject: mocks.streamMediaObject,
 }));
 vi.mock("./s3-lite", () => ({
-  s3Delete: vi.fn(),
-  s3GetToFile: vi.fn(),
-  s3Head: vi.fn(),
-  s3PutFile: vi.fn(),
+  s3Delete: (...args: unknown[]) => mocks.s3Delete(...args),
+  s3GetToFile: (...args: unknown[]) => mocks.s3GetToFile(...args),
+  s3Head: (...args: unknown[]) => mocks.s3Head(...args),
+  s3PutFile: (...args: unknown[]) => mocks.s3PutFile(...args),
 }));
 
 import { BACKUP_MAGIC } from "./backup-streams";
@@ -28,6 +32,7 @@ import {
   mediaSidecarDirectory,
   mediaSidecarName,
   removeLocalMediaSidecars,
+  restoreMediaSidecars,
   verifyMediaSidecars,
 } from "./tenant-backup-media";
 
@@ -280,5 +285,50 @@ describe("removeLocalMediaSidecars", () => {
     await removeLocalMediaSidecars(dir, "artifact.bkp");
     await expect(fs.readdir(path.join(dir, mediaSidecarDirectory("artifact.bkp")))).rejects.toThrow();
     await expect(removeLocalMediaSidecars(dir, "artifact.bkp")).resolves.toBeUndefined();
+  });
+});
+
+describe("restoreMediaSidecars", () => {
+  it("uses the saved media addressing mode (virtual-host) for restore reads and writes", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "media-restore-"));
+    const plain = bytesFor(16);
+    const sha = createHash("sha256").update(plain).digest("hex");
+    mocks.query.mockResolvedValue({ rows: [row({ sha256: sha, byteSize: plain.byteLength })] });
+    serve(plain);
+    const capture = await captureMediaSidecars({
+      businessId: "business-a",
+      artifact: "artifact.bkp",
+      directory: dir,
+      secret: SECRET,
+    });
+    mocks.getMediaConfig.mockResolvedValue({
+      enabled: true,
+      forcePathStyle: false,
+      endpoint: "https://s3.example.com",
+      region: "us-east-1",
+      bucket: "media",
+      keyPrefix: "media/",
+      accessKeyId: "key",
+      secretAccessKey: "secret",
+    });
+    mocks.s3Head.mockResolvedValue(null);
+    mocks.s3PutFile.mockResolvedValue(undefined);
+
+    const restored = await restoreMediaSidecars({
+      businessId: "business-a",
+      artifact: "artifact.bkp",
+      directory: dir,
+      secret: SECRET,
+      media: capture,
+    });
+
+    expect(restored.restored).toBe(1);
+    expect(mocks.s3Head).toHaveBeenCalledWith(expect.objectContaining({ forcePathStyle: false }), "media/asset-1.png");
+    expect(mocks.s3PutFile).toHaveBeenCalledWith(
+      expect.objectContaining({ forcePathStyle: false }),
+      "media/asset-1.png",
+      expect.any(String),
+      expect.objectContaining({ sizeBytes: plain.byteLength }),
+    );
   });
 });

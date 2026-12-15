@@ -303,3 +303,18 @@ export function summarizeDuplicateDetails(events: UploadProgressEvent[]): {
   }
   return { movedAndReused, folderMismatches };
 }
+
+const UPLOAD_STAGE_LABELS: Record<string, string> = {
+  config: "پیکربندی",
+  temp_file: "فایل موقت",
+  s3_upload: "بارگذاری ابری",
+  s3_read: "خواندن ابری",
+  database: "پایگاه داده",
+  aborted: "لغو درخواست",
+  unknown: "نامشخص",
+};
+
+/** Persian label for a server failure stage, shared by every upload UI. */
+export function uploadStageLabel(stage: string | undefined): string {
+  return (stage && UPLOAD_STAGE_LABELS[stage]) || UPLOAD_STAGE_LABELS.unknown;
+}

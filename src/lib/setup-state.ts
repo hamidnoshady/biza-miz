@@ -16,6 +16,7 @@ import {
 } from "./location-access";
 import { isLocalOnly } from "./deployment-mode";
 import { deploymentRole } from "./deployment-role";
+import { localSiteBranch } from "./site-branch-service";
 import { getBusinessIndustry } from "./industry-guard";
 import type { AppKey } from "./apps";
 import { normalizeSelectedApps } from "./setup-apps";
@@ -374,7 +375,13 @@ export async function accessibleLocationIdsForUser(
     businessLocations(businessId),
     locationAccessContext(userId),
   ]);
-  return accessibleLocationIds(ctx, locations.map((location) => location.id));
+  const ids = locations.map((location) => location.id);
+  const siteBranch = await localSiteBranch(businessId, ids);
+  if (siteBranch.paired) {
+    if (!siteBranch.ok) return [];
+    return canAccessLocation(ctx, ids, siteBranch.locationId) ? [siteBranch.locationId] : [];
+  }
+  return accessibleLocationIds(ctx, ids);
 }
 
 /**
@@ -391,7 +398,13 @@ export async function accessibleLocationIdsForUserIncludingInactive(
     businessAllLocations(businessId),
     locationAccessContext(userId),
   ]);
-  return accessibleLocationIds(ctx, locations.map((location) => location.id));
+  const ids = locations.map((location) => location.id);
+  const siteBranch = await localSiteBranch(businessId, ids);
+  if (siteBranch.paired) {
+    if (!siteBranch.ok) return [];
+    return canAccessLocation(ctx, ids, siteBranch.locationId) ? [siteBranch.locationId] : [];
+  }
+  return accessibleLocationIds(ctx, ids);
 }
 
 export async function resolveActiveLocationForUser(
@@ -406,6 +419,19 @@ export async function resolveActiveLocationForUser(
   if (locations.length === 0) return null;
 
   const ids = locations.map((l) => l.id);
+  // #1573 — a paired Hybrid / Full-Offline site acts as exactly one branch.
+  // The session may still carry a stale `activeLocationId` (from before the
+  // pairing, or from a forged request); it is never allowed to move a local
+  // write to another branch. A pinned branch the member cannot reach is a
+  // failure, not a fallback: falling back would silently pick a second branch
+  // on a machine that is only authorised for one.
+  const siteBranch = await localSiteBranch(businessId, ids);
+  if (siteBranch.paired) {
+    if (!siteBranch.ok) return null;
+    if (!canAccessLocation(ctx, ids, siteBranch.locationId)) return null;
+    return locations.find((l) => l.id === siteBranch.locationId) ?? null;
+  }
+
   const targetId =
     requestedLocationId && canAccessLocation(ctx, ids, requestedLocationId)
       ? requestedLocationId
@@ -413,6 +439,12 @@ export async function resolveActiveLocationForUser(
 
   return locations.find((l) => l.id === targetId) ?? null;
 }
+
+/** Why a paired site's branch list is empty, for the switcher's explanation. */
+export type SiteBranchError =
+  | "branch_unresolved"
+  | "branch_not_local"
+  | "branch_not_accessible";
 
 /** Active switchable branches by default. Management/history callers may
  * include inactive branches, under the same live membership/assignment policy;
@@ -424,6 +456,10 @@ export async function accessibleLocationsFor(
   locations: LocationRow[];
   canSwitch: boolean;
   businessLocationCount: number;
+  /** #1573 — this process is a paired site, so the list is its one branch. */
+  sitePinned: boolean;
+  /** Set when `sitePinned` and that branch cannot be offered (with why). */
+  siteBranchError: SiteBranchError | null;
 }> {
   const [locations, ctx] = await Promise.all([
     businessLocations(session.businessId, options),
@@ -431,6 +467,34 @@ export async function accessibleLocationsFor(
   ]);
   const ids = locations.map((l) => l.id);
   const accessible = new Set(accessibleLocationIds(ctx, ids));
+  const businessLocationCount = locations.length;
+
+  // #1573 — a paired site is one branch. The member's Cloud policy may list
+  // more, but the machine is only authorised for the branch it was paired to;
+  // showing the others would offer a switch the routes now refuse.
+  const siteBranch = await localSiteBranch(session.businessId, ids);
+  if (siteBranch.paired) {
+    if (!siteBranch.ok) {
+      return {
+        locations: [],
+        canSwitch: false,
+        businessLocationCount,
+        sitePinned: true,
+        siteBranchError: siteBranch.reason,
+      };
+    }
+    const pinned = locations.find(
+      (l) => l.id === siteBranch.locationId && accessible.has(l.id),
+    );
+    return {
+      locations: pinned ? [pinned] : [],
+      canSwitch: false,
+      businessLocationCount,
+      sitePinned: true,
+      siteBranchError: pinned ? null : "branch_not_accessible",
+    };
+  }
+
   return {
     locations: locations.filter((l) => accessible.has(l.id)),
     canSwitch: canSwitchBranches(ctx, ids),
@@ -443,7 +507,9 @@ export async function accessibleLocationsFor(
      * branch they are in, the second has no such question and should not be
      * given a permanent header chip answering it.
      */
-    businessLocationCount: locations.length,
+    businessLocationCount,
+    sitePinned: false,
+    siteBranchError: null,
   };
 }
 

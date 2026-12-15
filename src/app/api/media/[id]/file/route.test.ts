@@ -31,6 +31,7 @@ import * as auth from "@/lib/auth";
 import * as mediaService from "@/lib/media-service";
 import * as mediaMirror from "@/lib/media-mirror";
 import * as automotiveAccess from "@/lib/automotive-access";
+import { S3RequestError } from "@/lib/s3-lite";
 
 const BID = "11111111-1111-1111-1111-111111111111";
 const AID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
@@ -82,6 +83,9 @@ function emptyUsage(over: Partial<MediaAssetUsage> = {}): MediaAssetUsage {
     workspaceDocuments: [],
     transfers: [],
     products: [],
+    pettyCash: [],
+    supplierReturns: [],
+    reviewRounds: [],
     protectedItems: [],
     hasProtected: false,
     ...over,
@@ -257,5 +261,65 @@ describe("GET /api/media/[id]/file — authorize-before-byte-read & streaming Ra
 
     const missing = await call();
     expect(missing.status).toBe(404);
+  });
+
+  it("falls back to the verified local mirror when S3 raises a temporary failure", async () => {
+    asMember([PERMISSIONS.mediaView]);
+    vi.mocked(mediaService.streamMediaObject).mockRejectedValueOnce(new Error("provider timeout"));
+    vi.mocked(mediaMirror.openMirroredMediaStream).mockResolvedValueOnce({
+      asset: { kind: "image", fileName: "latte.png", mimeType: "image/png", byteSize: bytes.byteLength, sha256: SHA },
+      stream: makeStream(bytes),
+      contentLength: bytes.byteLength,
+    });
+
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("returns a typed, localized storage failure with a support reference and a redacted log when neither source works", async () => {
+    asMember([PERMISSIONS.mediaView]);
+    vi.mocked(mediaService.streamMediaObject).mockRejectedValueOnce(
+      new S3RequestError({
+        message: `download media/${BID}/2026-06/${AID}.png: NetworkError`,
+        operation: "get",
+        status: null,
+        providerCode: "NetworkError",
+        key: `media/${BID}/2026-06/${AID}.png`,
+        retryable: true,
+      }),
+    );
+    vi.mocked(mediaMirror.openMirroredMediaStream).mockResolvedValueOnce(null);
+
+    const lines: string[] = [];
+    const original = console.error;
+    console.error = (message: string) => lines.push(String(message));
+    try {
+      const res = await call({ "x-request-id": "edge-file-ref" });
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        error: "storage_network_error",
+        reference: "edge-file-ref",
+        retryable: true,
+        stage: "s3_read",
+      });
+      expect(body.message).toContain("ذخیره‌سازی");
+      expect(res.headers.get("x-request-id")).toBe("edge-file-ref");
+      expect(res.headers.get("retry-after")).toBe("5");
+    } finally {
+      console.error = original;
+    }
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('"operation":"tenant.media.file"');
+    expect(lines[0]).not.toContain("X-Amz-Signature");
+  });
+
+  it("lets a ledger viewer read a petty-cash receipt image without media.view", async () => {
+    asMember([PERMISSIONS.ledgerView]);
+    vi.mocked(mediaService.getMediaAssetUsage).mockResolvedValueOnce(
+      emptyUsage({ pettyCash: [{ id: "pc1", name: "عملیات تنخواه: کرایه" }] }),
+    );
+    expect((await call()).status).toBe(200);
   });
 });

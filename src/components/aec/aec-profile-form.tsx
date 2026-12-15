@@ -32,6 +32,8 @@ import {
 import { SectionCard, SectionCardSkeleton, cardClass } from "@/app/dashboard/page-chrome";
 import { ErrorBox, api, errorMessage } from "@/app/dashboard/ui";
 import { toPersianDigits } from "@/lib/digits";
+import { SetupInlineAssistant } from "@/app/setup/setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 interface ProfileResponse {
   profile?: {
@@ -49,12 +51,15 @@ export function AecProfileForm({
   capabilities = true,
   submitLabel = "ذخیرهٔ پروفایل",
   onSaved,
+  showSetupAssistant = false,
 }: {
   /** Show the per-capability switches (settings does; the wizard does not). */
   capabilities?: boolean;
   submitLabel?: string;
   /** Called after a successful save — the wizard uses it to advance. */
-  onSaved?: (profile: { operatingProfile: AecOperatingProfile }) => void;
+  onSaved?: (profile: { operatingProfile: AecOperatingProfile }) => void | Promise<void>;
+  /** GitHub #1586 — inline setup assistant below the wizard step form. */
+  showSetupAssistant?: boolean;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [profile, setProfile] = useState<AecOperatingProfile>("architecture_office");
@@ -66,6 +71,7 @@ export function AecProfileForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -137,27 +143,47 @@ export function AecProfileForm({
     setSaved(false);
   }, []);
 
-  async function save() {
+  async function save(): Promise<boolean> {
+    if (loadFailed) return false;
     setBusy(true);
     setError("");
-    const overrides = normalizeAecCapabilityOverrides(caps, profile);
-    const { ok, data } = await api<ProfileResponse>("/api/aec/profile", {
-      method: "PUT",
-      body: JSON.stringify({
-        operatingProfile: profile,
-        specialties: AEC_SPECIALTIES.filter((key) => specialties.has(key)),
-        capabilityOverrides: overrides,
-      }),
-    });
-    setBusy(false);
-    if (!ok) {
-      setError(errorMessage(data.error));
-      return;
+    try {
+      const overrides = normalizeAecCapabilityOverrides(caps, profile);
+      const { ok, data } = await api<ProfileResponse>("/api/aec/profile", {
+        method: "PUT",
+        body: JSON.stringify({
+          operatingProfile: profile,
+          specialties: AEC_SPECIALTIES.filter((key) => specialties.has(key)),
+          capabilityOverrides: overrides,
+        }),
+      });
+      if (!ok) {
+        setError(errorMessage(data.error));
+        return false;
+      }
+      setStored(true);
+      setDirty(false);
+      setSaved(true);
+      await onSaved?.({ operatingProfile: profile });
+      return true;
+    } finally {
+      setBusy(false);
     }
-    setStored(true);
-    setDirty(false);
-    setSaved(true);
-    onSaved?.({ operatingProfile: profile });
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if (
+      typeof fields.operatingProfile === "string" &&
+      (AEC_OPERATING_PROFILES as readonly string[]).includes(fields.operatingProfile)
+    ) {
+      chooseProfile(fields.operatingProfile as AecOperatingProfile);
+    }
+    if (Array.isArray(fields.specialties)) {
+      setSpecialties(new Set(fields.specialties.filter((key): key is string => typeof key === "string")));
+      setDirty(true);
+      setSaved(false);
+    }
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!loaded) {
@@ -197,6 +223,8 @@ export function AecProfileForm({
                   <input
                     type="radio"
                     name="aec-operating-profile"
+                    data-setup-field="operatingProfile"
+                    data-provenance={fieldMeta.operatingProfile?.source}
                     className="mt-1"
                     checked={selected}
                     onChange={() => chooseProfile(key)}
@@ -238,7 +266,13 @@ export function AecProfileForm({
                     : "border-border text-muted-foreground hover:border-amber-400 dark:hover:border-amber-400/70"
                 }`}
               >
-                <input type="checkbox" checked={selected} onChange={() => toggleSpecialty(key)} />
+                <input
+                  type="checkbox"
+                  data-setup-field="specialties"
+                  data-provenance={fieldMeta.specialties?.source}
+                  checked={selected}
+                  onChange={() => toggleSpecialty(key)}
+                />
                 {AEC_SPECIALTY_LABELS[key]}
               </label>
             );
@@ -278,6 +312,18 @@ export function AecProfileForm({
             ))}
           </div>
         </SectionCard>
+      ) : null}
+
+      {showSetupAssistant ? (
+        <SetupInlineAssistant
+          step="aec_profile"
+          values={{ operatingProfile: profile, specialties: [...specialties] }}
+          fieldMeta={fieldMeta}
+          onApplyPatch={applyAssistantPatch}
+          onConfirmedSave={save}
+          canSave={!busy && !loadFailed}
+          saveLabel={`تأیید و ${submitLabel}`}
+        />
       ) : null}
 
       <div className={`flex flex-wrap items-center justify-between gap-3 ${cardClass} px-4 py-3`}>

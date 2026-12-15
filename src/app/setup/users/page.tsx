@@ -2,6 +2,7 @@
 
 import { SetupDataSkeleton } from "../ui";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
@@ -10,6 +11,10 @@ import { roleLabel } from "@/lib/role-labels";
 import { SETUP_CREATABLE_ROLES, isPasswordRole } from "@/lib/roles";
 import type { Role } from "@/lib/auth-edge";
 import { api, ErrorBox, errorMessage, Field, inputClass, PrimaryButton, StepShell } from "../ui";
+import { nextPath } from "../steps";
+import { useSetupIndustry } from "../industry-context";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 interface UserRow {
   id: string;
@@ -20,6 +25,8 @@ interface UserRow {
 }
 
 export default function UsersStep() {
+  const router = useRouter();
+  const industry = useSetupIndustry();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [role, setRole] = useState<Role>("cashier");
   const [fullName, setFullName] = useState("");
@@ -30,6 +37,7 @@ export default function UsersStep() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   const load = useCallback(() => {
     api<{ users: UserRow[] }>("/api/setup/users").then(({ data }) => {
@@ -48,8 +56,7 @@ export default function UsersStep() {
    */
   const needsEmail = isPasswordRole(role);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function addUser(): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -66,17 +73,41 @@ export default function UsersStep() {
       });
       if (!ok) {
         setError(errorMessage(data.error, undefined, status));
-        return;
+        return false;
       }
-      setFullName("");
-      setEmail("");
-      setPassword("");
-      setPin("");
-      setPhone("");
-      load();
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const ok = await addUser();
+    if (!ok) return;
+    setFullName("");
+    setEmail("");
+    setPassword("");
+    setPin("");
+    setPhone("");
+    load();
+  }
+
+  async function saveAndContinue(): Promise<boolean> {
+    const ok = await addUser();
+    if (!ok) return false;
+    router.push(nextPath("users"));
+    return true;
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if (typeof fields.role === "string" && SETUP_CREATABLE_ROLES.includes(fields.role as Role)) {
+      setRole(fields.role as Role);
+    }
+    if ("fullName" in fields) setFullName(String(fields.fullName ?? ""));
+    if ("phone" in fields) setPhone(String(fields.phone ?? ""));
+    if ("email" in fields) setEmail(String(fields.email ?? ""));
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!loaded) return <SetupDataSkeleton rows={4} />;
@@ -92,16 +123,20 @@ export default function UsersStep() {
         <form onSubmit={submit}>
           <ErrorBox>{error}</ErrorBox>
           <Field label="نقش">
-            <SearchableSelect
-              className={inputClass}
-              value={role}
-              onChange={(value) => setRole(value as Role)}
-              options={SETUP_CREATABLE_ROLES.map((value) => ({ value, label: roleLabel(value) }))}
-            />
+            <div data-setup-field="role" data-provenance={fieldMeta.role?.source}>
+              <SearchableSelect
+                className={inputClass}
+                value={role}
+                onChange={(value) => setRole(value as Role)}
+                options={SETUP_CREATABLE_ROLES.map((value) => ({ value, label: roleLabel(value) }))}
+              />
+            </div>
           </Field>
           <Field label="نام و نام خانوادگی *">
             <input
               className={inputClass}
+              data-setup-field="fullName"
+              data-provenance={fieldMeta.fullName?.source}
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
@@ -112,6 +147,8 @@ export default function UsersStep() {
               <Field label="ایمیل *">
                 <input
                   className={inputClass}
+                  data-setup-field="email"
+                  data-provenance={fieldMeta.email?.source}
                   dir="ltr"
                   type="email"
                   value={email}
@@ -122,6 +159,8 @@ export default function UsersStep() {
               <Field label="گذرواژه *" hint="حداقل ۸ کاراکتر">
                 <input
                   className={inputClass}
+                  data-setup-field="password"
+                  data-provenance={fieldMeta.password?.source}
                   dir="ltr"
                   type="password"
                   value={password}
@@ -145,6 +184,8 @@ export default function UsersStep() {
             >
               <input
                 className={`${inputClass} w-48 text-center tracking-[0.25em]`}
+                data-setup-field="pin"
+                data-provenance={fieldMeta.pin?.source}
                 dir="ltr"
                 inputMode="numeric"
                 maxLength={12}
@@ -160,6 +201,8 @@ export default function UsersStep() {
           >
             <input
               className={inputClass}
+              data-setup-field="phone"
+              data-provenance={fieldMeta.phone?.source}
               dir="ltr"
               inputMode="tel"
               value={phone}
@@ -198,6 +241,16 @@ export default function UsersStep() {
           </ul>
         </div>
       </div>
+      <SetupInlineAssistant
+        step="users"
+        values={{ role, fullName, phone, email, password, pin }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={saveAndContinue}
+        canSave={!busy}
+        saveLabel="تأیید، افزودن کاربر و ادامه"
+        schemaContext={{ industry }}
+      />
     </StepShell>
   );
 }

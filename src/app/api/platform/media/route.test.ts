@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MEDIA_CONFIG, type MediaStorageConfig } from "@/lib/media";
+import type { MigrationState } from "@/lib/media-service";
 
 vi.mock("@/lib/platform-auth", () => ({
   withPlatformScope: <T>(fn: T) => fn,
@@ -16,6 +17,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/media-service", () => ({
   countAllStoredMediaAssets: vi.fn(),
   getMediaConfig: vi.fn(),
+  isMediaMigrationLockHeld: vi.fn(),
   listMediaMigrationAudits: vi.fn(),
   listMediaOrphanScans: vi.fn(),
   migrateMediaStorage: vi.fn(),
@@ -32,7 +34,9 @@ import * as mediaService from "@/lib/media-service";
 
 const ADMIN = { padmin: 1, email: "root@bizamiz.test", role: "super_admin" as const };
 
-function storedConfig(over: Partial<MediaStorageConfig> = {}): MediaStorageConfig {
+function storedConfig(
+  over: Partial<MediaStorageConfig> & { migrationState?: MigrationState } = {},
+): MediaStorageConfig & { migrationState?: MigrationState } {
   return {
     ...DEFAULT_MEDIA_CONFIG,
     enabled: true,
@@ -54,6 +58,7 @@ beforeEach(() => {
   vi.mocked(db.query).mockResolvedValue({ rows: [{ businesses: "2", assets: "15", bytes: "204800" }] } as never);
   vi.mocked(mediaService.listMediaMigrationAudits).mockResolvedValue([]);
   vi.mocked(mediaService.listMediaOrphanScans).mockResolvedValue([]);
+  vi.mocked(mediaService.isMediaMigrationLockHeld).mockResolvedValue(false);
 });
 
 describe("Superadmin media control plane — safe migration & orphan reconcile (P1 #5, P1 #7)", () => {
@@ -66,6 +71,20 @@ describe("Superadmin media control plane — safe migration & orphan reconcile (
     expect(body.config.secretAccessKeySet).toBe(true);
     expect(body.config.secretAccessKey).toBeUndefined();
     expect(body.usage).toEqual({ businesses: 2, assets: 15, bytes: 204800 });
+    expect(body.migrationActive).toBe(false);
+  });
+
+  it("reports whether a migration is actually active from the lock, not only the stored state", async () => {
+    vi.mocked(mediaService.getMediaConfig).mockResolvedValueOnce(storedConfig({ migrationState: "migrating" }));
+    vi.mocked(mediaService.isMediaMigrationLockHeld).mockResolvedValueOnce(true);
+
+    const active = await GET();
+    expect((await active.json()).migrationActive).toBe(true);
+
+    vi.mocked(mediaService.getMediaConfig).mockResolvedValueOnce(storedConfig({ migrationState: "migrating" }));
+    vi.mocked(mediaService.isMediaMigrationLockHeld).mockResolvedValueOnce(false);
+    const stale = await GET();
+    expect((await stale.json()).migrationActive).toBe(false);
   });
 
   it("P1 #5: blocks direct PUT overwrite of bucket/endpoint/keyPrefix with 409 storage_migration_required when assets exist", async () => {
@@ -274,6 +293,32 @@ describe("POST /api/platform/media — explicit, non-destructive operation modes
     expect(mediaService.migrateMediaStorage).toHaveBeenCalledWith(
       expect.objectContaining({ target: expect.objectContaining({ enabled: false }) }),
     );
+  });
+
+  it("rejects an insecure or incomplete migration target even while the library is disabled", async () => {
+    vi.mocked(mediaService.getMediaConfig).mockResolvedValue(storedConfig({ enabled: false }));
+    const insecure = await post({
+      mode: "migrate",
+      endpoint: "http://remote.example.com",
+      region: "ir-thr-at1",
+      bucket: "media-migrated",
+      keyPrefix: "media",
+      accessKeyId: "AKIA_OLD",
+    });
+    expect(insecure.status).toBe(400);
+    expect((await insecure.json()).error).toBe("endpoint_insecure");
+
+    const incomplete = await post({
+      mode: "migrate",
+      endpoint: "https://s3.primary.example.com",
+      region: "ir-thr-at1",
+      bucket: "",
+      keyPrefix: "media",
+      accessKeyId: "AKIA_OLD",
+    });
+    expect(incomplete.status).toBe(400);
+    expect((await incomplete.json()).error).toBe("bucket_required");
+    expect(mediaService.migrateMediaStorage).not.toHaveBeenCalled();
   });
 
   it("rejects an arbitrary remote http endpoint with a localized insecure-endpoint message", async () => {

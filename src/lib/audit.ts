@@ -35,6 +35,9 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.telegram_identity_unlinked": "لغو پیوند حساب تلگرام",
   "team.member_created": "افزودن عضو تیم",
   "team.member_updated": "ویرایش عضو تیم",
+  "team.member_rehired": "بازگشت عضو به کار",
+  "team.rehire_recovery_invited": "ساخت لینک بازگشت به کار با تأیید هویت",
+  "team.member_email_changed": "تغییر ایمیل عضو تیم",
   "team.member_removed": "حذف عضو تیم",
   // Issue #1007 — the hard removal («حذف عضو») is its own event, not the
   // soft-delete above: the row is gone, and the entry is what says who removed

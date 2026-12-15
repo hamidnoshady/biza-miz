@@ -12,6 +12,7 @@
 // ACTION_CATALOG from here, never the reverse.
 import type { Industry } from "./industries";
 import { catalogueHrefFor, industryNeedsSellableMenu, wizardStepsForIndustry } from "./wizard-steps";
+import { optionsForField, type SetupFieldSchema, type SetupSchemaContext } from "./setup-fields";
 import type { AutopilotCategory } from "./ai-autopilot";
 // Type-only: the runtime-mode union lives with its resolver in
 // `ai-runtime-modes.ts`, which imports `AiConfig` from here. Erased at build
@@ -3691,6 +3692,8 @@ export interface PromptContext {
    */
   industry?: Industry | null;
   currentStep?: string | null;
+  /** GitHub #1586 — rendered field schema/current draft for the inline wizard assistant. */
+  wizardSchemaLines?: string | null;
   userName?: string;
   role?: string;
   hasAttachment?: boolean;
@@ -3910,11 +3913,12 @@ export function appContextLines(ctx: PromptContext): string[] {
   if (ctx.mode === "wizard") {
     const step = ctx.currentStep ? WIZARD_STEP_LABELS[ctx.currentStep] ?? ctx.currentStep : null;
     lines.push(
-      "وظیفهٔ اصلی تو در این حالت: کمک به تکمیل «راه‌اندازی اولیه» گام‌به‌گام. با گفت‌وگو اطلاعات هر مرحله را از کاربر بگیر و سپس یک propose_action برای همان مرحله بساز تا فیلدها کامل ثبت شوند.",
-      step ? `کاربر اکنون روی مرحلهٔ «${step}» است؛ روی همین مرحله تمرکز کن اما می‌توانی مراحل بعدی را هم پیشنهاد دهی.` : "",
-      "برای مرحلهٔ حساب‌ها، قالب پیش‌فرض سرفصل‌ها معمولاً بهترین انتخاب است؛ آن را دست‌نخورده پیشنهاد بده مگر کاربر تغییری بخواهد.",
-      "برای هر تغییر در داده‌ها هرگز مستقیم اقدام نکن؛ فقط ابزار propose_action را با نوع مجاز و payload کامل صدا بزن. کاربر خودش با دکمهٔ تأیید آن را اجرا می‌کند (human-in-the-loop).",
-      "قبل از پیشنهاد، اطلاعات لازم را با پرسیدن سؤال از کاربر کامل کن؛ فیلدها را با حدس‌های نامطمئن پر نکن.",
+      "وظیفهٔ اصلی تو در این حالت: کمک به تکمیل «راه‌اندازی اولیه» از پایین همان فرم، یک پرسش در هر نوبت. پاسخ کاربر را به فیلدهای متناظرِ همین مرحله نگاشت کن و با ابزار propose_setup_fields فقط وصلهٔ فیلد پیشنهاد بده؛ کاربر آن را در فرم قابل ویرایش می‌بیند و فقط با تأیید صریح خودش ذخیره می‌شود.",
+      step ? `کاربر اکنون روی مرحلهٔ «${step}» است؛ فقط دربارهٔ فیلدهای مجاز همین مرحله بپرس و چیزی از مراحل دیگر یا سرویس‌های فعال‌نشده پیشنهاد نده.` : "",
+      "هرگز مستقیم داده‌ای را ننویس، هیچ endpoint یا شناسه‌ای نساز و هرگز propose_action نساز. هیچ کلید دسترسی، گذرواژه یا پین را نپرس، حدس نزن یا در پیشنهاد نگذار — آن‌ها فقط دستی در فرم وارد می‌شوند.",
+      "اگر پاسخ کاربر چند فیلد را روشن می‌کند همه را در همان یک وصله بده؛ اگر مبهم یا متناقض است به‌جای حدس، یک پرسش روشن‌کننده بپرس. فقط از شناسه‌ها و گزینه‌های فهرست زیر استفاده کن.",
+      "پس از اعمال وصله، پرسش بعدیِ فهرست را کوتاه و یک‌باری بپرس. وقتی همهٔ فیلدهای الزامی کامل شد، از کاربر بخواه مقادیر را بررسی و دکمهٔ تأیید و ذخیره را بزند؛ خودت ذخیره یا مرحله را جلو نبر.",
+      ...(ctx.wizardSchemaLines ? ctx.wizardSchemaLines.split("\n") : []),
     );
   } else if (ctx.mode === "dashboard") {
     lines.push(
@@ -4000,17 +4004,22 @@ export function projectContextLines(ctx: PromptContext): string[] {
 /** Layer builder — also the default text of this layer in `ai-prompt-resolver.ts`. */
 export function toolCatalogueLines(ctx: PromptContext): string[] {
   if (ctx.mode !== "wizard" && ctx.mode !== "dashboard" && ctx.mode !== "autopilot") return [];
+  if (ctx.mode === "wizard") {
+    return [
+      "ابزار مجاز این دور برای تکمیل فیلدهای مرحله فقط propose_setup_fields است؛ خروجی آن وصلهٔ فیلد قابل‌ویرایش است و هیچ نوشتنی انجام نمی‌دهد. ابزار propose_action در راه‌اندازی در دسترس نیست.",
+    ];
+  }
   const types =
     ctx.mode === "autopilot"
       ? ctx.allowedActionTypes ?? []
       : ctx.mode === "dashboard" && ctx.agent
         ? ctx.agent.actionTypes
-        : // A plain dashboard/wizard turn sees the base catalogue; inside a
+        : // A plain dashboard turn sees the base catalogue; inside a
           // project (never an agent) the project-scoped action is added.
           ctx.projectScoped && !ctx.agent
         ? PROJECT_ACTION_TYPES
         : BASE_ACTION_TYPES;
-  const scopedTypes = (ctx.mode === "wizard" ? wizardActionTypesForIndustry(types, ctx.industry) : types)
+  const scopedTypes = types
     // Issue #1110 — an unavailable Workspace offers no project/task/document
     // action in the propose catalogue either.
     .filter(
@@ -4107,6 +4116,9 @@ export interface ToolDefinitionsOptions {
    * #808 §8). Absent (platform, tests, non-tenant callers) means unscoped.
    */
   industry?: Industry | null;
+  /** GitHub #1586 — the step's typed field schema for the field-patch tool. */
+  wizardSchema?: SetupFieldSchema | null;
+  wizardContext?: SetupSchemaContext;
   /**
    * Phase D — a custom agent's read-tool allowlist. When present, the dashboard
    * read tools are intersected with it: the turn keeps only the read tools this
@@ -4147,6 +4159,76 @@ function knowledgeTool(): OpenAiTool {
           limit: { type: "number", description: "تعداد نتیجه، پیش‌فرض ۵ و حداکثر ۲۰" },
         },
         required: ["query"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
+export const PROPOSE_SETUP_FIELDS_TOOL = "propose_setup_fields";
+
+function proposeSetupFieldsTool(
+  schema: SetupFieldSchema,
+  context: SetupSchemaContext,
+): OpenAiTool {
+  const properties: Record<string, unknown> = {};
+  for (const field of schema.fields) {
+    if (field.aiFillable === false || field.persist === false) continue;
+    const options = optionsForField(field, context);
+    const description = `${field.label}${field.sensitive ? " (حساس؛ کاربر باید بررسی کند)" : ""}`;
+    if (field.kind === "select") {
+      properties[field.id] = {
+        type: "string",
+        description,
+        ...(options.length ? { enum: options.map((option) => option.value) } : {}),
+      };
+    } else if (field.kind === "multiselect") {
+      properties[field.id] = {
+        type: "array",
+        description,
+        items: {
+          type: "string",
+          ...(options.length ? { enum: options.map((option) => option.value) } : {}),
+        },
+      };
+    } else if (field.kind === "boolean") {
+      properties[field.id] = { type: "boolean", description };
+    } else if (field.kind === "number") {
+      properties[field.id] = {
+        type: "number",
+        description,
+        ...(field.min !== undefined ? { minimum: field.min } : {}),
+        ...(field.max !== undefined ? { maximum: field.max } : {}),
+      };
+    } else {
+      properties[field.id] = {
+        type: "string",
+        description,
+        ...(field.maxLength ? { maxLength: field.maxLength } : {}),
+      };
+    }
+  }
+  return {
+    type: "function",
+    function: {
+      name: PROPOSE_SETUP_FIELDS_TOOL,
+      description:
+        "فقط مقادیر فیلدهای همین مرحلهٔ راه‌اندازی را از پاسخ کاربر در قالب وصلهٔ قابل‌ویرایش پیشنهاد می‌دهد؛ هیچ داده‌ای را ذخیره نمی‌کند و کاربر باید در فرم بررسی و تأیید کند.",
+      parameters: {
+        type: "object",
+        properties: {
+          fields: {
+            type: "object",
+            description: "فقط شناسه‌های مجاز همین مرحله؛ مقدار هر فیلد نوع خودش را دارد.",
+            properties,
+            additionalProperties: false,
+          },
+          summary: {
+            type: "string",
+            description: "خلاصهٔ یک‌جمله‌ای فارسی از مقادیری که در فرم قرار می‌گیرد.",
+          },
+        },
+        required: ["fields"],
         additionalProperties: false,
       },
     },
@@ -6525,10 +6607,14 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
   ];
 
   if (mode === "wizard") {
-    // Issue #808 §8 — a wizard turn offers only the setup actions whose step
-    // this business's industry walks. `industryScoped` is a no-op when the
-    // caller gave no industry, so platform/tests keep the full list.
-    return [readTools[0], proposeToolFor(industryScoped(BASE_ACTION_TYPES)), requestInputTool];
+    // GitHub #1586 — the wizard no longer offers propose_action: the model may
+    // only propose a typed field patch for the current step's visible form.
+    const tools = [readTools[0]];
+    if (opts.wizardSchema) {
+      tools.push(proposeSetupFieldsTool(opts.wizardSchema, opts.wizardContext ?? {}));
+    }
+    tools.push(requestInputTool);
+    return tools;
   }
   if (mode === "dashboard") {
     const base = tenantReadTools(opts.hasAttachment ? [...readTools, receiptTool] : [...readTools]);

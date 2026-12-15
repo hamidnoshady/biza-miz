@@ -189,10 +189,25 @@ export const DELETE = withTenantScope(async (request: NextRequest, context: { pa
     return NextResponse.json({ ok: true, purged: true });
   }
 
-  const trashed = await softDeleteMediaAsset(session.businessId, id);
-  if (!trashed) {
-    const asset = await getMediaAsset(session.businessId, id);
-    if (!asset) return NextResponse.json({ error: "asset_not_found" }, { status: 404 });
+  try {
+    const trashed = await softDeleteMediaAsset(session.businessId, id);
+    if (!trashed) {
+      const asset = await getMediaAsset(session.businessId, id);
+      if (!asset) return NextResponse.json({ error: "asset_not_found" }, { status: 404 });
+    }
+  } catch (err) {
+    if (err instanceof MediaAssetProtectedError) {
+      return NextResponse.json(
+        {
+          error: "asset_protected",
+          message: err.usage.protectedItems?.[0]?.message ?? "این فایل به رکورد محافظت‌شده متصل است.",
+          usage: err.usage,
+          protectedItems: err.usage.protectedItems ?? [],
+        },
+        { status: 409 },
+      );
+    }
+    throw err;
   }
   return NextResponse.json({ ok: true, trashed: true });
 });

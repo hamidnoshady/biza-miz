@@ -9,10 +9,11 @@ import { MEDIA_UPSCALE_FEATURE_KEY } from "@/lib/media";
 import {
   getMediaConfig,
   isMediaStorageReady,
-  readMediaObject,
   storeMediaAsset,
+  deleteMediaAsset,
 } from "@/lib/media-service";
 import { chargeFeatureUse, getWalletBalanceRial, WalletInsufficientFundsError } from "@/lib/wallet-service";
+import { readMediaForRoute } from "../../media-read";
 
 /**
  * "Upscale" (migration 0176) — the third lightweight AI edit. Honest framing
@@ -25,7 +26,7 @@ import { chargeFeatureUse, getWalletBalanceRial, WalletInsufficientFundsError } 
  * upscale reasonably means without inventing a capability this platform's
  * provider contract does not actually offer.
  */
-export const POST = withTenantScope(async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
+export const POST = withTenantScope(async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
   const { session, error } = await requirePermission(PERMISSIONS.mediaManage);
   if (error) return error;
   const { id } = await context.params;
@@ -35,7 +36,15 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
     return NextResponse.json({ error: "storage_not_configured" }, { status: 503 });
   }
 
-  const stored = await readMediaObject(session.businessId, id, mediaConfig).catch(() => null);
+  const read = await readMediaForRoute({
+    businessId: session.businessId,
+    assetId: id,
+    config: mediaConfig,
+    operation: "tenant.media.upscale",
+    request,
+  });
+  if ("response" in read) return read.response;
+  const stored = read.stored;
   if (!stored) return NextResponse.json({ error: "asset_not_found" }, { status: 404 });
   if (stored.asset.kind !== "image" || stored.asset.mimeType === "image/svg+xml") {
     return NextResponse.json(
@@ -84,27 +93,6 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
     throw err;
   }
 
-  if (mediaConfig.enhancePriceRial > 0) {
-    try {
-      await chargeFeatureUse({
-        businessId: session.businessId,
-        featureKey: MEDIA_UPSCALE_FEATURE_KEY,
-        priceRial: mediaConfig.enhancePriceRial,
-        note: `بزرگ‌نمایی تصویر «${stored.asset.fileName}»`,
-        userId: session.sub,
-        metadata: { assetId: id, metered: true },
-      });
-    } catch (err) {
-      if (err instanceof WalletInsufficientFundsError) {
-        return NextResponse.json(
-          { error: "insufficient_funds", message: "موجودی کیف پول برای بزرگ‌نمایی تصویر کافی نیست." },
-          { status: 402 },
-        );
-      }
-      throw err;
-    }
-  }
-
   const baseName = stored.asset.fileName.replace(/\.[a-z0-9]+$/i, "");
   const asset = await storeMediaAsset({
     businessId: session.businessId,
@@ -119,6 +107,28 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
     variant: "upscaled",
     sourceAssetId: stored.asset.id,
   });
+
+  if (mediaConfig.enhancePriceRial > 0) {
+    try {
+      await chargeFeatureUse({
+        businessId: session.businessId,
+        featureKey: MEDIA_UPSCALE_FEATURE_KEY,
+        priceRial: mediaConfig.enhancePriceRial,
+        note: `بزرگ‌نمایی تصویر «${stored.asset.fileName}»`,
+        userId: session.sub,
+        metadata: { assetId: id, metered: true },
+      });
+    } catch (err) {
+      await deleteMediaAsset(session.businessId, asset.id, mediaConfig).catch(() => {});
+      if (err instanceof WalletInsufficientFundsError) {
+        return NextResponse.json(
+          { error: "insufficient_funds", message: "موجودی کیف پول برای بزرگ‌نمایی تصویر کافی نیست." },
+          { status: 402 },
+        );
+      }
+      throw err;
+    }
+  }
 
   return NextResponse.json({ ok: true, asset }, { status: 201 });
 });

@@ -24,6 +24,8 @@ export const AI_TOOL_PERMISSION_MAP: Readonly<Record<string, Permission>> = {
   // namespace is an assistant read, exactly like navigation/learning above.
   search_business_knowledge: PERMISSIONS.aiUse,
   get_setup_state: PERMISSIONS.settingsManage,
+  // GitHub #1586 — the wizard field-patch protocol tool is a setup edit draft, gated like the wizard.
+  propose_setup_fields: PERMISSIONS.settingsManage,
   list_reports: PERMISSIONS.reportsView,
   run_report: PERMISSIONS.reportsView,
   get_menu_performance: PERMISSIONS.menuView,
@@ -671,7 +673,7 @@ export function filterAiToolsByPermissions(
 ): OpenAiTool[] {
   return tools.filter((tool) => {
     const name = tool.function.name;
-    if (name === "propose_action" || name === "request_input") return true;
+    if (name === "propose_action" || name === "request_input" || name === "propose_setup_fields") return true;
     return canUseAiTool(name, permissions);
   });
 }

@@ -23,6 +23,7 @@ import {
   wizardActionTypesForIndustry,
   type ActionType,
 } from "./ai";
+import { getSetupFieldSchema } from "./setup-fields";
 import { ENABLED_INDUSTRIES } from "./industries";
 import { industryNeedsSellableMenu, wizardStepsForIndustry } from "./wizard-steps";
 
@@ -30,14 +31,6 @@ import { industryNeedsSellableMenu, wizardStepsForIndustry } from "./wizard-step
 const SETUP_ACTIONS = (Object.keys(ACTION_CATALOG) as ActionType[]).filter(
   (type) => ACTION_CATALOG[type].wizardStep,
 );
-
-function proposeEnum(tools: ReturnType<typeof toolDefinitions>): string[] {
-  const tool = tools.find((t) => t.function.name === "propose_action");
-  const parameters = tool?.function.parameters as
-    | { properties: { type: { enum: string[] } } }
-    | undefined;
-  return parameters?.properties.type.enum ?? [];
-}
 
 /** The step ids whose setup actions survive for one industry. */
 function survivingSteps(industry: Parameters<typeof wizardStepsForIndustry>[0]): Set<string> {
@@ -88,23 +81,29 @@ describe("wizardActionTypesForIndustry", () => {
   });
 });
 
-describe("propose_action enum (wizard mode)", () => {
-  it("follows the industry, so a hand-crafted response cannot name an absent step", () => {
-    const tradeGoods = proposeEnum(toolDefinitions("wizard", { industry: "accessories" }));
-    expect(tradeGoods).toContain("setup.accounts");
-    expect(tradeGoods).not.toContain("setup.menu.item");
-    expect(tradeGoods).not.toContain("setup.costing");
+describe("wizard field-patch tool (GitHub #1586)", () => {
+  it("never offers propose_action in wizard mode and offers typed field patches only", () => {
+    const wiz = toolDefinitions("wizard", { industry: "food_service" }).map((tool) => tool.function.name);
+    expect(wiz).not.toContain("propose_action");
 
-    const foodService = proposeEnum(toolDefinitions("wizard", { industry: "food_service" }));
-    expect(foodService).toContain("setup.menu.item");
-    expect(foodService).toContain("setup.costing");
+    const schema = getSetupFieldSchema("business");
+    expect(schema).not.toBeNull();
+    const tools = toolDefinitions("wizard", { industry: "food_service", wizardSchema: schema });
+    const fieldTool = tools.find((tool) => tool.function.name === "propose_setup_fields");
+    expect(fieldTool).toBeDefined();
+    const parameters = fieldTool!.function.parameters as {
+      properties: { fields: { properties: Record<string, unknown>; additionalProperties: boolean } };
+      required: string[];
+    };
+    expect(parameters.properties.fields.properties).toHaveProperty("businessName");
+    expect(parameters.properties.fields.additionalProperties).toBe(false);
+    expect(parameters.required).toContain("fields");
   });
 
-  it("stays unscoped when the caller supplies no industry, and outside wizard mode", () => {
-    expect(proposeEnum(toolDefinitions("wizard"))).toContain("setup.menu.item");
-    expect(proposeEnum(toolDefinitions("dashboard", { industry: "jewelry" }))).toContain(
-      "setup.menu.item",
-    );
+  it("keeps the dashboard's propose_action catalogue unchanged", () => {
+    const dash = toolDefinitions("dashboard", { industry: "jewelry" }).map((tool) => tool.function.name);
+    expect(dash).toContain("propose_action");
+    expect(dash).not.toContain("propose_setup_fields");
   });
 });
 
@@ -113,24 +112,30 @@ describe("wizard system prompt", () => {
     const prompt = buildSystemPrompt({ mode: "wizard", industry: "jewelry" });
     expect(prompt).toMatch(/مراحل راه‌اندازی[^\n]*اطلاعات کسب‌وکار/);
     expect(prompt).toContain("پنل محصولات");
-    // The propose catalogue it is shown excludes the absent steps too.
     expect(prompt).not.toContain("setup.menu.item");
     expect(prompt).not.toContain("setup.costing");
   });
 
   it("lists F&B's steps — the menu is inside the one import step now", () => {
     const prompt = buildSystemPrompt({ mode: "wizard", industry: "food_service" });
-    // #1580 — «ورود منو» is gone from the visible sequence; the single
-    // «ورود اطلاعات» step covers it, and the menu actions still survive.
     expect(prompt).toMatch(/مراحل راه‌اندازی[^\n]*ورود اطلاعات[^\n]*مقصد پشتیبان‌گیری/);
     expect(prompt).not.toMatch(/مراحل راه‌اندازی[^\n]*ورود منو/);
-    expect(prompt).toContain("setup.menu.item");
-    expect(prompt).toContain("setup.costing");
   });
 
-  it("keeps today's prompt when no industry is known", () => {
+  it("renders the current step's schema/values and only the field-patch tool", () => {
+    const prompt = buildSystemPrompt({
+      mode: "wizard",
+      currentStep: "tax",
+      wizardSchemaLines: "فیلد defaultRate الزامی است",
+    });
+    expect(prompt).toContain("فیلد defaultRate الزامی است");
+    expect(prompt).toContain("propose_setup_fields");
+    expect(prompt).not.toContain("انواع عملیات مجاز برای propose_action");
+  });
+
+  it("keeps the field-patch instruction when no industry is known", () => {
     const prompt = buildSystemPrompt({ mode: "wizard" });
     expect(prompt).not.toContain("مراحل راه‌اندازی");
-    expect(prompt).toContain("setup.menu.item");
+    expect(prompt).toContain("propose_setup_fields");
   });
 });

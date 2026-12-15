@@ -16,6 +16,9 @@ const require = createRequire(import.meta.url);
 const { ProfileManager } = require("../../electron/profile-manager.js") as {
   ProfileManager: new (options: Record<string, unknown>) => Manager;
 };
+const { profileDataDir } = require("../../electron/profile-registry.js") as {
+  profileDataDir: (installRoot: string, id: string) => string;
+};
 
 interface Profile {
   id: string;
@@ -53,11 +56,13 @@ const PROFILE_B: Profile = { id: UUID_B, displayName: "کسب‌وکار ب", mo
  */
 function harness() {
   const created: FakeBackend[] = [];
+  const directories = new Map<string, string>();
   const failStartFor = new Set<string>();
   let live = 0;
   let maxLive = 0;
 
-  const backendFactory = (profile: Profile) => {
+  const backendFactory = (profile: Profile, directory: string) => {
+    directories.set(profile.id, directory);
     const backend: FakeBackend = {
       profileId: profile.id,
       started: false,
@@ -95,7 +100,7 @@ function harness() {
     backendFactory,
   });
 
-  return { manager, created, failStartFor, stats: () => ({ live, maxLive }) };
+  return { manager, created, directories, failStartFor, stats: () => ({ live, maxLive }) };
 }
 
 describe("starting a business", () => {
@@ -110,6 +115,20 @@ describe("starting a business", () => {
     expect(manager.status()).toMatchObject({ activeProfileId: UUID_A, running: true });
     expect(created).toHaveLength(1);
     expect(stats()).toEqual({ live: 1, maxLive: 1 });
+  });
+
+  it("starts each business in its own data root", async () => {
+    const { manager, directories } = harness();
+    // A backend is rooted at the profile this launch chose, so Configuration/
+    // Data/Backup/Logs — the database, secrets and backups — can never be the
+    // previous business's. A switch is a relaunch, so this is sequential.
+    expect(directories.size).toBe(0);
+    await manager.start(PROFILE_A);
+    expect(directories.get(UUID_A)).toBe(profileDataDir("/install-root", UUID_A));
+    await manager.stop();
+    await manager.start(PROFILE_B);
+    expect(directories.get(UUID_B)).toBe(profileDataDir("/install-root", UUID_B));
+    expect(directories.get(UUID_A)).not.toBe(directories.get(UUID_B));
   });
 
   it("refuses a second backend instead of running two", async () => {

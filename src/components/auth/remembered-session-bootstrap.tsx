@@ -26,6 +26,7 @@
  */
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { withLoginNextParam } from "@/lib/login-contract";
 
 export function RememberedSessionBootstrap({ next }: { next: string }) {
   const router = useRouter();
@@ -53,7 +54,7 @@ export function RememberedSessionBootstrap({ next }: { next: string }) {
       }
       if (cancelled) return;
       if (res.ok) {
-        router.replace(next);
+        router.replace(withLoginNextParam("/select-branch", next));
         router.refresh();
         return;
       }

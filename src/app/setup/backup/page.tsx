@@ -20,6 +20,8 @@ import { useRouter } from "next/navigation";
 import { nextPath, prevPath } from "../steps";
 import type { DesktopFolderCheckResult } from "@/lib/desktop-bridge";
 import "@/lib/desktop-bridge";
+import { SetupInlineAssistant } from "../setup-inline-assistant";
+import type { SetupFieldMeta } from "@/lib/setup-fields";
 
 interface BackupConfigResponse {
   config?: {
@@ -89,6 +91,7 @@ export default function BackupStepPage() {
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<DesktopFolderCheckResult | null>(null);
   const [checkedDirectory, setCheckedDirectory] = useState("");
+  const [fieldMeta, setFieldMeta] = useState<Record<string, SetupFieldMeta>>({});
 
   useEffect(() => {
     const bridge = typeof window !== "undefined" ? window.businessSuiteDesktop : undefined;
@@ -156,7 +159,7 @@ export default function BackupStepPage() {
    * step incomplete. A failed progress write now stops here with a retry, and
    * the busy flag is released in `finally` on every path.
    */
-  async function save(skip: boolean) {
+  async function save(skip: boolean): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -165,7 +168,7 @@ export default function BackupStepPage() {
         const secondary = secondaryDirectory.trim();
         if (primary && secondary && primary.toLowerCase() === secondary.toLowerCase()) {
           setError("پوشهٔ دوم باید با پوشهٔ اصلی متفاوت باشد؛ ترجیحاً یک درایو دیگر انتخاب کنید.");
-          return;
+          return false;
         }
         if (canCheck) {
           try {
@@ -174,12 +177,12 @@ export default function BackupStepPage() {
               const result = await window.businessSuiteDesktop?.storage?.checkFolder(target);
               if (!result?.ok) {
                 setError("یکی از پوشه‌های پشتیبان‌گیری فضای کافی یا دسترسی نوشتن و خواندن ندارد.");
-                return;
+                return false;
               }
             }
           } catch {
             setError("بررسی پوشه‌های پشتیبان‌گیری ممکن نشد؛ اتصال درایو و دسترسی آن را بررسی کنید.");
-            return;
+            return false;
           }
         }
         const { ok, data } = await api<{ error?: string }>("/api/setup/backup", {
@@ -199,7 +202,7 @@ export default function BackupStepPage() {
               ? "پوشهٔ دوم باید با پوشهٔ اصلی متفاوت باشد."
               : "ذخیرهٔ تنظیمات پشتیبان‌گیری ممکن نشد.",
           );
-          return;
+          return false;
         }
       }
       const progress = await api<{ error?: string }>("/api/setup/progress", {
@@ -208,12 +211,22 @@ export default function BackupStepPage() {
       });
       if (!progress.ok) {
         setError(errorMessage(progress.data?.error, undefined, progress.status));
-        return;
+        return false;
       }
       router.push(nextPath("backup"));
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  function applyAssistantPatch(fields: Record<string, unknown>, meta: Record<string, SetupFieldMeta>) {
+    if (typeof fields.enabled === "boolean") setEnabled(fields.enabled);
+    if ("directory" in fields) setDirectory(String(fields.directory ?? ""));
+    if ("secondaryDirectory" in fields) setSecondaryDirectory(String(fields.secondaryDirectory ?? ""));
+    if (typeof fields.anchorTime === "string") setAnchorTime(fields.anchorTime);
+    if (typeof fields.localRetention === "number") setLocalRetention(fields.localRetention);
+    setFieldMeta((current) => ({ ...current, ...meta }));
   }
 
   if (!loaded || !siteInstall) return <SetupDataSkeleton rows={4} />;
@@ -248,7 +261,13 @@ export default function BackupStepPage() {
 
       <div className="space-y-4">
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          <input
+            type="checkbox"
+            data-setup-field="enabled"
+            data-provenance={fieldMeta.enabled?.source}
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
           پشتیبان‌گیری خودکار شبانه فعال باشد
         </label>
 
@@ -257,6 +276,8 @@ export default function BackupStepPage() {
           <div className="flex gap-2">
             <input
               className="w-full rounded-lg border border-input px-3 py-2 text-sm outline-none focus:border-primary"
+              data-setup-field="directory"
+              data-provenance={fieldMeta.directory?.source}
               dir="ltr"
               value={directory}
               onChange={(e) => setDirectory(e.target.value)}
@@ -331,6 +352,8 @@ export default function BackupStepPage() {
           <div className="flex gap-2">
             <input
               className="w-full rounded-lg border border-input px-3 py-2 text-sm outline-none focus:border-primary"
+              data-setup-field="secondaryDirectory"
+              data-provenance={fieldMeta.secondaryDirectory?.source}
               dir="ltr"
               value={secondaryDirectory}
               onChange={(e) => setSecondaryDirectory(e.target.value)}
@@ -355,6 +378,8 @@ export default function BackupStepPage() {
           <span className="mb-1 block text-sm font-medium">ساعت اجرا</span>
           <input
             className="rounded-lg border border-input px-3 py-2 text-sm outline-none focus:border-primary"
+            data-setup-field="anchorTime"
+            data-provenance={fieldMeta.anchorTime?.source}
             dir="ltr"
             type="time"
             value={anchorTime}
@@ -366,12 +391,24 @@ export default function BackupStepPage() {
           <span className="mb-1 block text-sm font-medium">تعداد نسخه‌های نگهداری‌شده</span>
           <PersianNumberInput
             className="w-32 rounded-lg border border-input px-3 py-2 text-sm outline-none focus:border-primary"
+            data-setup-field="localRetention"
+            data-provenance={fieldMeta.localRetention?.source}
             dir="ltr"
             value={localRetention}
             onChange={(e) => setLocalRetention(Number(e.target.value))}
           />
         </label>
       </div>
+
+      <SetupInlineAssistant
+        step="backup"
+        values={{ enabled, directory, secondaryDirectory, anchorTime, localRetention }}
+        fieldMeta={fieldMeta}
+        onApplyPatch={applyAssistantPatch}
+        onConfirmedSave={() => save(false)}
+        canSave={!busy}
+        saveLabel="تأیید، ذخیره و ادامه"
+      />
 
       <div className="mt-8 flex items-center justify-between">
         <button

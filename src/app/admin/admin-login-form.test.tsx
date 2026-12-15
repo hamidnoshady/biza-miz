@@ -141,7 +141,8 @@ describe("admin login form", () => {
     render(<AdminLoginForm />);
     await fillAndSubmit();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
+    // #1573 — sign-in lands on the branch step first, carrying the destination.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/select-branch?next=%2Fdashboard"));
     expect(refresh).toHaveBeenCalled();
   });
 

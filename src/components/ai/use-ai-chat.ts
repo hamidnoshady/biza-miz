@@ -238,7 +238,9 @@ export function useAiChat({
   const projectIdRef = useRef<string | null>(projectId);
   const routePathRef = useRef<string | null>(routePath);
   routePathRef.current = routePath;
-  const canPropose = mode === "wizard" || mode === "dashboard";
+  // GitHub #1586 — wizard mode returns a sanitized setup FIELD PATCH, never a
+  // direct propose_action mutation. Only the dashboard keeps the proposal card.
+  const canPropose = mode === "dashboard";
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -857,9 +859,8 @@ export function useAiChat({
           : `${meta.label} انجام شد؛ اما ثبت نتیجه در گزارش ممیزی ممکن نشد.`,
       );
       router.refresh();
-      if (mode === "wizard" && meta.wizardStep) {
-        setTimeout(() => router.push("/setup"), 400);
-      }
+      // Wizard mode no longer executes proposals; setup field patches are
+      // applied to the visible form and saved through its canonical submit.
     } catch {
       toast.error("خطای شبکه هنگام ثبت.");
     } finally {

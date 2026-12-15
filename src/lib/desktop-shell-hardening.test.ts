@@ -123,11 +123,68 @@ describe("navigation and permissions are wired into the window", () => {
   });
 
   it("installs deny-by-default permissions for the window session and the cloud partition", () => {
-    expect(mainJs).toContain("installPermissionHandlers(session.defaultSession");
-    // #1571: each business gets its own persistent CloudPane partition, so the
+    // #1571: cookies are host-scoped, not port-scoped, so the till window runs
+    // in the active profile's own persistent partition. A legacy profile keeps
+    // the default session (one-time session continuity), and no other profile
+    // may use it — the resolver's "legacy only" rule is what makes that safe.
+    expect(mainJs).toContain(
+      "const windowSession = appSessionPartitionName\n      ? session.fromPartition(appSessionPartitionName)\n      : session.defaultSession;",
+    );
+    expect(mainJs).toContain("installPermissionHandlers(windowSession, { appOrigin })");
+    expect(mainJs).toContain("appSessionPartitionName = appSessionPartition(profile)");
+    expect(mainJs).toContain("partition: appSessionPartitionName");
+    // Each business gets its own persistent CloudPane partition, so the
     // window's cloud session is the ACTIVE profile's partition, never a shared one.
     expect(mainJs).toContain("installPermissionHandlers(session.fromPartition(cloudPartitionName), { appOrigin: null })");
     expect(mainJs).toContain("cloudPartitionName = cloudPartition(profile.id)");
+  });
+});
+
+describe("multi-business lifecycle", () => {
+  it("drains the running business before relaunching into the picker", () => {
+    const start = mainJs.indexOf('handleIpc("desktop:business-switch"');
+    const end = mainJs.indexOf("// Desktop updates", start);
+    expect(start).toBeGreaterThan(-1);
+    const handler = mainJs.slice(start, end);
+    const cleanupAt = handler.indexOf("await cleanup();");
+    const relaunchAt = handler.indexOf("app.relaunch();");
+    expect(cleanupAt).toBeGreaterThan(-1);
+    expect(relaunchAt).toBeGreaterThan(cleanupAt);
+    expect(handler).toContain("quitting = true;");
+    // The old business's background work is cancelled, not merely stopped.
+    expect(handler).toContain("serverSupervisor?.cancel();");
+  });
+
+  it("offers the business picker when a multi-business target will not start", () => {
+    const start = mainJs.indexOf("async function showStartupFailure");
+    const end = mainJs.indexOf("let serverSupervisor = null;", start);
+    const dialog = mainJs.slice(start, end);
+    expect(dialog).toContain("readRegistry(installRoot)");
+    expect(dialog).toContain("multiBusiness");
+    expect(dialog).toContain('"Choose another business"');
+    expect(dialog).toContain('return "switch";');
+    // A relaunch reopens the picker; the failed profile is never adopted by A.
+    expect(mainJs).toMatch(/choice === "switch"[\s\S]*?app\.relaunch\(\);[\s\S]*?app\.exit\(0\);/);
+  });
+
+  it("clears a removed business's local and cloud partition state", () => {
+    expect(mainJs).toContain("clearRemovedProfileStorage(removed.removed)");
+    const start = mainJs.indexOf("async function clearRemovedProfileStorage");
+    const end = mainJs.indexOf("function applyPublishedIdentityUnsafe", start);
+    const cleaner = mainJs.slice(start, end);
+    expect(cleaner).toContain("session.fromPartition(partition)");
+    expect(cleaner).toContain("session.defaultSession");
+    expect(cleaner).toContain("cloudPartition(profile.id)");
+    expect(cleaner).toContain("clearStorageData()");
+  });
+
+  it("resolves the session partition per profile, never for the legacy profile", () => {
+    const start = mainJs.indexOf("function appSessionPartition");
+    const end = mainJs.indexOf("/** The one link shape", start);
+    const resolver = mainJs.slice(start, end);
+    expect(resolver).toContain('profile?.source === "legacy"');
+    expect(resolver).toContain("return null");
+    expect(resolver).toContain("persist:profile-");
   });
 });
 

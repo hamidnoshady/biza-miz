@@ -663,6 +663,18 @@ const ERROR_MESSAGES: Record<string, string> = {
     email_required: "برای این نقش ایمیل الزامی است.",
     pin_required: "برای این نقش رمز عددی الزامی است.",
     weak_password: "رمز عبور باید حداقل ۸ نویسه باشد.",
+    // Issue #1005 — recovery/verification refusals and owner email edits.
+    authentication_required:
+      "برای این ایمیل حساب کاربری از قبل وجود دارد؛ رمز عبور فعلی آن را وارد کنید.",
+    invalid_credentials: "ایمیل یا رمز عبور نادرست است.",
+    identity_inactive:
+      "حساب کاربری این ایمیل غیرفعال شده است؛ با پشتیبانی تماس بگیرید.",
+    not_offboarded:
+      "این عضو در وضعیت «قطع همکاری» نیست؛ لینک بازگشت به کار قابل استفاده نیست.",
+    email_managed_by_member:
+      "ایمیل ورود این عضو به حساب کاربری خودش متصل است و فقط خود عضو می‌تواند آن را تغییر دهد.",
+    custom_role_not_found:
+      "نقش سفارشی انتخاب‌شده در این کسب‌وکار فعال نیست.",
     // Phase 24 — the Owner's second factor is texted to this number as the
     // business is created, so provisioning cannot proceed without a valid one.
     invalid_owner_phone: "شمارهٔ موبایل مالک معتبر نیست. نمونه: ۰۹۱۲۱۲۳۴۵۶۷",

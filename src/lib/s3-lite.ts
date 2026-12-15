@@ -589,24 +589,41 @@ export function s3UploadTimeoutMs(sizeBytes: number): number {
   return S3_UPLOAD_TIMEOUT_BASE_MS + perMiB;
 }
 
+function requestAbortedError(what: string, operation: S3Operation, key: string): S3RequestError {
+  return new S3RequestError({
+    message: `${what}: RequestAborted`,
+    operation,
+    status: null,
+    providerCode: "RequestAborted",
+    key,
+    retryable: false,
+  });
+}
+
 export async function s3Put(
   config: S3Config,
   key: string,
   body: Buffer,
-  options: { contentType?: string; retry?: S3RetryOptions } = {},
+  options: { contentType?: string; retry?: S3RetryOptions; signal?: AbortSignal } = {},
 ): Promise<void> {
   const payloadHash = sha256Hex(body);
   const extraHeaders = options.contentType ? { "content-type": options.contentType } : undefined;
   const what = `upload ${key}`;
   await withS3Retry(
     async () => {
-      const res = await s3Fetch(
-        config,
-        { method: "PUT", key, payloadHash, extraHeaders },
-        body,
-        { timeoutMs: s3UploadTimeoutMs(body.byteLength) },
-      );
-      await throwOnError(res, { what, operation: "put", key });
+      if (options.signal?.aborted) throw requestAbortedError(what, "put", key);
+      try {
+        const res = await s3Fetch(
+          config,
+          { method: "PUT", key, payloadHash, extraHeaders },
+          body,
+          { timeoutMs: s3UploadTimeoutMs(body.byteLength), signal: options.signal },
+        );
+        await throwOnError(res, { what, operation: "put", key });
+      } catch (error) {
+        if (options.signal?.aborted) throw requestAbortedError(what, "put", key);
+        throw error;
+      }
     },
     (error) => classifyS3Failure(error, { what, operation: "put", key }),
     options.retry,
@@ -794,7 +811,7 @@ export async function s3PutFile(
   config: S3Config,
   key: string,
   filePath: string,
-  opts: { payloadHash: string; sizeBytes: number; contentType?: string; retry?: S3RetryOptions },
+  opts: { payloadHash: string; sizeBytes: number; contentType?: string; retry?: S3RetryOptions; signal?: AbortSignal },
 ): Promise<void> {
   const extraHeaders: Record<string, string> = {};
   if (opts.contentType) extraHeaders["content-type"] = opts.contentType;
@@ -831,6 +848,7 @@ export async function s3PutFile(
 
   await withS3Retry(
     async () => {
+      if (opts.signal?.aborted) throw requestAbortedError(what, "put", key);
       // A fresh read stream per attempt: a retried request cannot reuse a body
       // that the previous attempt already consumed half of.
       const signed = signS3Request(config, {
@@ -840,16 +858,25 @@ export async function s3PutFile(
         extraHeaders,
       });
       const stream = createReadStream(filePath);
+      const timeoutSignal = AbortSignal.timeout(s3UploadTimeoutMs(opts.sizeBytes));
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
       try {
         const res = await fetch(signed.url, {
           method: "PUT",
           headers: { ...signed.headers, "content-length": String(opts.sizeBytes) },
           body: Readable.toWeb(stream) as unknown as BodyInit,
           duplex: "half",
-          signal: AbortSignal.timeout(s3UploadTimeoutMs(opts.sizeBytes)),
+          signal,
         } as RequestInit & { duplex: "half" });
+        if (opts.signal?.aborted) {
+          await res.body?.cancel().catch(() => {});
+          throw requestAbortedError(what, "put", key);
+        }
         await throwOnError(res, { what, operation: "put", key });
         await res.body?.cancel().catch(() => {});
+      } catch (error) {
+        if (opts.signal?.aborted) throw requestAbortedError(what, "put", key);
+        throw error;
       } finally {
         stream.destroy();
       }

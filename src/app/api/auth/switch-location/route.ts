@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, requireMember, sessionCookieOptions, signSession, withTenantScope } from "@/lib/auth";
 import { businessLocations } from "@/lib/setup-state";
 import { canAccessLocation } from "@/lib/location-access";
+import { localSiteBranch } from "@/lib/site-branch-service";
+import { decideSiteBranchSwitch } from "@/lib/site-branch";
 import { query } from "@/lib/db";
 import type { Role } from "@/lib/auth";
 
@@ -53,6 +55,27 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   const locations = await businessLocations(session.businessId);
+  const locationIds = locations.map((l) => l.id);
+
+  // #1573 — a paired Hybrid / Full-Offline site is exactly one branch. Its
+  // session may not be moved to another branch even when the member's Cloud
+  // policy reaches more than one: the local server would then write orders,
+  // payments, shifts, stock and print jobs under a branch the device is not
+  // paired to. A remote branch can still be *viewed* in the cloud pane, whose
+  // own session is a separate authority. Both failure shapes are 409s because
+  // they answer "this move conflicts with the install's state", like the open
+  // shift below — not "you may not do this at all".
+  const siteBranch = await localSiteBranch(session.businessId, locationIds);
+  const siteSwitch = decideSiteBranchSwitch(siteBranch, body.locationId);
+  if (!siteSwitch.ok) {
+    return NextResponse.json(
+      siteSwitch.error === "site_branch_unresolved"
+        ? { error: siteSwitch.error, reason: siteSwitch.reason }
+        : { error: siteSwitch.error, locationId: siteSwitch.locationId },
+      { status: 409 },
+    );
+  }
+
   const ctx = {
     role: membership.role,
     locationScope: membership.location_scope,
@@ -60,7 +83,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     assignedLocationIds: assignmentRows.map((r) => r.location_id),
   };
 
-  if (!canAccessLocation(ctx, locations.map((l) => l.id), body.locationId)) {
+  if (!canAccessLocation(ctx, locationIds, body.locationId)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

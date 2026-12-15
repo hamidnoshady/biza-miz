@@ -296,7 +296,8 @@ export type MediaConfigResult =
 export function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return true;
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return Boolean(match && match.slice(1).every((part) => Number(part) <= 255));
 }
 
 export type StorageEndpointResult =
@@ -347,7 +348,11 @@ export function validateStorageEndpoint(
  * enhancePriceRial) is Billing-owned and validated by
  * `validateMediaTariffInput` — /platform/media's save keeps the stored values.
  */
-export function validateMediaConfigInput(input: unknown, existing: MediaStorageConfig): MediaConfigResult {
+export function validateMediaConfigInput(
+  input: unknown,
+  existing: MediaStorageConfig,
+  options: { requireConnection?: boolean } = {},
+): MediaConfigResult {
   if (!input || typeof input !== "object") return { ok: false, error: "bad_request" };
   const body = input as Record<string, unknown>;
 
@@ -371,9 +376,15 @@ export function validateMediaConfigInput(input: unknown, existing: MediaStorageC
   const enhanceModel = str(body.enhanceModel, existing.enhanceModel) || "gpt-image-1";
   const enhancePriceRial = existing.enhancePriceRial;
 
-  if (enabled) {
+  // Endpoint safety applies to ANY non-empty endpoint — not only when the
+  // library is switched on. Otherwise an operator could save a remote http
+  // endpoint while disabled and later enable it, where the unchanged stored
+  // endpoint would be grandfathered past the https rule.
+  if (enabled || endpoint || options.requireConnection) {
     const checked = validateStorageEndpoint(endpoint, { storedEndpoint: existing.endpoint });
     if (!checked.ok) return { ok: false, error: checked.error };
+  }
+  if (enabled || options.requireConnection) {
     if (!bucket) return { ok: false, error: "bucket_required" };
     if (!accessKeyId || !secretAccessKey) return { ok: false, error: "credentials_required" };
   }

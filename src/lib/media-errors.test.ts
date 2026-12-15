@@ -72,6 +72,23 @@ describe("classifyMediaFailure — stage attribution", () => {
     expect(failure).toMatchObject({ code: "storage_timeout", retryable: true, status: 503, providerStatus: null });
   });
 
+  it("classifies a caller-aborted S3 request as an abort, not a retryable timeout", () => {
+    const failure = classifyMediaFailure(
+      s3Error({
+        status: null,
+        providerCode: "RequestAborted",
+        retryable: false,
+        message: "upload k: RequestAborted",
+      }),
+    );
+    expect(failure).toMatchObject({
+      stage: "aborted",
+      code: "request_aborted",
+      retryable: false,
+      status: 499,
+    });
+  });
+
   it("treats a read failure as a read, not as an upload", () => {
     const failure = classifyMediaFailure(s3Error({ operation: "get", status: 500, providerCode: "InternalError", retryable: true }));
     expect(failure.stage).toBe("s3_read");
@@ -171,6 +188,7 @@ describe("localized, actionable messages", () => {
       "database_error",
       "media_storage_migrating",
       "request_aborted",
+      "empty_file",
       "incomplete_config",
       "storage_disabled",
       "cleanup_failed",

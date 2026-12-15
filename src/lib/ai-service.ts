@@ -9,6 +9,7 @@ import {
   chatCompletionsUrl,
   isKnownAction,
   KNOWLEDGE_TOOL_NAME,
+  PROPOSE_SETUP_FIELDS_TOOL,
   toolDefinitions,
   type ActionType,
   type AgentMode,
@@ -39,6 +40,7 @@ import {
 } from "./ai-capabilities";
 import type { Permission } from "./permissions";
 import type { AppKey } from "./apps";
+import type { SetupFieldSchema, SetupSchemaContext } from "./setup-fields";
 import { selectAiTools, type AiToolSelectionContext } from "./ai-tool-selection";
 import { toolProgressEvent, type AiToolProgressEvent } from "./ai-tool-progress";
 import {
@@ -58,8 +60,16 @@ import {
 
 export type { ProposedAction };
 
+export interface SetupFieldPatchReply {
+  /** Unsanitized model proposal — the route validates it against the step schema before any draft update. */
+  fields: Record<string, unknown>;
+  summary: string;
+}
+
 export interface AgentReply {
   content: string;
+  /** GitHub #1586 — the wizard's inline field-patch proposal (never applied here). */
+  setupFieldPatch?: SetupFieldPatchReply | null;
   /** Registered tenant route resolved server-side; client revalidates before navigation. */
   navigation?: { featureId: string; label: string } | null;
   /** Server-resolved, read-only walkthrough ID; browser rechecks permission. */
@@ -868,6 +878,9 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
   projectScoped?: boolean;
   /** Tenant browser only — UI navigation tools never offered to MCP/jobs. */
   browserNavigation?: boolean;
+  /** GitHub #1586 — current wizard step's typed field schema for propose_setup_fields. */
+  wizardSchema?: SetupFieldSchema | null;
+  wizardContext?: SetupSchemaContext;
 }): Promise<AgentReply> {
   const { config, mode, businessId, floorScope, promptContext, messages } = opts;
   // Do not let a model turn "where is the page?" into unsolicited navigation.
@@ -903,6 +916,9 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
     browserNavigation: opts.browserNavigation === true,
     // Issue #808 §8 — the wizard surface follows the business's own step list.
     industry: promptContext.industry,
+    // GitHub #1586 — wizard offers a typed field-patch tool, never propose_action.
+    wizardSchema: opts.wizardSchema ?? null,
+    wizardContext: opts.wizardContext ?? {},
     // Issue #1110 — the Workspace/AEC tools disappear when the area is not
     // available to this business/member. Execution re-checks independently.
     workspaceAiAvailable: promptContext.workspaceAiAvailable,
@@ -955,7 +971,12 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
   const allowedReadToolNames = new Set(
     tools
       .map((tool) => tool.function.name)
-      .filter((name) => name !== "propose_action" && name !== "request_input"),
+      .filter(
+        (name) =>
+          name !== "propose_action" &&
+          name !== "request_input" &&
+          name !== PROPOSE_SETUP_FIELDS_TOOL,
+      ),
   );
   const toolRunner: ReadToolRunner | null =
     opts.executeReadTool ??
@@ -1076,6 +1097,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
         content: textOf(message.content).trim() || "متوجه نشدم؛ لطفاً دوباره بپرسید.",
         proposedAction: null,
         inputRequest: null,
+        setupFieldPatch: null,
         usage,
         costUsd,
         toolCalls: toolTrace,
@@ -1098,7 +1120,52 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
       const projectOk = parsed && (!ACTION_CATALOG[parsed.type]?.projectScoped || opts.projectScoped);
       const action = parsed && inAllowlist && projectOk ? parsed : null;
       const text = textOf(message.content).trim() || (action ? action.summary : "پیشنهاد آماده است.");
-      return { content: text, proposedAction: action, inputRequest: null, usage, costUsd, toolCalls: toolTrace };
+      return {
+        content: text,
+        proposedAction: action,
+        inputRequest: null,
+        setupFieldPatch: null,
+        usage,
+        costUsd,
+        toolCalls: toolTrace,
+      };
+    }
+
+    // GitHub #1586 — a typed setup field patch ends the wizard turn. It is
+    // NOT a mutation: the route sanitizes it against the step schema and
+    // writes only the shared form draft, which the user reviews and submits.
+    const canSetupFields = tools.some((tool) => tool.function.name === PROPOSE_SETUP_FIELDS_TOOL);
+    const setupCall = canSetupFields
+      ? toolCalls.find((c) => c.function.name === PROPOSE_SETUP_FIELDS_TOOL)
+      : undefined;
+    if (setupCall) {
+      const parsedSetup = parseArgs(setupCall.function.arguments);
+      const fields = isRecord(parsedSetup.fields) ? parsedSetup.fields : null;
+      if (fields && Object.keys(fields).length > 0) {
+        const summary =
+          typeof parsedSetup.summary === "string" ? parsedSetup.summary.trim().slice(0, 500) : "";
+        const text = textOf(message.content).trim() || summary || "مقادیر پیشنهادی آمادهٔ بررسی است.";
+        return {
+          content: text,
+          proposedAction: null,
+          inputRequest: null,
+          setupFieldPatch: { fields, summary },
+          usage,
+          costUsd,
+          toolCalls: toolTrace,
+        };
+      }
+      convo.push({ role: "assistant", content: textOf(message.content), tool_calls: toolCalls });
+      convo.push({
+        role: "tool",
+        tool_call_id: setupCall.id,
+        content: JSON.stringify({
+          ok: false,
+          error: "empty_field_patch",
+          message: "وصلهٔ فیلد خالی است؛ فقط فیلدهای مجاز همین مرحله را با مقدار برگردان.",
+        }),
+      });
+      continue;
     }
 
     // Phase E — a structured input request also ends the turn: the model is
@@ -1117,6 +1184,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
           content: text,
           proposedAction: null,
           inputRequest: validation.spec,
+          setupFieldPatch: null,
           usage,
           costUsd,
           toolCalls: toolTrace,
@@ -1292,6 +1360,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
       content: "برای پاسخ به این درخواست به مراحل زیادی نیاز بود. لطفاً سؤال را ساده‌تر بپرسید.",
       proposedAction: null,
       inputRequest: null,
+      setupFieldPatch: null,
       usage,
       costUsd,
       toolCalls: toolTrace,

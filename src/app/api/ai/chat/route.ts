@@ -7,11 +7,32 @@ import {
   type AgentMode,
   type PromptContext,
 } from "@/lib/ai";
+import {
+  appOptionOverrides,
+  getSetupFieldSchema,
+  mergeSetupPatch,
+  nextSetupQuestion,
+  sanitizeSetupFieldPatch,
+  schemaForServiceWizardStep,
+  setupSchemaPromptLines,
+  setupStepComplete,
+  validateSetupValues,
+  type SetupFieldSchema,
+  type SetupSchemaContext,
+} from "@/lib/setup-fields";
+import { wizardStepsFor } from "@/lib/service-activation/wizard";
+import {
+  applySetupDraftPatch,
+  getSetupDraft,
+  type SetupDraft,
+} from "@/lib/setup-draft-service";
+import { getSetupAppCatalog } from "@/lib/setup-apps-service";
+import { wizardStepsForIndustry, type WizardStep } from "@/lib/wizard-steps";
 import { getBusinessIndustry } from "@/lib/industry-guard";
 import { appForPagePath } from "@/lib/app-availability";
 import { effectiveAppAvailability } from "@/lib/app-availability-service";
 import { workspaceAccessFor } from "@/lib/workspace-access";
-import { APP_KEYS, type AppKey } from "@/lib/apps";
+import { APP_KEYS, isAppKey, type AppKey } from "@/lib/apps";
 import { eligibleAgentCards, type EligibleAgentCard } from "@/lib/ai-system-agents";
 import {
   BASE_PROMPT_SCOPE,
@@ -128,6 +149,12 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     runtimeMode?: unknown;
     /** Optional app focus, which only narrows prompt/tool context. */
     appFocus?: unknown;
+    /** GitHub #1586 — the draft revision the browser's visible form is showing. */
+    setupRevision?: unknown;
+    /** Dynamic app_setup step: selected app key, service step key and current answers. */
+    setupServiceApp?: unknown;
+    setupServiceStep?: unknown;
+    setupValues?: unknown;
     /**
      * Issue #1546 Phase 2 — the tenant page the compact assistant is docked
      * beside. A client hint only: the server maps it through the central route
@@ -165,6 +192,89 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   if (guard.error) return guard.error;
   const session = guard.session;
   const effectivePermissions = guard.membership?.permissions ?? new Set();
+
+  // GitHub #1586 — the inline setup assistant works against ONE schema-driven
+  // draft per business/step. The model output is untrusted; every field id,
+  // option and value is validated server-side below before the draft changes.
+  const requestedStep = typeof body.currentStep === "string" ? body.currentStep.trim() : "";
+  const wizardIndustry = mode === "wizard" ? await getBusinessIndustry(session.businessId) : null;
+  let wizardSchema: SetupFieldSchema | null = null;
+  let wizardContext: SetupSchemaContext = {};
+  let wizardDraft: SetupDraft | null = null;
+  let wizardDynamic = false;
+  if (mode === "wizard" && requestedStep) {
+    if (wizardIndustry && !wizardStepsForIndustry(wizardIndustry).includes(requestedStep as WizardStep)) {
+      return NextResponse.json(
+        { error: "step_not_in_industry", message: "این مرحله برای نوع کسب‌وکار شما وجود ندارد." },
+        { status: 403 },
+      );
+    }
+    if (requestedStep === "app_setup") {
+      // The per-app setup screen's fields come from the canonical service
+      // wizard definition. Its draft is that service's own persisted state, so
+      // the AI patch is sanitized/returned against the visible `answers` only.
+      const serviceApp = typeof body.setupServiceApp === "string" ? body.setupServiceApp : "";
+      const serviceStep = typeof body.setupServiceStep === "string" ? body.setupServiceStep : "";
+      if (!isAppKey(serviceApp)) {
+        return NextResponse.json({ error: "invalid_step", message: "برنامهٔ انتخاب‌شده معتبر نیست." }, { status: 400 });
+      }
+      const serviceStepDef = wizardStepsFor("app", serviceApp).find((step) => step.key === serviceStep);
+      if (!serviceStepDef) {
+        return NextResponse.json({ error: "invalid_step", message: "این پرسش راه‌اندازی برنامه معتبر نیست." }, { status: 400 });
+      }
+      try {
+        const catalog = await getSetupAppCatalog(session.businessId);
+        const selectedNow = catalog.selected.includes(serviceApp as AppKey) ||
+          catalog.cards.some((card) => card.key === serviceApp && card.selected);
+        if (!selectedNow) {
+          return NextResponse.json({ error: "app_not_selected", message: "این برنامه برای راه‌اندازی انتخاب نشده است." }, { status: 403 });
+        }
+      } catch {
+        return NextResponse.json({ error: "app_not_selected", message: "برنامهٔ انتخاب‌شده در دسترس نیست." }, { status: 403 });
+      }
+      wizardDynamic = true;
+      wizardSchema = schemaForServiceWizardStep(serviceStepDef);
+      wizardContext = { industry: wizardIndustry };
+      const rawValues =
+        body.setupValues && typeof body.setupValues === "object" && !Array.isArray(body.setupValues)
+          ? (body.setupValues as Record<string, unknown>)
+          : {};
+      const validated = validateSetupValues(wizardSchema, rawValues, wizardContext);
+      wizardDraft = {
+        step: requestedStep,
+        revision: 0,
+        values: validated.values,
+        fieldMeta: {},
+        updatedAt: null,
+        updatedBy: null,
+      };
+    } else {
+      wizardSchema = getSetupFieldSchema(requestedStep);
+    }
+    if (wizardSchema && !wizardDynamic) {
+      if (requestedStep === "apps") {
+        try {
+          const catalog = await getSetupAppCatalog(session.businessId);
+          wizardContext = { industry: wizardIndustry, optionOverrides: appOptionOverrides(catalog.cards) };
+        } catch {
+          wizardContext = { industry: wizardIndustry };
+        }
+      } else {
+        wizardContext = { industry: wizardIndustry };
+      }
+      wizardDraft = await getSetupDraft(session.businessId, requestedStep);
+      if (
+        typeof body.setupRevision === "number" &&
+        Number.isInteger(body.setupRevision) &&
+        body.setupRevision !== wizardDraft.revision
+      ) {
+        return NextResponse.json(
+          { error: "draft_conflict", draft: wizardDraft },
+          { status: 409 },
+        );
+      }
+    }
+  }
 
   /**
    * Issue #1546 Phase 2 — one trusted read of the tenant's app/feature state per
@@ -481,8 +591,14 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     currencyDisplay: await resolveBusinessMoneyUnit(session.businessId),
     // Issue #808 §8 — wizard turns are scoped to the steps this industry walks,
     // in the prompt and in `propose_action`'s enum (see ai-service.ts).
-    industry: mode === "wizard" ? await getBusinessIndustry(session.businessId) : null,
-    currentStep: typeof body.currentStep === "string" ? body.currentStep : null,
+    industry: wizardIndustry,
+    currentStep: requestedStep || null,
+    // GitHub #1586 — the exact allowed field ids/options and current draft the
+    // wizard assistant may propose against.
+    wizardSchemaLines:
+      wizardSchema && wizardDraft
+        ? setupSchemaPromptLines(wizardSchema, wizardDraft.values, wizardContext).join("\n")
+        : null,
     userName: session.fullName,
     role: session.role,
     // Issue #812 §9 — the system agent's own narrowing allowlists. The tool
@@ -676,8 +792,11 @@ export const POST = withTenantScope(async (request: NextRequest) => {
                   }
                 : undefined,
             promptContext,
-            messages: withAttachmentContext(messages, preparedAttachments),
+            messages: withAttachmentContext(messages, preparedAttachments, mode),
             attachments: preparedAttachments,
+            // GitHub #1586 — wizard tool schema is the step's typed fields.
+            wizardSchema: wizardSchema ?? null,
+            wizardContext,
             allowActions,
             // Issue #1546 — the existing task lens is a tool-routing hint only.
             task: typeof body.task === "string" ? body.task : null,
@@ -800,6 +919,100 @@ export const POST = withTenantScope(async (request: NextRequest) => {
             },
           });
 
+          // GitHub #1586 — sanitize the model's field patch against the step
+          // schema and write it to the shared FORM DRAFT only (never a domain
+          // table, never progress). A stale revision is refused, not merged.
+          let setupPatchPayload: Record<string, unknown> | null = null;
+          let setupStatePayload: Record<string, unknown> | null = null;
+          if (mode === "wizard" && wizardSchema && wizardDraft && requestedStep) {
+            let draft = wizardDraft;
+            if (reply.setupFieldPatch) {
+              const sanitized = sanitizeSetupFieldPatch(
+                wizardSchema,
+                reply.setupFieldPatch.fields,
+                wizardContext,
+              );
+              if (Object.keys(sanitized.accepted).length === 0) {
+                setupPatchPayload = {
+                  step: requestedStep,
+                  conflict: false,
+                  accepted: {},
+                  rejected: sanitized.rejected,
+                  needsReview: sanitized.needsReview,
+                  summary: reply.setupFieldPatch.summary,
+                  draft,
+                };
+              } else if (wizardDynamic) {
+                const merged = mergeSetupPatch(
+                  wizardSchema,
+                  draft.values,
+                  draft.fieldMeta,
+                  sanitized.accepted,
+                  "ai",
+                  session.sub,
+                );
+                draft = { ...draft, values: merged.values, fieldMeta: merged.fieldMeta };
+                setupPatchPayload = {
+                  step: requestedStep,
+                  conflict: false,
+                  accepted: sanitized.accepted,
+                  rejected: sanitized.rejected,
+                  needsReview: sanitized.needsReview,
+                  summary: reply.setupFieldPatch.summary,
+                  draft,
+                };
+              } else {
+                const applied = await applySetupDraftPatch({
+                  businessId: session.businessId,
+                  step: requestedStep,
+                  expectedRevision: draft.revision,
+                  patch: sanitized.accepted,
+                  source: "ai",
+                  actorUserId: session.sub,
+                  context: wizardContext,
+                });
+                if (applied.ok) {
+                  draft = applied.draft;
+                  setupPatchPayload = {
+                    step: requestedStep,
+                    conflict: false,
+                    accepted: applied.accepted,
+                    rejected: applied.rejected,
+                    needsReview: applied.needsReview,
+                    summary: reply.setupFieldPatch.summary,
+                    draft,
+                  };
+                } else if (applied.conflict) {
+                  draft = applied.draft;
+                  setupPatchPayload = {
+                    step: requestedStep,
+                    conflict: true,
+                    accepted: {},
+                    rejected: sanitized.rejected,
+                    draft,
+                  };
+                } else {
+                  setupPatchPayload = {
+                    step: requestedStep,
+                    conflict: false,
+                    accepted: {},
+                    rejected: sanitized.rejected,
+                    draft,
+                  };
+                }
+              }
+            }
+            const nextQuestion = nextSetupQuestion(wizardSchema, draft.values, wizardContext);
+            setupStatePayload = {
+              step: requestedStep,
+              revision: draft.revision,
+              complete: setupStepComplete(wizardSchema, draft.values, wizardContext),
+              nextQuestion: nextQuestion?.question ?? null,
+              nextField: nextQuestion?.field.id ?? null,
+              draft,
+            };
+          }
+
           // GH #1567 F7 — the card shows the payload exactly as the audit row
           // stores (and the apply path runs) it, with the hash its approval
           // must present.
@@ -861,6 +1074,10 @@ export const POST = withTenantScope(async (request: NextRequest) => {
               : null,
             auditId,
             conversationId,
+            // GitHub #1586 — the sanitized field patch + refreshed draft for the
+            // inline wizard assistant; domain writes stay on the form's own submit.
+            setupPatch: setupPatchPayload,
+            setupState: setupStatePayload,
             // What this turn actually cost, so the client can say so under the
             // reply. It replaces the pre-send estimate card, which charged the
             // user an extra round trip and a tap to show a *guess*.

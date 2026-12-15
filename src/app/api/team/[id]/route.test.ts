@@ -439,3 +439,39 @@ describe("DELETE /api/team/[id] — offboard vs hard delete (issue #1007)", () =
     expect(res.body.reason).toBe(lockoutMessage("last_owner"));
   });
 });
+
+describe("PATCH /api/team/[id] — email edits (issue #1005)", () => {
+  it("lets a team.manage holder set an email without the permissions key or an access reason", async () => {
+    actingWith([PERMISSIONS.teamManage]);
+    const res = await patch({ email: "Member@Example.com" });
+    expect(res.status).toBe(200);
+    expect(teamService.updateMembership).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "Member@Example.com" }),
+    );
+  });
+
+  it("passes the service's refusal and Persian reason through when a linked identity owns the email", async () => {
+    actingWith([PERMISSIONS.teamManage]);
+    vi.mocked(teamService.updateMembership).mockRejectedValue(
+      new teamService.TeamError(
+        "email_managed_by_member",
+        409,
+        "ایمیل ورود این عضو به حساب کاربری خودش متصل است و فقط خود عضو می‌تواند آن را تغییر دهد.",
+      ),
+    );
+    const res = await patch({ email: "other@example.com" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("email_managed_by_member");
+    expect(res.body.reason).toContain("فقط خود عضو");
+  });
+
+  it("surfaces the service's invalid_email refusal as 400", async () => {
+    actingWith([PERMISSIONS.teamManage]);
+    vi.mocked(teamService.updateMembership).mockRejectedValue(
+      new teamService.TeamError("invalid_email", 400),
+    );
+    const res = await patch({ email: "not-an-email" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid_email");
+  });
+});

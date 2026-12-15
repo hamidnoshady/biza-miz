@@ -14,6 +14,7 @@
  * would land in the source bucket but be read through the target configuration),
  * and the bounded retry decision for transient provider failures.
  */
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MEDIA_CONFIG, type MediaStorageConfig } from "./media";
 
@@ -41,7 +42,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-const { clientQuery, release, connect, query, s3Put, s3PutFile, s3Delete } = mocks;
+const { clientQuery, release, connect, query, s3Put, s3PutFile, s3Delete, s3Get } = mocks;
 
 vi.mock("./db", () => ({
   getPool: () => ({ connect: mocks.connect }),
@@ -50,15 +51,19 @@ vi.mock("./db", () => ({
   withoutTenantScope: (_reason: string, run: () => unknown) => run(),
 }));
 
-vi.mock("./s3-lite", () => ({
-  s3Put: (...args: unknown[]) => mocks.s3Put(...args),
-  s3PutFile: (...args: unknown[]) => mocks.s3PutFile(...args),
-  s3Delete: (...args: unknown[]) => mocks.s3Delete(...args),
-  s3Get: (...args: unknown[]) => mocks.s3Get(...args),
-  s3GetStream: (...args: unknown[]) => mocks.s3GetStream(...args),
-  s3List: (...args: unknown[]) => mocks.s3List(...args),
-  presignS3Get: (...args: unknown[]) => mocks.presignS3Get(...args),
-}));
+vi.mock("./s3-lite", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./s3-lite")>();
+  return {
+    ...actual,
+    s3Put: (...args: unknown[]) => mocks.s3Put(...args),
+    s3PutFile: (...args: unknown[]) => mocks.s3PutFile(...args),
+    s3Delete: (...args: unknown[]) => mocks.s3Delete(...args),
+    s3Get: (...args: unknown[]) => mocks.s3Get(...args),
+    s3GetStream: (...args: unknown[]) => mocks.s3GetStream(...args),
+    s3List: (...args: unknown[]) => mocks.s3List(...args),
+    presignS3Get: (...args: unknown[]) => mocks.presignS3Get(...args),
+  };
+});
 
 vi.mock("./wallet-service", () => ({
   chargeFeatureUse: vi.fn(),
@@ -71,7 +76,9 @@ vi.mock("./billing/runtime", () => ({
 }));
 
 import { MediaStorageBusyError } from "./media-errors";
-import { dedupeOrStoreMediaAsset, getMediaConfig, saveMediaConfig, migrateMediaStorage, rollbackMediaStorage } from "./media-service";
+import { S3RequestError } from "./s3-lite";
+import { publishPriceVersion } from "./billing/runtime";
+import { dedupeOrStoreMediaAsset, getMediaConfig, saveMediaConfig, migrateMediaStorage, rollbackMediaStorage, isMediaMigrationLockHeld } from "./media-service";
 
 function config(over: Partial<MediaStorageConfig> = {}): MediaStorageConfig {
   return {
@@ -117,7 +124,7 @@ const INSERT = "INSERT INTO media_assets";
 function scriptClient(input: { commitError?: unknown } = {}) {
   clientQuery.mockImplementation(async (sql: string) => {
     const text = String(sql);
-    if (text.includes("pg_try_advisory_lock_shared")) return { rows: [{ locked: true }] };
+    if (text.includes("pg_try_advisory_lock")) return { rows: [{ locked: true }] };
     if (text.includes("FROM platform_media_config")) return { rows: [{ enabled: true, endpoint: "https://s3.parspack.com", region: "ir-thr-at1", bucket: "media-bucket", key_prefix: "media/", access_key_id: "AKIA_TEST", secret_access_key: "secret-value", force_path_style: true }] };
     if (text === "BEGIN" || text.startsWith("SELECT set_config") || text.includes("pg_advisory_xact_lock")) {
       return { rows: [] };
@@ -195,23 +202,95 @@ describe("storeMediaAsset — object/database consistency", () => {
     expect(s3Delete).not.toHaveBeenCalled();
   });
 
-  it("refuses the upload while a migration holds the write lock, before touching the bucket", async () => {
+  it("falls back to the row's mime type when a caller omits contentType", async () => {
+    await dedupeOrStoreMediaAsset({
+      businessId: BID,
+      userId: null,
+      config: config(),
+      kind: "image",
+      fileName: "derived.png",
+      mimeType: "image/webp",
+      bytes: Buffer.alloc(16),
+      sha256: "9".repeat(64),
+    });
+    expect(s3Put).toHaveBeenCalledWith(
+      expect.objectContaining({ bucket: "media-bucket" }),
+      `media/${BID}/${ASSET_ID}/derived.png`,
+      expect.any(Buffer),
+      expect.objectContaining({ contentType: "image/webp" }),
+    );
+  });
+
+  it("removes a possibly-written object when the provider write fails after reaching the network", async () => {
+    const writeError = new S3RequestError({
+      message: "upload k: HTTP 500 InternalError",
+      operation: "put",
+      status: 500,
+      providerCode: "InternalError",
+      key: `media/${BID}/${ASSET_ID}/outside.png`,
+      retryable: true,
+    });
+    s3Put.mockRejectedValueOnce(writeError);
+
     await expect(
       dedupeOrStoreMediaAsset({
         businessId: BID,
         userId: null,
-        config: { ...config(), migrationState: "migrating" } as MediaStorageConfig,
+        config: config(),
         kind: "image",
-        fileName: "blocked.png",
+        fileName: "outside.png",
         mimeType: "image/png",
         bytes: Buffer.alloc(16),
-        sha256: "c".repeat(64),
+        sha256: "f".repeat(64),
       }),
-    ).rejects.toBeInstanceOf(MediaStorageBusyError);
+    ).rejects.toBe(writeError);
 
-    expect(s3Put).not.toHaveBeenCalled();
-    expect(s3PutFile).not.toHaveBeenCalled();
-    expect(connect).not.toHaveBeenCalled();
+    expect(s3Delete).toHaveBeenCalledTimes(1);
+    expect(s3Delete.mock.calls[0][0]).toMatchObject({ bucket: "media-bucket" });
+    expect(s3Delete.mock.calls[0][1]).toBe(`media/${BID}/${ASSET_ID}/outside.png`);
+    expect(s3Delete.mock.calls[0][2]).toEqual({ retry: { attempts: 1 } });
+    expect(clientQuery).not.toHaveBeenCalledWith("BEGIN");
+  });
+
+  it("passes the request abort signal to S3, cleans staged bytes, and surfaces an AbortError", async () => {
+    const controller = new AbortController();
+    s3Put.mockImplementationOnce(async (_cfg: unknown, _key: unknown, _body: unknown, opts: { signal?: AbortSignal }) => {
+      expect(opts.signal).toBe(controller.signal);
+      controller.abort();
+      throw new Error("aborted transport");
+    });
+
+    await expect(
+      dedupeOrStoreMediaAsset({
+        businessId: BID,
+        userId: null,
+        config: config(),
+        kind: "image",
+        fileName: "cancel-me.png",
+        mimeType: "image/png",
+        bytes: Buffer.alloc(16),
+        sha256: "7".repeat(64),
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(s3Delete).toHaveBeenCalledTimes(1);
+    expect(clientQuery).not.toHaveBeenCalledWith("BEGIN");
+  });
+
+  it("does not let a stale `migrating` state block uploads once the exclusive lock is gone", async () => {
+    const result = await dedupeOrStoreMediaAsset({
+      businessId: BID,
+      userId: null,
+      config: { ...config(), migrationState: "migrating" } as MediaStorageConfig,
+      kind: "image",
+      fileName: "after-crash.png",
+      mimeType: "image/png",
+      bytes: Buffer.alloc(16),
+      sha256: "c".repeat(64),
+    });
+    expect(result.action).toBe("created");
+    expect(s3Put).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -245,6 +324,71 @@ describe("migrate/rollback serialization (issue #1080 P1.7)", () => {
     const outcome = await rollbackMediaStorage({ actorEmail: "ops@bizamiz.test", adminId: null });
     expect(outcome).toMatchObject({ ok: false, error: "migration_in_progress" });
     expect(release).toHaveBeenCalled();
+  });
+
+  it("does not delete cutover target objects if post-cutover bookkeeping fails", async () => {
+    const assetBytes = Buffer.from("data");
+    const assetSha = createHash("sha256").update(assetBytes).digest("hex");
+    const sourceRow = {
+      enabled: true,
+      endpoint: "https://s3.parspack.com",
+      region: "ir-thr-at1",
+      bucket: "media-bucket",
+      key_prefix: "media/",
+      access_key_id: "AKIA_TEST",
+      secret_access_key: "secret-value",
+      force_path_style: true,
+      migration_state: "completed",
+    };
+    query.mockImplementation(async (sql: string) => {
+      const text = String(sql);
+      if (text.includes("FROM platform_media_config")) return { rows: [sourceRow] };
+      if (text.includes("FROM media_assets")) {
+        return {
+          rows: [{
+            id: ASSET_ID,
+            business_id: BID,
+            storage_key: `media/${BID}/${ASSET_ID}/item.png`,
+            byte_size: String(assetBytes.byteLength),
+            sha256: assetSha,
+          }],
+        };
+      }
+      if (text.includes("INSERT INTO platform_media_migrations")) return { rows: [{ id: "audit-1" }] };
+      return { rows: [] };
+    });
+    s3Get.mockImplementation(async (_cfg: unknown, key: string) => {
+      if (key.includes(".migration-probe-")) return Buffer.from("biza-miz-media-migration-probe", "utf8");
+      return assetBytes;
+    });
+    s3Put.mockResolvedValue(undefined);
+    s3Delete.mockResolvedValue(undefined);
+    vi.mocked(publishPriceVersion).mockRejectedValueOnce(new Error("price publication unavailable"));
+
+    const outcome = await migrateMediaStorage({
+      actorEmail: "ops@bizamiz.test",
+      adminId: null,
+      target: config({ bucket: "media-migrated" }),
+    });
+
+    expect(outcome).toMatchObject({ ok: true, verifiedAssets: 1 });
+    const targetAssetKey = `media/${BID}/${ASSET_ID}/item.png`;
+    expect(s3Put).toHaveBeenCalledWith(
+      expect.objectContaining({ bucket: "media-migrated" }),
+      targetAssetKey,
+      assetBytes,
+    );
+    // Only the migration probe was deleted; the committed target object stays.
+    expect(s3Delete.mock.calls.every(([, key]) => String(key).includes(".migration-probe-"))).toBe(true);
+    expect(s3Delete.mock.calls.some(([, key]) => key === targetAssetKey)).toBe(false);
+    expect(clientQuery).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("reports whether the exclusive migration lock is actually held", async () => {
+    query.mockResolvedValueOnce({ rows: [{ held: true }] });
+    await expect(isMediaMigrationLockHeld()).resolves.toBe(true);
+    query.mockResolvedValueOnce({ rows: [{ held: false }] });
+    await expect(isMediaMigrationLockHeld()).resolves.toBe(false);
   });
 });
 
