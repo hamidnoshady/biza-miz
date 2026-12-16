@@ -15,7 +15,7 @@ import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
-import { api, ErrorBox, Field, inputClass } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import { LoadingSkeleton, StatusBadge } from "../page-chrome";
 import {
   DataTable,
@@ -420,13 +420,13 @@ function AddWarehouseDrawer({
       <form id="warehouse-create-form" onSubmit={submit} className="space-y-3">
         <ErrorBox>{error}</ErrorBox>
         <Field label="نام انبار">
-          <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً: انبار مرکزی" maxLength={80} autoComplete="organization" required />
+          <input className="v18-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً: انبار مرکزی" maxLength={80} autoComplete="organization" required />
         </Field>
         <Field label="آدرس (اطلاعاتی)">
-          <input className={inputClass} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="نشانی انبار" maxLength={500} autoComplete="street-address" />
+          <input className="v18-input" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="نشانی انبار" maxLength={500} autoComplete="street-address" />
         </Field>
         <Field label="تلفن (اطلاعاتی)">
-          <input className={inputClass} dir="ltr" inputMode="tel" value={phone} onChange={(event) => setPhone(toLatinDigits(event.target.value))} placeholder="۰۲۱…" maxLength={32} autoComplete="tel" />
+          <input className="v18-input" dir="ltr" inputMode="tel" value={phone} onChange={(event) => setPhone(toLatinDigits(event.target.value))} placeholder="۰۲۱…" maxLength={32} autoComplete="tel" />
         </Field>
         <p className="text-[11px] leading-6 text-muted-foreground">
           نام تکراری پذیرفته نیست و انبار غیرفعال در فرم‌های سند نمایش داده نمی‌شود.

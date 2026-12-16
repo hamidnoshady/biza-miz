@@ -20,8 +20,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import { CameraIcon, CircleDotIcon, PaletteIcon, SparklesIcon, XIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { api, Field } from "@/app/dashboard/ui";
@@ -203,16 +203,16 @@ export function VisionCountPanel({
               </div>
             )}
 
-            <Button
+            <V18Button
               type="button"
-              size="lg"
+             
               className="w-full font-semibold"
               onClick={() => setDialogOpen(true)}
               disabled={profiles === null}
             >
               <CameraIcon className="size-4" aria-hidden="true" />
               {profiles === null ? "در حال آماده‌سازی…" : "شروع شمارش تصویری"}
-            </Button>
+            </V18Button>
           </div>
         ) : null}
 

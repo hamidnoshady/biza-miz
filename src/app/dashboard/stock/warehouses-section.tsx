@@ -9,12 +9,12 @@
  * responsive cards and a direct stock action.
  */
 import { PlusIcon, RefreshCwIcon } from "lucide-react";
+import { V18Button } from "../v18/v18-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
-import { api, ErrorBox, Field, inputClass } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import {
@@ -162,19 +162,19 @@ export function AddWarehouseSection({ onCreated }: { onCreated?: () => void | Pr
       {done ? <p className="mb-3 text-xs text-emerald-700 dark:text-emerald-300" role="status">{done}</p> : null}
       <form onSubmit={submit} className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Field label="نام انبار">
-          <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً: انبار مرکزی" maxLength={80} autoComplete="organization" required />
+          <input className="v18-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً: انبار مرکزی" maxLength={80} autoComplete="organization" required />
         </Field>
         <Field label="آدرس (اختیاری)">
-          <input className={inputClass} value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} autoComplete="street-address" />
+          <input className="v18-input" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} autoComplete="street-address" />
         </Field>
         <Field label="تلفن (اختیاری)">
-          <input className={inputClass} dir="ltr" inputMode="tel" value={phone} onChange={(event) => setPhone(toLatinDigits(event.target.value))} placeholder="۰۲۱…" maxLength={32} autoComplete="tel" />
+          <input className="v18-input" dir="ltr" inputMode="tel" value={phone} onChange={(event) => setPhone(toLatinDigits(event.target.value))} placeholder="۰۲۱…" maxLength={32} autoComplete="tel" />
         </Field>
         <div className="flex items-end sm:col-span-2">
-          <Button type="submit" disabled={busy || !name.trim()} size="lg" className="w-full px-5 font-semibold">
+          <V18Button type="submit" disabled={busy || !name.trim()} className="w-full px-5 font-semibold">
             <PlusIcon aria-hidden="true" className="size-4" />
             {busy ? "در حال افزودن…" : "افزودن انبار"}
-          </Button>
+          </V18Button>
         </div>
       </form>
     </div>
@@ -230,15 +230,15 @@ export function WarehouseListSection({
       description="هر انبار یک شعبه است؛ کالا، موجودی و سندهای انبار به آن تعلق دارند."
       actions={
         <>
-          <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+          <V18Button type="button" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCwIcon aria-hidden="true" className={loading ? "size-4 opacity-60" : "size-4"} />
-            بروزرسانی
-          </Button>
+            به‌روزرسانی
+          </V18Button>
           {onCreate ? (
-            <Button type="button" size="sm" onClick={onCreate}>
+            <V18Button type="button" size="sm" onClick={onCreate}>
               <PlusIcon aria-hidden="true" className="size-4" />
               افزودن انبار
-            </Button>
+            </V18Button>
           ) : null}
         </>
       }
@@ -251,9 +251,9 @@ export function WarehouseListSection({
       ) : warehouses === null ? (
         <div className="p-4 sm:p-5">
           <ErrorBox>{error || "خواندن فهرست انبارها انجام نشد."}</ErrorBox>
-          <Button type="button" variant="outline" onClick={() => void load()}>
+          <V18Button type="button" onClick={() => void load()}>
             تلاش دوباره
-          </Button>
+          </V18Button>
         </div>
       ) : (
         <>
@@ -295,9 +295,9 @@ export function WarehouseListSection({
             <div className="p-4 sm:p-5">
               <EmptyState>انباری با این جستجو یا فیلتر پیدا نشد.</EmptyState>
               <div className="mt-3 text-center">
-                <Button type="button" variant="outline" size="sm" onClick={() => { setSearch(""); setStatus("all"); }}>
+                <V18Button type="button" size="sm" onClick={() => { setSearch(""); setStatus("all"); }}>
                   حذف فیلترها
-                </Button>
+                </V18Button>
               </div>
             </div>
           ) : (

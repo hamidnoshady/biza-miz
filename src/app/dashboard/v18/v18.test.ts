@@ -20,6 +20,7 @@ describe("V18 shell contract", () => {
     expect(SHELL).not.toContain('requestPathname === "/dashboard"');
     expect(SHELL).toContain("<V18Sidebar");
     expect(SHELL).toContain('skin={v18 ? "v18" : "v16"}');
+    expect(SHELL).toContain('<WorkspaceChromeSwitch');
   });
 
   it("dashboard reads the real period endpoint and never carries sample data", () => {

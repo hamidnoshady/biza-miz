@@ -1,10 +1,10 @@
 "use client";
 
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { formatQuantity } from "@/lib/digits";
-import { api, Field, inputClass } from "../ui";
+import { api, Field } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type {
   InventoryItem,
@@ -87,6 +87,7 @@ function MenuItemRecipeCard({
   const [menuItemId, setMenuItemId] = useState("");
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
 
   const lines = recipes.filter((r) => r.menu_item_id === menuItemId);
 
@@ -116,7 +117,10 @@ function MenuItemRecipeCard({
         body: JSON.stringify({ menuItemId, inventoryItemId, quantity: qty }),
       }),
     );
-    if (ok) setQuantity("");
+    if (ok) {
+      setQuantity("");
+      setFormOpen(false);
+    }
   }
 
   return (
@@ -124,6 +128,13 @@ function MenuItemRecipeCard({
       eyebrow="دستورالعمل مصرف"
       title="رسپی آیتم منو"
       description="هر آیتم منو چه موادی مصرف می‌کند و به چه مقداری."
+      actions={
+        menuItemId ? (
+          <V18Button size="sm" variant="primary" disabled={busy} onClick={() => setFormOpen(true)}>
+            افزودن ماده
+          </V18Button>
+        ) : undefined
+      }
     >
       <Field label="آیتم منو">
         <SearchableSelect
@@ -151,7 +162,7 @@ function MenuItemRecipeCard({
                       {" — "}
                       {formatQuantity(l.quantity)} {invItem?.unit}
                     </span>
-                    <Button
+                    <V18Button
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -172,43 +183,47 @@ function MenuItemRecipeCard({
                       }}
                     >
                       حذف
-                    </Button>
+                    </V18Button>
                   </li>
                 );
               })}
             </ul>
           )}
 
-          <form
-            onSubmit={add}
-            className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3"
-          >
-            <Field label="قلم انبار">
-              <SearchableSelect
-                value={inventoryItemId}
-                onChange={setInventoryItemId}
-                options={inventoryOptions}
-              />
-            </Field>
-            <Field label="مقدار مصرف برای یک واحد">
-              <PersianNumberInput
-                className={inputClass}
-                dir="ltr"
-                inputMode="decimal"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                placeholder="مثلاً ۱۸"
-                required
-              />
-            </Field>
-            <div className="flex items-end">
-              <Button type="submit" disabled={busy} size="lg" className="w-full px-5 font-semibold">
-                ثبت
-              </Button>
-            </div>
-          </form>
         </>
       ) : null}
+      <V18SlideOver
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="افزودن ماده به رسپی"
+        eyebrow="دستورالعمل مصرف"
+        description={menuItems.find((m) => m.id === menuItemId)?.name ?? undefined}
+        width="sm"
+      >
+        <form onSubmit={add} className="grid min-w-0 gap-3">
+          <Field label="قلم انبار">
+            <SearchableSelect
+              value={inventoryItemId}
+              onChange={setInventoryItemId}
+              options={inventoryOptions}
+            />
+          </Field>
+          <Field label="مقدار مصرف برای یک واحد">
+            <PersianNumberInput
+              className="v18-input"
+              dir="ltr"
+              inputMode="decimal"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              placeholder="مثلاً ۱۸"
+              required
+            />
+          </Field>
+          <V18Button type="submit" variant="primary" disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="w-full">
+            ثبت ماده
+          </V18Button>
+        </form>
+      </V18SlideOver>
     </InventoryPanel>
   );
 }
@@ -231,6 +246,7 @@ function ModifierRecipeCard({
   const [modifierId, setModifierId] = useState("");
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [delta, setDelta] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
 
   const lines = modifierRecipes.filter((r) => r.modifier_id === modifierId);
 
@@ -266,7 +282,10 @@ function ModifierRecipeCard({
         }),
       }),
     );
-    if (ok) setDelta("");
+    if (ok) {
+      setDelta("");
+      setFormOpen(false);
+    }
   }
 
   return (
@@ -274,6 +293,13 @@ function ModifierRecipeCard({
       eyebrow="دستورالعمل مصرف"
       title="اثر افزودنی‌ها بر مصرف مواد"
       description="عدد مثبت یعنی مصرف اضافه (مثلاً «شات اضافه»)، عدد منفی یعنی کاهش/جایگزینی مادهٔ پایه (مثلاً «شیر بادام» جایگزین شیر معمولی)."
+      actions={
+        modifierId ? (
+          <V18Button size="sm" variant="primary" disabled={busy} onClick={() => setFormOpen(true)}>
+            افزودن اثر
+          </V18Button>
+        ) : undefined
+      }
     >
       <Field label="افزودنی">
         <SearchableSelect
@@ -306,7 +332,7 @@ function ModifierRecipeCard({
                       {" "}
                       {invItem?.unit}
                     </span>
-                    <Button
+                    <V18Button
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -327,43 +353,47 @@ function ModifierRecipeCard({
                       }}
                     >
                       حذف
-                    </Button>
+                    </V18Button>
                   </li>
                 );
               })}
             </ul>
           )}
 
-          <form
-            onSubmit={add}
-            className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3"
-          >
-            <Field label="قلم انبار">
-              <SearchableSelect
-                value={inventoryItemId}
-                onChange={setInventoryItemId}
-                options={inventoryOptions}
-              />
-            </Field>
-            <Field label="تغییر مقدار مصرف">
-              <PersianNumberInput
-                className={inputClass}
-                dir="ltr"
-                inputMode="decimal"
-                value={delta}
-                onChange={(e) => setDelta(e.target.value)}
-                placeholder="منفی یا مثبت"
-                required
-              />
-            </Field>
-            <div className="flex items-end">
-              <Button type="submit" disabled={busy} size="lg" className="w-full px-5 font-semibold">
-                ثبت
-              </Button>
-            </div>
-          </form>
         </>
       ) : null}
+      <V18SlideOver
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="افزودن اثر افزودنی"
+        eyebrow="دستورالعمل مصرف"
+        description={modifiers.find((m) => m.id === modifierId)?.name ?? undefined}
+        width="sm"
+      >
+        <form onSubmit={add} className="grid min-w-0 gap-3">
+          <Field label="قلم انبار">
+            <SearchableSelect
+              value={inventoryItemId}
+              onChange={setInventoryItemId}
+              options={inventoryOptions}
+            />
+          </Field>
+          <Field label="تغییر مقدار مصرف">
+            <PersianNumberInput
+              className="v18-input"
+              dir="ltr"
+              inputMode="decimal"
+              value={delta}
+              onChange={(e) => setDelta(e.target.value)}
+              placeholder="منفی یا مثبت"
+              required
+            />
+          </Field>
+          <V18Button type="submit" variant="primary" disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="w-full">
+            ثبت اثر
+          </V18Button>
+        </form>
+      </V18SlideOver>
     </InventoryPanel>
   );
 }

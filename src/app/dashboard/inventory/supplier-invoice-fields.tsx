@@ -25,7 +25,7 @@ import {
   vatAmountForRate,
 } from "@/lib/payables-input";
 import { JalaliDatePicker } from "../jalali-date-picker";
-import { Field, inputClass } from "../ui";
+import { Field } from "../ui";
 
 export interface SupplierInvoiceDraft {
   invoiceNumber: string;
@@ -112,7 +112,7 @@ export function SupplierInvoiceFields({
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Field label="شمارهٔ فاکتور تأمین‌کننده">
           <input
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             maxLength={MAX_SUPPLIER_INVOICE_NUMBER_LENGTH}
             value={value.invoiceNumber}
@@ -132,7 +132,7 @@ export function SupplierInvoiceFields({
           }
         >
           <PersianNumberInput
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             inputMode="numeric"
             allowNegative={false}
@@ -143,7 +143,7 @@ export function SupplierInvoiceFields({
         </Field>
         <Field label="مهلت پرداخت (روز)">
           <PersianNumberInput
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             inputMode="numeric"
             allowNegative={false}

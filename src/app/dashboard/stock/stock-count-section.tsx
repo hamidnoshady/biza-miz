@@ -3,7 +3,6 @@
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
 import Decimal from "decimal.js";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { CameraScanTrigger } from "@/components/scanner/camera-barcode-scanner";
 import { formatPersianNumber, formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -11,8 +10,8 @@ import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
-import { V18SlideOver } from "../v18/v18-ui";
-import { api, Field, inputClass } from "../ui";
+import { V18Button, V18SlideOver } from "../v18/v18-ui";
+import { api, Field } from "../ui";
 
 /**
  * Physical stock count (انبارگردانی) for the retail item model.
@@ -134,6 +133,7 @@ export function StockCountSection({
   const [scanFeedback, setScanFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [manualId, setManualId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [history, setHistory] = useState<CountSummary[] | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -319,6 +319,7 @@ export function StockCountSection({
     setScanFeedback(null);
     setShowPreview(false);
     setPreviewData(null);
+    setFormOpen(false);
     idemKeyRef.current = `count-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     onDone(
       `انبارگردانی ثبت شد — کسری ${money.formatText(String(data.shortage ?? "0"))}، اضافه ${money.formatText(
@@ -354,9 +355,9 @@ export function StockCountSection({
     .filter((i): i is CountableItem => Boolean(i));
 
   return (
-    <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
+    <div className="min-w-0 space-y-4">
       {historyError ? (
-        <p role="alert" className="col-span-full rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {historyError}
         </p>
       ) : null}
@@ -377,9 +378,78 @@ export function StockCountSection({
         </div>
       ) : null}
       <InventoryPanel
+        eyebrow="سوابق"
+        title="انبارگردانی‌های اخیر"
+        description="یک انبارگردانی ثبت‌شده ویرایش نمی‌شود؛ برای اصلاح، آن را برگشت بزنید و شمارش تازه ثبت کنید."
+        actions={
+          <V18Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={isReadOnly}
+            onClick={() => setFormOpen(true)}
+          >
+            شمارش جدید
+          </V18Button>
+        }      >
+        {history === null ? (
+          <LoadingSkeleton rows={4} />
+        ) : history.length === 0 ? (
+          <EmptyState>انبارگردانی ثبت نشده است.</EmptyState>
+        ) : (
+          <ul className="mt-3 divide-y divide-border/80 text-sm">
+            {history.map((c) => (
+              <li key={c.id} className="flex min-w-0 flex-col gap-2 py-3">
+                <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                  <div className="min-w-0">
+                    <p className="break-words font-medium text-foreground">
+                      {formatPersianNumber(c.lineCount)} قلم {c.note ? `— ${c.note}` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {c.countedByName ? `${c.countedByName} — ` : ""}{formatJalali(c.countedAt)}
+                    </p>
+                  </div>
+                  {c.reversed ? <StatusBadge tone="neutral">برگشت‌خورده</StatusBadge> : null}
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-xs">
+                    <span className="text-rose-700 dark:text-rose-300">کسری {money.formatText(c.shortageValue)}</span>
+                    {" · "}
+                    <span className="text-emerald-700 dark:text-emerald-300">اضافه {money.formatText(c.surplusValue)}</span>
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <V18Button type="button" size="sm" variant="ghost" onClick={() => setDetailId(c.id)}>
+                      جزئیات
+                    </V18Button>
+                    {c.reversed ? null : (
+                      <V18Button
+                        type="button"
+                        size="sm"
+                       
+                        disabled={busy || isReadOnly}
+                        onClick={() => void reverse(c.id)}
+                      >
+                        برگشت
+                      </V18Button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </InventoryPanel>
+
+      <V18SlideOver
+        open={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setShowPreview(false);
+        }}
         eyebrow="انبارگردانی"
         title="شمارش و اصلاح موجودی"
         description="بارکد هر کالا را اسکن کنید؛ مقدار شمارش‌شده جمع می‌شود. پس از ثبت، موجودی سیستم برابر مقدار شمارش‌شده می‌شود و اختلاف به‌عنوان کسری یا اضافهٔ انبارگردانی در دفتر ثبت می‌گردد."
+        width="sm"
       >
         {isReadOnly ? (
           <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -390,10 +460,9 @@ export function StockCountSection({
           <Field label="بارکد">
             <input
               ref={inputRef}
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               value={code}
-              autoFocus
               placeholder="اسکن بارکد…"
               disabled={isReadOnly}
               onChange={(e) => setCode(e.target.value)}
@@ -407,7 +476,7 @@ export function StockCountSection({
           </Field>
           <Field label="مقدار هر اسکن">
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="decimal"
               allowNegative={false}
@@ -454,7 +523,7 @@ export function StockCountSection({
             ariaLabel="افزودن دستی کالا به شمارش"
             className="w-full"
           />
-          <Button
+          <V18Button
             type="button"
             disabled={busy || !manualId || isReadOnly}
             className="min-h-11 w-full sm:w-auto"
@@ -465,7 +534,7 @@ export function StockCountSection({
             }}
           >
             افزودن
-          </Button>
+          </V18Button>
         </div>
 
         {tally.length > 0 ? (
@@ -494,7 +563,7 @@ export function StockCountSection({
                   </span>
                   <div className="flex items-center gap-2">
                     <PersianNumberInput
-                      className={`${inputClass} w-full sm:w-32 ${isEmpty ? "border-amber-300 dark:border-amber-500/30" : ""}`}
+                      className={`v18-input w-full sm:w-32 ${isEmpty ? "border-amber-300 dark:border-amber-500/30" : ""}`}
                       dir="ltr"
                       inputMode="decimal"
                       allowNegative={false}
@@ -528,7 +597,7 @@ export function StockCountSection({
 
         <div className="mt-3">
           <Field label="یادداشت">
-            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="اختیاری" disabled={isReadOnly} />
+            <input className="v18-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="اختیاری" disabled={isReadOnly} />
           </Field>
         </div>
         {previewWarning ? (
@@ -557,81 +626,27 @@ export function StockCountSection({
               ))}
             </ul>
             <div className="mt-2 flex gap-2">
-              <Button type="button" className="min-h-11 w-full" disabled={busy} onClick={() => void submit()}>
+              <V18Button type="button" className="min-h-11 w-full" disabled={busy} onClick={() => void submit()}>
                 تأیید و ثبت انبارگردانی
-              </Button>
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => setShowPreview(false)}>
+              </V18Button>
+              <V18Button type="button" className="min-h-11" onClick={() => setShowPreview(false)}>
                 بازگشت
-              </Button>
+              </V18Button>
             </div>
           </div>
         ) : null}
-        <Button
+        <V18Button
           type="button"
           disabled={busy || tally.length === 0 || isReadOnly}
           className="mt-3 min-h-11 w-full"
           onClick={() => void (showPreview ? submit() : fetchPreview())}
         >
           {showPreview ? "تأیید و ثبت" : "پیش‌نمایش و ثبت انبارگردانی"}
-        </Button>
+        </V18Button>
         <p className="mt-1 text-xs text-muted-foreground">
           شمارش به‌روزرسانی‌های هم‌زمان (فروش/رسید) را در لحظهٔ ثبت با موجودیِ فعلی می‌سنجد؛ در صورت تعارض پیش‌نمایش را تازه کنید.
         </p>
-      </InventoryPanel>
-
-      <InventoryPanel
-        eyebrow="سوابق"
-        title="انبارگردانی‌های اخیر"
-        description="یک انبارگردانی ثبت‌شده ویرایش نمی‌شود؛ برای اصلاح، آن را برگشت بزنید و شمارش تازه ثبت کنید."
-      >
-        {history === null ? (
-          <LoadingSkeleton rows={4} />
-        ) : history.length === 0 ? (
-          <EmptyState>انبارگردانی ثبت نشده است.</EmptyState>
-        ) : (
-          <ul className="mt-3 divide-y divide-border/80 text-sm">
-            {history.map((c) => (
-              <li key={c.id} className="flex min-w-0 flex-col gap-2 py-3">
-                <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                  <div className="min-w-0">
-                    <p className="break-words font-medium text-foreground">
-                      {formatPersianNumber(c.lineCount)} قلم {c.note ? `— ${c.note}` : ""}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {c.countedByName ? `${c.countedByName} — ` : ""}{formatJalali(c.countedAt)}
-                    </p>
-                  </div>
-                  {c.reversed ? <StatusBadge tone="neutral">برگشت‌خورده</StatusBadge> : null}
-                  {c.status ? <StatusBadge tone="neutral">{c.status}</StatusBadge> : null}
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-xs">
-                    <span className="text-rose-700 dark:text-rose-300">کسری {money.formatText(c.shortageValue)}</span>
-                    {" · "}
-                    <span className="text-emerald-700 dark:text-emerald-300">اضافه {money.formatText(c.surplusValue)}</span>
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setDetailId(c.id)}>
-                      جزئیات
-                    </Button>
-                    {c.reversed ? null : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy || isReadOnly}
-                        onClick={() => void reverse(c.id)}
-                      >
-                        برگشت
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </InventoryPanel>
+      </V18SlideOver>
 
       {detailId ? <ItemCountDetailDrawer countId={detailId} onClose={() => setDetailId(null)} canAdjust={canAdjust} /> : null}
     </div>
@@ -677,9 +692,7 @@ function ItemCountDetailDrawer({
       eyebrow="انبارگردانی"
       description={
         detail
-          ? `${formatJalali(detail.countedAt)}${detail.countedByName ? ` — ${detail.countedByName}` : ""}${
-              detail.entryId ? ` · سند حسابداری: ${detail.entryId}` : ""
-            }`
+          ? `${formatJalali(detail.countedAt)}${detail.countedByName ? ` — ${detail.countedByName}` : ""}`
           : undefined
       }
       width="sm"
@@ -738,7 +751,7 @@ function ItemCountDetailDrawer({
                             .filter((b) => b.lineId === line.id)
                             .map((b, idx) => (
                               <li key={idx}>
-                                {b.batchNumber} {b.expiryDate ? `(انقضا ${b.expiryDate})` : ""}: {b.kind === "relief" ? "کسر" : "افزود"}{" "}
+                                {b.batchNumber} {b.expiryDate ? `(انقضا ${formatJalali(b.expiryDate)})` : ""}: {b.kind === "relief" ? "کسر" : "افزود"}{" "}
                                 {formatQuantity(b.quantity)} × {b.unitCost ?? "—"} = {money.formatText(b.value)}
                               </li>
                             ))}

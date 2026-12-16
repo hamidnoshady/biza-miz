@@ -1,9 +1,9 @@
 "use client";
 
 import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { CameraScanTrigger } from "@/components/scanner/camera-barcode-scanner";
 import { toPersianDigits } from "@/lib/digits";
 import { barcodeEntryError, normalizeBarcode } from "@/lib/barcode";
@@ -14,7 +14,7 @@ import { useMoney } from "@/components/money/money-context";
 import { InventoryPanel } from "./v20/inventory-v20-ui";
 import styles from "./v20/inventory-v20.module.css";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { api, Field, inputClass } from "../ui";
+import { api, Field } from "../ui";
 import type { InventoryItem } from "./inventory-manager";
 
 /**
@@ -277,15 +277,15 @@ export function BarcodesSection({
               <>
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <span className="text-sm">{toPersianDigits(pending.length)} قلم بدون بارکد</span>
-                  <Button
+                  <V18Button
                     type="button"
                     disabled={anyBusy}
-                    variant="outline"
-                    size="lg"
+                   
+                   
                     onClick={() => void mintAll()}
                   >
                     {minting ? "در حال تولید…" : "تولید بارکد برای همه"}
-                  </Button>
+                  </V18Button>
                 </div>
                 <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                   {pending.map((p) => (
@@ -303,15 +303,15 @@ export function BarcodesSection({
                   <span className="text-sm">
                     {toPersianDigits(minted.length)} بارکد تازه — لیبل‌ها را چاپ و نصب کنید
                   </span>
-                  <Button
+                  <V18Button
                     type="button"
                     disabled={anyBusy}
-                    variant="outline"
-                    size="lg"
+                   
+                   
                     onClick={() => void printMinted()}
                   >
                     {printingAll ? "در حال چاپ…" : "چاپ همهٔ لیبل‌ها"}
-                  </Button>
+                  </V18Button>
                 </div>
                 <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                   {minted.map((m) => (
@@ -354,7 +354,7 @@ export function BarcodesSection({
         </Field>
         <div className="mt-3 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <input
-            className={`${inputClass} col-span-2 sm:col-span-1`}
+            className={`v18-input col-span-2 sm:col-span-1`}
             dir="ltr"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
@@ -377,26 +377,26 @@ export function BarcodesSection({
             description="بارکد روی بسته‌بندی را با دوربین بخوانید تا روی این قلم ثبت شود."
             onScan={(scanned) => setManualCode(scanned)}
           />
-          <Button
+          <V18Button
             type="button"
             disabled={anyBusy || !selected || !manualCode.trim()}
-            variant="outline"
-            size="lg"
+           
+           
             onClick={() => void assign(false)}
           >
             {saving ? "در حال ثبت…" : "ثبت"}
-          </Button>
+          </V18Button>
         </div>
-        <Button
+        <V18Button
           type="button"
           disabled={anyBusy || !selected}
-          variant="outline"
-          size="lg"
+         
+         
           className="mt-2 w-full"
           onClick={() => void assign(true)}
         >
           تولید بارکد داخلی
-        </Button>
+        </V18Button>
 
         {selected && barcodesLoading ? (
           <LoadingSkeleton rows={2} compact className="mt-3" label="در حال بارگذاری بارکدهای قلم" />
@@ -418,15 +418,15 @@ export function BarcodesSection({
                     <span className="text-xs text-muted-foreground">{b.note}</span>
                   ) : null}
                 </span>
-                <Button
+                <V18Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                 
                   disabled={anyBusy}
                   onClick={() => void printSelected(b)}
                 >
                   چاپ لیبل
-                </Button>
+                </V18Button>
               </li>
             ))}
           </ul>

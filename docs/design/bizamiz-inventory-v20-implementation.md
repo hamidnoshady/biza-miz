@@ -107,6 +107,87 @@ and the retail manager lists **10**.
   check); the F&B document search placeholder no longer contains the stray Korean glyph;
   and the retail reports copy no longer leaks `exact`/`cutoff`/`missingCostCount` terms.
 
+### Full-bleed V20 shell pass — 2026-12-16
+
+**Root cause.** `/accounting/inventory` lives under `(app)/layout.tsx` →
+`WorkspaceShell`, which rendered `V18Sidebar` + `V18Topbar` + `DashboardMain`
+around every authenticated route, and the page additionally wrapped
+`InventoryManager` in `PageShell`; the managers drew `InventorySectionRail`
+inside the content column. The approved HTML instead owns a full-height RTL
+`aside.sidebar`, `header.topbar` and `main.page-scroll` with no global V18/V16
+chrome and no in-content section switcher.
+
+**What changed.**
+
+- **`WorkspaceShell` inventory branch** (`workspace-shell.tsx`): resolves the
+  inventory model (`inventoryWorkspaceModel` / `hasModule`) and the costing
+  system (`getInventorySystem`) and renders `InventoryV20Shell` instead of the
+  V18/V16 chrome, while keeping every existing provider and gate:
+  `LockProvider`, `MoneyProvider`, `NativeDeviceRegistrar`,
+  `NotificationPushBinding`, `SessionExpiryListener`, `TenantAiIdentity`,
+  `OfflineQueueProvider`, `KitchenDispatchAgentLoader`, `BugReportProvider`,
+  `NavigationPendingProvider`, `HeadingFocusManager`,
+  `HybridConnectivityNotice`, `TenantAssistantFrame` (global AI dock),
+  `SupportSessionBanner`, `LocalOfflineShellGuard`, `AppAvailabilityGate`,
+  `DeploymentCapabilityGate`, `AssistantLinkProvider` and the command palette
+  (always mounted inside the inventory shell, so the topbar search works with
+  `UI_V18` on or off).
+- **Client-side chrome switch** (`workspace-chrome-switch.tsx`): because Next
+  keeps the shared layout mounted across client navigations, the shell choice
+  is made on the live `usePathname()` between the server-resolved inventory
+  and standard chrome subtrees, so navigating to/from inventory swaps shells
+  without a hard reload.
+- **`InventoryV20Shell`** (`inventory/v20/inventory-shell.tsx` +
+  `inventory-shell.module.css`): full-height RTL sidebar (264px, collapsible
+  72px rail, mobile off-canvas drawer with overlay, Escape, focus move/return
+  and scroll lock), inventory topbar (sidebar toggle, `میز کار / حسابداری /
+  انبار` breadcrumbs, search opening the real command palette + Ctrl/Cmd+K,
+  real notifications inbox) and the scrolling page column (max 1340px,
+  approved padding). Authentic platform data only: wallet from
+  `/api/billing/wallet?ledger=0` (loading skeleton / «بدون دسترسی» /
+  «نامشخص»), cloud-sync from the shell's real server-sync config, next-themes
+  toggle, `PlatformUserMenu` (real member name/role/sign-out) and `ShiftButton`
+  (`/api/shifts/active`). The shell also sets `--v18-sidebar-current` so the
+  global dock aligns with the sidebar.
+- **Sidebar navigation**: approved hospitality 14 perpetual / 8 periodic and
+  retail 10 copy, order, groups and counts (`inventory-nav.ts` labels
+  aligned: «بستن دوره», «ثبت رسید / حواله»); real group item counts,
+  collapsible groups with `aria-expanded`, label filter with clear button,
+  green active treatment and `aria-current="page"`. Hospitality group
+  headers: انبارها / سند انبار / اقلام و عملیات; retail: انبار / سند انبار /
+  اقلام.
+- **Back to accounting**: real `<Link href="/accounting">` with label
+  «بازگشت به میز کار» and `aria-label="بازگشت به میز کار حسابداری"` in the
+  sidebar, visible on desktop and in the mobile drawer.
+- **One section switcher**: `InventorySectionRail` (component, CSS module
+  block and old test) removed from both managers and `inventory-v20-ui.tsx`;
+  the managers use `useInventoryWorkspaceTab` (`inventory-shell-context.tsx`)
+  so the sidebar owns the tab, scrolls the page column to top on change and
+  closes the mobile drawer. `?tab=` deep links, retail `?warehouse=`, business
+  date, warehouse scope, hero, command header and all write flows stay.
+- **Page frame**: `src/app/(app)/accounting/inventory/page.tsx` no longer
+  wraps the manager in `PageShell`.
+- **Pre-V20 UI audit**: `SectionCardSkeleton` loading states replaced with
+  `LoadingSkeleton`; remaining shadcn `<Button>`s in inventory/stock replaced
+  with `V18Button`; `inputClass` → `v18-input`; hand-rolled chip buttons
+  replaced with `InventoryChip`/search with `InventorySearch` in the retail
+  registers and reports; opening-stock review, retail count entry,
+  recipe/modifier forms and production formulas moved into the shared
+  left-edge `V18SlideOver`; document-form kind chips and confirmation dialogs
+  use `InventoryChip` and `V18Modal`; report help/scope panels removed and
+  report/export links corrected to `/accounting/inventory`; business-unit
+  money copy in returns CSV/print and reports; Persian counts and Shamsi
+  expiry dates; «مشاهده سند» opens `?tab=documents&doc=<id>` and the register
+  opens that detail drawer.
+
+**Tests/source guards added or updated.** `v20/inventory-shell.test.tsx`
+(14/8/10 nav, labels/groups/counts, back link, filter/clear, collapse,
+active switching, `?tab=` deep link, honest wallet states, theme toggle,
+mobile drawer open/Escape), `v20/inventory-route-shell.test.ts` (route and
+shell source contracts, no rail/PageShell, providers/gates), updated
+`v20/inventory-v20-ui.test.tsx`, `v18/v18.test.ts` (chrome switch),
+`v20-source-guard.test.ts` allowlist for `inventory-shell.module.css`.
+
 ## Endpoints
 
 One read-only endpoint was added for the V20 «سند انبار» (cardex) section, which had no
@@ -134,30 +215,80 @@ warehouse-documents, purchases, returns, reports), `/api/business-day`, `/api/lo
 
 ## Gaps and departures
 
-- **Retail purchase detail** still expands inline under its row; the return editor/detail and
-  count detail are now in the shared left-edge `V18SlideOver`. The retail count entry form
-  remains an inline panel beside its history (existing `/api/stock/counts` flow). Moving those
-  wholesale is a separate change.
-- **Opening-stock preview** keeps its inline review panel and existing `/api/inventory/opening-stock`
-  flow; no create-form API exists to back the preview's drawer.
+- **Purchase list detail/edit/return** on both the hospitality and retail registers still expands
+  under its row inside the V20 panel (the buttons, inputs and loading state are V20; the inline
+  expansion itself is unchanged). Moving the detail/edit/return editors into the shared
+  `V18SlideOver` is a follow-up.
+- **Retail count entry**, **opening-stock review**, **recipe/modifier forms** and **production
+  formulas** now open in the shared left-edge `V18SlideOver` instead of inline panel bodies;
+  barcode assignment/printing stays inline in its V20 panel (it is a preview/print surface, not
+  a create form).
 - The `V18SlideOver` gained a 500px `sm` width, an optional description line and a Tab focus
   loop (shared with the V19 order drawers). This is the only shared-primitive change.
-- The inventory section switcher is the workspace's own rail beside the content (the platform's
-  established SectionNav arrangement); the global dashboard sidebar remains the app-level menu.
 - The retail catalogue lists products read-only; creating/editing remains in the Products app
   by design.
 
 ## What each business variation shows
 
-| Setup | Rail sections | What the screens show |
+| Setup | Sidebar sections | What the screens show |
 | --- | --- | --- |
 | Hospitality · perpetual | **14** (all except «بستن دوره») | Warehouses, stock, counts, receipt/issue, document register, cardex, items, production, recipes, suppliers, purchases, waste, transfers, barcodes |
 | Hospitality · periodic | **8** (the perpetual-only instruments and cardex hidden; «بستن دوره» replaces them) | Warehouses, stock, document register (read-only), items, recipes, suppliers, purchases, period close |
 | Retail | **10** (its own list) | Stock, warehouses, receipt/issue, documents, items, counts, opening stock, purchases, returns, reports |
 
-The counts are asserted by `inventory-nav.test.ts` (14/8) and `retail-nav.test.ts` (10).
+The counts are asserted by `inventory-nav.test.ts` (14/8), `retail-nav.test.ts` (10) and `v20/inventory-route-shell.test.ts`.
 
 ## Checks actually run
+
+### Full-bleed V20 shell pass — 2026-12-16
+
+- **`node --max-old-space-size=6144 node_modules/typescript/lib/tsc.js --noEmit`** — exit 0.
+- **`npm run test:design`** — 5 files / 47 tests passed (design lint both realms, primitive lint,
+  loading coverage, reference-screenshots).
+- **Targeted vitest** — `npx vitest run src/app/dashboard/workspace-chrome-switch.test.tsx
+  src/app/dashboard/inventory/v20 src/app/dashboard/v18/v18.test.ts
+  src/lib/inventory-workspace.test.ts` — 8 files / 37 tests passed.
+- **`npm test`** — 1782 files passed, 9 failed, 1 skipped (`21476 passed`, 12 failed, 16 skipped)
+  on this 1-CPU machine. The 9 failures were environment/CPU-specific and outside inventory/stock:
+  `desktop-profile-registry` (3 POSIX mode-bit/env cases), `desktop-installer-staging` (2),
+  `desktop-update-policy-electron` (1 EPERM), `ai-approval-policy` (Windows path separators), and
+  transient 15 s timeouts on this host in `cheques-section`, `brand-coverage`,
+  `industry-coverage`, `journal-memo` and `client-bundle-boundary`. Re-run individually:
+  `cheques-section` 43 passed; `brand-coverage` 3 passed; `industry-coverage` 18 passed;
+  `journal-memo` 20 passed; `client-bundle-boundary` 2 passed with `--testTimeout=180000`
+  (23.4 s). Only the known Windows/desktop-environment cases remain.
+- **`npm run build`** — exit 0 on the final tree (production build).
+- **Targeted database integration** — with the isolated embedded Postgres
+  (`DATABASE_URL=postgres://pos:pos@127.0.0.1:55432/pos_inventory_v20`):
+  `npx vitest run --config vitest.db.config.ts integration/inventory-barcodes.integration.test.ts
+  integration/retail-warehouse-document.integration.test.ts` — 2 files / 28 tests passed. Full
+  `npm run test:db` (415 serial files, each creating its own database and running every migration)
+  was **not run** — impractical on this 1-CPU machine.
+- **Browser verification** — local production build (`UI_V18=1`) against the isolated database,
+  real seeded businesses: hospitality perpetual, hospitality periodic (temporary
+  `inventory.costing` setting, removed afterwards) and retail (`visual-products`), at 1440×900,
+  768×1024 and 375×812 in light and dark (18 screenshots, kept outside the repo under
+  `C:/Users/hamid/OpenBot/Shared/bizamiz/inventory-v20-global-shots/` and the agent evidence
+  folder):
+  - All three setups render `#inventory-v20-sidebar` with no `V18Sidebar`, `V18Topbar` or section
+    rail; `h1` = «انبار»; sidebar 264 px desktop / 300 px mobile drawer; back link
+    `href="/accounting"`; `dir="rtl"`, `lang="fa"`; 0 px document and main horizontal overflow at
+    every one of the 18 combinations.
+  - Navigation: hospitality perpetual 14 items (groups ۳/۳/۸), hospitality periodic 8 items
+    (groups ۳/۱/۴; «بستن دوره» present, perpetual-only items absent), retail 10 items
+    (groups ۴/۲/۴); all 14 hospitality tabs click through with the right active item and scroll
+    reset to 0.
+  - Interactions: filter «ضایعات» leaves one match and clear restores all 14; first group collapses
+    from 114 px to 2 px and expands back; theme toggle changes `html.dark` and body background
+    (oklch 0.98 light / 0.145 dark); back link client-navigates to `/accounting/overview` with the
+    standard shell, and history-back restores the V20 shell; desktop sidebar collapses 264 → 72 px
+    and restores; keyboard Tab reaches the theme, wallet, cloud-sync, filter, back link and group
+    controls with a green 2 px focus outline; mobile drawer opens (300 px), focuses its close
+    button, closes on Escape (focus returns to the toggle), closes on nav selection (switching the
+    active section) and on shade click.
+  - `/api/billing/wallet?ledger=0` answers 404 on this local fixture because the server runs the
+    `site` deployment role (`platform.billing` is cloud-only); the shell shows the honest
+    «بدون دسترسی» state. No inventory request failed.
 
 ### Parity pass — 2026-12-16
 
@@ -254,6 +385,24 @@ The counts are asserted by `inventory-nav.test.ts` (14/8) and `retail-nav.test.t
   `v20/inventory-v20.module.css`, and new `v20-source-guard.test.ts`.
 - `docs/design/bizamiz-inventory-v20-implementation.md` and
   `docs/design/bizamiz-inventory-v20-parity-summary.md`.
+
+### Full-bleed V20 shell pass files (2026-12-16)
+
+- New: `src/app/dashboard/inventory/v20/inventory-shell.tsx`,
+  `inventory-shell.module.css`, `inventory-shell-context.tsx`,
+  `inventory-shell.test.tsx`, `inventory-route-shell.test.ts`,
+  `src/app/dashboard/workspace-chrome-switch.tsx`.
+- Shell/route wiring: `src/app/dashboard/workspace-shell.tsx`,
+  `src/app/(app)/accounting/inventory/page.tsx`,
+  `src/lib/inventory-workspace.ts`,
+  `src/app/dashboard/inventory/food-service-inventory-manager.tsx`,
+  `retail-inventory-manager.tsx`, `inventory-nav.ts`,
+  `v20/inventory-v20-ui.tsx`, `v20/inventory-v20.module.css`,
+  `v20/inventory-v20-ui.test.tsx`, `v20-source-guard.test.ts`,
+  `src/app/dashboard/v18/v18.test.ts`.
+- Audit pass touched the inventory/stock sections, drawers and reports under
+  `src/app/dashboard/inventory/` and `src/app/dashboard/stock/`.
+- This evidence file. No schema/migration, no posting or costing change.
 
 ## Security review note
 

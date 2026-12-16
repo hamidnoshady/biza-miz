@@ -11,7 +11,6 @@ import {
   inventoryModuleForWorkspace,
   inventoryWorkspaceModel,
 } from "@/lib/inventory-workspace";
-import { PageShell } from "@/app/dashboard/page-chrome";
 import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import { InventoryManager } from "@/app/dashboard/inventory/inventory-manager";
 
@@ -23,8 +22,9 @@ import { InventoryManager } from "@/app/dashboard/inventory/inventory-manager";
  * place. They no longer have competing user-facing URLs or sidebar entries:
  * every business opens this canonical inventory workspace.
  *
- * The V20 workspace draws its own two-row command header, so the page owns only
- * the shared page frame; the help control is passed into that header.
+ * The workspace renders inside its own full-bleed V20 shell (`InventoryV20Shell`
+ * in `WorkspaceShell`) — no `PageShell` and no global V18 chrome. The help
+ * control is passed into the workspace's command header.
  */
 export default async function InventoryPage() {
   const session = await getSession();
@@ -46,14 +46,12 @@ export default async function InventoryPage() {
     await requireFeatureForPage(session.businessId, "inventory");
 
   return (
-    <PageShell>
-      <InventoryManager
-        role={member?.role ?? session.role}
-        model={model}
-        permissions={member ? [...member.permissions] : undefined}
-        industry={industry ?? undefined}
-        helpAction={<KnowledgeHelpButton section="inventory" />}
-      />
-    </PageShell>
+    <InventoryManager
+      role={member?.role ?? session.role}
+      model={model}
+      permissions={member ? [...member.permissions] : undefined}
+      industry={industry ?? undefined}
+      helpAction={<KnowledgeHelpButton section="inventory" />}
+    />
   );
 }
