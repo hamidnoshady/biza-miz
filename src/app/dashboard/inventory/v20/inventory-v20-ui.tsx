@@ -11,7 +11,7 @@
  * draw the lists inside these frames.
  */
 import { useId, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronRightIcon, type LucideIcon } from "lucide-react";
+import { ChevronRightIcon, SearchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
 import styles from "./inventory-v20.module.css";
 
@@ -489,6 +489,7 @@ export function InventorySectionRail<K extends string>({
   children: ReactNode;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [filter, setFilter] = useState("");
   const mobileOpen = openProp ?? internalOpen;
   const setMobileOpen = (next: boolean) => {
     if (openProp === undefined) setInternalOpen(next);
@@ -505,6 +506,17 @@ export function InventorySectionRail<K extends string>({
     }))
     .filter((group) => group.items.length > 0);
   const activeSection = byKey.get(active);
+  const filterTerm = filter.trim().toLocaleLowerCase("fa");
+  const filteredGroups = filterTerm
+    ? rendered
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) =>
+            item.label.toLocaleLowerCase("fa").includes(filterTerm),
+          ),
+        }))
+        .filter((group) => group.items.length > 0)
+    : rendered;
 
   const menu = (
     <nav className={styles.railMenu} aria-labelledby={headingId}>
@@ -512,8 +524,32 @@ export function InventorySectionRail<K extends string>({
         <h2 id={headingId}>{title}</h2>
         <p>{description}</p>
       </div>
+      <div className={styles.railFilter}>
+        <SearchIcon size={13} aria-hidden="true" />
+        <input
+          type="text"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          placeholder="فیلتر بخش‌های انبار…"
+          aria-label="فیلتر منوی انبار"
+          autoComplete="off"
+        />
+        {filter ? (
+          <button
+            type="button"
+            className={styles.railFilterClear}
+            onClick={() => setFilter("")}
+            aria-label="پاک کردن فیلتر"
+          >
+            <XIcon size={12} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      {filteredGroups.length === 0 ? (
+        <p className={styles.railFilterEmpty}>بخشی مطابق فیلتر پیدا نشد.</p>
+      ) : null}
       <div>
-        {rendered.map((group) => (
+        {filteredGroups.map((group) => (
           <div key={group.label} className={styles.railGroup}>
             <div className={styles.railGroupHead}>
               <span>{group.label}</span>

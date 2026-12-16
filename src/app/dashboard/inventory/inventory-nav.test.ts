@@ -49,9 +49,11 @@ describe("visibleInventoryTabs", () => {
     for (const key of PERPETUAL_ONLY_TABS) {
       expect(keys).not.toContain(key);
     }
-    // Everything else stays — items, purchases, suppliers, barcodes and the
-    // un-priced views survive the switch.
+    // Everything else stays — items, purchases, suppliers, recipes and the
+    // read-only documents register survive the switch; barcode labels do not.
     expect(keys).toEqual(ALL_KEYS.filter((key) => !PERPETUAL_ONLY_TABS.includes(key)));
+    expect(keys).toContain("documents");
+    expect(keys).not.toContain("barcodes");
   });
 
   it("the two systems' sets differ by exactly the perpetual-only tabs plus بستن دوره", () => {

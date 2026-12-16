@@ -28,19 +28,21 @@ export const INVENTORY_TABS = [
 export type InventoryTabKey = (typeof INVENTORY_TABS)[number]["key"];
 
 // سیستم ادواری keeps no per-movement cost, so every perpetual instrument —
-// priced counts, رسید/حواله documents, waste, transfers, production — is
-// hidden for a periodic business; بستن دوره is its replacement. The
+// priced counts, the receipt/issue form, the cardex, production, waste,
+// transfers and barcode labels — is hidden for a periodic business; بستن دوره
+// is its replacement. The document *register* stays visible read-only (the
+// approved V20 matrix shows رسید و حواله‌های انبار for periodic), and the
 // perpetual business never sees the periodic tab, symmetrically. These keys
 // mirror the service-level `periodic_system_unsupported` guards: hiding a
 // tab here without a guard behind it (or vice versa) is a hole.
 export const PERPETUAL_ONLY_TABS: readonly InventoryTabKey[] = [
   "counts",
   "documents-new",
-  "documents",
   "ledger",
   "production",
   "waste",
   "transfers",
+  "barcodes",
 ];
 
 export function visibleInventoryTabs(system: "perpetual" | "periodic" | null) {

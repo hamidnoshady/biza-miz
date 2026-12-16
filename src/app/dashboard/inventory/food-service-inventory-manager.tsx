@@ -534,10 +534,15 @@ export function FoodServiceInventoryManager({
             ) : null}
             {tab === "documents" ? (
               <DocumentsSection
-                onNewDocument={() => {
-                  setTab("documents-new");
-                  setSectionOpen(true);
-                }}
+                readOnly={data.inventorySystem === "periodic"}
+                onNewDocument={
+                  data.inventorySystem === "periodic"
+                    ? undefined
+                    : () => {
+                        setTab("documents-new");
+                        setSectionOpen(true);
+                      }
+                }
               />
             ) : null}
             {tab === "ledger" ? <InventoryLedgerSection locationId={warehouseId} /> : null}

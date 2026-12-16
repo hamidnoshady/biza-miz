@@ -152,7 +152,14 @@ const SORT_OPTIONS: Array<{ value: string; label: string }> = WAREHOUSE_REGISTER
   (key) => ({ value: key, label: WAREHOUSE_REGISTER_SORT_LABELS[key] }),
 );
 
-export function DocumentsSection({ onNewDocument }: { onNewDocument?: () => void } = {}) {
+export function DocumentsSection({
+  onNewDocument,
+  readOnly = false,
+}: {
+  onNewDocument?: () => void;
+  /** سیستم ادواری keeps the past register visible but read-only. */
+  readOnly?: boolean;
+} = {}) {
   const money = useMoney();
   const router = useRouter();
   const pathname = usePathname();
@@ -606,7 +613,7 @@ export function DocumentsSection({ onNewDocument }: { onNewDocument?: () => void
                 setSearchState(v);
                 setNextCursor(null);
               }}
-              placeholder="جستجوی شماره سند / 측… / یادداشت"
+              placeholder="جستجوی شماره سند / طرف‌حساب / یادداشت"
               label="جستجوی اسناد انبار"
             />
           </div>
@@ -920,7 +927,7 @@ export function DocumentsSection({ onNewDocument }: { onNewDocument?: () => void
                   چاپ / PDF سند
                 </V18Button>
               ) : null}
-              {detail && !detail.document.is_reversal ? (
+              {detail && !detail.document.is_reversal && !readOnly ? (
                 <V18Button
                   variant="danger"
                   disabled={reversing}
