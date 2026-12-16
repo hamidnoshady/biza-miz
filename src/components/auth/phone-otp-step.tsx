@@ -12,13 +12,14 @@
  * door makes before this component exists; resends stay here so the
  * rate-limit sentence can live beside the button it describes.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { normalizeSecurityDigits, toPersianDigits } from "@/lib/digits";
 import { otpFromPastedText } from "@/lib/login-contract";
 import { MfaStep } from "./mfa-step";
 import { BusinessPicker, useBusinessSelection } from "./business-picker";
 import { networkErrorMessage, useLoginRequest } from "./use-login-request";
-import { useResendCooldown } from "./use-resend-cooldown";
+import { useNowTick, useResendCooldown } from "./use-resend-cooldown";
+import styles from "./auth-v20.module.css";
 
 /** How to address a resend — mirrors the three modes of /api/auth/phone-otp/request. */
 export type PhoneOtpSendSpec =
@@ -33,6 +34,14 @@ interface RequestResponse {
   error?: string;
   message?: string;
   retryAfterMs?: number;
+  expiresInSeconds?: number;
+}
+
+function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return toPersianDigits(`${minutes}:${String(rest).padStart(2, "0")}`);
 }
 
 /*
@@ -88,6 +97,10 @@ export function PhoneOtpStep({
   onCancel,
   deviceToken = null,
   remember = false,
+  variant = "default",
+  initialTrustDevice,
+  initialRemember,
+  expiresInSeconds = 300,
 }: {
   sendSpec: PhoneOtpSendSpec;
   /** The token the parent's first send minted — verify starts from it. */
@@ -104,10 +117,21 @@ export function PhoneOtpStep({
    * required.
    */
   remember?: boolean;
+  /** `v20` renders the approved full-bleed login step; default keeps the legacy skin. */
+  variant?: "default" | "v20";
+  /** V20: the two choices are made on the phone step and carried here. */
+  initialTrustDevice?: boolean;
+  initialRemember?: boolean;
+  /** V20: the code's lifetime, as the request endpoint reported it. */
+  expiresInSeconds?: number;
 }) {
+  const v20 = variant === "v20";
+  const codeId = useId();
   const [token, setToken] = useState(initialToken);
   const [maskedPhone, setMaskedPhone] = useState(initialMaskedPhone);
   const [code, setCode] = useState("");
+  const [expiresAt, setExpiresAt] = useState(() => Date.now() + expiresInSeconds * 1000);
+  const now = useNowTick(v20, 1000);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /**
@@ -132,6 +156,8 @@ export function PhoneOtpStep({
    * ceremony.
    */
   const [staySignedIn, setStaySignedIn] = useState(remember);
+  const [trustDeviceChoice, setTrustDeviceChoice] = useState(initialTrustDevice ?? remember);
+  const [rememberChoice, setRememberChoice] = useState(initialRemember ?? remember);
   const [mfaPending, setMfaPending] = useState<{
     token: string;
     method: "totp" | "sms_otp" | null;
@@ -162,6 +188,10 @@ export function PhoneOtpStep({
     setToken(initialToken);
     setMaskedPhone(initialMaskedPhone);
   }, [initialToken, initialMaskedPhone]);
+
+  useEffect(() => {
+    setExpiresAt(Date.now() + expiresInSeconds * 1000);
+  }, [initialToken, expiresInSeconds]);
 
   // Leaving the step abandons whatever is in flight rather than letting it
   // land on a component that no longer exists.
@@ -207,6 +237,7 @@ export function PhoneOtpStep({
     }
     if (data.token) setToken(data.token);
     if (data.maskedPhone) setMaskedPhone(data.maskedPhone);
+    setExpiresAt(Date.now() + (data.expiresInSeconds ?? expiresInSeconds) * 1000);
     setCode("");
     startCooldown();
     setNotice(`کد تازه به ${toPersianDigits(data.maskedPhone ?? maskedPhone ?? "")} پیامک شد.`);
@@ -274,11 +305,14 @@ export function PhoneOtpStep({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const trust = v20 ? trustDeviceChoice : staySignedIn;
+    const keepSignedIn = v20 ? rememberChoice : staySignedIn;
     await verify(
       {
         code,
         deviceToken,
-        ...(staySignedIn ? { trustDevice: true, remember: true } : {}),
+        ...(trust ? { trustDevice: true } : {}),
+        ...(keepSignedIn ? { remember: true } : {}),
       },
       token,
     );
@@ -286,11 +320,14 @@ export function PhoneOtpStep({
 
   async function chooseBusiness(businessId: string) {
     if (!selection?.token) return;
+    const trust = v20 ? trustDeviceChoice : staySignedIn;
+    const keepSignedIn = v20 ? rememberChoice : staySignedIn;
     await verify(
       {
         businessId,
         deviceToken,
-        ...(staySignedIn ? { remember: true } : {}),
+        ...(trust ? { trustDevice: true } : {}),
+        ...(keepSignedIn ? { remember: true } : {}),
       },
       selection.token,
     );
@@ -304,10 +341,11 @@ export function PhoneOtpStep({
         availableMethods={mfaPending.availableMethods}
         primaryAuth="phone_otp"
         endpointPrefix="/api/auth/mfa"
+        variant={variant}
         offerTrustDevice
-        trustDeviceDefault={staySignedIn}
+        trustDeviceDefault={v20 ? trustDeviceChoice : staySignedIn}
         offerRememberLogin
-        rememberLoginDefault={staySignedIn}
+        rememberLoginDefault={v20 ? rememberChoice : staySignedIn}
         onVerified={onVerified}
         onCancel={() => {
           setMfaPending(null);
@@ -323,12 +361,94 @@ export function PhoneOtpStep({
         selection={selection}
         busy={busy}
         error={error}
+        variant={variant}
         onChoose={(businessId) => void chooseBusiness(businessId)}
         onCancel={() => {
           clear();
           onCancel();
         }}
       />
+    );
+  }
+
+  if (v20) {
+    const remainingMs = expiresAt - (now || Date.now());
+    const expired = remainingMs <= 0;
+    return (
+      <form onSubmit={submit} className={styles.formStack} noValidate>
+        {notice && !error ? (
+          <p className={styles.noticeText} role="status">
+            {notice}
+          </p>
+        ) : null}
+        {error ? (
+          <div className={`${styles.alertBox} ${styles.alertDanger}`} role="alert">
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <div className={styles.field}>
+          <div className={styles.fieldHead}>
+            <label htmlFor={codeId} className={styles.fieldLabel}>
+              کد تأیید ۶ رقمی
+            </label>
+            <span className={`${styles.fieldHint} ${styles.num}`}>
+              {expired ? "مهلت این کد تمام شده است." : `اعتبار کد: ${formatClock(remainingMs / 1000)}`}
+            </span>
+          </div>
+          <input
+            id={codeId}
+            dir="ltr"
+            autoFocus
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            maxLength={6}
+            required
+            value={code}
+            onChange={(e) => setCode(normalizeSecurityDigits(e.target.value, 6))}
+            onPaste={(e) => {
+              const pasted = otpFromPastedText(e.clipboardData.getData("text"));
+              if (!pasted) return;
+              e.preventDefault();
+              setCode(pasted);
+            }}
+            placeholder="------"
+            aria-label="کد تأیید ۶ رقمی"
+            className={`${styles.input} ${styles.inputOtp}`}
+          />
+          <span className={styles.fieldHint}>
+            {maskedPhone
+              ? `کد ۶ رقمی پیامک‌شده به ${toPersianDigits(maskedPhone)} را وارد کنید.`
+              : "کد ۶ رقمی پیامک‌شده را وارد کنید."}
+          </span>
+        </div>
+
+        <button
+          type="submit"
+          disabled={busy || code.length !== 6 || expired}
+          className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+        >
+          {busy ? "در حال بررسی…" : "تأیید و ورود"}
+        </button>
+
+        <div className={styles.altActions}>
+          <button
+            type="button"
+            disabled={busy || coolingDown}
+            onClick={() => void resend()}
+            className={`${styles.btn} ${styles.btnFull}`}
+          >
+            {coolingDown ? `ارسال دوباره تا ${formatClock(resendWait)}` : "ارسال دوبارهٔ کد"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+          >
+            تغییر شماره
+          </button>
+        </div>
+      </form>
     );
   }
 

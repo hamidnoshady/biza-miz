@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { cardClass } from "@/app/dashboard/page-chrome";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ChevronLeftIcon, SearchIcon } from "lucide-react";
 import {
   browserSupportsWebAuthn,
   startAuthentication,
@@ -26,6 +25,12 @@ import {
 import { roleLabel } from "@/lib/role-labels";
 import type { LoginCredentialNotice } from "@/lib/iam/credential-health";
 import { withLoginNextParam } from "@/lib/login-contract";
+import {
+  AuthV20Alert,
+  AuthV20Shell,
+  AuthV20Skeleton,
+} from "@/components/auth/auth-v20-shell";
+import styles from "@/components/auth/auth-v20.module.css";
 
 /**
  * The client half of the login page. Kept separate from the route so the
@@ -88,6 +93,12 @@ export default function LoginForm() {
   const [trusted, setTrusted] = useState<RosterEmployee | null | undefined>(undefined);
   /** `auto` follows `trusted`; the two explicit views are the member's choice. */
   const [cloudView, setCloudView] = useState<"auto" | "account" | "roster">("auto");
+  /** The cloud passkey entry point is offered only where the browser supports WebAuthn. */
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+
+  useEffect(() => {
+    setPasskeyAvailable(browserSupportsWebAuthn());
+  }, []);
 
   useEffect(() => {
     // Issue #885 L07 — a browser that asked to be remembered on the manager
@@ -116,15 +127,28 @@ export default function LoginForm() {
     return () => controller.abort();
   }, [capabilities]);
 
+  const loginFooter = (
+    <>
+      <span>حساب کاربری ندارید؟</span>
+      <Link
+        className={styles.linkInline}
+        href={withLoginNextParam("/signup", next)}
+      >
+        ساخت حساب شخصی
+      </Link>
+    </>
+  );
+
   if (redirecting || !capabilities) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-4">
-        <div className={`w-full max-w-sm ${cardClass} p-8`}>
-          <Skeleton className="mx-auto mb-2 h-6 w-40" />
-          <Skeleton className="mx-auto mb-6 h-4 w-28" />
-          <Skeleton className="h-40 rounded-xl" />
-        </div>
-      </main>
+      <AuthV20Shell
+        active="login"
+        footer={loginFooter}
+        loginHref={withLoginNextParam("/login", next)}
+        signupHref={withLoginNextParam("/signup", next)}
+      >
+        <AuthV20Skeleton />
+      </AuthV20Shell>
     );
   }
 
@@ -133,18 +157,17 @@ export default function LoginForm() {
   // -------------------------------------------------------------------------
   if (capabilities.localServer) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-4">
-        <div className={`w-full max-w-sm ${cardClass} p-8`}>
-          <h1 className="mb-1 text-center text-xl font-bold">بیزامیز</h1>
-          <p className="mb-6 text-center text-sm text-muted-foreground">
-            ورود با رمز عددی
-          </p>
-          <PinLogin />
-          {/* Hybrid only in practice — the desktop's one-click cloud sign-in,
-              which comes back and signs this same member in locally. */}
-          <CloudLoginButton />
-        </div>
-      </main>
+      <AuthV20Shell
+        active="login"
+        footer={loginFooter}
+        loginHref={withLoginNextParam("/login", next)}
+        signupHref={withLoginNextParam("/signup", next)}
+      >
+        <PinLogin localServer={capabilities.localServer} />
+        {/* Hybrid only in practice — the desktop's one-click cloud sign-in,
+            which comes back and signs this same member in locally. */}
+        <CloudLoginButton variant="v20" />
+      </AuthV20Shell>
     );
   }
 
@@ -153,13 +176,14 @@ export default function LoginForm() {
   // -------------------------------------------------------------------------
   if (trusted === undefined && cloudView === "auto") {
     return (
-      <main className="flex min-h-screen items-center justify-center p-4">
-        <div className={`w-full max-w-sm ${cardClass} p-8`}>
-          <Skeleton className="mx-auto mb-2 h-6 w-40" />
-          <Skeleton className="mx-auto mb-6 h-4 w-28" />
-          <Skeleton className="h-40 rounded-xl" />
-        </div>
-      </main>
+      <AuthV20Shell
+        active="login"
+        footer={loginFooter}
+        loginHref={withLoginNextParam("/login", next)}
+        signupHref={withLoginNextParam("/signup", next)}
+      >
+        <AuthV20Skeleton />
+      </AuthV20Shell>
     );
   }
 
@@ -167,47 +191,45 @@ export default function LoginForm() {
   const roster = cloudView === "roster";
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className={`w-full max-w-sm ${cardClass} p-8`}>
-        <h1 className="mb-1 text-center text-xl font-bold">بیزامیز</h1>
-        <p className="mb-6 text-center text-sm text-muted-foreground">
-          {pinOnly
-            ? "ورود سریع"
-            : roster
-              ? "ورود کارکنان"
-              : "ورود به حساب کاربری"}
-        </p>
-
-        {pinOnly && trusted ? (
-          <>
-            <PinLogin preselected={trusted} hideBack />
-            <button
-              type="button"
-              onClick={() => setCloudView("account")}
-              className="mx-auto mt-4 block text-center text-xs text-muted-foreground transition-colors hover:text-foreground outline-none focus-visible:ring focus-visible:ring-ring/50"
-            >
-              ورود با حساب دیگر
-            </button>
-          </>
-        ) : roster ? (
-          <>
-            <PinLogin />
-            <button
-              type="button"
-              onClick={() => setCloudView("auto")}
-              className="mx-auto mt-4 block text-center text-xs text-muted-foreground transition-colors hover:text-foreground outline-none focus-visible:ring focus-visible:ring-ring/50"
-            >
-              ← بازگشت به ورود با شمارهٔ موبایل و رمز عبور
-            </button>
-          </>
-        ) : (
-          <>
-            <AccountLoginForm onStaffPin={() => setCloudView("roster")} />
-            <CloudLoginButton />
-          </>
-        )}
-      </div>
-    </main>
+    <AuthV20Shell
+      active="login"
+      footer={loginFooter}
+      loginHref={withLoginNextParam("/login", next)}
+      signupHref={withLoginNextParam("/signup", next)}
+    >
+      {pinOnly && trusted ? (
+        <>
+          <PinLogin preselected={trusted} hideBack localServer={capabilities.localServer} />
+          <button
+            type="button"
+            onClick={() => setCloudView("account")}
+            className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+          >
+            ورود با حساب دیگر
+          </button>
+        </>
+      ) : roster ? (
+        <>
+          <PinLogin localServer={capabilities.localServer} />
+          <button
+            type="button"
+            onClick={() => setCloudView("auto")}
+            className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+          >
+            ← بازگشت به ورود با شمارهٔ موبایل و رمز عبور
+          </button>
+        </>
+      ) : (
+        <>
+          <AccountLoginForm
+            variant="v20"
+            onStaffPin={() => setCloudView("roster")}
+            onPasskey={passkeyAvailable ? () => setCloudView("roster") : undefined}
+          />
+          <CloudLoginButton variant="v20" />
+        </>
+      )}
+    </AuthV20Shell>
   );
 }
 
@@ -275,12 +297,6 @@ const ROSTER_FAILURE_MESSAGES: Record<RosterFailure, string> = {
 const MAX_ROSTER_RETRIES = 2;
 
 /**
- * How many names the roster grid puts in a row — must match the `grid-cols-3`
- * on the grid itself, because an Up/Down arrow is read as "one row of names".
- */
-const ROSTER_COLUMNS = 3;
-
-/**
  * Phase 20 Wave 4 — this terminal's paired-device token, if an owner/manager
  * registered it from Settings → دستگاه‌های ثبت‌شده. `readDeviceToken` is
  * shared with that Settings screen and the self-service biometric panel, so
@@ -320,11 +336,14 @@ function rememberRecent(employeeId: string) {
 function PinLogin({
   preselected = null,
   hideBack = false,
+  localServer = false,
 }: {
   /** A trusted-device member the server already resolved; the roster is not needed. */
   preselected?: RosterEmployee | null;
   /** Hide «کارمند دیگر» — a trusted device greets one member, not a staff directory. */
   hideBack?: boolean;
+  /** Local/Hybrid door label; the cloud roster reads as staff sign-in. */
+  localServer?: boolean;
 } = {}) {
   const router = useRouter();
   const next = useNextPath("/dashboard");
@@ -340,7 +359,8 @@ function PinLogin({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [webauthnSupported, setWebauthnSupported] = useState(false);
-  /** The name grid, so a keyboard has something to move between (below). */
+  const [rosterQuery, setRosterQuery] = useState("");
+  /** The name list, so a keyboard has something to move between (below). */
   const rosterGridRef = useRef<HTMLDivElement | null>(null);
 
   /** The door's step for the selected member: the pad, the number input, or the OTP. */
@@ -477,7 +497,7 @@ function PinLogin({
   const ordered = useMemo(() => {
     if (!employees) return [];
     const recents = readRecents();
-    return [...employees].sort((a, b) => {
+    const sorted = [...employees].sort((a, b) => {
       const ra = recents.indexOf(a.id);
       const rb = recents.indexOf(b.id);
       if (ra === -1 && rb === -1)
@@ -486,7 +506,13 @@ function PinLogin({
       if (rb === -1) return -1;
       return ra - rb;
     });
-  }, [employees]);
+    const query = rosterQuery.trim();
+    if (!query) return sorted;
+    return sorted.filter((employee) => {
+      const role = roleLabel(employee.role);
+      return employee.fullName.includes(query) || role.includes(query);
+    });
+  }, [employees, rosterQuery]);
 
   useEffect(() => {
     // The roster hands focus to its first name as soon as it arrives, so the
@@ -566,18 +592,15 @@ function PinLogin({
     if (current === -1) return;
 
     const last = buttons.length - 1;
-    const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
     let target: number;
     if (event.key === "Home") {
       target = 0;
     } else if (event.key === "End") {
       target = last;
-    } else if (vertical) {
-      const step = event.key === "ArrowDown" ? ROSTER_COLUMNS : -ROSTER_COLUMNS;
-      target = Math.min(last, Math.max(0, current + step));
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      const step = event.key === "ArrowLeft" ? 1 : -1;
-      target = (current + step + buttons.length) % buttons.length;
+    } else if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
+      target = (current + 1) % buttons.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowRight") {
+      target = (current - 1 + buttons.length) % buttons.length;
     } else {
       return;
     }
@@ -800,21 +823,14 @@ function PinLogin({
   // -------------------------------------------------------------------------
   if (phoneTab) {
     return (
-      <div>
-        <div className="mb-4 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              setPhoneTab(false);
-              setError(null);
-              setOtpSpec(null);
-              setOtpSent(null);
-            }}
-            className="rounded text-sm text-muted-foreground hover:text-foreground outline-none focus-visible:ring focus-visible:ring-ring/50"
-          >
-            ← بازگشت
-          </button>
-          <span className="text-sm font-semibold">ورود با شمارهٔ موبایل</span>
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <div className={styles.eyebrowRow}>
+            <span className={styles.eyebrow}>بیزامیز · ورود با شمارهٔ موبایل</span>
+            <span className={styles.pill}>کد یک‌بارمصرف</span>
+          </div>
+          <h1>ورود با شمارهٔ موبایل</h1>
+          <p>شمارهٔ موبایل تأییدشدهٔ خود را وارد کنید تا کد یک‌بارمصرف پیامک شود.</p>
         </div>
 
         {otpSent && otpSpec ? (
@@ -823,6 +839,7 @@ function PinLogin({
             initialToken={otpSent.token}
             initialMaskedPhone={otpSent.maskedPhone}
             deviceToken={readDeviceToken()}
+            variant="v20"
             onVerified={() => goNext()}
             onCancel={() => {
               setOtpSpec(null);
@@ -832,35 +849,53 @@ function PinLogin({
           />
         ) : (
           <form
-            className="space-y-4"
+            className={styles.formStack}
             onSubmit={(e) => {
               e.preventDefault();
               if (tabPhone.trim()) void startOtp({ kind: "phone", phone: tabPhone });
             }}
+            noValidate
           >
-            <p className="text-sm text-muted-foreground">
-              شمارهٔ موبایل تأییدشدهٔ خود را وارد کنید تا کد یک‌بارمصرف پیامک شود.
-            </p>
-            <input
-              dir="ltr"
-              inputMode="tel"
-              autoFocus
-              required
-              value={tabPhone}
-              onChange={(e) => setTabPhone(e.target.value)}
-              placeholder="09121234567"
-              aria-label="شمارهٔ موبایل"
-              className="w-full rounded-lg border border-input px-3 py-2 text-center focus:border-primary focus:outline-none"
-            />
-            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="v20-staff-phone" className={styles.fieldLabel}>
+                  شمارهٔ موبایل
+                </label>
+              </div>
+              <input
+                id="v20-staff-phone"
+                dir="ltr"
+                inputMode="tel"
+                autoFocus
+                required
+                value={tabPhone}
+                onChange={(e) => setTabPhone(e.target.value)}
+                placeholder="09121234567"
+                aria-label="شمارهٔ موبایل"
+                className={`${styles.input} ${styles.inputLtr}`}
+              />
+            </div>
             <button
               type="submit"
               disabled={busy || !tabPhone.trim()}
-              className="w-full rounded-lg bg-primary py-2.5 font-semibold text-primary-foreground transition hover:bg-primary/85 disabled:opacity-50 outline-none focus-visible:ring focus-visible:ring-ring/50"
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
             >
               {busy ? "در حال ارسال…" : "ارسال کد"}
             </button>
-            <p className="text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => {
+                setPhoneTab(false);
+                setError(null);
+                setOtpSpec(null);
+                setOtpSent(null);
+              }}
+              className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+            >
+              ← بازگشت
+            </button>
+            <p className={styles.fieldHint}>
               مدیران و مالکان می‌توانند با ایمیل و رمز عبور نیز از صفحهٔ /admin وارد شوند.
             </p>
           </form>
@@ -875,37 +910,56 @@ function PinLogin({
   if (!selected) {
     const showPhoneTab = policy?.state === "grace" || policy?.state === "enforced";
     return (
-      <div>
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <div className={styles.eyebrowRow}>
+            <span className={styles.eyebrow}>
+              {localServer ? "بیزامیز · سرور محلی / هیبرید" : "بیزامیز · ورود پرسنل"}
+            </span>
+            <span className={styles.pill}>ورود سریع شیفت</span>
+          </div>
+          <h1>ورود پرسنل</h1>
+          <p>نام خود را انتخاب کنید و پین خود را وارد کنید.</p>
+        </div>
+
         {policy?.state === "grace" && (
           // The adoption window, said out loud where everyone walks past it.
           // A countdown nobody can see is a lockout nobody was warned about.
-          <div className="mb-4 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-            <p className="font-semibold">
+          <AuthV20Alert tone="warn">
+            <strong>
               ورود با کد پیامکی از{" "}
               {policy.enforcedAt
                 ? toPersianDigits(formatJalali(policy.enforcedAt, { withMonthName: true }))
                 : "به‌زودی"}{" "}
-              برای همه الزامی می‌شود
-            </p>
-            <p className="mt-1 text-muted-foreground">
-              {policy.daysLeft !== null
-                ? `${toPersianDigits(String(policy.daysLeft))} روز فرصت دارید شمارهٔ موبایل کارکنان را ثبت و تأیید کنید.`
-                : "شمارهٔ موبایل کارکنان را ثبت و تأیید کنید."}
-            </p>
-          </div>
+              برای همه الزامی می‌شود.
+            </strong>{" "}
+            {policy.daysLeft !== null
+              ? `${toPersianDigits(String(policy.daysLeft))} روز فرصت دارید شمارهٔ موبایل کارکنان را ثبت و تأیید کنید.`
+              : "شمارهٔ موبایل کارکنان را ثبت و تأیید کنید."}
+          </AuthV20Alert>
         )}
-        <p className="mb-3 text-center text-sm text-muted-foreground">
-          نام خود را انتخاب کنید
-        </p>
+
+        <div className={styles.searchField}>
+          <SearchIcon aria-hidden="true" />
+          <input
+            type="search"
+            placeholder="جستجوی نام پرسنل یا نقش..."
+            aria-label="جستجوی پرسنل"
+            autoComplete="off"
+            value={rosterQuery}
+            onChange={(event) => setRosterQuery(event.target.value)}
+          />
+        </div>
+
         {rosterFailure && (
-          <div className="space-y-3 text-center">
-            <p className="text-sm text-destructive">{ROSTER_FAILURE_MESSAGES[rosterFailure]}</p>
+          <div className={styles.formStack}>
+            <AuthV20Alert tone="danger">{ROSTER_FAILURE_MESSAGES[rosterFailure]}</AuthV20Alert>
             {rosterFailure === "no_business" && (
               // Same shape as the unresolvable-host page (src/app/page.tsx):
               // the Persian line is for the person at the till, this one is for
               // whoever deployed the app, because they are the only one who can
               // fix it and they will not be reading the server log.
-              <p className="text-start text-xs text-muted-foreground" dir="ltr">
+              <p className={styles.fieldHint} dir="ltr" style={{ textAlign: "left" }}>
                 This origin resolves to no business. Set ROOT_DOMAIN (and
                 TRUST_FORWARDED_HOST=on behind a platform that rewrites Host), or give
                 the business a subdomain matching this hostname&rsquo;s first label;{" "}
@@ -918,7 +972,7 @@ function PinLogin({
             <button
               type="button"
               onClick={retryRoster}
-              className="rounded-lg border border-input px-4 py-2 text-sm font-semibold transition hover:bg-primary/10 outline-none focus-visible:ring focus-visible:ring-ring/50"
+              className={`${styles.btn} ${styles.btnFull}`}
             >
               تلاش دوباره
             </button>
@@ -926,20 +980,30 @@ function PinLogin({
         )}
         {!rosterFailure && !employees && (
           <div
-            className="grid grid-cols-3 gap-2"
+            className={styles.rosterList}
             role="status"
             aria-live="polite"
             aria-busy="true"
             aria-label="در حال بارگذاری فهرست کارکنان"
           >
-            {Array.from({ length: 6 }, (_, index) => (
-              <Skeleton key={index} aria-hidden="true" className="h-16 rounded-xl" />
+            {Array.from({ length: 4 }, (_, index) => (
+              <span
+                key={index}
+                aria-hidden="true"
+                className={styles.skeleton}
+                style={{ height: 52, width: "100%" }}
+              />
             ))}
           </div>
         )}
         {!rosterFailure && employees && employees.length === 0 && (
-          <p className="text-center text-sm text-muted-foreground">
+          <p className={styles.fieldHint} style={{ textAlign: "center" }}>
             کارمندی برای ورود سریع یافت نشد.
+          </p>
+        )}
+        {!rosterFailure && employees && employees.length > 0 && ordered.length === 0 && (
+          <p className={styles.fieldHint} style={{ textAlign: "center" }}>
+            پرسنلی با این مشخصات پیدا نشد.
           </p>
         )}
         {!rosterFailure && credentialSync && (
@@ -948,28 +1012,26 @@ function PinLogin({
           // yet omits that member from the list above; saying so beats letting
           // the owner conclude their staff were never configured. No secret is
           // involved — names and a count only.
-          <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
-            <p className="font-semibold text-foreground">
-              برخی حساب‌های کارکنان هنوز برای ورود آفلاین همگام نشده‌اند.
-            </p>
-            <p className="mt-1 text-muted-foreground">
+          <div className={styles.setupCard}>
+            <strong>برخی حساب‌های کارکنان هنوز برای ورود آفلاین همگام نشده‌اند.</strong>
+            <p className={styles.fieldHint}>
               {`${toPersianDigits(String(credentialSync.missing))} حساب از ${toPersianDigits(String(credentialSync.expected))} حساب پین‌دار هنوز روی این دستگاه آماده نیست.`}
             </p>
             {credentialSync.missingMembers.length > 0 && (
-              <p className="mt-1 text-muted-foreground">
+              <p className={styles.fieldHint}>
                 {credentialSync.missingMembers.map((member) => member.fullName).join("، ")}
               </p>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-3">
+            <div className={styles.altActions}>
               <button
                 type="button"
                 onClick={() => void retryCredentialSync()}
                 disabled={credentialRetrying}
-                className="rounded-lg border border-input px-3 py-1.5 font-semibold transition hover:bg-primary/10 disabled:opacity-60 outline-none focus-visible:ring focus-visible:ring-ring/50"
+                className={`${styles.btn} ${styles.btnFull}`}
               >
                 {credentialRetrying ? "در حال همگام‌سازی…" : "همگام‌سازی دوباره"}
               </button>
-              <Link href="/settings/cloud-sync" className="text-primary underline-offset-4 hover:underline">
+              <Link href="/settings/cloud-sync" className={styles.linkInline}>
                 تنظیمات اتصال و همگام‌سازی
               </Link>
             </div>
@@ -978,23 +1040,26 @@ function PinLogin({
         <div
           ref={rosterGridRef}
           onKeyDown={moveRosterFocus}
-          className="grid grid-cols-3 gap-2"
+          className={styles.rosterList}
+          role="listbox"
+          aria-label="فهرست پرسنل"
         >
           {ordered.map((employee) => (
             <button
               key={employee.id}
               type="button"
               data-roster-member={employee.id}
+              role="option"
+              aria-selected={false}
               onClick={() => pick(employee)}
-              className="flex flex-col items-center gap-1.5 rounded-lg p-2 text-center transition hover:bg-primary/10 active:scale-95 outline-none focus-visible:ring focus-visible:ring-ring/50"
+              className={styles.rosterItem}
             >
               <EmployeeAvatar employee={employee} />
-              <span className="line-clamp-1 text-xs font-semibold">
-                {employee.fullName}
+              <span className={styles.rosterCopy}>
+                <strong>{employee.fullName}</strong>
+                <small>{roleLabel(employee.role)}</small>
               </span>
-              <span className="text-[11px] text-muted-foreground">
-                {roleLabel(employee.role)}
-              </span>
+              <ChevronLeftIcon className={styles.rosterArrow} aria-hidden="true" />
             </button>
           ))}
         </div>
@@ -1007,7 +1072,7 @@ function PinLogin({
               setOtpSpec(null);
               setOtpSent(null);
             }}
-            className="mt-4 w-full rounded-lg border border-input py-2.5 text-sm font-semibold transition hover:bg-primary/10 outline-none focus-visible:ring focus-visible:ring-ring/50"
+            className={`${styles.btn} ${styles.btnFull}`}
           >
             ورود با شمارهٔ موبایل
           </button>
@@ -1021,34 +1086,34 @@ function PinLogin({
   // -------------------------------------------------------------------------
   if (doorStep === "otp") {
     return (
-      <div>
-        <DoorHeader employee={selected} onBack={hideBack ? undefined : () => pick(selected)} />
+      <div className={styles.formStack}>
+        <DoorHeader
+          employee={selected}
+          onBack={hideBack ? undefined : () => pick(selected)}
+        />
         {otpSent && otpSpec ? (
           <PhoneOtpStep
             sendSpec={otpSpec}
             initialToken={otpSent.token}
             initialMaskedPhone={otpSent.maskedPhone}
             deviceToken={readDeviceToken()}
+            variant="v20"
             onVerified={() => goNext(selected.id)}
             onCancel={() => pick(selected)}
           />
         ) : (
           // The first send is in flight (or just failed). Never a dead end:
           // one tap re-addresses the exact same send.
-          <div className="space-y-4 text-center">
-            <p role="status" className="text-sm text-muted-foreground">
+          <div className={styles.formStack}>
+            <p role="status" className={styles.fieldHint} style={{ textAlign: "center" }}>
               {busy ? "در حال ارسال کد…" : "ارسال کد انجام نشد."}
             </p>
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
+            {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
             {!busy && otpSpec ? (
               <button
                 type="button"
                 onClick={() => void startOtp(otpSpec)}
-                className="rounded-lg border border-input px-4 py-2 text-sm font-semibold transition hover:bg-primary/10 outline-none focus-visible:ring focus-visible:ring-ring/50"
+                className={`${styles.btn} ${styles.btnFull}`}
               >
                 تلاش دوباره
               </button>
@@ -1061,40 +1126,52 @@ function PinLogin({
 
   if (doorStep === "set_phone" && pinPending) {
     return (
-      <div>
-        <DoorHeader employee={selected} onBack={hideBack ? undefined : () => pick(selected)} />
+      <div className={styles.formStack}>
+        <DoorHeader
+          employee={selected}
+          onBack={hideBack ? undefined : () => pick(selected)}
+        />
         <form
-          className="space-y-4"
+          className={styles.formStack}
           onSubmit={(e) => {
             e.preventDefault();
             if (phoneInput.trim()) {
               void startOtp({ kind: "token", token: pinPending.token, phone: phoneInput });
             }
           }}
+          noValidate
         >
-          <div>
-            <h2 className="text-base font-bold">شمارهٔ موبایل خود را ثبت کنید</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div className={styles.authHead}>
+            <h2>شمارهٔ موبایل خود را ثبت کنید</h2>
+            <p>
               یک بار کد پیامکی به این شماره می‌رسد؛ از آن پس می‌توانید با همان شماره
               وارد شوید و تا ۷ روز از رمز عددی برای ورود سریع استفاده کنید.
             </p>
           </div>
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          <input
-            dir="ltr"
-            inputMode="tel"
-            autoFocus
-            required
-            value={phoneInput}
-            onChange={(e) => setPhoneInput(e.target.value)}
-            placeholder="09121234567"
-            aria-label="شمارهٔ موبایل"
-            className="w-full rounded-lg border border-input px-3 py-2 text-center focus:border-primary focus:outline-none"
-          />
+          {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
+          <div className={styles.field}>
+            <div className={styles.fieldHead}>
+              <label htmlFor="v20-set-phone" className={styles.fieldLabel}>
+                شمارهٔ موبایل
+              </label>
+            </div>
+            <input
+              id="v20-set-phone"
+              dir="ltr"
+              inputMode="tel"
+              autoFocus
+              required
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value)}
+              placeholder="09121234567"
+              aria-label="شمارهٔ موبایل"
+              className={`${styles.input} ${styles.inputLtr}`}
+            />
+          </div>
           <button
             type="submit"
             disabled={busy || !phoneInput.trim()}
-            className="w-full rounded-lg bg-primary py-2.5 font-semibold text-primary-foreground transition hover:bg-primary/85 disabled:opacity-50 outline-none focus-visible:ring focus-visible:ring-ring/50"
+            className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
           >
             {busy ? "در حال ارسال…" : "ارسال کد تأیید"}
           </button>
@@ -1107,30 +1184,34 @@ function PinLogin({
   const graceVerifyOffer =
     policy?.state === "grace" && selected.phoneState !== "verified";
   return (
-    <div>
-      <DoorHeader employee={selected} onBack={() => pick(selected)} />
+    <div className={styles.formStack}>
+      <DoorHeader
+        employee={selected}
+        onBack={hideBack ? undefined : () => pick(selected)}
+        backLabel="تغییر فرد"
+      />
       {graceVerifyOffer && (
-        <div className="mb-4 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+        <div className={styles.setupCard}>
           {verifyMode ? (
-            <p>
+            <p className={styles.fieldHint}>
               رمز عددی را وارد کنید؛ پس از آن، شمارهٔ موبایل شما با یک کد پیامکی
               تأیید و ورود کامل می‌شود.
             </p>
           ) : (
             <>
-              <p className="font-semibold">
+              <strong>
                 {selected.phoneState === "none"
                   ? "شمارهٔ موبایل شما هنوز ثبت نشده است."
                   : "شمارهٔ موبایل شما هنوز تأیید نشده است."}
-              </p>
-              <p className="mt-1 text-muted-foreground">
+              </strong>
+              <p className={styles.fieldHint}>
                 تا چند روز دیگر ورود با کد پیامکی الزامی می‌شود؛ همین حالا ثبت/تأیید
                 کنید تا بعداً درِ ورود برایتان بسته نماند.
               </p>
               <button
                 type="button"
                 onClick={() => setVerifyMode(true)}
-                className="mt-2 rounded-lg border border-primary/40 px-3 py-1.5 font-semibold text-primary transition hover:bg-primary/10 outline-none focus-visible:ring focus-visible:ring-ring/50"
+                className={`${styles.btn} ${styles.btnSm}`}
               >
                 تأیید شمارهٔ موبایل و ورود
               </button>
@@ -1143,17 +1224,21 @@ function PinLogin({
           type="button"
           onClick={submitBiometric}
           disabled={busy}
-          className="mb-4 w-full rounded-lg border border-input py-2.5 text-sm font-semibold transition hover:bg-primary/10 disabled:opacity-50 outline-none focus-visible:ring focus-visible:ring-ring/50"
+          className={`${styles.btn} ${styles.btnFull}`}
         >
           ورود با اثر انگشت یا چهره
         </button>
       )}
       <PinPad
+        variant="v20"
         onComplete={submitPin}
         busy={busy}
         error={error}
         resetKey={selected.id + (verifyMode ? ":verify" : "")}
       />
+      <p className={styles.pinHint}>
+        با صفحه‌کلید هم می‌توانید تایپ کنید (۰–۹، Backspace، Esc)
+      </p>
     </div>
   );
 }
@@ -1162,65 +1247,50 @@ function PinLogin({
 function DoorHeader({
   employee,
   onBack,
+  backLabel = "کارمند دیگر",
 }: {
   employee: RosterEmployee;
   onBack?: () => void;
+  backLabel?: string;
 }) {
   return (
-    <div className="mb-4 flex items-center justify-between">
+    <div className={styles.pinSelected}>
+      <div className={styles.pinSelectedWho}>
+        <EmployeeAvatar employee={employee} />
+        <div className={styles.rosterCopy}>
+          <strong>{employee.fullName}</strong>
+          <small>{roleLabel(employee.role)}</small>
+        </div>
+      </div>
       {onBack ? (
         <button
           type="button"
           onClick={onBack}
-          className="rounded text-sm text-muted-foreground hover:text-foreground outline-none focus-visible:ring focus-visible:ring-ring/50"
+          className={`${styles.btn} ${styles.btnSm} ${styles.btnGhost}`}
         >
-          ← کارمند دیگر
+          {backLabel}
         </button>
       ) : null}
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-semibold">{employee.fullName}</span>
-        <EmployeeAvatar employee={employee} size="sm" />
-      </div>
     </div>
   );
 }
 
-function EmployeeAvatar({
-  employee,
-  size = "md",
-}: {
-  employee: RosterEmployee;
-  size?: "sm" | "md";
-}) {
-  const dims = size === "sm" ? "size-8 text-xs" : "size-14 text-lg";
-  const [photoLoaded, setPhotoLoaded] = useState(false);
+function EmployeeAvatar({ employee }: { employee: RosterEmployee }) {
   const [photoFailed, setPhotoFailed] = useState(false);
-
   useEffect(() => {
-    setPhotoLoaded(false);
     setPhotoFailed(false);
   }, [employee.photoUrl]);
 
   if (employee.photoUrl && !photoFailed) {
-
     return (
-      <span className={`${dims} relative inline-block shrink-0 overflow-hidden rounded-full`}>
-        {!photoLoaded ? <Skeleton aria-hidden="true" className="absolute inset-0 size-full rounded-full" /> : null}
-        <img
-          src={employee.photoUrl}
-          alt=""
-          onLoad={() => setPhotoLoaded(true)}
-          onError={() => setPhotoFailed(true)}
-          className={`size-full object-cover transition-opacity motion-reduce:transition-none ${photoLoaded ? "opacity-100" : "opacity-0"}`}
-        />
+      <span className={styles.avatar}>
+        <img src={employee.photoUrl} alt="" onError={() => setPhotoFailed(true)} />
       </span>
     );
   }
   const initials = employee.fullName.trim().slice(0, 1);
   return (
-    <span
-      className={`${dims} flex items-center justify-center rounded-full bg-primary/15 font-bold text-primary`}
-    >
+    <span className={styles.avatar} aria-hidden="true">
       {initials}
     </span>
   );

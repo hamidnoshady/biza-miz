@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { normalizeSecurityDigits, toPersianDigits } from "@/lib/digits";
 import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from "@/lib/pin-policy";
+import styles from "./auth-v20.module.css";
 
 /**
  * The numeric entry pad shared by the login screen's PIN step (Phase 20
@@ -42,6 +43,7 @@ export function PinPad({
   error = null,
   resetKey,
   submitLabel = "تأیید",
+  variant = "default",
 }: {
   onComplete: (pin: string) => void;
   busy?: boolean;
@@ -50,7 +52,10 @@ export function PinPad({
   resetKey?: unknown;
   /** The confirm button's label — the lock screen says the same thing. */
   submitLabel?: string;
+  /** `v20` renders the approved login-keypad skin; the lock screen keeps the default. */
+  variant?: "default" | "v20";
 }) {
+  const v20 = variant === "v20";
   const [pin, setPin] = useState("");
   /** The pad itself, so the caret starts here and the keys work without a first tap. */
   const padRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +141,59 @@ export function PinPad({
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+  if (v20) {
+    return (
+      <div ref={padRef} tabIndex={-1} className={styles.formStack}>
+        <div
+          className={styles.pinDots}
+          role="progressbar"
+          aria-label="پین وارد شده"
+          aria-valuenow={pin.length}
+          aria-valuemin={0}
+          aria-valuemax={MAX_DIGITS}
+        >
+          {Array.from({ length: Math.max(MIN_DIGITS, pin.length) }, (_, i) => (
+            <span
+              key={i}
+              className={`${styles.pinDot} ${i < pin.length ? styles.pinDotFilled : ""}`}
+            />
+          ))}
+        </div>
+        <div className={styles.pinPad}>
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+            <V20PadButton key={d} label={toPersianDigits(d)} ariaLabel={toPersianDigits(d)} onClick={() => press(d)} />
+          ))}
+          <V20PadButton label="پاک" ariaLabel="پاک کردن همه" onClick={() => setPin("")} muted />
+          <V20PadButton label={toPersianDigits("0")} ariaLabel={toPersianDigits("0")} onClick={() => press("0")} />
+          <V20PadButton
+            label="⌫"
+            ariaLabel="پاک کردن یک رقم"
+            onClick={() => setPin((p) => p.slice(0, -1))}
+            muted
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => submit(pin)}
+          disabled={!canSubmit}
+          className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+        >
+          {busy ? "در حال بررسی…" : submitLabel}
+        </button>
+        {error && (
+          <p role="alert" className={styles.errorText}>
+            {error}
+          </p>
+        )}
+        {busy && (
+          <p role="status" className={styles.busyText}>
+            در حال بررسی…
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div ref={padRef} tabIndex={-1}>
       <div
@@ -202,6 +260,29 @@ export function PinPad({
         </p>
       )}
     </div>
+  );
+}
+
+function V20PadButton({
+  label,
+  ariaLabel,
+  onClick,
+  muted = false,
+}: {
+  label: string;
+  ariaLabel?: string;
+  onClick: () => void;
+  muted?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      className={`${styles.pinKey} ${muted ? styles.pinKeyMuted : ""}`}
+    >
+      {label}
+    </button>
   );
 }
 

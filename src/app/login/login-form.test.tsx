@@ -136,28 +136,36 @@ describe("Login roster keyboard picking", () => {
     expect(document.activeElement).toBe(buttons[0]);
   });
 
-  it("moves a row of three with Up/Down and wraps only on the horizontal arrows", async () => {
+  it("moves down the name list with Up/Down and wraps, with Home/End at the ends", async () => {
     const buttons = await renderRoster();
     await waitFor(() => expect(focusedMemberId()).not.toBeNull());
 
     fireEvent.keyDown(buttons[0], { key: "ArrowDown" });
-    expect(document.activeElement).toBe(buttons[3]);
+    expect(document.activeElement).toBe(buttons[1]);
 
-    fireEvent.keyDown(buttons[3], { key: "ArrowUp" });
+    fireEvent.keyDown(buttons[1], { key: "ArrowUp" });
     expect(document.activeElement).toBe(buttons[0]);
 
-    // No row above the first one: stay put rather than jump to an unrelated name.
+    // No row above the first one: the prototype list wraps to the last name.
     fireEvent.keyDown(buttons[0], { key: "ArrowUp" });
-    expect(document.activeElement).toBe(buttons[0]);
-
-    // The horizontal arrows step one name and wrap at the ends.
-    fireEvent.keyDown(buttons[0], { key: "ArrowRight" });
     expect(document.activeElement).toBe(buttons[buttons.length - 1]);
 
-    fireEvent.keyDown(buttons[buttons.length - 1], { key: "End" });
+    fireEvent.keyDown(buttons[0], { key: "End" });
     expect(document.activeElement).toBe(buttons[buttons.length - 1]);
     fireEvent.keyDown(buttons[buttons.length - 1], { key: "Home" });
     expect(document.activeElement).toBe(buttons[0]);
+  });
+
+  it("filters the roster by name or role from the search field", async () => {
+    await renderRoster();
+
+    fireEvent.change(screen.getByLabelText("جستجوی پرسنل"), {
+      target: { value: "بهار" },
+    });
+
+    const filtered = rosterButtons();
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].textContent).toContain("بهار محمدی");
   });
 
   it("confirms the focused name with Enter", async () => {
@@ -192,5 +200,47 @@ describe("Login roster keyboard picking", () => {
     for (const button of buttons) {
       expect(button.tabIndex).toBe(0);
     }
+  });
+});
+
+describe("Cloud login door in the V20 shell", () => {
+  it("opens the real SMS/password account form and switches to the real staff roster", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/login-capabilities")) {
+        return jsonResponse({
+          deploymentProfile: "cloud",
+          localServer: false,
+          phoneOtpEnforcement: "off",
+          phoneOtpDaysLeft: null,
+        });
+      }
+      if (url.includes("/api/auth/pin-login/trusted")) {
+        return jsonResponse({ employee: null });
+      }
+      if (url.includes("/api/auth/pin-login/roster")) {
+        return jsonResponse({
+          employees: EMPLOYEES,
+          policy: { state: "off", daysLeft: null, enforcedAt: null },
+          credentialSync: null,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<LoginForm />);
+
+    expect(await screen.findByRole("heading", { name: "ورود به فضای کار" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "کد پیامکی" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "رمز عبور" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /ورود پرسنل با پین/ }));
+
+    expect(await screen.findByRole("heading", { name: "ورود پرسنل" })).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes("/api/auth/pin-login/roster")),
+      ).toBe(true),
+    );
   });
 });

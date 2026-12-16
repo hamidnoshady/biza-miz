@@ -247,3 +247,149 @@ describe("stay-signed-in checkbox", () => {
     expect(screen.queryByLabelText(REMEMBER_LABEL)).toBeNull();
   });
 });
+
+describe("V20 2FA setup wizard and login challenge", () => {
+  const REAL_CODES = [
+    "AAAAA-BBBBB",
+    "CCCCC-DDDDD",
+    "EEEEE-FFFFF",
+    "GGGGG-HHHHH",
+    "IIIII-JJJJJ",
+    "KKKKK-LLLLL",
+    "MMMMM-NNNNN",
+    "OOOOO-PPPPP",
+  ];
+
+  function stubEnrolFlow() {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/mfa/enrol")) {
+        return new Response(
+          JSON.stringify({
+            status: "provisioned",
+            method: "totp",
+            totpSecret: "REAL-SERVER-SECRET",
+            totpUrl: "otpauth://totp/Bizamiz:0912***4567?secret=REAL-SERVER-SECRET",
+            totpQr: "data:image/png;base64,REALQR",
+            recoveryCodes: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ status: "verified", recoveryCodes: REAL_CODES }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("walks the real enrolment: install → server QR/secret → code → server recovery keys", async () => {
+    const fetchMock = stubEnrolFlow();
+    const onVerified = vi.fn();
+    render(
+      <MfaStep
+        mfaToken="mfa-pending-token"
+        variant="v20"
+        offerTrustDevice
+        offerRememberLogin
+        onVerified={onVerified}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "فعال‌سازی تأیید دو‌مرحله‌ای (2FA)" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /App Store/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Google Play/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "برنامه را نصب کردم، ادامه" }));
+
+    expect(await screen.findByRole("heading", { name: "اسکن کد QR در برنامه" })).toBeTruthy();
+    const qr = screen.getByAltText("کد QR ورود دومرحله‌ای") as HTMLImageElement;
+    expect(qr.src).toContain("data:image/png;base64,REALQR");
+    expect(document.body.textContent).toContain("REAL-SERVER-SECRET");
+    const enrolCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(enrolCall[0]).toBe("/api/auth/mfa/enrol");
+
+    fireEvent.click(screen.getByRole("button", { name: "اسکن کردم، ادامه" }));
+    expect(await screen.findByRole("heading", { name: "تأیید کد ۶ رقمی" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("کد تأیید ۶ رقمی"), {
+      target: { value: "654321" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و فعال‌سازی" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "ذخیرهٔ کلیدهای بازیابی اضطراری" }),
+    ).toBeTruthy();
+    for (const entry of REAL_CODES) {
+      expect(document.body.textContent).toContain(entry);
+    }
+    const finish = screen.getByRole("button", { name: "تکمیل و ورود به فضای کار" }) as HTMLButtonElement;
+    expect(finish.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(finish.disabled).toBe(false);
+    fireEvent.click(finish);
+    expect(onVerified).toHaveBeenCalledTimes(1);
+    const verifyCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(verifyCall[0]).toBe("/api/auth/mfa/verify");
+    expect(JSON.parse(String(verifyCall[1].body))).toMatchObject({
+      code: "654321",
+      method: "totp",
+    });
+  });
+
+  it("renders the V20 challenge with the real 7-day trust choice and carries keep-signed-in", async () => {
+    const fetchMock = stubVerify(200, { status: "verified" });
+    const onVerified = vi.fn();
+    render(
+      <MfaStep
+        mfaToken="mfa-pending-token"
+        mfaMethod="totp"
+        availableMethods={["totp"]}
+        variant="v20"
+        offerTrustDevice
+        offerRememberLogin
+        rememberLoginDefault
+        onVerified={onVerified}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "کد Google Authenticator را وارد کنید" })).toBeTruthy();
+    const trust = screen.getByLabelText(/اعتماد به این دستگاه برای ۷ روز/) as HTMLInputElement;
+    expect(trust.checked).toBe(false);
+    expect(document.body.textContent).not.toContain("۳۰ روز");
+
+    fireEvent.change(screen.getByLabelText("کد تأیید ۶ رقمی"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود" }));
+    await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1));
+
+    const firstBody = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+    expect("trustDevice" in firstBody).toBe(false);
+    expect(firstBody.remember).toBe(true);
+  });
+
+  it("toggles the recovery-code mode on the V20 challenge", () => {
+    stubVerify(200, { status: "verified" });
+    render(
+      <MfaStep
+        mfaToken="mfa-pending-token"
+        mfaMethod="totp"
+        availableMethods={["totp"]}
+        variant="v20"
+        onVerified={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "استفاده از کلید بازیابی" }));
+    expect(screen.getByLabelText("کد بازیابی")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "کد بازیابی یک‌بارمصرف را وارد کنید" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "بازگشت به کد ۶ رقمی" }));
+    expect(screen.getByLabelText("کد تأیید ۶ رقمی")).toBeTruthy();
+  });
+});

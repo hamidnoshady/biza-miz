@@ -233,4 +233,45 @@ describe("PhoneOtpStep", () => {
     // maxLength would have truncated this to "Your c" before onChange ran.
     expect(input.value).toBe("123456");
   });
+
+  it("v20 renders the live expiry, change-number action and sends the split trust/remember flags", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(200, { user: { id: "u1" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onVerified = vi.fn();
+    const onCancel = vi.fn();
+
+    render(
+      <PhoneOtpStep
+        sendSpec={sendSpec}
+        initialToken="tok"
+        initialMaskedPhone="0912***4567"
+        variant="v20"
+        initialTrustDevice
+        initialRemember={false}
+        expiresInSeconds={300}
+        onVerified={onVerified}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByText(/اعتبار کد:/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "تغییر شماره" })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("کد تأیید ۶ رقمی"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود" }));
+
+    await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+    expect(body.trustDevice).toBe(true);
+    expect("remember" in body).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "تغییر شماره" }));
+    expect(onCancel).toHaveBeenCalled();
+  });
 });

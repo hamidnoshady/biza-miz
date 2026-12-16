@@ -18,6 +18,7 @@ import { normalizeSecurityDigits, toPersianDigits } from "@/lib/digits";
 import { otpFromPastedText } from "@/lib/login-contract";
 import { useLoginRequest, networkErrorMessage } from "./use-login-request";
 import { useResendCooldown } from "./use-resend-cooldown";
+import styles from "./auth-v20.module.css";
 
 const PASSWORD_ERRORS: Record<string, string> = {
   password_too_short: "رمز عبور جدید باید حداقل ۸ نویسه باشد.",
@@ -35,11 +36,14 @@ export function PhonePasswordRecovery({
   initialPhone = "",
   onDone,
   onCancel,
+  variant = "default",
 }: {
   initialPhone?: string;
   onDone: () => void;
   onCancel: () => void;
+  variant?: "default" | "v20";
 }) {
+  const v20 = variant === "v20";
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState(initialPhone);
   const [code, setCode] = useState("");
@@ -143,6 +147,162 @@ export function PhonePasswordRecovery({
     }
 
     onDone();
+  }
+
+  if (v20) {
+    return (
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <div className={styles.eyebrowRow}>
+            <span className={styles.eyebrow}>بیزامیز · بازیابی رمز عبور</span>
+            <span className={styles.pill}>{step === "phone" ? "مرحلهٔ ۱ از ۲" : "مرحلهٔ ۲ از ۲"}</span>
+          </div>
+          <h2>{step === "phone" ? "بازیابی رمز عبور" : "کد بازیابی و رمز عبور تازه"}</h2>
+          <p>
+            {step === "phone"
+              ? "شمارهٔ موبایل تأییدشدهٔ حساب را وارد کنید تا کد بازیابی برایتان پیامک شود. این روش رمز عبور را عوض می‌کند و شما را وارد حساب نمی‌کند."
+              : notice}
+          </p>
+        </div>
+        {error ? (
+          <div className={`${styles.alertBox} ${styles.alertDanger}`} role="alert">
+            <span>{error}</span>
+          </div>
+        ) : null}
+        {step === "phone" ? (
+          <form className={styles.formStack} onSubmit={requestCode} noValidate>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="v20-recovery-phone" className={styles.fieldLabel}>
+                  شمارهٔ موبایل
+                </label>
+              </div>
+              <input
+                id="v20-recovery-phone"
+                dir="ltr"
+                inputMode="tel"
+                autoFocus
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="09121234567"
+                aria-label="شمارهٔ موبایل"
+                className={`${styles.input} ${styles.inputLtr}`}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy || !phone.trim()}
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+            >
+              {busy ? "در حال ارسال…" : "ارسال کد بازیابی"}
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+            >
+              بازگشت به ورود
+            </button>
+          </form>
+        ) : (
+          <form className={styles.formStack} onSubmit={submitCode} noValidate>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="recovery-code" className={styles.fieldLabel}>
+                  کد ۶ رقمی پیامک‌شده
+                </label>
+              </div>
+              <input
+                id="recovery-code"
+                dir="ltr"
+                autoFocus
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={code}
+                onChange={(e) => setCode(normalizeSecurityDigits(e.target.value, 6))}
+                onPaste={(e) => {
+                  const pasted = otpFromPastedText(e.clipboardData.getData("text"));
+                  if (!pasted) return;
+                  e.preventDefault();
+                  setCode(pasted);
+                }}
+                placeholder="------"
+                aria-label="کد بازیابی ۶ رقمی"
+                className={`${styles.input} ${styles.inputOtp}`}
+              />
+            </div>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="recovery-password" className={styles.fieldLabel}>
+                  رمز عبور جدید
+                </label>
+                <span className={styles.fieldHint} dir="ltr">
+                  حداقل ۸ نویسه
+                </span>
+              </div>
+              <input
+                id="recovery-password"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className={`${styles.input} ${styles.inputLtr}`}
+              />
+            </div>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="recovery-password-confirm" className={styles.fieldLabel}>
+                  تکرار رمز عبور جدید
+                </label>
+              </div>
+              <input
+                id="recovery-password-confirm"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className={`${styles.input} ${styles.inputLtr}`}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy || code.length !== 6 || !lengthOk || !matchOk}
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+            >
+              {busy ? "در حال ذخیره…" : "تغییر رمز عبور"}
+            </button>
+            <div className={styles.altActions}>
+              <button
+                type="button"
+                disabled={busy || coolingDown}
+                onClick={() => void requestCode()}
+                className={`${styles.btn} ${styles.btnFull}`}
+              >
+                {coolingDown
+                  ? `ارسال دوباره تا ${toPersianDigits(waitSeconds)}`
+                  : "ارسال دوبارهٔ کد"}
+              </button>
+              <button
+                type="button"
+                onClick={onCancel}
+                className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+              >
+                بازگشت به ورود
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    );
   }
 
   if (step === "phone") {
