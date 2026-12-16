@@ -17,6 +17,8 @@ import { tomanText } from "@/lib/ai-labels";
 import { toPersianDigits } from "@/lib/digits";
 import { discountPercentForControl, normalizeVoidReason } from "@/lib/order-controls";
 import { enforceOrderControl, recordOrderAudit, type OrderActor } from "@/lib/order-control-service";
+import { createOrderChangeApprovalRequestInTransaction } from "@/lib/order-change-approval-store";
+import { ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE } from "@/lib/order-change-approvals";
 import { getKitchenWorkflow } from "@/lib/kitchen-workflow";
 
 const isUuid = (v: unknown): v is string =>
@@ -35,6 +37,44 @@ function errorResponse(error: unknown): NextResponse | null {
     : 0;
   if (status >= 400 && status < 500) return NextResponse.json({ error: message }, { status });
   return null;
+}
+
+function approvalQueuedResponse(request: {
+  id: string;
+  status: string;
+  action: string;
+  order_id: string;
+  order_item_id: string | null;
+}): NextResponse {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: "approval_requested",
+      code: "approval_requested",
+      approvalRequested: true,
+      approvalRequestId: request.id,
+      approvalRequest: {
+        id: request.id,
+        status: request.status,
+        action: request.action,
+        orderId: request.order_id,
+        orderItemId: request.order_item_id,
+      },
+      message: ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE,
+    },
+    { status: 202 },
+  );
+}
+
+function isManagerApprovalRefusal(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    String((error as { code?: unknown }).code) === "manager_approval_required" &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 403
+  );
 }
 
 export const GET = withTenantScope(async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
@@ -193,7 +233,26 @@ export const PATCH = withTenantScope(async (request: NextRequest, context: { par
     }
 
     if (body.void) {
-      await enforceOrderControl(client, { actor, locationId: location.id, orderId: id, action: "order_void" });
+      try {
+        await enforceOrderControl(client, { actor, locationId: location.id, orderId: id, action: "order_void" });
+      } catch (controlError) {
+        if (isManagerApprovalRefusal(controlError) && actor.userId) {
+          // POS #1461 — queue the whole-order void as a real approval request.
+          // Nothing has been written to the order yet, so commit only the
+          // request and its audit row.
+          const created = await createOrderChangeApprovalRequestInTransaction(client, {
+            actor: { ...actor, userId: actor.userId },
+            locationId: location.id,
+            orderId: id,
+            action: "order_void",
+            payload: { void: { reason: voidReason ?? undefined } },
+            reason: voidReason,
+          });
+          await client.query("COMMIT");
+          return approvalQueuedResponse(created.request);
+        }
+        throw controlError;
+      }
       const { rowCount, rows: voidedRows } = await client.query<{ order_number: string; total: string }>(
         `UPDATE orders SET status='voided', voided_reason=$2, closed_by=$3, closed_at=now()
           WHERE id=$1 AND status='open'
@@ -227,17 +286,37 @@ export const PATCH = withTenantScope(async (request: NextRequest, context: { par
       }
     } else {
       if (discountInput !== undefined) {
-        await enforceOrderControl(client, {
-          actor,
-          locationId: location.id,
-          orderId: id,
-          action: "discount",
-          discountPercent: discountPercentForControl({
-            type: discountInput.type,
-            value: discountInput.type === null ? 0 : discountInput.value,
-            subtotal: locked.order.subtotal,
-          }),
-        });
+        try {
+          await enforceOrderControl(client, {
+            actor,
+            locationId: location.id,
+            orderId: id,
+            action: "discount",
+            discountPercent: discountPercentForControl({
+              type: discountInput.type,
+              value: discountInput.type === null ? 0 : discountInput.value,
+              subtotal: locked.order.subtotal,
+            }),
+          });
+        } catch (controlError) {
+          if (isManagerApprovalRefusal(controlError) && actor.userId) {
+            const created = await createOrderChangeApprovalRequestInTransaction(client, {
+              actor: { ...actor, userId: actor.userId },
+              locationId: location.id,
+              orderId: id,
+              action: "discount",
+              payload: {
+                discount: {
+                  type: discountInput.type,
+                  value: discountInput.type === null ? 0 : discountInput.value,
+                },
+              },
+            });
+            await client.query("COMMIT");
+            return approvalQueuedResponse(created.request);
+          }
+          throw controlError;
+        }
       }
 
       if (body.customerId !== undefined) {

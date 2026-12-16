@@ -269,6 +269,11 @@ const UNCHECKED_ATTRIBUTIONS: Record<string, string> = {
   'workspace_approvals.approver_user_id': 'workspace collab module',
   'workspace_approvals.decided_by': 'workspace collab module',
   'workspace_approvals.requested_by': 'workspace collab module',
+  // POS #1461 — the order-change approval queue records who asked and who
+  // decided; the same facts live in audit_log and the row is removed with the
+  // business, like the workspace approval rows above.
+  'order_change_approvals.decided_by': 'order-change approval queue; audit_log holds the same attribution',
+  'order_change_approvals.requested_by': 'order-change approval queue; audit_log holds the same attribution',
   'workspace_comments.author_id': 'workspace collab module',
   'workspace_members.user_id': 'workspace module membership',
   'workspace_project_links.created_by': 'workspace collab module',

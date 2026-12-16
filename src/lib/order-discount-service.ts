@@ -13,6 +13,7 @@ import { recomputeOrderTotals } from "./order-totals";
 import { broadcast } from "./realtime";
 import { discountPercentForControl } from "./order-controls";
 import { enforceOrderControl, recordOrderAudit, type OrderActor } from "./order-control-service";
+import { createOrderChangeApprovalRequestInTransaction } from "./order-change-approval-store";
 import { recordOrderState } from "./order-state-sync";
 import type { DiscountInput, OrderTotals } from "./orders";
 
@@ -36,7 +37,7 @@ export function normalizeDiscountInput(raw: RawDiscount): DiscountInput | null {
 
 export type ApplyOrderDiscountResult =
   | { ok: true; totals: OrderTotals; prior: { discountType: string | null; discountValue: string | null } }
-  | { ok: false; error: string };
+  | { ok: false; error: string; approvalRequested?: boolean; approvalRequestId?: string };
 
 export async function applyOrderDiscount(input: {
   locationId: string;
@@ -71,6 +72,35 @@ export async function applyOrderDiscount(input: {
         }),
       });
     } catch (controlError) {
+      const code =
+        typeof controlError === "object" && controlError !== null && "code" in controlError
+          ? String(controlError.code)
+          : "";
+      // POS #1461 — a controlled discount is queued as a real approval
+      // request instead of ending in a dead 403. The order is still untouched
+      // (we are before recomputeOrderTotals), so committing records only the
+      // request and its audit row.
+      if (code === "manager_approval_required") {
+        const created = await createOrderChangeApprovalRequestInTransaction(client, {
+          actor: input.actor,
+          locationId: input.locationId,
+          orderId: input.orderId,
+          action: "discount",
+          payload: {
+            discount: {
+              type: input.discount.type,
+              value: input.discount.type === null ? 0 : input.discount.value,
+            },
+          },
+        });
+        await client.query("COMMIT");
+        return {
+          ok: false,
+          error: "manager_approval_required",
+          approvalRequested: true,
+          approvalRequestId: created.request.id,
+        };
+      }
       await client.query("ROLLBACK");
       return { ok: false, error: controlError instanceof Error ? controlError.message : "order_control_failed" };
     }
