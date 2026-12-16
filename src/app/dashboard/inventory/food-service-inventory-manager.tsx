@@ -1,32 +1,18 @@
 "use client";
 
 /**
- * The inventory workspace's V20 shell.
+ * The hospitality inventory workspace's V20 content.
  *
- * The approved design (`docs/design/bizamiz-inventory-v20.html`) replaces the
- * page-local tab strip with one section rail, adds the two-row command header
- * and the dark inventory KPI strip, and keeps every screen on its real API.
- * The rail is the only section switcher; the header's filters are the
- * warehouse scope, the business date and the costing/unit/industry facts.
+ * The approved design (`docs/design/bizamiz-inventory-v20.html`) puts the
+ * section list in the full-bleed V20 shell's sidebar (`InventoryV20Shell` in
+ * `WorkspaceShell`) — the only section switcher on every viewport. This
+ * component renders the active section beneath the two-row command header and
+ * the dark inventory KPI strip, keeping every screen on its real API. The
+ * header's filters are the warehouse scope, the business date and the
+ * costing/unit/industry facts.
  */
-import {
-  ArrowLeftRightIcon,
-  BarcodeIcon,
-  BookOpenIcon,
-  BoxesIcon,
-  ClipboardCheckIcon,
-  FactoryIcon,
-  FilePlus2Icon,
-  FileTextIcon,
-  PackageIcon,
-  RotateCwIcon,
-  ShoppingCartIcon,
-  Trash2Icon,
-  TruckIcon,
-  WarehouseIcon,
-  type LucideIcon,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { FilePlus2Icon, RotateCwIcon } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
 import { V18Alert, V18Button } from "@/app/dashboard/v18/v18-ui";
@@ -35,12 +21,8 @@ import { formatJalali, jalaliToIsoDate, todayJalali } from "@/lib/jalali";
 import { INDUSTRY_LABELS, type Industry } from "@/lib/industries";
 import { PERMISSIONS } from "@/lib/permissions";
 import { api, ErrorBox } from "../ui";
-import {
-  INVENTORY_TABS,
-  INVENTORY_TAB_GROUPS,
-  visibleInventoryTabs,
-  type InventoryTabKey as TabKey,
-} from "./inventory-nav";
+import { INVENTORY_TABS, visibleInventoryTabs } from "./inventory-nav";
+import { useInventoryWorkspaceTab } from "./v20/inventory-shell-context";
 import { ItemsSection } from "./items-section";
 import { ProductionSection } from "./production-section";
 import { RecipesSection } from "./recipes-section";
@@ -59,12 +41,11 @@ import { PeriodicClosingsSection } from "./periodic-closings-section";
 import {
   InventoryCommandHeader,
   InventoryHero,
-  InventorySectionRail,
   type InventoryHeroFigure,
-  type InventorySectionDef,
-  type InventorySectionGroup,
 } from "./v20/inventory-v20-ui";
 import { aggregateHero, sharePercent, type HeroLevelTotals } from "./v20/inventory-hero";
+
+type TabKey = (typeof INVENTORY_TABS)[number]["key"];
 
 export interface InventoryItem {
   id: string;
@@ -143,39 +124,6 @@ const EMPTY_EXTRAS: HeroExtras = {
   openPurchases: null,
 };
 
-const TAB_ICONS: Record<TabKey, LucideIcon> = {
-  warehouses: WarehouseIcon,
-  stock: BoxesIcon,
-  counts: ClipboardCheckIcon,
-  "periodic-closings": ClipboardCheckIcon,
-  "documents-new": FilePlus2Icon,
-  documents: FileTextIcon,
-  ledger: BookOpenIcon,
-  items: PackageIcon,
-  production: FactoryIcon,
-  recipes: BookOpenIcon,
-  suppliers: TruckIcon,
-  purchases: ShoppingCartIcon,
-  waste: Trash2Icon,
-  transfers: ArrowLeftRightIcon,
-  barcodes: BarcodeIcon,
-};
-
-const TABS = INVENTORY_TABS.map((tab) => ({
-  ...tab,
-  icon: TAB_ICONS[tab.key],
-}));
-
-function visibleTabs(system: "perpetual" | "periodic" | null) {
-  const visible = new Set(visibleInventoryTabs(system).map((t) => t.key));
-  return TABS.filter((t) => visible.has(t.key));
-}
-
-const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = INVENTORY_TAB_GROUPS.map((group) => ({
-  label: group.label,
-  keys: group.keys,
-}));
-
 export function FoodServiceInventoryManager({
   role,
   permissions,
@@ -191,10 +139,9 @@ export function FoodServiceInventoryManager({
 }) {
   const money = useMoney();
   const tabParam = useSearchParams().get("tab");
-  const [tab, setTab] = useState<TabKey>(
-    () => TABS.find((item) => item.key === tabParam)?.key ?? "warehouses",
+  const [tab, setTab] = useInventoryWorkspaceTab<TabKey>(
+    INVENTORY_TABS.find((item) => item.key === tabParam)?.key ?? "warehouses",
   );
-  const [sectionOpen, setSectionOpen] = useState(false);
   const [data, setData] = useState<InventoryData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -217,7 +164,7 @@ export function FoodServiceInventoryManager({
   useEffect(() => setError(""), [tab]);
 
   useEffect(() => {
-    if (data && !visibleTabs(data.inventorySystem).some((item) => item.key === tab)) {
+    if (data && !visibleInventoryTabs(data.inventorySystem).some((item) => item.key === tab)) {
       setTab("warehouses");
     }
   }, [data, tab]);
@@ -356,20 +303,6 @@ export function FoodServiceInventoryManager({
     setRefreshNonce((nonce) => nonce + 1);
   }
 
-  const tabs = data ? visibleTabs(data.inventorySystem) : TABS;
-  const railSections = useMemo<ReadonlyArray<InventorySectionDef<TabKey>>>(
-    () =>
-      tabs.map((item) => ({
-        key: item.key,
-        label: item.label,
-        icon: item.icon,
-        // Only a figure this screen actually knows: the warehouse count. No
-        // invented badge on a section whose number is not read.
-        badge: item.key === "warehouses" && warehouses ? warehouses.length : null,
-      })),
-    [tabs, warehouses],
-  );
-
   if (!data) {
     return (
       <div>
@@ -439,7 +372,6 @@ export function FoodServiceInventoryManager({
           setWarehouseId(value);
           if (value) {
             setTab("stock");
-            setSectionOpen(true);
           }
         }}
         systemLabel={systemLabel}
@@ -453,12 +385,10 @@ export function FoodServiceInventoryManager({
         onLow={() => {
           setStockStatus("low");
           setTab("stock");
-          setSectionOpen(true);
         }}
         onOut={() => {
           setStockStatus("out");
           setTab("stock");
-          setSectionOpen(true);
         }}
       />
 
@@ -477,25 +407,13 @@ export function FoodServiceInventoryManager({
       ) : null}
 
       <div data-tour-id="inventory.workspace" className="mt-4">
-        <InventorySectionRail
-          idPrefix="inventory"
-          title="بخش‌های انبار"
-          description="انبارها، اسناد، اقلام و عملیات — همه در یک مسیر."
-          sections={railSections}
-          groups={GROUPS}
-          active={tab}
-          onChange={setTab}
-          open={sectionOpen}
-          onOpenChange={setSectionOpen}
-        >
-          <div key={refreshNonce}>
+        <div key={refreshNonce} className="min-w-0 space-y-4">
             {tab === "warehouses" ? (
               <WarehousesSection
                 onOpenStock={(locationId) => {
                   setWarehouseId(locationId);
                   setStockStatus("all");
                   setTab("stock");
-                  setSectionOpen(true);
                 }}
                 onChanged={loadSupport}
                 canAdjust={canAdjust}
@@ -538,10 +456,7 @@ export function FoodServiceInventoryManager({
                 onNewDocument={
                   data.inventorySystem === "periodic"
                     ? undefined
-                    : () => {
-                        setTab("documents-new");
-                        setSectionOpen(true);
-                      }
+                    : () => setTab("documents-new")
                 }
               />
             ) : null}
@@ -552,10 +467,7 @@ export function FoodServiceInventoryManager({
                 busy={busy}
                 run={run}
                 canAdjust={canAdjust}
-                onOpenBarcodes={() => {
-                  setTab("barcodes");
-                  setSectionOpen(true);
-                }}
+                onOpenBarcodes={() => setTab("barcodes")}
               />
             ) : null}
             {tab === "production" ? (
@@ -601,8 +513,7 @@ export function FoodServiceInventoryManager({
             {tab === "barcodes" ? (
               <BarcodesSection items={data.items} busy={busy} />
             ) : null}
-          </div>
-        </InventorySectionRail>
+        </div>
       </div>
 
       <DocumentDrawer
@@ -612,7 +523,6 @@ export function FoodServiceInventoryManager({
           load();
           void loadSupport();
           setTab("documents");
-          setSectionOpen(true);
         }}
       />
     </div>

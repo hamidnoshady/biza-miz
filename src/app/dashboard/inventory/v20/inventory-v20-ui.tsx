@@ -10,24 +10,11 @@
  * strip and the green primary. The shared page chrome and `DataTable` still
  * draw the lists inside these frames.
  */
-import { useId, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronRightIcon, SearchIcon, XIcon, type LucideIcon } from "lucide-react";
+import { type ComponentType, type ReactNode } from "react";
+import { type LucideIcon } from "lucide-react";
 import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import styles from "./inventory-v20.module.css";
-
-export interface InventorySectionDef<K extends string> {
-  key: K;
-  label: string;
-  icon?: LucideIcon;
-  /** A real count shown beside the label; never a decorative number. */
-  badge?: number | null;
-}
-
-export interface InventorySectionGroup<K extends string> {
-  label: string;
-  keys: readonly K[];
-}
 
 export function InventoryPanel({
   eyebrow,
@@ -458,157 +445,6 @@ function Meter({ label, pct, tone }: { label: string; pct: number | null; tone: 
           className={`${styles.meterFill} ${tone}`}
           style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }}
         />
-      </div>
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------- section rail */
-
-export function InventorySectionRail<K extends string>({
-  idPrefix,
-  title,
-  description,
-  sections,
-  groups,
-  active,
-  onChange,
-  open: openProp,
-  onOpenChange,
-  children,
-}: {
-  idPrefix: string;
-  title: string;
-  description: string;
-  sections: ReadonlyArray<InventorySectionDef<K>>;
-  groups: ReadonlyArray<InventorySectionGroup<K>>;
-  active: K;
-  onChange: (key: K) => void;
-  /** Controlled phone drill-down, so a header/hero action can open the section. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  children: ReactNode;
-}) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const mobileOpen = openProp ?? internalOpen;
-  const setMobileOpen = (next: boolean) => {
-    if (openProp === undefined) setInternalOpen(next);
-    onOpenChange?.(next);
-  };
-  const headingId = useId();
-  const byKey = new Map(sections.map((section) => [section.key, section]));
-  const rendered = groups
-    .map((group) => ({
-      label: group.label,
-      items: group.keys
-        .map((key) => byKey.get(key))
-        .filter((item): item is InventorySectionDef<K> => Boolean(item)),
-    }))
-    .filter((group) => group.items.length > 0);
-  const activeSection = byKey.get(active);
-  const filterTerm = filter.trim().toLocaleLowerCase("fa");
-  const filteredGroups = filterTerm
-    ? rendered
-        .map((group) => ({
-          ...group,
-          items: group.items.filter((item) =>
-            item.label.toLocaleLowerCase("fa").includes(filterTerm),
-          ),
-        }))
-        .filter((group) => group.items.length > 0)
-    : rendered;
-
-  const menu = (
-    <nav className={styles.railMenu} aria-labelledby={headingId}>
-      <div className={styles.railHead}>
-        <h2 id={headingId}>{title}</h2>
-        <p>{description}</p>
-      </div>
-      <div className={styles.railFilter}>
-        <SearchIcon size={13} aria-hidden="true" />
-        <input
-          type="text"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="فیلتر بخش‌های انبار…"
-          aria-label="فیلتر منوی انبار"
-          autoComplete="off"
-        />
-        {filter ? (
-          <button
-            type="button"
-            className={styles.railFilterClear}
-            onClick={() => setFilter("")}
-            aria-label="پاک کردن فیلتر"
-          >
-            <XIcon size={12} aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
-      {filteredGroups.length === 0 ? (
-        <p className={styles.railFilterEmpty}>بخشی مطابق فیلتر پیدا نشد.</p>
-      ) : null}
-      <div>
-        {filteredGroups.map((group) => (
-          <div key={group.label} className={styles.railGroup}>
-            <div className={styles.railGroupHead}>
-              <span>{group.label}</span>
-              <span className={styles.railGroupCount}>{toFa(group.items.length)}</span>
-            </div>
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = item.key === active;
-                return (
-                  <button
-                    key={item.key}
-                    id={`${idPrefix}-tab-${item.key}`}
-                    type="button"
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => {
-                      onChange(item.key);
-                      setMobileOpen(true);
-                    }}
-                    className={`${styles.railItem} ${isActive ? styles.railActive : ""}`}
-                  >
-                    {Icon ? <Icon size={15} aria-hidden="true" /> : null}
-                    <span className={styles.railItemLabel}>{item.label}</span>
-                    {item.badge ? (
-                      <span className={styles.railGroupCount}>{toFa(item.badge)}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-    </nav>
-  );
-
-  return (
-    <div className={styles.rail}>
-      <div className={`${styles.railMenuCol} ${mobileOpen ? styles.railMenuClosed : ""}`}>
-        {menu}
-      </div>
-      <div
-        className={`${styles.railContent} ${mobileOpen ? "" : styles.railContentClosed}`}
-        role="region"
-        aria-label={activeSection?.label ?? title}
-      >
-        <button
-          type="button"
-          className={`${styles.railBack} ${styles.railBackMobile}`}
-          onClick={() => setMobileOpen(false)}
-        >
-          <ChevronRightIcon size={16} aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-start">
-            {activeSection?.label ?? title}
-          </span>
-          <span className="text-[10px] font-normal">بازگشت</span>
-        </button>
-        <div className={styles.contents}>{children}</div>
       </div>
     </div>
   );

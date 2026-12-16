@@ -18,6 +18,7 @@ const DIRS = [
 
 const ALLOWED_CSS = new Set([
   "inventory-v20.module.css",
+  "inventory-shell.module.css",
   "warehouse-documents-print.module.css",
   "returns-print.module.css",
 ]);

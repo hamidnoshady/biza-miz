@@ -4,24 +4,13 @@
  * The retail adapter of the V20 inventory workspace.
  *
  * Retail keeps its own `items`/`item_stock` model, so every panel still reads
- * the `/api/stock/*` endpoints. The shell is the approved V20 one — two-row
- * command header, dark KPI strip, one section rail — and the 10 destinations
- * are the retail design's list: stock, warehouses, receipt/issue, documents,
- * items, counts, opening stock, purchases, returns, reports.
+ * the `/api/stock/*` endpoints. Its sections live in the full-bleed V20 shell's
+ * sidebar (`InventoryV20Shell` in `WorkspaceShell`) — the only section switcher
+ * — and the 10 destinations are the retail design's list: stock, warehouses,
+ * receipt/issue, documents, items, counts, opening stock, purchases, returns,
+ * reports.
  */
-import {
-  BoxesIcon,
-  ClipboardCheckIcon,
-  FilePlus2Icon,
-  FileTextIcon,
-  LineChartIcon,
-  PackageIcon,
-  PackageOpenIcon,
-  ShoppingCartIcon,
-  Undo2Icon,
-  WarehouseIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { FilePlus2Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
@@ -46,42 +35,18 @@ import { ReportsSection } from "../stock/reports-section";
 import { OpeningStockSection } from "../stock/opening-stock-section";
 import { RetailItemsSection } from "./retail-items-section";
 import {
-  RETAIL_INVENTORY_TAB_GROUPS,
   RETAIL_INVENTORY_TABS,
   type RetailInventoryTabKey,
 } from "./retail-nav";
+import { useInventoryWorkspaceTab } from "./v20/inventory-shell-context";
 import {
   InventoryCommandHeader,
   InventoryHero,
-  InventorySectionRail,
   type InventoryHeroFigure,
-  type InventorySectionDef,
-  type InventorySectionGroup,
 } from "./v20/inventory-v20-ui";
 import { aggregateHero, sharePercent } from "./v20/inventory-hero";
 
-const TAB_ICONS: Record<RetailInventoryTabKey, LucideIcon> = {
-  "stock-levels": BoxesIcon,
-  warehouses: WarehouseIcon,
-  "document-new": FilePlus2Icon,
-  documents: FileTextIcon,
-  items: PackageIcon,
-  counts: ClipboardCheckIcon,
-  "opening-stock": PackageOpenIcon,
-  purchases: ShoppingCartIcon,
-  returns: Undo2Icon,
-  reports: LineChartIcon,
-};
-
 type TabKey = RetailInventoryTabKey;
-const TABS = RETAIL_INVENTORY_TABS.map((tab) => ({ ...tab, icon: TAB_ICONS[tab.key] }));
-
-const GROUPS: ReadonlyArray<InventorySectionGroup<TabKey>> = RETAIL_INVENTORY_TAB_GROUPS.map(
-  (label) => ({
-    label,
-    keys: RETAIL_INVENTORY_TABS.filter((tab) => tab.group === label).map((tab) => tab.key),
-  }),
-);
 
 interface RetailWarehouse {
   id: string;
@@ -106,10 +71,9 @@ export function RetailInventoryManager({
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const warehouseParam = searchParams.get("warehouse");
-  const [tab, setTab] = useState<TabKey>(
-    () => TABS.find((item) => item.key === tabParam)?.key ?? "stock-levels",
+  const [tab, setTab] = useInventoryWorkspaceTab<TabKey>(
+    RETAIL_INVENTORY_TABS.find((item) => item.key === tabParam)?.key ?? "stock-levels",
   );
-  const [sectionOpen, setSectionOpen] = useState(false);
   const [warehouses, setWarehouses] = useState<RetailWarehouse[]>([]);
   const [stockLocationId, setStockLocationId] = useState(warehouseParam ?? "");
   const [countItems, setCountItems] = useState<CountableItem[] | null>(null);
@@ -194,13 +158,6 @@ export function RetailInventoryManager({
     openPurchases: null,
   };
 
-  const railSections: ReadonlyArray<InventorySectionDef<TabKey>> = TABS.map((item) => ({
-    key: item.key,
-    label: item.label,
-    icon: item.icon as LucideIcon,
-    badge: item.key === "warehouses" ? warehouses.length || null : null,
-  }));
-
   return (
     <div className="v18-surface-root min-w-0">
       <InventoryCommandHeader
@@ -215,7 +172,6 @@ export function RetailInventoryManager({
               icon={FilePlus2Icon}
               onClick={() => {
                 setTab("document-new");
-                setSectionOpen(true);
               }}
             >
               ثبت رسید / حواله
@@ -238,7 +194,6 @@ export function RetailInventoryManager({
           setStockLocationId(value);
           if (value) {
             setTab("stock-levels");
-            setSectionOpen(true);
           }
         }}
         systemLabel="موجودی کالا"
@@ -251,7 +206,6 @@ export function RetailInventoryManager({
         unitLabel={money.unitLabel}
         onLow={() => {
           setTab("stock-levels");
-          setSectionOpen(true);
         }}
       />
 
@@ -259,18 +213,7 @@ export function RetailInventoryManager({
       {done ? <p className="text-xs text-emerald-700 dark:text-emerald-300">{done}</p> : null}
 
       <div data-tour-id="inventory.workspace" className="mt-4">
-        <InventorySectionRail
-          idPrefix="stock"
-          title="بخش‌های خرید و انبار"
-          description="موجودی، اسناد، کالاها و عملیات خرید و برگشت."
-          sections={railSections}
-          groups={GROUPS}
-          active={tab}
-          onChange={setTab}
-          open={sectionOpen}
-          onOpenChange={setSectionOpen}
-        >
-          <div key={refreshNonce}>
+        <div key={refreshNonce} className="min-w-0 space-y-4">
             {tab === "stock-levels" ? (
               <StockLevelsSection
                 locationId={stockLocationId}
@@ -283,7 +226,6 @@ export function RetailInventoryManager({
                 onOpenStock={(locationId) => {
                   setStockLocationId(locationId);
                   setTab("stock-levels");
-                  setSectionOpen(true);
                 }}
               />
             ) : null}
@@ -317,8 +259,7 @@ export function RetailInventoryManager({
             {tab === "opening-stock" ? <OpeningStockSection /> : null}
             {tab === "returns" ? <ReturnsSection /> : null}
             {tab === "reports" ? <ReportsSection /> : null}
-          </div>
-        </InventorySectionRail>
+        </div>
       </div>
 
       <V18SlideOver

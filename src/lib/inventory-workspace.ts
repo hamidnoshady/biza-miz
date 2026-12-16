@@ -18,6 +18,11 @@ export function inventoryWorkspaceModel(
   return hasInventoryModule ? "food-service" : "retail";
 }
 
+/** The one canonical inventory workspace address (the full-bleed V20 shell owns it). */
+export function isInventoryWorkspacePathname(pathname: string | null | undefined): boolean {
+  return pathname === "/accounting/inventory" || pathname === "/accounting/inventory/";
+}
+
 /** The module guard matching the selected model at the canonical page. */
 export function inventoryModuleForWorkspace(
   model: InventoryWorkspaceModel,

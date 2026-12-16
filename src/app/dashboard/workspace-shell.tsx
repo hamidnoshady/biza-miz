@@ -11,7 +11,7 @@ import {
 import { query, withTenant } from "@/lib/db";
 import { effectiveFeatures, featureLockedForPage } from "@/lib/features";
 import type { Industry } from "@/lib/industries";
-import { industryProfile } from "@/lib/industry-profile";
+import { hasModule, industryProfile } from "@/lib/industry-profile";
 import { PERMISSIONS } from "@/lib/permissions";
 import { memberAccessFor } from "@/lib/member-access";
 import { getSetting, SETTING_KEYS } from "@/lib/settings";
@@ -59,6 +59,12 @@ import { PIN_ROLES } from "@/lib/roles";
 import { getServerSyncConfig } from "@/lib/server-sync";
 import { isHybridSite } from "@/lib/site-routes";
 import { isCloudEmbedUserAgent } from "@/lib/cloud-embed";
+import { getInventorySystem } from "@/lib/inventory-service";
+import {
+  inventoryWorkspaceModel,
+  isInventoryWorkspacePathname,
+} from "@/lib/inventory-workspace";
+import { InventoryV20Shell } from "./inventory/v20/inventory-shell";
 import { HybridConnectivityNotice } from "./hybrid-connectivity-notice";
 import { getGrant } from "@/lib/platform-service";
 import { isSetupComplete } from "@/lib/setup-state";
@@ -282,6 +288,22 @@ export async function WorkspaceShell({
       : null;
   const industry = industryResult.rows[0]?.industry ?? "food_service";
   const businessName = industryResult.rows[0]?.name ?? session.businessSlug ?? "";
+  // `/accounting/inventory` is the full-bleed V20 inventory workspace: it owns
+  // its own sidebar/topbar inside the shared gates and providers, with none of
+  // the global V18/V16 chrome. Model and costing system are resolved here from
+  // the same sources the page and `/api/inventory` read.
+  const inventoryShell = isInventoryWorkspacePathname(requestPathname);
+  const inventoryModel = inventoryShell
+    ? inventoryWorkspaceModel(Boolean(industry && hasModule(industry, "inventory")))
+    : null;
+  const inventorySystem =
+    inventoryShell && inventoryModel === "food-service"
+      ? await withTenant(
+          session.businessId,
+          () => getInventorySystem(session.businessId),
+          { locationId: session.locationId, userId: session.sub },
+        )
+      : null;
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const permissions = member.permissions;
   const settingsTabs = visibleSettingsTabs(permissions, { role: member.role, features, industry });
@@ -395,6 +417,46 @@ export async function WorkspaceShell({
     workspaceAvailable,
   };
 
+  const supportSessionBanner =
+    session.imp && supportGrant ? (
+      <SupportSessionBanner session={{
+        grantId: supportGrant.id,
+        businessName: supportGrant.businessName ?? session.businessSlug ?? "کسب‌وکار",
+        operatorName: supportGrant.operatorName ?? "اپراتور پلتفرم",
+        mode: session.imp.mode,
+        expiresAt: new Date(supportGrant.expiresAt).toISOString(),
+        serverNow: new Date().toISOString(),
+      }} />
+    ) : null;
+  const gatedChildren = (
+    <AppAvailabilityGate availability={appAvailability} activationStates={appActivationStates}>
+      <DeploymentCapabilityGate
+        profile={deployment.profile}
+        runtimeRole={runtimeRole}
+        cloudUrl={cloudUrl}
+      >
+        <AssistantLinkProvider enabled={features.ai_assistant === true}>
+          {children}
+        </AssistantLinkProvider>
+      </DeploymentCapabilityGate>
+    </AppAvailabilityGate>
+  );
+  const guardedChildren = localSiteGuardData ? (
+    <LocalOfflineShellGuard
+      initialActivation={localSiteGuardData[0]}
+      initialRemoteSupport={localSiteGuardData[1]}
+      canManageActivation={member.role === "owner" && !session.imp}
+      canManageSupport={
+        (member.role === "owner" || member.role === "manager") && !session.imp
+      }
+      showLegacyUnenrolledBanner={deployment.source !== "inferred"}
+    >
+      {gatedChildren}
+    </LocalOfflineShellGuard>
+  ) : (
+    gatedChildren
+  );
+
   return (
     <LockProvider fullName={session.fullName}>
       <MoneyProvider unit={currencyDisplay}>
@@ -438,7 +500,7 @@ export async function WorkspaceShell({
           viewport as a phone's URL bar comes and goes; `svh` would leave a gap
           once the bar retracts.
         */}
-        <div className={v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
+        <div className={inventoryShell ? "contents" : v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
         {/*
           Issue #909 §9 — one owner for "a navigation is in flight", for the
           sidebar, the Accounting section chips/quick actions and the guard's
@@ -455,7 +517,7 @@ export async function WorkspaceShell({
           worker forwarded without it (globals.css hides it under
           `html[data-cloud-embed]`). `contents` keeps it out of the layout.
         */}
-        {embedded ? null : v18 ? (
+        {inventoryShell || embedded ? null : v18 ? (
           <V18Sidebar
             navItems={navItems}
             role={member.role}
@@ -489,7 +551,29 @@ export async function WorkspaceShell({
             account={`${session.businessId}:${session.sub}`}
           /></div>
         )}
-        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={v18 ? "v18" : "v16"}>
+        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={inventoryShell || v18 ? "v18" : "v16"}>
+        {inventoryShell && inventoryModel ? (
+          <InventoryV20Shell
+            model={inventoryModel}
+            system={inventorySystem}
+            account={`${session.businessId}:${session.sub}`}
+            fullName={session.fullName}
+            role={member.role}
+            canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+            isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+            cloudSync={{
+              enabled: Boolean(serverSyncConfig?.enabled && serverSyncConfig.remoteUrl?.trim()),
+              remoteUrl: serverSyncConfig?.remoteUrl ?? null,
+            }}
+            notificationBranch={session.locationId ?? null}
+            siteInbox={runtimeRole === "site"}
+            showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+            sidebarHidden={embedded}
+          >
+            {supportSessionBanner}
+            {guardedChildren}
+          </InventoryV20Shell>
+        ) : (
         <DashboardMain
           v18={v18}
           hybridSite={hybridSite}
@@ -522,54 +606,12 @@ export async function WorkspaceShell({
             )
           }
         >
-          {session.imp && supportGrant ? (
-            <SupportSessionBanner session={{
-              grantId: supportGrant.id,
-              businessName: supportGrant.businessName ?? session.businessSlug ?? "کسب‌وکار",
-              operatorName: supportGrant.operatorName ?? "اپراتور پلتفرم",
-              mode: session.imp.mode,
-              expiresAt: new Date(supportGrant.expiresAt).toISOString(),
-              serverNow: new Date().toISOString(),
-            }} />
-          ) : null}
-          {localSiteGuardData ? (
-            <LocalOfflineShellGuard
-              initialActivation={localSiteGuardData[0]}
-              initialRemoteSupport={localSiteGuardData[1]}
-              canManageActivation={member.role === "owner" && !session.imp}
-              canManageSupport={
-                (member.role === "owner" || member.role === "manager") && !session.imp
-              }
-              showLegacyUnenrolledBanner={deployment.source !== "inferred"}
-            >
-              <AppAvailabilityGate availability={appAvailability} activationStates={appActivationStates}>
-                <DeploymentCapabilityGate
-                  profile={deployment.profile}
-                  runtimeRole={runtimeRole}
-                  cloudUrl={cloudUrl}
-                >
-                  <AssistantLinkProvider enabled={features.ai_assistant === true}>
-                    {children}
-                  </AssistantLinkProvider>
-                </DeploymentCapabilityGate>
-              </AppAvailabilityGate>
-            </LocalOfflineShellGuard>
-          ) : (
-            <AppAvailabilityGate availability={appAvailability} activationStates={appActivationStates}>
-              <DeploymentCapabilityGate
-                profile={deployment.profile}
-                runtimeRole={runtimeRole}
-                cloudUrl={cloudUrl}
-              >
-                <AssistantLinkProvider enabled={features.ai_assistant === true}>
-                  {children}
-                </AssistantLinkProvider>
-              </DeploymentCapabilityGate>
-            </AppAvailabilityGate>
-          )}
+          {supportSessionBanner}
+          {guardedChildren}
         </DashboardMain>
+        )}
         </TenantAssistantFrame>
-        {v18 ? (
+        {v18 || inventoryShell ? (
           <V18CommandPalette
             navItems={topBarNav}
             workspaceAvailable={workspaceAvailable}
