@@ -34,8 +34,9 @@ interface RetailItem {
   sku: string | null;
   tracking: string;
   quantity: string;
-  unit_cost: string | null;
-  unit_price: string | null;
+  /** The API's camelCase contract for `/api/stock/items` — not snake_case. */
+  unitCost: number | null;
+  unitPrice: number | null;
 }
 
 const TRACKING_LABELS: Record<string, string> = {
@@ -141,8 +142,8 @@ export function RetailItemsSection({ locationId }: { locationId: string }) {
                 </Td>
                 <Td>{TRACKING_LABELS[item.tracking] ?? item.tracking}</Td>
                 <Td numeric>{formatQuantity(item.quantity)}</Td>
-                <Td numeric>{item.unit_cost === null ? "—" : money.formatText(item.unit_cost)}</Td>
-                <Td numeric>{item.unit_price === null ? "—" : money.formatText(item.unit_price)}</Td>
+                <Td numeric>{item.unitCost === null ? "—" : money.format(item.unitCost)}</Td>
+                <Td numeric>{item.unitPrice === null ? "—" : money.format(item.unitPrice)}</Td>
               </DataTableRow>
             ))}
           </DataTableBody>

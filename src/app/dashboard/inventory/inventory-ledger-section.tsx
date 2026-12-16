@@ -15,6 +15,7 @@ import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import {
+  integerRialText,
   movementDirection,
   movementTypeLabel,
   STOCK_MOVEMENT_TYPE_LABELS,
@@ -108,6 +109,12 @@ export function InventoryLedgerSection({ locationId }: { locationId: string }) {
         .some((value) => value.toLocaleLowerCase("fa").includes(term));
     });
   }, [rows, search, type]);
+
+  /** Money column text; a fractional/legacy raw value never throws during render. */
+  function unitCostText(value: string | null): string {
+    const cost = integerRialText(value);
+    return cost === null ? "—" : money.formatText(cost);
+  }
 
   const inValue = visible
     .filter((row) => movementDirection(row.quantity) === "in")
@@ -220,7 +227,7 @@ export function InventoryLedgerSection({ locationId }: { locationId: string }) {
                     <Td numeric>{direction === "in" ? `${formatQuantity(row.quantity)} ${row.unit}` : "—"}</Td>
                     <Td numeric>{direction === "out" ? `${formatQuantity(row.quantity)} ${row.unit}` : "—"}</Td>
                     <Td numeric>{formatQuantity(row.balance)}</Td>
-                    <Td numeric>{row.unit_cost === null ? "—" : money.formatText(row.unit_cost)}</Td>
+                    <Td numeric>{unitCostText(row.unit_cost)}</Td>
                   </DataTableRow>
                 );
               })}
@@ -256,7 +263,7 @@ export function InventoryLedgerSection({ locationId }: { locationId: string }) {
                   <div>
                     <p className="text-muted-foreground">بهای واحد</p>
                     <p className="mt-0.5 font-semibold tabular-nums text-foreground">
-                      {row.unit_cost === null ? "—" : money.formatText(row.unit_cost)}
+                      {unitCostText(row.unit_cost)}
                     </p>
                   </div>
                 </div>

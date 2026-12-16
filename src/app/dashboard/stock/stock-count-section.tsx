@@ -9,10 +9,10 @@ import { CameraScanTrigger } from "@/components/scanner/camera-barcode-scanner";
 import { formatPersianNumber, formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
-import { EmptyState, LoadingSkeleton, StatusBadge, overlayPanelClass } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
+import { V18SlideOver } from "../v18/v18-ui";
 import { api, Field, inputClass } from "../ui";
-import styles from "../inventory/inventory-workspace.module.css";
 
 /**
  * Physical stock count (انبارگردانی) for the retail item model.
@@ -354,7 +354,7 @@ export function StockCountSection({
     .filter((i): i is CountableItem => Boolean(i));
 
   return (
-    <div className={`${styles.workspace} mt-4 grid min-w-0 gap-4 lg:grid-cols-2`}>
+    <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-2">
       {historyError ? (
         <p role="alert" className="col-span-full rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {historyError}
@@ -364,18 +364,12 @@ export function StockCountSection({
       {warehouses && warehouses.length > 1 ? (
         <div className="col-span-full">
           <Field label="انبار">
-            <select
-              className={inputClass}
+            <SearchableSelect
               value={selectedWarehouseId ?? ""}
-              onChange={(e) => onWarehouseChange?.(e.target.value || null)}
-              aria-label="انتخاب انبار"
-            >
-              {warehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => onWarehouseChange?.(value || null)}
+              options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
+              ariaLabel="انتخاب انبار"
+            />
           </Field>
           {selectedWarehouseId ? (
             <p className="mt-1 text-xs text-muted-foreground">انبار فعال: {warehouses.find((w) => w.id === selectedWarehouseId)?.name ?? selectedWarehouseId}</p>
@@ -639,12 +633,12 @@ export function StockCountSection({
         )}
       </InventoryPanel>
 
-      {detailId ? <ItemCountDetailModal countId={detailId} onClose={() => setDetailId(null)} canAdjust={canAdjust} /> : null}
+      {detailId ? <ItemCountDetailDrawer countId={detailId} onClose={() => setDetailId(null)} canAdjust={canAdjust} /> : null}
     </div>
   );
 }
 
-function ItemCountDetailModal({
+function ItemCountDetailDrawer({
   countId,
   onClose,
   canAdjust,
@@ -675,36 +669,21 @@ function ItemCountDetailModal({
     };
   }, [countId]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center sm:p-4" onClick={onClose}>
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="retail-stock-count-detail-heading"
-        className={`${overlayPanelClass} max-h-[88vh] w-full max-w-2xl overflow-y-auto p-4 sm:max-h-[80vh] sm:p-5`}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">جزئیات انبارگردانی</p>
-            <h3 id="retail-stock-count-detail-heading" className="mt-1 break-words text-lg font-bold">
-              {detail ? `${formatJalali(detail.countedAt)}${detail.countedByName ? ` — ${detail.countedByName}` : ""}` : "در حال بارگذاری…"}
-            </h3>
-            {detail?.entryId ? <p className="text-xs text-muted-foreground">سند حسابداری: {detail.entryId}</p> : null}
-          </div>
-          <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={onClose}>
-            بستن
-          </Button>
-        </header>
-
+    <V18SlideOver
+      open
+      onClose={onClose}
+      title="جزئیات انبارگردانی"
+      eyebrow="انبارگردانی"
+      description={
+        detail
+          ? `${formatJalali(detail.countedAt)}${detail.countedByName ? ` — ${detail.countedByName}` : ""}${
+              detail.entryId ? ` · سند حسابداری: ${detail.entryId}` : ""
+            }`
+          : undefined
+      }
+      width="sm"
+    >
         {error ? (
           <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             {error}
@@ -775,7 +754,6 @@ function ItemCountDetailModal({
             ) : null}
           </div>
         )}
-      </section>
-    </div>
+    </V18SlideOver>
   );
 }

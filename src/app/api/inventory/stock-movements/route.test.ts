@@ -82,6 +82,36 @@ describe("GET /api/inventory/stock-movements", () => {
       expect.stringContaining("stock_movements"),
       [LOCATION_ID, null, ""],
     );
+    const [sql] = vi.mocked(db.query).mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/round\(sm\.unit_cost\)/);
+  });
+
+  it("returns integer Rial money columns even when the database row carries a numeric tail", async () => {
+    vi.mocked(db.query).mockResolvedValueOnce({
+      rows: [
+        {
+          id: "1",
+          occurred_at: "2026-01-01T00:00:00Z",
+          type: "purchase",
+          quantity: "5.000000000",
+          unit_cost: "1000.000000000",
+          value_rial: "5000.000000000",
+          item_name: "شیر",
+          sku: "MLK-1",
+          unit: "لیتر",
+          source_type: "purchase",
+          note: null,
+          created_by_name: "مالک",
+          balance: "5.000000000",
+        },
+      ],
+    } as never);
+
+    const response = await GET(getRequest("http://localhost:3000/api/inventory/stock-movements"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.rows[0].unit_cost).toBe("1000");
+    expect(body.rows[0].value_rial).toBe("5000");
   });
 
   it("refuses a branch the member cannot act in", async () => {

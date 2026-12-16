@@ -307,6 +307,8 @@ export interface WarehouseDocumentListRow extends Record<string, unknown> {
   total_value_rial: string;
   created_at: string;
   line_count: number;
+  /** Whether the source-linked journal entry exists — the register's وضعیت ثبت. */
+  posted: boolean;
   /** The row's own sort key — what the next page's cursor compares against. */
   sort_key: string;
 }
@@ -409,16 +411,17 @@ export async function listWarehouseDocuments(
     params.push(options.createdBy);
     clauses.push(`d.created_by = $${params.length}`);
   }
-  if (options.postingState) {
-    // The posting state is the source-linked journal entry, exactly what the
-    // detail's `not_posted` badge reports — one definition, one filter.
-    const exists = `EXISTS (
+  // The posting state is the source-linked journal entry, exactly what the
+  // detail's `not_posted` badge reports — one definition for the filter and
+  // the list row's وضعیت ثبت badge.
+  const postedExists = `EXISTS (
         SELECT 1 FROM domain_events de
          WHERE de.business_id = d.business_id
            AND de.source_type = ANY(ARRAY['warehouse_receipt','warehouse_issue'])
            AND de.source_id = d.id
            AND de.entry_id IS NOT NULL)`;
-    clauses.push(options.postingState === "posted" ? exists : `NOT ${exists}`);
+  if (options.postingState) {
+    clauses.push(options.postingState === "posted" ? postedExists : `NOT ${postedExists}`);
   }
 
   const sort: WarehouseRegisterSort = options.sort ?? "created_desc";
@@ -451,6 +454,7 @@ export async function listWarehouseDocuments(
             d.created_at,
             (SELECT count(*) FROM warehouse_document_lines l2
               WHERE l2.document_id = d.id)::int AS line_count,
+            ${postedExists} AS posted,
             ${sortKeyTextSql(sort, "d", "l")} AS sort_key
        FROM warehouse_documents d
        JOIN locations l ON l.id = d.location_id

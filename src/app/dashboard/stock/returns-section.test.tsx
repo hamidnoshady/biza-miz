@@ -247,11 +247,17 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 });
+async function openReturnDrawer(user: ReturnType<typeof userEvent.setup>) {
+  const open = await screen.findByRole("button", { name: "ثبت برگشت" });
+  await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
+  await user.click(open);
+}
 
 describe("retail supplier-return voucher editor", () => {
   it("renders the editor and offers purchase-scoped batch and serial pickers", async () => {
     const user = userEvent.setup();
     render(<ReturnsSection />);
+    await openReturnDrawer(user);
 
     expect(await screen.findByText("حواله بازگشت جدید")).toBeTruthy();
     expect(screen.getByRole("button", { name: "ثبت قطعی حواله بازگشت" })).toBeTruthy();
@@ -330,6 +336,7 @@ describe("retail supplier-return voucher editor", () => {
     itemFetchFailures = 1;
     const user = userEvent.setup();
     render(<ReturnsSection />);
+    await openReturnDrawer(user);
 
     expect(await screen.findByText(/دریافت اطلاعات لازم برای فرم/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "تلاش دوباره" })).toBeTruthy();
@@ -397,6 +404,7 @@ describe("retail supplier-return voucher editor", () => {
     ];
     const user = userEvent.setup();
     render(<ReturnsSection />);
+    await openReturnDrawer(user);
     await user.selectOptions(await screen.findByRole("combobox", { name: "انتخاب تأمین‌کننده برای برگشت مستقیم" }), "supplier-1");
     await user.selectOptions(screen.getByRole("combobox", { name: "کالای ردیف 1" }), ITEM_STANDARD.id);
     await user.selectOptions(screen.getByRole("combobox", { name: "انتخاب روش تسویه برگشت" }), "accounts_payable");
@@ -476,6 +484,7 @@ describe("retail supplier-return voucher editor", () => {
   it("explains the default cash and bank accounts and why custom references are unsupported", async () => {
     const user = userEvent.setup();
     render(<ReturnsSection />);
+    await openReturnDrawer(user);
     await screen.findByRole("button", { name: "ثبت قطعی حواله بازگشت" });
     const settlementSelect = screen.getByRole("combobox", { name: "انتخاب روش تسویه برگشت" });
 

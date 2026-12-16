@@ -36,16 +36,11 @@ import {
   SparklesIcon,
   SwitchCameraIcon,
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { LoadingSkeleton, StatusBadge, TabBar } from "@/app/dashboard/page-chrome";
+import { LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
+import { V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { InventoryChip } from "./v20/inventory-v20-ui";
 import { api, inputClass } from "@/app/dashboard/ui";
 import { toPersianDigits } from "@/lib/digits";
 import { MAX_IMAGE_DATA_URL_CHARS, type VisualProfileRecord } from "@/lib/inventory-visual-profiles";
@@ -856,21 +851,19 @@ export function VisionCountDialog({
   const effectiveCount = aiCount ? aiCount.count : still?.result?.count ?? 0;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b border-border/80 px-4 py-3 sm:px-5">
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <CameraIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
-            شمارش تصویری — {item.name}
-          </DialogTitle>
-          <DialogDescription className="text-xs leading-5">
-            {hasProfile
-              ? "شمارش خودکار با برچسب تصویری این قلم انجام می‌شود؛ نتیجه را بررسی و تأیید کنید."
-              : "این قلم هنوز برچسب تصویری ندارد؛ ابتدا یک نمونه از آن را برچسب بزنید تا شمارش خودکار فعال شود."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 p-4 sm:p-5">
+    <V18SlideOver
+      open={open}
+      onClose={onClose}
+      title={`شمارش تصویری — ${item.name}`}
+      eyebrow="شمارش تصویری"
+      description={
+        hasProfile
+          ? "شمارش خودکار با برچسب تصویری این قلم انجام می‌شود؛ نتیجه را بررسی و تأیید کنید."
+          : "این قلم هنوز برچسب تصویری ندارد؛ ابتدا یک نمونه از آن را برچسب بزنید تا شمارش خودکار فعال شود."
+      }
+      width="lg"
+    >
+        <div className="space-y-3">
           {still ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -1100,16 +1093,20 @@ export function VisionCountDialog({
             </div>
           ) : (
             <div className="space-y-3">
-              <TabBar
-                idPrefix="vision-count-source"
-                label="منبع تصویر"
-                tabs={SOURCE_TABS}
-                active={tab}
-                onChange={(key) => {
-                  if (key !== "live") stopCamera();
-                  setTab(key);
-                }}
-              />
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="منبع تصویر">
+                {SOURCE_TABS.map((source) => (
+                  <InventoryChip
+                    key={source.key}
+                    selected={tab === source.key}
+                    onClick={() => {
+                      if (source.key !== "live") stopCamera();
+                      setTab(source.key);
+                    }}
+                  >
+                    {source.label}
+                  </InventoryChip>
+                ))}
+              </div>
 
               {tab === "live" ? (
                 <div className="space-y-3">
@@ -1313,7 +1310,6 @@ export function VisionCountDialog({
             </div>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+    </V18SlideOver>
   );
 }

@@ -78,15 +78,50 @@ Visibility rule: `visibleInventoryTabs` yields **14** perpetual (all tabs except
 «بستن دوره»), **8** periodic (14 − the seven perpetual-only instruments, plus «بستن دوره»),
 and the retail manager lists **10**.
 
+### Follow-up V20 parity pass — 2026-12-16
+
+- **Cardex money crash**: `stock_movements.unit_cost` is `numeric(24,9)` (migration 0012), so
+  the cardex read's raw `::text` carried a fractional tail that `formatMoneyText` rejects.
+  `GET /api/inventory/stock-movements` now rounds `unit_cost`/`value_rial` in SQL and
+  normalizes both as integer Rial text in the response; `InventoryLedgerSection` guards the
+  same columns through `integerRialText` (falls back to `—`, never throws during render).
+  Unit tests cover the helper and the route response.
+- **Retail catalogue prices**: `/api/stock/items` returns camelCase `unitCost`/`unitPrice`;
+  `RetailItemsSection` was reading snake_case and showed `—`. The screen now reads the
+  camelCase contract and has a component test proving both amounts render.
+- **Pre-V20 UI retired**: deleted `inventory-workspace.module.css`; the retail count detail
+  uses `V18SlideOver` and its warehouse picker is `SearchableSelect`; the return editor and
+  return detail use `V18SlideOver` (no Radix/Dialog); `InvoiceOcrPanel`, `VisionCountPanel`
+  and the reports loading states use V20 `InventoryPanel`; `VisionCountDialog` moved from
+  Radix `Dialog`/`TabBar` to `V18SlideOver` + `InventoryChip` with camera/tagging/AI flows
+  unchanged; the remaining native selects (`InventoryCommandHeader`, retail documents
+  valuation, stock levels valuation, reports valuation/sort) are `SearchableSelect`.
+  `inventory-responsive.test.ts` was updated after deleting the old stylesheet, and
+  `v20-source-guard.test.ts` now scans both `inventory/` and `stock/` for native `<select>`,
+  Radix `Dialog`/`TabBar`, and non-approved CSS imports.
+- **V20 rail filter and alignment gaps**: the section rail now filters sections by label
+  with a clear button (matching the approved preview); periodic costing shows the read-only
+  documents register and hides barcode labels (matching the HTML applicability matrix and
+  the in-app periodic notice); both document registers show the approved «وضعیت ثبت» badge
+  (`posted` on the list payload, derived from the existing source-linked journal-entry
+  check); the F&B document search placeholder no longer contains the stray Korean glyph;
+  and the retail reports copy no longer leaks `exact`/`cutoff`/`missingCostCount` terms.
+
 ## Endpoints
 
-No existing endpoint was changed. One read-only endpoint was added for the V20
-«سند انبار» (cardex) section, which had no source: `GET /api/inventory/stock-movements`
-(`requirePermission(inventory.view)`, permitted-branch check, `locationId`/`type`/`q`
-filters, 200 newest rows, running balance from the database's window function over
-`stock_movements`). No posting, costing or schema change. It has a pure unit test
-(`src/lib/stock-movements.test.ts`) and a route test
+One read-only endpoint was added for the V20 «سند انبار» (cardex) section, which had no
+source: `GET /api/inventory/stock-movements` (`requirePermission(inventory.view)`,
+permitted-branch check, `locationId`/`type`/`q` filters, 200 newest rows, running balance
+from the database's window function over `stock_movements`). The parity pass changed only
+its response normalization: `unit_cost` and `value_rial` are rounded integer Rial text
+(`round` in SQL plus `integerRialText`). No posting, costing or schema change. It has a
+pure unit test (`src/lib/stock-movements.test.ts`) and a route test
 (`src/app/api/inventory/stock-movements/route.test.ts`).
+
+The parity pass also added the derived read-only `posted` boolean to the existing
+`GET /api/inventory/warehouse-documents` and `GET /api/stock/warehouse-documents` list
+payloads (the same `EXISTS` over `domain_events` the posting-state filter already used), so
+the registers show «وضعیت ثبت» per row. No new endpoint and no write-path change.
 
 The screens read, unchanged:
 `/api/inventory` (+ `warehouses`, `stock-levels`, `low-stock`, `items`, `stock-counts`,
@@ -99,20 +134,18 @@ warehouse-documents, purchases, returns, reports), `/api/business-day`, `/api/lo
 
 ## Gaps and departures
 
-- **Per-row posting state** is not in the warehouse-document list payload, so the register shows
-  the document type and amount and the posting state in the detail drawer (where it is real)
-  rather than inventing a row badge. The register's posting-state *filter* still works.
-- **Retail individual panels** keep their existing `/api/stock/*` implementations; the follow-up
-  parity pass gave each the V20 panel skin and the approved header/column grain, and the
-  document register's detail moved to the shared left-edge drawer. The purchase and return
-  editors stay as full-width working sections rather than drawers for now: their registers are
-  audited tables with destructive confirm flows, and moving them wholesale is a separate change.
-  The purchase register's create action does open in the shared drawer. The return and count
-  detail views still use their existing dialogs.
+- **Retail purchase detail** still expands inline under its row; the return editor/detail and
+  count detail are now in the shared left-edge `V18SlideOver`. The retail count entry form
+  remains an inline panel beside its history (existing `/api/stock/counts` flow). Moving those
+  wholesale is a separate change.
+- **Opening-stock preview** keeps its inline review panel and existing `/api/inventory/opening-stock`
+  flow; no create-form API exists to back the preview's drawer.
 - The `V18SlideOver` gained a 500px `sm` width, an optional description line and a Tab focus
   loop (shared with the V19 order drawers). This is the only shared-primitive change.
 - The inventory section switcher is the workspace's own rail beside the content (the platform's
   established SectionNav arrangement); the global dashboard sidebar remains the app-level menu.
+- The retail catalogue lists products read-only; creating/editing remains in the Products app
+  by design.
 
 ## What each business variation shows
 
@@ -125,6 +158,26 @@ warehouse-documents, purchases, returns, reports), `/api/business-day`, `/api/lo
 The counts are asserted by `inventory-nav.test.ts` (14/8) and `retail-nav.test.ts` (10).
 
 ## Checks actually run
+
+### Parity pass — 2026-12-16
+
+- **`node --max-old-space-size=6144 node_modules/typescript/lib/tsc.js --noEmit`** — exit 0
+  on the final tree after the parity changes.
+- **Targeted vitest** — inventory, stock, cardex route, warehouse-register and
+  retail-document suites: **20 files / 200 tests passed** after the final follow-up; the new
+  `v20-source-guard.test.ts` also passes (4 guard tests across both folders).
+- **`npm run test:design`** — **47 passed** (design lint both realms, primitive lint, loading
+  coverage, reference-screenshots) after the final follow-up.
+- **`npm test`** — full suite on the parity branch before the final follow-up commit:
+  `1774 passed | 8 files failed | 1 skipped` (`21374 passed`, 10 tests failed, 16 skipped)
+  on this 1-CPU machine. The failures shown in the tail were the known environment-specific
+  ones outside inventory/stock (`desktop-profile-registry` POSIX mode bits,
+  `desktop-runtime-posture` timeout, `desktop-update-engine`/`desktop-update-policy-electron`
+  Windows temp-file EPERM, `cheques-section` timeout). No inventory or stock test failed.
+- **`npm run build`** — exit 0 on the final tree (full run after the follow-up changes).
+- **`npm run test:db`** — **not run** (no Postgres configured/reachable in this checkout).
+
+### Original implementation run (kept for history)
 
 - **`node …/tsc.js --noEmit`** — exit 0 on the final tree (after `npm install`, which this checkout
   needed for `recharts`/`motion`).
@@ -146,9 +199,7 @@ The counts are asserted by `inventory-nav.test.ts` (14/8) and `retail-nav.test.t
   its page-data worker on this 1-CPU host (`code 4294967295`); the incremental retry compiled
   in 7.5 min, collected page data, generated 964 static pages and finished. Nothing in the
   failure pointed at a source error.
-- **`npm run test:db`** — **not run**. An embedded PostgreSQL was started for the browser
-  checks, but the brief's `test:db` suite was not run against it; do not read this as a green
-  database check.
+- **`npm run test:db`** — **not run**. Do not read this as a green database check.
 - **Browser checks** (production build, real API, seeded hospitality business, then its
   costing switched to periodic and its industry to a retail trade, and reverted):
   - 1440×900, 768×1024, 375×812 in light and dark for each of the three setups.
@@ -182,6 +233,27 @@ The counts are asserted by `inventory-nav.test.ts` (14/8) and `retail-nav.test.t
   `src/lib/stock-movements.ts` (+ test).
 - Test gate updated for the approved drawer: `src/app/dashboard/stock/warehouse-documents-responsive.test.ts`.
 - This evidence file. No migration, no schema change, no posting/costing change.
+
+### Parity pass files (2026-12-16)
+
+- `src/lib/stock-movements.ts` (+ test), `src/app/api/inventory/stock-movements/route.ts`
+  (+ test), `src/app/dashboard/inventory/inventory-ledger-section.tsx`.
+- `src/app/dashboard/inventory/retail-items-section.tsx` (+ new component test).
+- Deleted `src/app/dashboard/inventory/inventory-workspace.module.css`;
+  `src/app/dashboard/stock/stock-count-section.tsx`, `returns-section.tsx` (+ test),
+  `src/app/dashboard/inventory/invoice-ocr-panel.tsx`, `vision-count-panel.tsx`,
+  `vision-count-dialog.tsx`, `src/app/dashboard/stock/reports-section.tsx`,
+  `src/app/dashboard/inventory/inventory-responsive.test.ts`,
+  `src/app/dashboard/stock/retail-parity.test.ts`.
+- `src/app/dashboard/inventory/inventory-nav.ts` (+ test),
+  `food-service-inventory-manager.tsx`, `documents-section.tsx`,
+  `src/app/dashboard/stock/documents-section.tsx`, `stock-levels-section.tsx`,
+  `src/lib/warehouse-document-register.ts`, `src/lib/warehouse-document-service.ts`,
+  `src/lib/retail-warehouse-document-service.ts`.
+- `src/app/dashboard/inventory/v20/inventory-v20-ui.tsx` (+ test),
+  `v20/inventory-v20.module.css`, and new `v20-source-guard.test.ts`.
+- `docs/design/bizamiz-inventory-v20-implementation.md` and
+  `docs/design/bizamiz-inventory-v20-parity-summary.md`.
 
 ## Security review note
 

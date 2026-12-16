@@ -21,19 +21,13 @@ import { EyeIcon, FileTextIcon, PlusIcon, PrinterIcon, RefreshCwIcon, SearchIcon
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { MediaPickerDialog, type PickedMedia } from "../media/media-picker";
+import { V18SlideOver } from "../v18/v18-ui";
 import { api, ErrorBox, errorMessage, Field, InfoBox, inputClass } from "../ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { EmptyState, LoadingSkeleton, SectionCardSkeleton, StatusBadge } from "../page-chrome";
@@ -178,10 +172,20 @@ export function ReturnsSection() {
   // Bumped after every posted voucher so the register re-reads from the
   // server instead of trusting the form's memory of it.
   const [registerReloadKey, setRegisterReloadKey] = useState(0);
+  const [formOpen, setFormOpen] = useState(false);
   return (
     <div className="space-y-4 sm:space-y-5">
-      <ReturnVoucherForm onPosted={() => setRegisterReloadKey((k) => k + 1)} />
-      <ReturnRegister reloadKey={registerReloadKey} />
+      <ReturnRegister reloadKey={registerReloadKey} onCreate={() => setFormOpen(true)} />
+      <V18SlideOver
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="حواله بازگشت جدید"
+        eyebrow="برگشت کالا"
+        description="برگشت کالا به تأمین‌کننده با تسویهٔ مشخص. ثبت قطعی است؛ مالیات و تخفیف خرید در دادهٔ مبنا ذخیره نشده و محاسبه/معکوس نمی‌شود."
+        width="sm"
+      >
+        <ReturnVoucherForm onPosted={() => setRegisterReloadKey((k) => k + 1)} />
+      </V18SlideOver>
     </div>
   );
 }
@@ -632,32 +636,23 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
 
   if (canWrite === false) {
     return (
-      <InventoryPanel eyebrow="برگشت کالا" title="حواله بازگشت جدید">
-        <InfoBox>ثبت حواله بازگشت نیازمند دسترسی «اصلاح انبار» است؛ دفتر حواله‌های ثبت‌شده را در ادامه می‌بینید.</InfoBox>
-      </InventoryPanel>
+      <InfoBox>ثبت حواله بازگشت نیازمند دسترسی «اصلاح انبار» است؛ دفتر حواله‌های ثبت‌شده را در ادامه می‌بینید.</InfoBox>
     );
   }
 
   if (itemsFailed || listsFailed) {
     return (
-      <InventoryPanel eyebrow="برگشت کالا" title="حواله بازگشت جدید">
-        <EmptyState>
-          <span className="block">دریافت اطلاعات لازم برای فرم (کالاها، خریدها، تأمین‌کنندگان) ناموفق بود.</span>
-          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
-            <RefreshCwIcon aria-hidden="true" className="size-4" />
-            تلاش دوباره
-          </Button>
-        </EmptyState>
-      </InventoryPanel>
+      <EmptyState>
+        <span className="block">دریافت اطلاعات لازم برای فرم (کالاها، خریدها، تأمین‌کنندگان) ناموفق بود.</span>
+        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
+          <RefreshCwIcon aria-hidden="true" className="size-4" />
+          تلاش دوباره
+        </Button>
+      </EmptyState>
     );
   }
 
   return (
-    <InventoryPanel
-      eyebrow="برگشت کالا"
-      title="حواله بازگشت جدید"
-      description="برگشت کالا به تأمین‌کننده با تسویهٔ مشخص. ثبت قطعی است؛ مالیات و تخفیف خرید در دادهٔ مبنا ذخیره نشده و محاسبه/معکوس نمی‌شود."
-    >
       <div className="space-y-3">
         <div className="grid gap-2 sm:grid-cols-2">
           <Field label="خرید مبنا" hint="خرید دریافت‌شده‌ای که این کالا از آن آمده است.">
@@ -971,7 +966,6 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
           </Button>
         </div>
       </div>
-    </InventoryPanel>
   );
 }
 
@@ -1051,7 +1045,13 @@ export interface ReturnDetailResponse {
     journalEntryId: string | null;
   }[];
 }
-function ReturnRegister({ reloadKey }: { reloadKey: number }) {
+function ReturnRegister({
+  reloadKey,
+  onCreate,
+}: {
+  reloadKey: number;
+  onCreate?: () => void;
+}) {
   const money = useMoney();
   const [rows, setRows] = useState<ReturnRow[] | null>(null);
   const [canWrite, setCanWrite] = useState(false);
@@ -1277,9 +1277,16 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
         title="دفتر حواله‌های بازگشت"
         description="حواله‌های ثبت‌شده با تأمین‌کننده، خرید مبنا، انبار، مبلغ و روش تسویه. برای جزئیات، سند و چاپ، یک ردیف را باز کنید."
         actions={
-          <Button type="button" variant="outline" size="sm" disabled={exporting || (rows?.length ?? 0) === 0} onClick={() => void exportCsv()}>
-            {exporting ? "در حال تهیه…" : "خروجی CSV"}
-          </Button>
+          <>
+            <Button type="button" variant="outline" size="sm" disabled={exporting || (rows?.length ?? 0) === 0} onClick={() => void exportCsv()}>
+              {exporting ? "در حال تهیه…" : "خروجی CSV"}
+            </Button>
+            {onCreate ? (
+              <Button type="button" size="sm" disabled={!canWrite} onClick={onCreate}>
+                ثبت برگشت
+              </Button>
+            ) : null}
+          </>
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -1345,7 +1352,7 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
             <EmptyState>
               {settlement || supplierId || searchQuery
                 ? "حواله‌ای با این فیلترها پیدا نشد."
-                : "هنوز حواله بازگشتی ثبت نشده است. از فرم بالا اولین حواله را ثبت کنید."}
+                : "هنوز حواله بازگشتی ثبت نشده است. با «ثبت برگشت» اولین حواله را ثبت کنید."}
             </EmptyState>
           </div>
         ) : (
@@ -1422,28 +1429,21 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
         ) : null}
       </InventoryPanel>
 
-      <Dialog
+      <V18SlideOver
         open={detailId !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetailId(null);
-            detailRequestRef.current = null;
-          }
+        onClose={() => {
+          setDetailId(null);
+          detailRequestRef.current = null;
         }}
+        title="جزئیات حواله بازگشت"
+        eyebrow="برگشت کالا"
+        description={
+          detail
+            ? `حوالهٔ ${toPersianDigits(detail.document.return_number)} · ${formatJalali(detail.document.created_at, { withTime: true })}`
+            : "در حال بارگذاری…"
+        }
+        width="sm"
       >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>جزئیات حواله بازگشت</DialogTitle>
-            <DialogDescription>
-              {detail ? (
-                <>
-                  حوالهٔ {toPersianDigits(detail.document.return_number)} · {formatJalali(detail.document.created_at, { withTime: true })}
-                </>
-              ) : (
-                "در حال بارگذاری…"
-              )}
-            </DialogDescription>
-          </DialogHeader>
           {detailFailed ? (
             <EmptyState>دریافت جزئیات حواله ناموفق بود؛ پنجره را ببندید و دوباره تلاش کنید.</EmptyState>
           ) : !detail ? (
@@ -1686,8 +1686,7 @@ function ReturnRegister({ reloadKey }: { reloadKey: number }) {
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+      </V18SlideOver>
 
       {portalReady && printData
         ? createPortal(

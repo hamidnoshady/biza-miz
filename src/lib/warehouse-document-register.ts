@@ -224,6 +224,8 @@ export interface WarehouseRegisterRow {
   total_value_rial: string;
   created_at: string;
   line_count: number;
+  /** Whether the source-linked journal entry exists — the register's وضعیت ثبت. */
+  posted: boolean;
   /** The row's own sort key (text) — what the next page's cursor compares to. */
   sort_key: string;
 }

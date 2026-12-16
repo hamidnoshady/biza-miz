@@ -525,6 +525,65 @@
   color: var(--v18-muted, #4d4d4d);
 }
 
+.railFilter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--v18-border, #ebebeb);
+}
+
+.railFilter > svg {
+  position: absolute;
+  inset-inline-start: 22px;
+  color: var(--v18-muted, #4d4d4d);
+  pointer-events: none;
+}
+
+.railFilter input {
+  width: 100%;
+  height: 36px;
+  padding-inline: 32px;
+  border: 1px solid var(--v18-border, #ebebeb);
+  border-radius: var(--v18-radius, 6px);
+  background: var(--v18-elevated, #ffffff);
+  font-size: 12px;
+  color: var(--v18-text, #171717);
+}
+
+.railFilter input::placeholder {
+  color: var(--v18-muted, #4d4d4d);
+}
+
+.railFilter input:focus-visible {
+  outline: 2px solid var(--v18-primary, #297a3a);
+  outline-offset: 2px;
+}
+
+.railFilterClear {
+  position: absolute;
+  inset-inline-end: 18px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--v18-muted, #4d4d4d);
+  background: transparent;
+}
+
+.railFilterClear:hover {
+  background: var(--v18-hover, #f3f3f3);
+  color: var(--v18-text, #171717);
+}
+
+.railFilterEmpty {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 11.5px;
+  color: var(--v18-muted, #4d4d4d);
+}
+
 .railGroup {
   padding: 8px;
 }
