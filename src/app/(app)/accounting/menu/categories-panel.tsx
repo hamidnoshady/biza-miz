@@ -29,6 +29,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  CatalogueDrawer,
+  CataloguePanel,
+  CatalogueState,
+  CatalogueToolbar,
+} from "@/app/dashboard/catalogue/catalogue-ui";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
+import {
   DataTable,
   DataTableBody,
   DataTableHead,
@@ -36,13 +44,12 @@ import {
   Td,
   Th,
 } from "@/app/dashboard/data-table";
-import { EmptyState, StatusBadge } from "@/app/dashboard/page-chrome";
+import { StatusBadge } from "@/app/dashboard/page-chrome";
 import { ErrorBox, Field, api, inputClass } from "@/app/dashboard/ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { toPersianDigits } from "@/lib/digits";
 import type { RestaurantMenuData, RestaurantMenuCategory } from "@/lib/restaurant-menu";
 import type { Runner } from "./menu-workspace";
-import styles from "./menu-v19.module.css";
 
 export function CategoriesPanel({
   data,
@@ -105,53 +112,56 @@ export function CategoriesPanel({
   }
 
   return (
-    <div className="space-y-3">
-      <div className={styles.panelHead}>
-        <div>
-          <h2 className={styles.panelTitle}>دسته‌بندی‌های منو</h2>
-          <p className={styles.panelDesc}>
-            ترتیب نمایش دسته‌ها در صندوق فروش و منوی دیجیتال؛ دستهٔ غیرفعال از هر دو پنهان
-            می‌شود.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={styles.countPill}>
-            {toPersianDigits(data.categories.length)} دسته
-          </span>
-          {canEdit ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setDialogError("");
-                  setReorderOpen(true);
-                }}
-                disabled={data.categories.length < 2}
-              >
-                مرتب‌سازی
-              </Button>
-              <Button
-                onClick={() => {
-                  setDialogError("");
-                  setFormDialog({ mode: "create" });
-                }}
-              >
-                <PlusIcon className="size-4" data-icon="inline-start" />
-                دسته جدید
-              </Button>
-            </>
-          ) : null}
-        </div>
-      </div>
-
+    <CataloguePanel
+      title="دسته‌بندی‌های منو"
+      titleId="menu-categories-title"
+      description="ترتیب نمایش دسته‌ها در صندوق فروش و منوی دیجیتال؛ دستهٔ غیرفعال از هر دو پنهان می‌شود."
+      count={`${toPersianDigits(data.categories.length)} دسته`}
+      toolbar={
+        <CatalogueToolbar
+          end={
+            canEdit ? (
+              <>
+                <V18Button
+                  size="sm"
+                  disabled={data.categories.length < 2}
+                  onClick={() => {
+                    setDialogError("");
+                    setReorderOpen(true);
+                  }}
+                >
+                  مرتب‌سازی
+                </V18Button>
+                <V18Button
+                  variant="primary"
+                  size="sm"
+                  icon={PlusIcon}
+                  onClick={() => {
+                    setDialogError("");
+                    setFormDialog({ mode: "create" });
+                  }}
+                >
+                  دسته جدید
+                </V18Button>
+              </>
+            ) : null
+          }
+        />
+      }
+    >
       {data.categories.length === 0 ? (
-        <EmptyState title="هنوز دسته‌ای ثبت نشده است">
+        <CatalogueState title="هنوز دسته‌ای ثبت نشده است">
           {canEdit
             ? "با «دسته جدید» اولین دستهٔ منو را بسازید؛ آیتم‌ها به دسته تعلق می‌گیرند."
             : "برای این شعبه دسته‌ای ثبت نشده است."}
-        </EmptyState>
+        </CatalogueState>
       ) : (
-        <DataTable caption="فهرست دسته‌های منو">
+        <DataTable
+          caption="فهرست دسته‌های منو"
+          frame={false}
+          className={catalogueStyles.tableWrap}
+          tableClassName={catalogueStyles.table}
+        >
           <DataTableHead>
             <Th>نام دسته</Th>
             <Th numeric>تعداد آیتم‌ها</Th>
@@ -168,7 +178,7 @@ export function CategoriesPanel({
                 <DataTableRow key={category.id}>
                   <Td>
                     <span className="font-medium">{category.name}</span>
-                    <span className={styles.metaLine}>
+                    <span className={catalogueStyles.subline}>
                       مالیات: {toPersianDigits(category.taxRate)}٪
                       {activeCount > 0 && category.isActive
                         ? ` · ${toPersianDigits(activeCount)} آیتم فعال`
@@ -176,15 +186,13 @@ export function CategoriesPanel({
                     </span>
                   </Td>
                   <Td numeric>
-                    <span className={styles.optionChip}>
-                      {toPersianDigits(totalCount)} آیتم
-                    </span>
+                    <span>{toPersianDigits(totalCount)} آیتم</span>
                   </Td>
                   <Td numeric muted nowrap>
                     اولویت {toPersianDigits(index + 1)}
                   </Td>
                   <Td>
-                    <span className={styles.rowActions}>
+                    <span className={catalogueStyles.rowActions}>
                       {canEdit ? (
                         <>
                           <button
@@ -192,16 +200,13 @@ export function CategoriesPanel({
                             role="switch"
                             aria-checked={category.isActive}
                             aria-label={`فعال بودن دسته ${category.name}`}
-                            className={styles.switchBtn}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
                             disabled={busy}
                             onClick={() => {
                               setDialogError("");
                               setConfirmState({ kind: "toggle", category });
                             }}
                           >
-                            <span className={styles.switchTrack} aria-hidden="true">
-                              <span className={styles.switchThumb} />
-                            </span>
                             <span>{category.isActive ? "فعال" : "غیرفعال"}</span>
                           </button>
                           <Button
@@ -284,7 +289,7 @@ export function CategoriesPanel({
         onToggle={(category) => void toggleActive(category)}
         onDelete={(category) => void remove(category)}
       />
-    </div>
+    </CataloguePanel>
   );
 }
 
@@ -339,21 +344,26 @@ function CategoryFormDialog({
 
   if (!state) return null;
   return (
-    <Dialog
+    <CatalogueDrawer
       open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      onClose={onClose}
+      title={editing ? "ویرایش دسته" : "افزودن دسته"}
+      subtitle={
+        editing
+          ? "نام و نرخ مالیات دسته را تغییر دهید."
+          : "نام دسته را وارد کنید؛ نرخ مالیات خالی یعنی نرخ پیش‌فرض کسب‌وکار."
+      }
+      width="sm"
+      footer={
+        <div className={catalogueStyles.drawerFooterGroup}>
+          <Button variant="outline" onClick={onClose}>
+            انصراف
+          </Button>
+          <Button onClick={() => void save()}>{editing ? "ذخیره" : "افزودن"}</Button>
+        </div>
+      }
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{editing ? "ویرایش دسته" : "افزودن دسته"}</DialogTitle>
-          <DialogDescription>
-            {editing
-              ? "نام و نرخ مالیات دسته را تغییر دهید."
-              : "نام دسته را وارد کنید؛ نرخ مالیات خالی یعنی نرخ پیش‌فرض کسب‌وکار."}
-          </DialogDescription>
-        </DialogHeader>
+      <div className={catalogueStyles.drawerStack}>
         <ErrorBox>{localError || error}</ErrorBox>
         <Field label="نام دسته">
           <input
@@ -381,16 +391,8 @@ function CategoryFormDialog({
             placeholder="مثلاً ۹"
           />
         </Field>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            انصراف
-          </Button>
-          <Button onClick={() => void save()}>
-            {editing ? "ذخیره" : "افزودن"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </CatalogueDrawer>
   );
 }
 

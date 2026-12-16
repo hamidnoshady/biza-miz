@@ -1,21 +1,25 @@
 "use client";
 
 /**
- * The `/accounting/menu` workspace shell — issue #844.
+ * The `/accounting/menu` workspace shell — issue #844, in the unified
+ * Accounting catalogue dialect.
  *
  * One page, one permission-aware tab strip: «آیتم‌ها» / «دسته‌ها» /
  * «افزودنی‌ها» / «تاریخچه قیمت». It loads the canonical menu tree (the same
  * `/api/menu` the POS sells from, through `toRestaurantMenu`) plus the
- * items-tab «آخرین تغییر قیمت» column, owns the create/edit item Sheet and
- * the dedicated price-change dialog, and hands each tab its slice of the data
- * with one shared mutation runner — every panel mutates through the same
- * `run`, so busy state, error copy and the post-mutation reload are
- * identical everywhere.
+ * items-tab «آخرین تغییر» column, owns the create/edit item drawer and the
+ * dedicated price-change drawer, and hands each tab its slice of the data
+ * with one shared mutation runner.
+ *
+ * A branch switch stays mounted (the shell calls `router.refresh`, not a
+ * navigation), so the read re-runs on the shared resource-identity generation
+ * with its previous request aborted, and any open item/price drawer for the
+ * old branch is closed instead of showing stale details.
  *
  * No import/export, no Settings rail: bulk file movement lives only in
  * «ورود و خروج داده» (Data Transfer).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CheckIcon,
   LayersIcon,
@@ -24,18 +28,10 @@ import {
   SlidersHorizontalIcon,
   UtensilsIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  LoadingSkeleton,
-  PageHeader,
-  PageShell,
-  TabBar,
-  TabPanel,
-  type Tab,
-} from "@/app/dashboard/page-chrome";
-import { ErrorBox, api } from "@/app/dashboard/ui";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
+import { api } from "@/app/dashboard/ui";
+import { formatJalali } from "@/lib/jalali";
 import { toPersianDigits } from "@/lib/digits";
-import styles from "./menu-v19.module.css";
 import { menuErrorMessage } from "./menu-errors";
 import {
   toRestaurantMenu,
@@ -44,22 +40,30 @@ import {
   type RestaurantMenuItem,
 } from "@/lib/restaurant-menu";
 import type { PriceChangeSource } from "@/lib/menu-price-sources";
+import { useResourceIdentityGeneration } from "@/app/dashboard/resource-identity";
+import {
+  CatalogueHeader,
+  CatalogueKpiStrip,
+  CatalogueKpiStripSkeleton,
+  CataloguePanel,
+  CatalogueSkeletonList,
+  CatalogueState,
+  CatalogueTabs,
+  type CatalogueMetricTile,
+  type CatalogueTab,
+} from "@/app/dashboard/catalogue/catalogue-ui";
+import { TriangleAlertIcon } from "lucide-react";
 import { ItemsPanel } from "./items-panel";
 import { CategoriesPanel } from "./categories-panel";
 import { ModifiersPanel } from "./modifiers-panel";
 import { PriceHistoryPanel } from "./price-history-panel";
 import { ItemSheet } from "./item-sheet";
 import { PriceChangeDialog } from "./price-change-dialog";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 
 type TabKey = "items" | "categories" | "modifiers" | "history";
 
-/**
- * Row 2 of the V19 café header: the four sections, labelled as the approved
- * design labels them («دسته‌ها» / «افزودنی‌ها»). Counts are attached at render
- * time from the loaded tree — a tab never shows a number the data does not
- * have, so «تاریخچه قیمت» stays count-free until a real total is available.
- */
-const TABS: readonly Tab<TabKey>[] = [
+const TABS: readonly CatalogueTab<TabKey>[] = [
   { key: "items", label: "آیتم‌ها" },
   { key: "categories", label: "دسته‌ها" },
   { key: "modifiers", label: "افزودنی‌ها" },
@@ -88,58 +92,85 @@ export type Runner = <T extends Record<string, unknown>>(
 /** Shown when a second mutation is started while the first is still open. */
 const CONCURRENT_MUTATION_MESSAGE = "درخواست قبلی هنوز در حال انجام است؛ کمی صبر کنید.";
 
-export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
+export function MenuWorkspace({
+  canEdit,
+  helpSlot,
+}: {
+  canEdit: boolean;
+  helpSlot?: ReactNode;
+}) {
   const [data, setData] = useState<RestaurantMenuData | null>(null);
   const [latest, setLatest] = useState<LatestChanges>({});
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<TabKey>("items");
 
-  // The item Sheet and the price dialog are workspace-level because more than
-  // one surface opens them (header CTA, row menu, detail card).
   const [sheet, setSheet] = useState<
     | null
     | { mode: "create" }
     | { mode: "edit"; itemId: string; focusAddons?: boolean }
   >(null);
   const [priceItemId, setPriceItemId] = useState<string | null>(null);
-  /** The single-mutation gate `run` checks; see the comment there. */
   const inFlight = useRef(false);
+  const requestSeq = useRef(0);
+  const identityGeneration = useResourceIdentityGeneration();
+  const lastIdentityRef = useRef<number | null>(null);
 
-  const reload = useCallback(async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++requestSeq.current;
     setLoadFailed(false);
     try {
       const [tree, latestResult] = await Promise.all([
-        api<MenuTreePayload>("/api/menu"),
-        api<{ latest?: LatestChanges }>("/api/menu/price-history?latest=1"),
+        api<MenuTreePayload>("/api/menu", { signal }),
+        api<{ latest?: LatestChanges }>("/api/menu/price-history?latest=1", { signal }),
       ]);
+      if (signal?.aborted || seq !== requestSeq.current || tree.aborted) return;
       if (!tree.ok) {
         setLoadFailed(true);
+        setLoading(false);
         return;
       }
       setData(toRestaurantMenu(tree.data));
       setLatest(latestResult.ok ? (latestResult.data.latest ?? {}) : {});
+      setLoadedAt(Date.now());
+      setLoading(false);
     } catch {
-      setLoadFailed(true);
+      if (!signal?.aborted && seq === requestSeq.current) {
+        setLoadFailed(true);
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    const controller = new AbortController();
+    if (lastIdentityRef.current !== identityGeneration) {
+      lastIdentityRef.current = identityGeneration;
+      // Never carry an old branch's drawer/selection into the new branch.
+      setData(null);
+      setLatest({});
+      setSheet(null);
+      setPriceItemId(null);
+      setNotice("");
+      setError("");
+      setLoading(true);
+    }
+    void fetchData(controller.signal);
+    return () => controller.abort();
+  }, [identityGeneration, fetchData]);
+
+  const reload = useCallback(async () => {
+    await fetchData();
+  }, [fetchData]);
 
   const run = useCallback<Runner>(
-    // The generic signature is the exported `Runner`; fn's body type flows
-    // straight through to the resolved value.
     async <T extends Record<string, unknown>>(
       fn: () => Promise<{ ok: boolean; data: T }>,
     ) => {
-      // One mutation at a time. `busy` disables the CTAs, but a disabled
-      // button is a UI affordance, not a guarantee: a double click inside the
-      // same tick, an Enter key repeat or a slow re-render can all reach here
-      // twice, and the second call would create a second item (issue #911).
       if (inFlight.current) {
         return { ok: false as const, error: CONCURRENT_MUTATION_MESSAGE, data: {} as T };
       }
@@ -184,30 +215,16 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
   const sheetItemId = sheet?.mode === "edit" ? sheet.itemId : null;
   const sheetItem = sheetItemId ? (itemsById.get(sheetItemId) ?? null) : null;
 
-  const headerActions = (
-    <>
-      {canEdit ? (
-        <Button onClick={() => setSheet({ mode: "create" })}>
-          <PlusIcon className="size-4" data-icon="inline-start" />
-          افزودن آیتم منو
-        </Button>
-      ) : null}
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={() => {
-          setError("");
-          setNotice("");
-          void reload();
-        }}
-      >
-        <RefreshCwIcon className="size-4" data-icon="inline-start" />
-        به‌روزرسانی
-      </Button>
-    </>
-  );
+  const sync: { tone: "ready" | "loading" | "error"; label: string } = loadFailed
+    ? { tone: "error", label: "ارتباط برقرار نشد" }
+    : loading || !data
+      ? { tone: "loading", label: "در حال دریافت" }
+      : {
+          tone: "ready",
+          label: `همگام${loadedAt ? ` · ${formatJalali(new Date(loadedAt), { withTime: true, timeZone: "Asia/Tehran" })}` : ""}`,
+        };
 
-  const tabs: readonly Tab<TabKey>[] = data
+  const tabs: readonly CatalogueTab<TabKey>[] = data
     ? TABS.map((entry) =>
         entry.key === "items"
           ? { ...entry, count: data.items.length }
@@ -220,118 +237,166 @@ export function MenuWorkspace({ canEdit }: { canEdit: boolean }) {
     : TABS;
 
   return (
-    <PageShell>
-      <PageHeader
-        title="مدیریت منو"
-        description="آیتم‌ها، دسته‌ها، افزودنی‌ها و تاریخچهٔ قیمت منوی این شعبه. تغییر قیمت از مسیر اختصاصی و ثبت‌شده انجام می‌شود."
-        actions={headerActions}
-      />
-      <ErrorBox>{error}</ErrorBox>
-      {notice ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
-        </p>
-      ) : null}
-
-      <TabBar
-        idPrefix="menu-workspace"
-        label="بخش‌های مدیریت منو"
-        tabs={tabs}
-        active={tab}
-        onChange={setTab}
-        className="mb-4 overflow-x-auto"
-      />
-
-      {loadFailed ? (
-        <div className="space-y-4">
-          <ErrorBox>بارگذاری منو ممکن نشد. اتصال را بررسی و دوباره تلاش کنید.</ErrorBox>
-          <Button variant="outline" onClick={() => void reload()}>
-            تلاش دوباره
-          </Button>
-        </div>
-      ) : !data ? (
-        <LoadingSkeleton rows={4} />
-      ) : (
-        <>
-          <MenuMetricStrip data={data} onOpenTab={setTab} />
-          <TabPanel idPrefix="menu-workspace" active={tab}>
-            {tab === "items" ? (
-              <ItemsPanel
-                data={data}
-                latest={latest}
-                canEdit={canEdit}
-                busy={busy}
-                run={run}
-                onOpenItem={(item, focusAddons) =>
-                  setSheet(
-                    item === null
-                      ? { mode: "create" }
-                      : { mode: "edit", itemId: item.id, focusAddons },
-                  )
-                }
-                onChangePrice={(item) => setPriceItemId(item.id)}
-                onNotice={setNotice}
-              />
-            ) : null}
-            {tab === "categories" ? (
-              <CategoriesPanel
-                data={data}
-                canEdit={canEdit}
-                busy={busy}
-                run={run}
-                onNotice={setNotice}
-              />
-            ) : null}
-            {tab === "modifiers" ? <ModifiersPanel
-                data={data}
-                canEdit={canEdit}
-                run={run}
-                onNotice={setNotice}
-              /> : null}
-            {tab === "history" ? <PriceHistoryPanel data={data} /> : null}
-          </TabPanel>
-        </>
-      )}
-
-      {sheet && (sheet.mode === "create" || sheetItem) ? (
-        <ItemSheet
-          mode={sheet.mode}
-          item={sheet.mode === "edit" ? sheetItem : null}
-          initialFocusAddons={sheet.mode === "edit" ? (sheet.focusAddons ?? false) : false}
-          data={
-            data ?? { categories: [], items: [], modifierGroups: [], modifiers: [], itemModifierGroups: [] }
+    <div className="v18-surface-root">
+      <div className={`v18-page-content ${catalogueStyles.page}`}>
+        <CatalogueHeader
+          title="مدیریت منو"
+          description="مدیریت آیتم‌ها، دسته‌ها، افزودنی‌ها و تاریخچهٔ قیمت."
+          sync={sync}
+          scope={
+            <>
+              <LayersIcon size={12} aria-hidden="true" />
+              منوی صندوق و سایت
+            </>
           }
-          canEdit={canEdit}
-          busy={busy}
-          run={run}
-          onClose={() => setSheet(null)}
-          onCreated={(id) => {
-            setNotice("");
-            setSheet({ mode: "edit", itemId: id });
-          }}
-          onChangePrice={(item) => setPriceItemId(item.id)}
+          tabs={
+            <CatalogueTabs
+              label="بخش‌های مدیریت منو"
+              tabs={tabs}
+              active={tab}
+              onChange={setTab}
+              idPrefix="menu-workspace"
+              panelId="menu-workspace-panel"
+            />
+          }
+          actions={
+            <>
+              {canEdit ? (
+                <V18Button
+                  variant="primary"
+                  size="sm"
+                  icon={PlusIcon}
+                  onClick={() => setSheet({ mode: "create" })}
+                >
+                  افزودن آیتم
+                </V18Button>
+              ) : null}
+              <V18Button
+                size="sm"
+                icon={RefreshCwIcon}
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  setNotice("");
+                  void reload();
+                }}
+              >
+                به‌روزرسانی
+              </V18Button>
+              {helpSlot}
+            </>
+          }
         />
-      ) : null}
 
-      {priceItem ? (
-        <PriceChangeDialog
-          item={priceItem}
-          busy={busy}
-          run={run}
-          onClose={() => setPriceItemId(null)}
-          onNotice={setNotice}
-        />
-      ) : null}
-    </PageShell>
+        {error ? (
+          <div role="alert" className="mb-4">
+            <p className={catalogueStyles.note}>{error}</p>
+          </div>
+        ) : null}
+        {notice ? (
+          <p role="status" className={`${catalogueStyles.note} mb-4`}>
+            {notice}
+          </p>
+        ) : null}
+
+        {loadFailed ? (
+          <CataloguePanel title="آیتم‌های منوی کافه و رستوران" titleId="menu-items-title">
+            <CatalogueState
+              tone="error"
+              role="alert"
+              icon={TriangleAlertIcon}
+              title="بارگذاری منو ممکن نشد. اتصال را بررسی و دوباره تلاش کنید."
+              action={
+                <V18Button size="sm" icon={RefreshCwIcon} onClick={() => void reload()}>
+                  تلاش دوباره
+                </V18Button>
+              }
+            />
+          </CataloguePanel>
+        ) : !data ? (
+          <>
+            <CatalogueKpiStripSkeleton label="در حال خواندن شاخص‌های منو" />
+            <CataloguePanel title="آیتم‌های منوی کافه و رستوران" titleId="menu-items-title">
+              <CatalogueSkeletonList rows={6} label="در حال خواندن منو" />
+            </CataloguePanel>
+          </>
+        ) : (
+          <>
+            <MenuMetricStrip data={data} onOpenTab={setTab} />
+            <div id="menu-workspace-panel" role="tabpanel" aria-label="بخش‌های مدیریت منو">
+              {tab === "items" ? (
+                <ItemsPanel
+                  data={data}
+                  latest={latest}
+                  canEdit={canEdit}
+                  busy={busy}
+                  run={run}
+                  onOpenItem={(item, focusAddons) =>
+                    setSheet(
+                      item === null
+                        ? { mode: "create" }
+                        : { mode: "edit", itemId: item.id, focusAddons },
+                    )
+                  }
+                  onChangePrice={(item) => setPriceItemId(item.id)}
+                  onNotice={setNotice}
+                />
+              ) : null}
+              {tab === "categories" ? (
+                <CategoriesPanel
+                  data={data}
+                  canEdit={canEdit}
+                  busy={busy}
+                  run={run}
+                  onNotice={setNotice}
+                />
+              ) : null}
+              {tab === "modifiers" ? (
+                <ModifiersPanel data={data} canEdit={canEdit} run={run} onNotice={setNotice} />
+              ) : null}
+              {tab === "history" ? <PriceHistoryPanel data={data} /> : null}
+            </div>
+          </>
+        )}
+
+        {sheet && (sheet.mode === "create" || sheetItem) ? (
+          <ItemSheet
+            mode={sheet.mode}
+            item={sheet.mode === "edit" ? sheetItem : null}
+            initialFocusAddons={sheet.mode === "edit" ? (sheet.focusAddons ?? false) : false}
+            data={
+              data ?? { categories: [], items: [], modifierGroups: [], modifiers: [], itemModifierGroups: [] }
+            }
+            canEdit={canEdit}
+            busy={busy}
+            run={run}
+            onClose={() => setSheet(null)}
+            onCreated={(id) => {
+              setNotice("");
+              setSheet({ mode: "edit", itemId: id });
+            }}
+            onChangePrice={(item) => setPriceItemId(item.id)}
+          />
+        ) : null}
+
+        {priceItem ? (
+          <PriceChangeDialog
+            item={priceItem}
+            busy={busy}
+            run={run}
+            onClose={() => setPriceItemId(null)}
+            onNotice={setNotice}
+          />
+        ) : null}
+      </div>
+    </div>
   );
 }
 
 /**
- * The approved café metric strip — four tiles over the real menu tree.
- *
- * Tiles 3 and 4 are the section switches, exactly as the design specifies, so
- * the counts double as navigation. Every number is computed from `data`; none
- * is a fixture.
+ * The café metric strip over the real menu tree, using the shared dark KPI
+ * bar. Tiles 3 and 4 are the section switches, so the counts double as
+ * navigation. Every number is computed from `data`; none is a fixture.
  */
 function MenuMetricStrip({
   data,
@@ -343,62 +408,38 @@ function MenuMetricStrip({
   const totalItems = data.items.length;
   const activeItems = data.items.filter((item) => item.isActive).length;
   const activeCategories = data.categories.filter((category) => category.isActive).length;
-
-  return (
-    <div className={styles.metricBar}>
-      <span className={styles.crosshairTl} aria-hidden="true">+</span>
-      <span className={styles.crosshairTr} aria-hidden="true">+</span>
-      <span className={styles.crosshairBl} aria-hidden="true">+</span>
-      <span className={styles.crosshairBr} aria-hidden="true">+</span>
-      <div className={styles.metricGrid}>
-        <div className={styles.metric}>
-          <div className={styles.metricLabel}>
-            <span>کل آیتم‌های منو</span>
-            <UtensilsIcon size={14} aria-hidden="true" />
-          </div>
-          <div className={styles.metricValue}>{toPersianDigits(String(totalItems))} آیتم</div>
-          <div className={styles.metricSub}>
-            در {toPersianDigits(String(data.categories.length))} دسته‌بندی
-          </div>
-        </div>
-
-        <div className={`${styles.metric} ${styles.metricIsClear}`}>
-          <div className={styles.metricLabel}>
-            <span>فعال در صندوق</span>
-            <CheckIcon size={14} aria-hidden="true" />
-          </div>
-          <div className={styles.metricValue}>{toPersianDigits(String(activeItems))} آیتم</div>
-          <div className={styles.metricSub}>
-            {toPersianDigits(String(totalItems - activeItems))} آیتم موقتاً ناموجود
-          </div>
-        </div>
-
-        <button type="button" className={styles.metric} onClick={() => onOpenTab("categories")}>
-          <div className={styles.metricLabel}>
-            <span>تعداد دسته‌ها</span>
-            <LayersIcon size={14} aria-hidden="true" />
-          </div>
-          <div className={styles.metricValue}>
-            {toPersianDigits(String(data.categories.length))} دسته
-          </div>
-          <div className={styles.metricSub}>
-            {toPersianDigits(String(activeCategories))} دسته فعال در منو
-          </div>
-        </button>
-
-        <button type="button" className={styles.metric} onClick={() => onOpenTab("modifiers")}>
-          <div className={styles.metricLabel}>
-            <span>گروه‌های افزودنی</span>
-            <SlidersHorizontalIcon size={14} aria-hidden="true" />
-          </div>
-          <div className={styles.metricValue}>
-            {toPersianDigits(String(data.modifierGroups.length))} گروه
-          </div>
-          <div className={styles.metricSub}>
-            {toPersianDigits(String(data.modifiers.length))} گزینهٔ قابل انتخاب
-          </div>
-        </button>
-      </div>
-    </div>
-  );
+  const tiles: CatalogueMetricTile[] = [
+    {
+      key: "total",
+      label: "کل آیتم‌های منو",
+      value: `${toPersianDigits(totalItems)} آیتم`,
+      hint: `در ${toPersianDigits(data.categories.length)} دسته‌بندی`,
+      icon: UtensilsIcon,
+    },
+    {
+      key: "active",
+      label: "فعال در صندوق",
+      value: `${toPersianDigits(activeItems)} آیتم`,
+      hint: `${toPersianDigits(totalItems - activeItems)} آیتم موقتاً ناموجود`,
+      icon: CheckIcon,
+      tone: "ok",
+    },
+    {
+      key: "categories",
+      label: "تعداد دسته‌ها",
+      value: `${toPersianDigits(data.categories.length)} دسته`,
+      hint: `${toPersianDigits(activeCategories)} دسته فعال در منو`,
+      icon: LayersIcon,
+      onClick: () => onOpenTab("categories"),
+    },
+    {
+      key: "modifiers",
+      label: "گروه‌های افزودنی",
+      value: `${toPersianDigits(data.modifierGroups.length)} گروه`,
+      hint: `${toPersianDigits(data.modifiers.length)} گزینهٔ قابل انتخاب`,
+      icon: SlidersHorizontalIcon,
+      onClick: () => onOpenTab("modifiers"),
+    },
+  ];
+  return <CatalogueKpiStrip ariaLabel="شاخص‌های منو" tiles={tiles} />;
 }

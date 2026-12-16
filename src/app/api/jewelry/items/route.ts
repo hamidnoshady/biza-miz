@@ -7,21 +7,23 @@ import { listWeightItems } from "@/lib/items-service";
 import { createJewelryPiece } from "@/lib/specialist-product-creation";
 import { validateWeightAttributes } from "@/lib/gold";
 import { recordItemEvent } from "@/lib/item-audit-service";
+import { canSeeCatalogueCost, redactWeightCost } from "@/lib/catalogue-cost-policy";
 
   // Cashier included on the read side only: selling from the invoice screen
   // means listing what is in stock, exactly as /api/menu's GET is readable by
   // every floor role. The write handlers below stay owner/manager.
 export const GET = withTenantScope(async () => {
-  const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
   const industryError = await requireIndustryForApi(session, "jewelry");
   if (industryError) return industryError;
 
+  const canSeeCost = canSeeCatalogueCost(membership.permissions);
   const location = await resolveActiveLocation(session);
-  if (!location) return NextResponse.json({ items: [] });
+  if (!location) return NextResponse.json({ items: [], canSeeCost });
 
   const items = await listWeightItems(location.id);
-  return NextResponse.json({ items });
+  return NextResponse.json({ items: redactWeightCost(items, canSeeCost), canSeeCost });
 });
 
 /** Creates a `tracking: 'weight'` jewelry piece and its weight/purity attributes together. */

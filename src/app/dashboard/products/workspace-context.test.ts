@@ -20,7 +20,12 @@ describe("specialist catalogue entry", () => {
   });
   it.each(["jewelry", "watch", "automotive"] as const)("returns the native %s adapter for the shared list", async (industry) => {
     vi.mocked(getBusinessIndustry).mockResolvedValue(industry);
-    await expect(specialistCatalogueForPage()).resolves.toEqual({ industry, canEdit: false });
+    await expect(specialistCatalogueForPage()).resolves.toEqual({
+      industry,
+      canEdit: false,
+      canSeeCost: false,
+      locationName: null,
+    });
   });
   it("gates specialist price and reports by the respective native API permissions", async () => {
     vi.mocked(getBusinessIndustry).mockResolvedValue("jewelry");
@@ -83,6 +88,21 @@ describe("specialist catalogue entry", () => {
     vi.mocked(memberAccessFor).mockResolvedValue({ role: "owner", isActive: true, permissions: new Set([PERMISSIONS.inventoryView]) });
     await expect(specialistCatalogueForPage()).rejects.toThrow("redirect:/accounting/overview");
   });
+  it("derives the automotive cost grant from vehicles.cost_view, not vehicles.view", async () => {
+    vi.mocked(getBusinessIndustry).mockResolvedValue("automotive");
+    vi.mocked(memberAccessFor).mockResolvedValue({
+      role: "manager",
+      isActive: true,
+      permissions: new Set([PERMISSIONS.vehiclesView]),
+    });
+    await expect(specialistCatalogueForPage()).resolves.toMatchObject({ canSeeCost: false });
+    vi.mocked(memberAccessFor).mockResolvedValue({
+      role: "manager",
+      isActive: true,
+      permissions: new Set([PERMISSIONS.vehiclesView, PERMISSIONS.vehiclesCostView]),
+    });
+    await expect(specialistCatalogueForPage()).resolves.toMatchObject({ canSeeCost: true });
+  });
   it("rejects inactive members and unauthenticated users", async () => {
     vi.mocked(getBusinessIndustry).mockResolvedValue("watch");
     vi.mocked(memberAccessFor).mockResolvedValue({ role: "owner", isActive: false, permissions: new Set([PERMISSIONS.inventoryView]) });
@@ -118,6 +138,41 @@ describe("variant workspace permission flags", () => {
     expect(await requireProductWorkspace()).toMatchObject({ canEdit: true, canEditMeta: false, canManageStore: false });
     vi.mocked(memberAccessFor).mockResolvedValue({ role: "manager", isActive: true, permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust, PERMISSIONS.menuEdit, PERMISSIONS.integrationsManage]) });
     expect(await requireProductWorkspace()).toMatchObject({ canEdit: true, canEditMeta: true, canManageStore: true });
+  });
+
+  it.each(["food_service", "service_saas", "architecture_construction", "advertising_agency"] as const)(
+    "keeps the variant workspace closed to service-only trade %s",
+    async (industry) => {
+      vi.mocked(getBusinessIndustry).mockResolvedValue(industry);
+      vi.mocked(memberAccessFor).mockResolvedValue({
+        role: "owner",
+        isActive: true,
+        permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust]),
+      });
+      await expect(requireProductWorkspace()).rejects.toThrow("redirect:/accounting/overview");
+    },
+  );
+
+  it("separates the integration read and write grants on the product board", async () => {
+    vi.mocked(memberAccessFor).mockResolvedValue({
+      role: "manager",
+      isActive: true,
+      permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.integrationsView]),
+    });
+    expect(await requireProductWorkspace()).toMatchObject({
+      canViewIntegrations: true,
+      canManageStore: false,
+      canSeeCost: false,
+    });
+    vi.mocked(memberAccessFor).mockResolvedValue({
+      role: "manager",
+      isActive: true,
+      permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.integrationsView, PERMISSIONS.ledgerView]),
+    });
+    expect(await requireProductWorkspace()).toMatchObject({
+      canViewIntegrations: true,
+      canSeeCost: true,
+    });
   });
 });
 

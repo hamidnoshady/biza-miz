@@ -31,14 +31,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { CatalogueDrawer } from "@/app/dashboard/catalogue/catalogue-ui";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 import { ErrorBox, Field, SecondaryButton, api, inputClass } from "@/app/dashboard/ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
@@ -220,21 +214,24 @@ export function PriceChangeDialog({
   const delta = newPrice === null ? 0 : newPrice - item.price;
 
   return (
-    <Dialog
+    <CatalogueDrawer
       open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      onClose={onClose}
+      title={`تغییر قیمت «${item.name}»`}
+      subtitle="این تغییر با دلیل و زمان در «تاریخچه قیمت» ثبت می‌شود؛ سفارش‌های قبلی دست‌نخورده می‌مانند."
+      width="sm"
+      footer={
+        <div className={catalogueStyles.drawerFooterGroup}>
+          <Button variant="outline" onClick={onClose}>
+            انصراف
+          </Button>
+          <Button disabled={busy || !priceValid || unchanged} onClick={() => void confirm()}>
+            ثبت تغییر قیمت
+          </Button>
+        </div>
+      }
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>تغییر قیمت «{item.name}»</DialogTitle>
-          <DialogDescription>
-            این تغییر با دلیل و زمان در «تاریخچه قیمت» ثبت می‌شود؛ سفارش‌های قبلی دست‌نخورده
-            می‌مانند.
-          </DialogDescription>
-        </DialogHeader>
-
+      <div className={catalogueStyles.drawerStack}>
         <ErrorBox>{formError}</ErrorBox>
 
         <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5">
@@ -402,15 +399,7 @@ export function PriceChangeDialog({
           اعمال: هم‌اکنون · ثبت با دسترسی «مدیریت منو»
         </p>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            انصراف
-          </Button>
-          <Button disabled={busy || !priceValid || unchanged} onClick={() => void confirm()}>
-            ثبت تغییر قیمت
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </CatalogueDrawer>
   );
 }

@@ -91,6 +91,39 @@ describe("native specialist catalogue", () => {
     await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(4));
   });
 
+  it("clears the old branch's rows and drawer while the new branch read is pending", async () => {
+    renderFor("watch");
+    await screen.findByText("مدل آبی");
+    fireEvent.click(within(rowFor("مدل آبی")).getByRole("button", { name: /جزئیات/ }));
+    expect(await screen.findByRole("dialog", { name: "مدل آبی" })).toBeTruthy();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    apiMock.mockImplementation(async (url: string, init?: { signal?: AbortSignal }) => {
+      await gate;
+      if (init?.signal?.aborted) return { ok: false, aborted: true, data: {} };
+      if (url === "/api/watch/items") {
+        return { ok: true, data: { canSeeCost: false, items: [{ id: "m2", name: "مدل شعبهٔ جدید", sku: "W-2", isActive: true, attributes: null }] } };
+      }
+      return { ok: true, data: { canSeeCost: false, units: [] } };
+    });
+
+    act(() => invalidateResourceIdentity());
+    // No stale row or drawer survives while the new branch read is in flight.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "مدل آبی" })).toBeNull());
+    expect(screen.queryByText("مدل آبی")).toBeNull();
+    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+
+    await act(async () => {
+      release();
+      await gate;
+    });
+    expect(await screen.findByText("مدل شعبهٔ جدید")).toBeTruthy();
+    expect(screen.queryByText("مدل آبی")).toBeNull();
+  });
+
   it("treats a partial failure as an error, not an empty or incomplete catalogue, and retries", async () => {
     let failed = false;
     apiMock.mockImplementation(async (url: string) => {

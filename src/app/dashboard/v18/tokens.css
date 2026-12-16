@@ -3034,11 +3034,19 @@
   color: var(--v18-muted);
 }
 
+.v18-slideover-tabs {
+  flex-shrink: 0;
+}
+
 .v18-modal-body,
 .v18-slideover-body {
   padding: var(--v18-s5);
   overflow-y: auto;
   min-height: 0;
+}
+
+.v18-slideover-tabs + .v18-slideover-body {
+  border-top: 0;
 }
 
 .v18-modal-foot,

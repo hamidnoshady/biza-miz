@@ -36,14 +36,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import {
+  CatalogueDrawer,
+  CataloguePanel,
+  CatalogueState,
+  CatalogueToolbar,
+} from "@/app/dashboard/catalogue/catalogue-ui";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 import {
   DataTable,
   DataTableBody,
@@ -52,7 +53,7 @@ import {
   Td,
   Th,
 } from "@/app/dashboard/data-table";
-import { EmptyState, StatusBadge } from "@/app/dashboard/page-chrome";
+import { StatusBadge } from "@/app/dashboard/page-chrome";
 import { ErrorBox, Field, api, inputClass } from "@/app/dashboard/ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
@@ -63,7 +64,6 @@ import type {
   RestaurantModifierGroup,
 } from "@/lib/restaurant-menu";
 import type { Runner } from "./menu-workspace";
-import styles from "./menu-v19.module.css";
 
 export function ModifiersPanel({
   data,
@@ -160,53 +160,56 @@ export function ModifiersPanel({
     : null;
 
   return (
-    <div className="space-y-3">
-      <div className={styles.panelHead}>
-        <div>
-          <h2 className={styles.panelTitle}>گروه‌های افزودنی و انتخاب‌های سفارشی</h2>
-          <p className={styles.panelDesc}>
-            گزینه‌های انتخابی قابل اتصال به نوشیدنی‌ها و غذاها؛ تعرفهٔ هر افزودنی هنگام سفارش به
-            مبلغ آیتم اضافه می‌شود.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={styles.countPill}>
-            {toPersianDigits(data.modifierGroups.length)} گروه
-          </span>
-          {canEdit ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setDialogError("");
-                  setReorderOpen(true);
-                }}
-                disabled={data.modifierGroups.length < 2}
-              >
-                مرتب‌سازی
-              </Button>
-              <Button
-                onClick={() => {
-                  setDialogError("");
-                  setGroupFormOpen(true);
-                }}
-              >
-                <PlusIcon className="size-4" data-icon="inline-start" />
-                افزودنی جدید
-              </Button>
-            </>
-          ) : null}
-        </div>
-      </div>
-
+    <CataloguePanel
+      title="گروه‌های افزودنی و انتخاب‌های سفارشی"
+      titleId="menu-modifiers-title"
+      description="گزینه‌های انتخابی قابل اتصال به نوشیدنی‌ها و غذاها؛ تعرفهٔ هر افزودنی هنگام سفارش به مبلغ آیتم اضافه می‌شود."
+      count={`${toPersianDigits(data.modifierGroups.length)} گروه`}
+      toolbar={
+        <CatalogueToolbar
+          end={
+            canEdit ? (
+              <>
+                <V18Button
+                  size="sm"
+                  disabled={data.modifierGroups.length < 2}
+                  onClick={() => {
+                    setDialogError("");
+                    setReorderOpen(true);
+                  }}
+                >
+                  مرتب‌سازی
+                </V18Button>
+                <V18Button
+                  variant="primary"
+                  size="sm"
+                  icon={PlusIcon}
+                  onClick={() => {
+                    setDialogError("");
+                    setGroupFormOpen(true);
+                  }}
+                >
+                  افزودنی جدید
+                </V18Button>
+              </>
+            ) : null
+          }
+        />
+      }
+    >
       {data.modifierGroups.length === 0 ? (
-        <EmptyState title="هنوز گروه افزودنی‌ای ثبت نشده است">
+        <CatalogueState title="هنوز گروه افزودنی‌ای ثبت نشده است">
           {canEdit
             ? "گروه‌ها (مثل «شیر اضافه» یا «اندازه نوشیدنی») را بسازید و به آیتم‌ها وصل کنید."
             : "برای این شعبه گروه افزودنی ثبت نشده است."}
-        </EmptyState>
+        </CatalogueState>
       ) : (
-        <DataTable caption="فهرست گروه‌های افزودنی">
+        <DataTable
+          caption="فهرست گروه‌های افزودنی"
+          frame={false}
+          className={catalogueStyles.tableWrap}
+          tableClassName={catalogueStyles.table}
+        >
           <DataTableHead>
             <Th>گروه افزودنی</Th>
             <Th>گزینه‌ها و تعرفه</Th>
@@ -227,8 +230,8 @@ export function ModifiersPanel({
                 >
                   <Td>
                     <span className="font-medium">{group.name}</span>
-                    <span className={styles.metaLine}>
-                      <span className={styles.optionChip}>
+                    <span className={catalogueStyles.subline}>
+                      <span>
                         {group.minSelect === group.maxSelect
                           ? `${toPersianDigits(group.maxSelect)} انتخاب`
                           : `${toPersianDigits(group.minSelect)} از ${toPersianDigits(group.maxSelect)}`}
@@ -240,9 +243,9 @@ export function ModifiersPanel({
                     {options.length === 0 ? (
                       <span className="text-xs text-muted-foreground">بدون گزینه</span>
                     ) : (
-                      <span className={styles.optionChips}>
+                      <span className="flex flex-wrap gap-1">
                         {options.slice(0, 4).map((option) => (
-                          <span key={option.id} className={styles.optionChip}>
+                          <span key={option.id} className={catalogueStyles.monocode}>
                             {option.name}
                             {option.priceDelta !== 0 ? (
                               <bdi dir="ltr" className="tabular-nums">
@@ -253,31 +256,29 @@ export function ModifiersPanel({
                           </span>
                         ))}
                         {options.length > 4 ? (
-                          <span className={styles.optionChip}>
+                          <span className={catalogueStyles.monocode}>
                             +{toPersianDigits(options.length - 4)}
                           </span>
                         ) : null}
                       </span>
                     )}
                     {activeOptions !== options.length ? (
-                      <span className={styles.metaLine}>
+                      <span className={catalogueStyles.dataSub}>
                         {toPersianDigits(activeOptions)} از {toPersianDigits(options.length)} گزینه
                         فعال
                       </span>
                     ) : null}
                   </Td>
                   <Td numeric>
-                    <span className={styles.optionChip}>
-                      {toPersianDigits(linksByGroup.get(group.id) ?? 0)} آیتم متصل
-                    </span>
+                    <span>{toPersianDigits(linksByGroup.get(group.id) ?? 0)} آیتم متصل</span>
                   </Td>
-                  {/* The row itself opens the group sheet. The action menu is a
+                  {/* The row itself opens the group drawer. The action menu is a
                       portal, and React portals bubble through the React tree,
                       so a click on «حذف» also reached the row and opened the
-                      sheet behind the confirmation. Stop it at the cell: the
+                      drawer behind the confirmation. Stop it at the cell: the
                       trigger and every menu item are its React descendants. */}
                   <Td onClick={(event) => event.stopPropagation()}>
-                    <span className={styles.rowActions}>
+                    <span className={catalogueStyles.rowActions}>
                       {canEdit ? (
                         <>
                           <Button size="sm" onClick={() => setOpenGroupId(group.id)}>
@@ -288,16 +289,13 @@ export function ModifiersPanel({
                             role="switch"
                             aria-checked={group.isActive}
                             aria-label={`فعال بودن گروه ${group.name}`}
-                            className={styles.switchBtn}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
                             disabled={confirmBusy}
                             onClick={() => {
                               setDialogError("");
                               setConfirmState({ kind: "toggle", group });
                             }}
                           >
-                            <span className={styles.switchTrack} aria-hidden="true">
-                              <span className={styles.switchThumb} />
-                            </span>
                             <span>{group.isActive ? "فعال" : "غیرفعال"}</span>
                           </button>
                           <DropdownMenu>
@@ -431,7 +429,7 @@ export function ModifiersPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </CataloguePanel>
   );
 }
 
@@ -596,26 +594,29 @@ function GroupDetailSheet({
   }
 
   return (
-    <Sheet
+    <CatalogueDrawer
       open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      onClose={onClose}
+      title={group.name}
+      subtitle="قاعدهٔ انتخاب، گزینه‌ها با مبلغ افزوده، و آیتم‌هایی که این گروه را دارند."
+      width="sm"
+      footer={
+        canEdit ? (
+          <div className={catalogueStyles.drawerFooterGroup}>
+            <V18Button onClick={onClose}>انصراف</V18Button>
+            <V18Button variant="primary" onClick={() => void saveGroup()}>
+              ذخیرهٔ تنظیمات گروه
+            </V18Button>
+          </div>
+        ) : (
+          <div className={catalogueStyles.drawerFooterGroup}>
+            <V18Button onClick={onClose}>بستن</V18Button>
+          </div>
+        )
+      }
     >
-      <SheetContent
-        side="right"
-        aria-label={`جزئیات گروه ${group.name}`}
-        className="w-full max-w-none gap-0 overflow-y-auto p-0 sm:w-[30rem] sm:max-w-[30rem]"
-      >
-        <SheetHeader className="shrink-0 border-b border-border/80 px-4 py-3 pe-12">
-          <SheetTitle>{group.name}</SheetTitle>
-          <SheetDescription>
-            قاعدهٔ انتخاب، گزینه‌ها با مبلغ افزوده، و آیتم‌هایی که این گروه را دارند.
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="flex flex-col gap-5 p-4 pb-24">
-          <ErrorBox>{formError}</ErrorBox>
+      <div className={catalogueStyles.drawerStack}>
+        <ErrorBox>{formError}</ErrorBox>
 
           <section aria-label="تنظیمات گروه" className="space-y-1">
             {canEdit ? (
@@ -660,9 +661,6 @@ function GroupDetailSheet({
                     />
                   </span>
                 </div>
-                <Button className="w-full" onClick={() => void saveGroup()}>
-                  ذخیرهٔ تنظیمات گروه
-                </Button>
               </>
             ) : (
               <div className="rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-sm">
@@ -812,16 +810,16 @@ function GroupDetailSheet({
               </ul>
             )}
           </section>
-        </div>
+      </div>
 
-        {/* Deletion is a confirmed, explained action — the trash button opens
-            this instead of deleting on the spot. */}
-        <Dialog
-          open={confirmDeleteOption !== null}
-          onOpenChange={(next) => {
-            if (!next && !optionBusy) setConfirmDeleteOption(null);
-          }}
-        >
+      {/* Deletion is a confirmed, explained action — the trash button opens
+          this instead of deleting on the spot. */}
+      <Dialog
+        open={confirmDeleteOption !== null}
+        onOpenChange={(next) => {
+          if (!next && !optionBusy) setConfirmDeleteOption(null);
+        }}
+      >
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
@@ -905,8 +903,7 @@ function GroupDetailSheet({
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </SheetContent>
-    </Sheet>
+      </CatalogueDrawer>
   );
 }
 

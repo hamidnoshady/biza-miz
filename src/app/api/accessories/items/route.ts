@@ -6,22 +6,24 @@ import { resolveActiveLocation } from "@/lib/setup-state";
 import { createItem, createVariantChild, getItem } from "@/lib/items-service";
 import { listVariantBoard } from "@/lib/accessories-service";
 import { validateVariantAttributes, type VariantAttributeInput } from "@/lib/items";
+import { canSeeCatalogueCost, redactVariantCost } from "@/lib/catalogue-cost-policy";
 
 /** The accessories board: every product family and its variants, with attributes, stock and pricing. */
   // Cashier included on the read side only: selling from the invoice screen
   // means listing what is in stock, exactly as /api/menu's GET is readable by
   // every floor role. The write handlers below stay owner/manager.
 export const GET = withTenantScope(async () => {
-  const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
   const industryError = await requireIndustryForApi(session, "accessories");
   if (industryError) return industryError;
 
+  const canSeeCost = canSeeCatalogueCost(membership.permissions);
   const location = await resolveActiveLocation(session);
-  if (!location) return NextResponse.json({ items: [] });
+  if (!location) return NextResponse.json({ items: [], canSeeCost });
 
   const items = await listVariantBoard(location.id);
-  return NextResponse.json({ items });
+  return NextResponse.json({ items: redactVariantCost(items, canSeeCost), canSeeCost });
 });
 
 /**

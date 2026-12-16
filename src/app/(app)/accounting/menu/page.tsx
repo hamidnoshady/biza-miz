@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { requireModuleForPage } from "@/lib/industry-guard";
 import { memberAccessFor } from "@/lib/member-access";
 import { PERMISSIONS } from "@/lib/permissions";
+import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import { MenuWorkspace } from "./menu-workspace";
 
 /**
@@ -26,5 +27,10 @@ export default async function MenuPage() {
   const permissions = access?.permissions ?? new Set<string>();
   if (!permissions.has(PERMISSIONS.menuView)) redirect("/accounting");
 
-  return <MenuWorkspace canEdit={permissions.has(PERMISSIONS.menuEdit)} />;
+  return (
+    <MenuWorkspace
+      canEdit={permissions.has(PERMISSIONS.menuEdit)}
+      helpSlot={<KnowledgeHelpButton section="pos" showLabel className="v18-btn is-sm" />}
+    />
+  );
 }

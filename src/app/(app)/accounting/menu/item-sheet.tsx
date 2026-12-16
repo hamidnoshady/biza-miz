@@ -30,13 +30,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { CatalogueDrawer } from "@/app/dashboard/catalogue/catalogue-ui";
+import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -430,29 +425,40 @@ export function ItemSheet({
   }
 
   return (
-    <Sheet
+    <CatalogueDrawer
       open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      onClose={onClose}
+      title={editing ? `ویرایش «${item?.name}»` : "افزودن آیتم"}
+      subtitle={
+        readOnly
+          ? "شما اجازهٔ ویرایش منو را ندارید؛ این نمای فقط‌خواندنی است."
+          : editing
+            ? "اطلاعات اصلی، وضعیت فروش و افزودنی‌های این آیتم. قیمت از مسیر اختصاصی «تغییر قیمت» عوض می‌شود."
+            : "نام، دسته و قیمت فروش را وارد کنید؛ بقیهٔ جزئیات را همین‌جا می‌توانید کامل کنید."
+      }
+      width="sm"
+      footer={
+        <div className={catalogueStyles.drawerFooter}>
+          <div className={catalogueStyles.drawerFooterGroup}>
+            {canEdit ? (
+              <>
+                {/* A save already in flight disables the CTA: a second one
+                    would create a second item (issue #911). */}
+                <PrimaryButton disabled={busy} onClick={() => void save()}>
+                  {editing ? "ذخیرهٔ تغییرات" : "افزودن آیتم"}
+                </PrimaryButton>
+                <SecondaryButton onClick={onClose}>انصراف</SecondaryButton>
+              </>
+            ) : (
+              // `menu.view` only: there is nothing to save, so the drawer is a
+              // detail view that closes rather than a form the API would refuse.
+              <SecondaryButton onClick={onClose}>بستن</SecondaryButton>
+            )}
+          </div>
+        </div>
+      }
     >
-      <SheetContent
-        side="right"
-        aria-label={editing ? "ویرایش آیتم منو" : "افزودن آیتم منو"}
-        className="w-full max-w-none gap-0 overflow-y-auto p-0 sm:w-[30rem] sm:max-w-[30rem]"
-      >
-        <SheetHeader className="shrink-0 border-b border-border/80 px-4 py-3 pe-12">
-          <SheetTitle>{editing ? `ویرایش «${item?.name}»` : "افزودن آیتم" }</SheetTitle>
-          <SheetDescription>
-            {readOnly
-              ? "شما اجازهٔ ویرایش منو را ندارید؛ این نمای فقط‌خواندنی است."
-              : editing
-                ? "اطلاعات اصلی، وضعیت فروش و افزودنی‌های این آیتم. قیمت از مسیر اختصاصی «تغییر قیمت» عوض می‌شود."
-                : "نام، دسته و قیمت فروش را وارد کنید؛ بقیهٔ جزئیات را همین‌جا می‌توانید کامل کنید."}
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="flex flex-col gap-5 p-4 pb-24">
+      <div className={catalogueStyles.drawerStack}>
           <ErrorBox>{formError}</ErrorBox>
 
           <section aria-label="اطلاعات اصلی" className="space-y-1">
@@ -756,28 +762,6 @@ export function ItemSheet({
           ) : null}
         </div>
 
-        <div className="sticky bottom-0 flex gap-2 border-t border-border/80 bg-card/95 px-4 py-3 backdrop-blur">
-          {canEdit ? (
-            <>
-              {/* A save already in flight disables the CTA: a second one
-                  would create a second item (issue #911). */}
-              <PrimaryButton disabled={busy} onClick={() => void save()}>
-                {editing ? "ذخیرهٔ تغییرات" : "افزودن آیتم"}
-              </PrimaryButton>
-              <SecondaryButton onClick={onClose}>انصراف</SecondaryButton>
-            </>
-          ) : (
-            // `menu.view` only: there is nothing to save, so the Sheet is a
-            // detail view that closes rather than a form the API would refuse.
-            <SecondaryButton onClick={onClose}>بستن</SecondaryButton>
-          )}
-        </div>
-      </SheetContent>
-
-      {/*
-        Rendered inside the Sheet root but in its own portal: the confirmation
-        stacks above the sheet and traps focus, then hands focus back to it.
-      */}
       <Dialog
         open={confirmDetach !== null}
         onOpenChange={(next) => {
@@ -825,7 +809,7 @@ export function ItemSheet({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Sheet>
+    </CatalogueDrawer>
   );
 }
 

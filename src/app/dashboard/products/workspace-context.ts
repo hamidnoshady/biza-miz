@@ -6,6 +6,7 @@ import { getBusinessIndustry } from "@/lib/industry-guard";
 import { hasCapability } from "@/lib/industry-profile";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { isRetailCatalogueIndustry, type RetailCatalogueIndustry } from "@/lib/industries";
+import { canSeeCatalogueCost } from "@/lib/catalogue-cost-policy";
 import {
   catalogueAdapterFor,
   isProductWorkspaceIndustry,
@@ -30,6 +31,9 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
   canEditMeta: boolean;
   canManageStore: boolean;
   canViewWeightTemplates: boolean;
+  canSeeCost: boolean;
+  canViewIntegrations: boolean;
+  locationName: string | null;
 }> {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -39,6 +43,7 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
   const industry = await getBusinessIndustry(session.businessId);
   if (!isProductWorkspaceIndustry(industry)) redirect("/accounting/overview");
   const draftLocation = session.activeLocationId ?? session.locationId ?? "default-location";
+  const location = await resolveActiveLocation(session);
   return {
     industry,
     apiBase: productApiBaseFor(industry),
@@ -48,6 +53,9 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
     canEditMeta: access.permissions.has(PERMISSIONS.inventoryAdjust) && access.permissions.has(PERMISSIONS.menuEdit),
     canManageStore: access.permissions.has(PERMISSIONS.inventoryAdjust) && access.permissions.has(PERMISSIONS.integrationsManage),
     canViewWeightTemplates: access.permissions.has(PERMISSIONS.menuView),
+    canSeeCost: canSeeCatalogueCost(access.permissions),
+    canViewIntegrations: access.permissions.has(PERMISSIONS.integrationsView),
+    locationName: location?.name ?? null,
   };
 }
 
@@ -55,6 +63,8 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
 export async function specialistCatalogueForPage(): Promise<{
   industry: "jewelry" | "watch" | "automotive";
   canEdit: boolean;
+  canSeeCost: boolean;
+  locationName: string | null;
 } | null> {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -63,7 +73,16 @@ export async function specialistCatalogueForPage(): Promise<{
   if (adapter?.kind !== "specialist" || (industry !== "jewelry" && industry !== "watch" && industry !== "automotive")) return null;
   const access = await memberAccessFor(session);
   if (!access?.isActive || !access.permissions.has(adapter.readPermission)) redirect("/accounting/overview");
-  return { industry, canEdit: access.permissions.has(industry === "automotive" ? PERMISSIONS.vehiclesCreate : PERMISSIONS.inventoryAdjust) };
+  const location = await resolveActiveLocation(session);
+  return {
+    industry,
+    canEdit: access.permissions.has(industry === "automotive" ? PERMISSIONS.vehiclesCreate : PERMISSIONS.inventoryAdjust),
+    canSeeCost:
+      industry === "automotive"
+        ? access.permissions.has(PERMISSIONS.vehiclesCostView)
+        : canSeeCatalogueCost(access.permissions),
+    locationName: location?.name ?? null,
+  };
 }
 
 /** Only expose specialist sections with a real native implementation. */
