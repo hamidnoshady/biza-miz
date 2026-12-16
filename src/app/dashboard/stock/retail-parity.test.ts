@@ -78,6 +78,14 @@ describe("retail inventory — the approved V20 panel shell", () => {
     expect(reports).toMatch(/valueRialText/);
   });
 
+  it("opens return and count records in the shared V18SlideOver, never a center dialog", () => {
+    expect(returns).toMatch(/<V18SlideOver/);
+    expect(returns).not.toMatch(/DialogContent/);
+    expect(counts).toMatch(/<V18SlideOver/);
+    expect(counts).not.toMatch(/fixed inset-0/);
+    expect(counts).not.toMatch(/inventory-workspace\.module\.css/);
+  });
+
   it("does not leave a page-local section title or amber eyebrow in the migrated panels", () => {
     for (const [name, source] of panels) {
       expect(source, `${name} still renders the pre-V20 amber eyebrow`).not.toMatch(

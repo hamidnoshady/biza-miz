@@ -21,7 +21,8 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { MAX_RECEIPT_IMAGE_BYTES, parseReceiptImageDataUrl } from "@/lib/ai-receipt";
-import { LoadingSkeleton, SectionCard } from "../page-chrome";
+import { LoadingSkeleton } from "../page-chrome";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { api, Field, inputClass } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -281,7 +282,8 @@ export function InvoiceOcrPanel({
   const VerdictIcon = verdict ? VERDICT_STYLE[verdict].icon : null;
 
   return (
-    <SectionCard
+    <InventoryPanel
+      eyebrow="اسکن فاکتور"
       title="اسکن فاکتور با هوش مصنوعی"
       description="از فاکتور تأمین‌کننده عکس بگیرید یا فایل را بارگذاری کنید. متن با OCR خوانده می‌شود، اقلام با انبار تطبیق داده می‌شوند و پس از بررسی شما به فرم خرید منتقل می‌گردند."
     >
@@ -532,7 +534,7 @@ export function InvoiceOcrPanel({
           </div>
         </div>
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }
 

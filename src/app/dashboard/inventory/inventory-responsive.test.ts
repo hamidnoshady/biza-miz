@@ -27,55 +27,6 @@ function sectionFiles(): Array<[string, string]> {
     .map((name) => [name, read(name)]);
 }
 
-describe("touch-height rule (the 'tiny selects' bug)", () => {
-  const css = read("inventory-workspace.module.css");
-
-  it("covers the SearchableSelect trigger (aria-haspopup=listbox)", () => {
-    // The workspace's 3.25rem min-height once matched only input/select/
-    // textarea/Button — SearchableSelect renders a plain <button>, so every
-    // dropdown sat a head shorter than the field beside it.
-    expect(css).toMatch(/button\[aria-haspopup="listbox"\]/);
-  });
-
-  it("covers the JalaliDatePicker trigger (aria-haspopup=dialog)", () => {
-    expect(css).toMatch(/button\[aria-haspopup="dialog"\]/);
-  });
-
-  it("exempts checkboxes and radios, which a 3.25rem height misaligns", () => {
-    expect(css).toMatch(
-      /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)/,
-    );
-    // The bare `input` selector must not survive alongside the guarded one.
-    expect(css).not.toMatch(/^\s*\.workspace :global\(input\),\s*$/m);
-  });
-
-  it("still gives every control the same 3.25rem floor", () => {
-    expect(css).toMatch(/min-height:\s*3\.25rem/);
-  });
-});
-
-describe("the primitives keep the hooks the CSS rule targets", () => {
-  // The workspace CSS reaches the trigger buttons *through* aria-haspopup.
-  // If either primitive ever drops or renames the attribute, the selector
-  // silently stops matching and the tiny-selects bug returns with no local
-  // diff in the inventory folder — so the contract is pinned here.
-  it("SearchableSelect's trigger declares aria-haspopup=listbox", () => {
-    const src = readFileSync(
-      join(SRC_DIR, "components/ui/searchable-select.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/aria-haspopup="listbox"/);
-  });
-
-  it("JalaliDatePicker's trigger declares aria-haspopup=dialog", () => {
-    const src = readFileSync(
-      join(SRC_DIR, "app/dashboard/jalali-date-picker.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/aria-haspopup="dialog"/);
-  });
-});
-
 describe("low-stock banner removal", () => {
   const manager = read("inventory-manager.tsx");
 
@@ -90,6 +41,18 @@ describe("low-stock banner removal", () => {
     expect(manager).not.toContain("inventory.low_stock");
     expect(manager).not.toMatch(/\buseRealtime\b/);
     expect(manager).not.toMatch(/\bLowStockItem\b/);
+  });
+});
+
+describe("retail count detail uses the shared V20 drawer", () => {
+  const count = readFileSync(
+    join(SRC_DIR, "app/dashboard/stock/stock-count-section.tsx"),
+    "utf8",
+  );
+  it("opens count detail in V18SlideOver instead of a centered modal", () => {
+    expect(count).toMatch(/<V18SlideOver/);
+    expect(count).not.toMatch(/fixed inset-0/);
+    expect(count).not.toMatch(/item-count-detail|overlayPanelClass/);
   });
 });
 

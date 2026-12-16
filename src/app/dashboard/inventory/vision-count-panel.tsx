@@ -23,12 +23,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CameraIcon, CircleDotIcon, PaletteIcon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { LoadingSkeleton, SectionCard, StatusBadge } from "@/app/dashboard/page-chrome";
+import { LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { api, Field } from "@/app/dashboard/ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import type { CountScanRecord, VisualProfileRecord } from "@/lib/inventory-visual-profiles";
 import { VisionCountDialog, type VisionApplyPayload } from "./vision-count-dialog";
+import { InventoryPanel } from "./v20/inventory-v20-ui";
 import type { InventoryItem, Runner } from "./inventory-manager";
 
 const METHOD_LABELS: Record<CountScanRecord["method"], string> = {
@@ -135,13 +136,9 @@ export function VisionCountPanel({
   }
 
   return (
-    <SectionCard
-      title={
-        <div>
-          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">ابزار شمارش</p>
-          <h2 className="mt-1 font-semibold text-foreground">شمارش با دوربین و تصویر</h2>
-        </div>
-      }
+    <InventoryPanel
+      eyebrow="ابزار شمارش"
+      title="شمارش با دوربین و تصویر"
       description="قلم را انتخاب کنید و با دوربین گوشی، عکس یا ویدیو از موجودی آن شمارش خودکار بگیرید؛ نتیجه فقط پس از تأیید شما به فهرست شمارش اضافه می‌شود."
     >
       <div className="space-y-3">
@@ -275,6 +272,6 @@ export function VisionCountPanel({
           onApply={handleApply}
         />
       ) : null}
-    </SectionCard>
+    </InventoryPanel>
   );
 }

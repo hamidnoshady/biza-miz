@@ -17,7 +17,7 @@ import { formatPersianNumber, formatQuantity, toPersianDigits } from "@/lib/digi
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { api } from "../ui";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { InventoryPanel, InventoryStat } from "../inventory/v20/inventory-v20-ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th, DataTableFoot } from "@/app/dashboard/data-table";
 import type { Warehouse } from "./warehouses-section";
@@ -381,16 +381,16 @@ export function ReportsSection() {
   if (loading && !low && !dead) {
     return (
       <div className="space-y-4" dir="rtl">
-        <SectionCard title="در حال بارگذاری گزارش‌ها…">
+        <InventoryPanel title="در حال بارگذاری گزارش‌ها…">
           <LoadingSkeleton rows={3} />
-        </SectionCard>
+        </InventoryPanel>
         <div className="grid gap-4 lg:grid-cols-2">
-          <SectionCard title="کمبود موجودی">
+          <InventoryPanel title="کمبود موجودی">
             <LoadingSkeleton rows={4} />
-          </SectionCard>
-          <SectionCard title="کالای راکد">
+          </InventoryPanel>
+          <InventoryPanel title="کالای راکد">
             <LoadingSkeleton rows={4} />
-          </SectionCard>
+          </InventoryPanel>
         </div>
       </div>
     );
