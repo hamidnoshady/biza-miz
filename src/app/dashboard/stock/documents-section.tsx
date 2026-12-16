@@ -23,7 +23,6 @@ import {
   ArrowDownCircleIcon,
   ArrowLeftRightIcon,
   DownloadIcon,
-  EyeIcon,
   HistoryIcon,
   PrinterIcon,
   RefreshCwIcon,
@@ -82,6 +81,7 @@ interface WarehouseDocument {
   created_at: string;
   created_by_name: string | null;
   line_count: number;
+  posted: boolean;
 }
 
 interface DocumentLine {
@@ -817,8 +817,7 @@ export function DocumentsSection() {
                 <Th>تاریخ و نوع</Th>
                 <Th>طرف‌حساب</Th>
                 <Th numeric>مبلغ</Th>
-                <Th numeric>اقلام</Th>
-                <Th className="text-end">جزئیات</Th>
+                <Th>وضعیت ثبت</Th>
               </DataTableHead>
               <DataTableBody>
                 {documents.map((doc) => (
@@ -868,22 +867,12 @@ export function DocumentsSection() {
                       ) : null}
                     </Td>
                     <Td numeric nowrap>{money.formatText(doc.total_value_rial)}</Td>
-                    <Td numeric>{toPersianDigits(String(doc.line_count))}</Td>
-                    <Td className="text-end sm:pe-5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground hover:bg-muted/60 dark:hover:bg-stone-900/40 hover:text-foreground"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDetail(doc.id);
-                        }}
-                        aria-label={`جزئیات سند ${doc.kind === "receipt" ? "رسید" : "حواله"} ${doc.location_name}`}
-                        title="جزئیات سند"
-                      >
-                        <EyeIcon aria-hidden="true" className="size-4" />
-                      </Button>
+                    <Td nowrap>
+                      {doc.posted ? (
+                        <StatusBadge tone="positive">ثبت‌شده در حساب‌ها</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="active">بدون سند حسابداری</StatusBadge>
+                      )}
                     </Td>
                   </DataTableRow>
                 ))}

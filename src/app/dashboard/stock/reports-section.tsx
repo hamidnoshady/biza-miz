@@ -105,7 +105,7 @@ function buildExportTable(rows: ReportRow[], type: "low" | "dead"): { columns: R
         { key: "level", label: "وضعیت" },
         { key: "unit", label: "واحد" },
         { key: "unitCost", label: "بهای واحد (ریال)" },
-        { key: "valueRialText", label: "ارزش (ریال) — exact" },
+        { key: "valueRialText", label: "ارزش (ریال) — دقیق" },
         { key: "hasMissingCost", label: "وضعیت بها" },
       ]
     : [
@@ -118,7 +118,7 @@ function buildExportTable(rows: ReportRow[], type: "low" | "dead"): { columns: R
         { key: "ageDays", label: "قدمت (روز)" },
         { key: "unit", label: "واحد" },
         { key: "unitCost", label: "بهای واحد (ریال)" },
-        { key: "valueRialText", label: "ارزش (ریال) — exact" },
+        { key: "valueRialText", label: "ارزش (ریال) — دقیق" },
         { key: "hasMissingCost", label: "وضعیت بها" },
       ];
   const exportRows: Record<string, unknown>[] = rows.map((r) => ({
@@ -403,7 +403,7 @@ export function ReportsSection() {
         title="تنظیمات گزارش"
         description={
           applied
-            ? `انبار: ${selectedWarehouse?.name ?? "—"} · بازهٔ راکد: ${toPersianDigits(String(applied.daysApplied ?? days))} روز · cutoff: ${applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ گزارش: ${toPersianDigits(formatJalali(applied.todayIso))}`
+            ? `انبار: ${selectedWarehouse?.name ?? "—"} · بازهٔ راکد: ${toPersianDigits(String(applied.daysApplied ?? days))} روز · مبنای راکد: ${applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ گزارش: ${toPersianDigits(formatJalali(applied.todayIso))}`
             : undefined
         }
       >
@@ -456,9 +456,9 @@ export function ReportsSection() {
                 اعمال
               </Button>
               {applied && applied.daysApplied !== 90 ? (
-                <span className="text-xs text-muted-foreground">اعمال‌شده: {toPersianDigits(String(applied.daysApplied))} روز · cutoff {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}</span>
+                <span className="text-xs text-muted-foreground">اعمال‌شده: {toPersianDigits(String(applied.daysApplied))} روز · مبنای راکد {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}</span>
               ) : applied?.cutoff ? (
-                <span className="text-xs text-muted-foreground">cutoff: {toPersianDigits(formatJalali(applied.cutoff))}</span>
+                <span className="text-xs text-muted-foreground">مبنای راکد: {toPersianDigits(formatJalali(applied.cutoff))}</span>
               ) : null}
             </div>
           </div>
@@ -566,12 +566,12 @@ export function ReportsSection() {
         <InventoryStat
           label="خلاصه راکد"
           value={toPersianDigits(String(deadTotal))}
-          hint={`قلم راکد در ${toPersianDigits(String(days))} روز · cutoff ${applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}${deadMissingCost > 0 ? ` · ${toPersianDigits(String(deadMissingCost))} بدون بها` : ""}`}
+          hint={`قلم راکد در ${toPersianDigits(String(days))} روز · مبنای راکد ${applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}${deadMissingCost > 0 ? ` · ${toPersianDigits(String(deadMissingCost))} بدون بها` : ""}`}
         />
         <InventoryStat
           label="ارزش خوابیده (راکد)"
           value={money.formatText(deadValuedText ?? "0")}
-          hint={`جمع ارزش راکد (ریال → ${money.unitLabel}) · exact valueRialText`}
+          hint={`جمع ارزش راکد (ریال → ${money.unitLabel}) · متن دقیق ارزش`}
         />
         <InventoryPanel eyebrow="خروجی" title="اقدامات — خروجی کل فیلتر">
           <div className="flex flex-wrap gap-2">
@@ -592,7 +592,7 @@ export function ReportsSection() {
               {exporting === "dead-xlsx" ? "…" : "اکسل راکد (کل)"}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">خروجی‌ها تمام نتیجهٔ فیلترشده (نه فقط صفحهٔ جاری) را با valueRialText دقیق صادر می‌کنند؛ برچسب «کل فیلتر» vs «صفحه جاری» در نام فایل.</p>
+          <p className="text-xs text-muted-foreground">خروجی‌ها تمام نتیجهٔ فیلترشده (نه فقط صفحهٔ جاری) را با متن دقیق ارزش صادر می‌کنند؛ برچسب «کل فیلتر» یا «صفحه جاری» در نام فایل.</p>
         </InventoryPanel>
       </div>
 
@@ -621,7 +621,7 @@ export function ReportsSection() {
                   <Th>واحد</Th>
                   <Th>موجودی / نقطه</Th>
                   <Th>وضعیت</Th>
-                  <Th>ارزش — exact</Th>
+                  <Th>ارزش — دقیق</Th>
                   <Th>پیوندها</Th>
                 </DataTableHead>
                 <DataTableBody>
@@ -661,7 +661,7 @@ export function ReportsSection() {
                         جمع {toPersianDigits(String(low.total ?? low.rows.length))} قلم — کل فیلتر {toPersianDigits(String(lowTotal))} · صفحه جاری {toPersianDigits(String(low.rows.length))}
                         {lowMissingCost ? ` · ${toPersianDigits(String(lowMissingCost))} بدون بها` : ""}
                       </Td>
-                      <Td colSpan={3} className="font-semibold tabular-nums">{money.formatText(String(lowTotalValueText ?? "0"))} (exact)</Td>
+                      <Td colSpan={3} className="font-semibold tabular-nums">{money.formatText(String(lowTotalValueText ?? "0"))} (دقیق)</Td>
                     </tr>
                   </DataTableFoot>
                 ) : null}
@@ -686,7 +686,7 @@ export function ReportsSection() {
         <InventoryPanel
           eyebrow="تحلیل موجودی"
           title={`کالای راکد (${toPersianDigits(String(days))} روز بدون فروش)`}
-          description={selectedWarehouse ? `انبار: ${selectedWarehouse.name} · cutoff ${applied?.cutoff ? formatJalali(applied.cutoff) : "—"}` : undefined}
+          description={selectedWarehouse ? `انبار: ${selectedWarehouse.name} · مبنای راکد ${applied?.cutoff ? formatJalali(applied.cutoff) : "—"}` : undefined}
         >
           {error && !dead ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-center text-sm text-destructive">
@@ -707,7 +707,7 @@ export function ReportsSection() {
                   <Th>موجودی</Th>
                   <Th>آخرین فروش معتبر</Th>
                   <Th>قدمت موجودی</Th>
-                  <Th>ارزش — exact</Th>
+                  <Th>ارزش — دقیق</Th>
                   <Th>پیوندها</Th>
                 </DataTableHead>
                 <DataTableBody>
@@ -745,7 +745,7 @@ export function ReportsSection() {
                       <Td colSpan={6} className="font-semibold">
                         {toPersianDigits(String(dead.total ?? dead.rows.length))} قلم راکد — کل فیلتر {toPersianDigits(String(deadTotal))} · صفحه جاری {toPersianDigits(String(dead.rows.length))} {deadMissingCost ? `· ${toPersianDigits(String(deadMissingCost))} بدون بها` : ""}
                       </Td>
-                      <Td colSpan={2} className="font-semibold tabular-nums">{money.formatText(String(deadValuedText ?? "0"))} (exact)</Td>
+                      <Td colSpan={2} className="font-semibold tabular-nums">{money.formatText(String(deadValuedText ?? "0"))} (دقیق)</Td>
                     </tr>
                   </DataTableFoot>
                 ) : null}
@@ -773,10 +773,10 @@ export function ReportsSection() {
           <strong className="text-foreground">کمبود:</strong> شامل کالاهای فعالِ قابل فروش (جز والد تنوع) با موجودی صفر (فاقد ردیف item_stock → ۰) یا کمتر/مساوی نقطهٔ سفارش مثبت. کالاهای وزنی/سریالی و اقلام غیرفعال نیز در شمارش/ارزش لحاظ یا در سطل مجزای برچسب‌دار گزارش می‌شوند — حذف خاموش ندارند.
         </p>
         <p>
-          <strong className="text-foreground">راکد:</strong> موجودی مثبت که {toPersianDigits(String(days))} روز فروش معتبر نداشته؛ برای «هرگز فروخته‌نشده» سنِّ موجودی (first_stocked_at/created_at) مبناست، نه صرفاً نبود فروش. کالای تازه‌رسیده تا گذر زمان به عنوان راکد طبقه‌بندی نمی‌شود. آخرین فروش پس از ابطال/برگشت، با بازمحاسبه از فروش‌های غیرباطل تعیین می‌شود. cutoff: {applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}.
+          <strong className="text-foreground">راکد:</strong> موجودی مثبت که {toPersianDigits(String(days))} روز فروش معتبر نداشته؛ برای «هرگز فروخته‌نشده» سنِّ موجودی (تاریخ اولین موجودی) مبناست، نه صرفاً نبود فروش. کالای تازه‌رسیده تا گذر زمان به عنوان راکد طبقه‌بندی نمی‌شود. آخرین فروش پس از ابطال/برگشت، با بازمحاسبه از فروش‌های غیرباطل تعیین می‌شود. مبنای راکد: {applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}.
         </p>
         <p>
-          <strong className="text-foreground">ارزش‌گذاری:</strong> ارزش = مقدار × بهای تمام‌شدهٔ میانگین وزنی (ریال) با دقت exact numeric؛ خروجی CSV/XLSX از valueRialText دقیق استفاده می‌کند؛ نمایش در واحد پول انتخابی کسب‌وکار (ریال/تومان). ردیف‌های بدون بهای تمام‌شده با «بها نامشخص» و missingCostCount مشخص و در جمعِ ارزشِ قابل اعتماد لحاظ نمی‌شوند.
+          <strong className="text-foreground">ارزش‌گذاری:</strong> ارزش = مقدار × بهای تمام‌شدهٔ میانگین وزنی (ریال) با دقت عددی دقیق؛ خروجی از متن دقیق ارزش استفاده می‌کند؛ نمایش در واحد پول انتخابی کسب‌وکار (ریال/تومان). ردیف‌های بدون بهای تمام‌شده با «بها نامشخص» و شمارش جداگانه مشخص و در جمعِ ارزشِ قابل اعتماد لحاظ نمی‌شوند.
         </p>
         <p className="flex flex-wrap gap-2">
           <Link href="/accounting/reports?tab=inventory" className="underline">
@@ -797,7 +797,7 @@ export function ReportsSection() {
         </p>
         {applied ? (
           <p className="rounded-lg bg-muted/50 px-2 py-1">
-            اعمال‌شده: انبار <span className="font-medium text-foreground">{selectedWarehouse?.name ?? applied.locationId ?? "—"}</span> · بازهٔ راکد {toPersianDigits(String(applied.daysApplied))} روز · cutoff {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ مرجع {toPersianDigits(formatJalali(applied.todayIso))} · دسته: {applied.category ?? "—"} · ارزش‌گذاری: {applied.valuation ?? "همه"} · جستجو: {applied.search ?? "—"} · شامل غیرفعال: {applied.includeInactive ? "بله" : "خیر"}
+            اعمال‌شده: انبار <span className="font-medium text-foreground">{selectedWarehouse?.name ?? applied.locationId ?? "—"}</span> · بازهٔ راکد {toPersianDigits(String(applied.daysApplied))} روز · مبنای راکد {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ مرجع {toPersianDigits(formatJalali(applied.todayIso))} · دسته: {applied.category ?? "—"} · ارزش‌گذاری: {applied.valuation ?? "همه"} · جستجو: {applied.search ?? "—"} · شامل غیرفعال: {applied.includeInactive ? "بله" : "خیر"}
           </p>
         ) : null}
       </InventoryPanel>

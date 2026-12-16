@@ -82,6 +82,7 @@ interface WarehouseDocument {
   created_at: string;
   created_by_name: string | null;
   line_count: number;
+  posted: boolean;
 }
 
 interface DocumentLine {
@@ -787,6 +788,7 @@ export function DocumentsSection({
                 <Th>تاریخ و نوع</Th>
                 <Th>طرف‌حساب</Th>
                 <Th numeric>مبلغ</Th>
+                <Th>وضعیت ثبت</Th>
               </DataTableHead>
               <DataTableBody>
                 {documents.map((doc) => (
@@ -817,6 +819,13 @@ export function DocumentsSection({
                     </Td>
                     <Td numeric nowrap>
                       {money.formatText(doc.total_value_rial)}
+                    </Td>
+                    <Td nowrap>
+                      {doc.posted ? (
+                        <StatusBadge tone="positive">ثبت‌شده در حساب‌ها</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="active">بدون سند حسابداری</StatusBadge>
+                      )}
                     </Td>
                   </DataTableRow>
                 ))}

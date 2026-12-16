@@ -872,14 +872,16 @@ export async function listRetailWarehouseDocuments(
     params.push(options.createdBy);
     clauses.push(`d.created_by = $${params.length}`);
   }
-  if (options.postingState) {
-    const exists = `EXISTS (
+  // The posting state is the source-linked journal entry — one definition for
+  // the filter and the list row's وضعیت ثبت badge.
+  const postedExists = `EXISTS (
         SELECT 1 FROM domain_events de
          WHERE de.business_id = d.business_id
            AND de.source_type = 'retail_warehouse_document'
            AND de.source_id = d.id
            AND de.entry_id IS NOT NULL)`;
-    clauses.push(options.postingState === "posted" ? exists : `NOT ${exists}`);
+  if (options.postingState) {
+    clauses.push(options.postingState === "posted" ? postedExists : `NOT ${postedExists}`);
   }
   if (options.category) {
     params.push(options.category);
@@ -944,6 +946,7 @@ export async function listRetailWarehouseDocuments(
             d.created_at,
             (SELECT count(*) FROM retail_warehouse_document_lines l2
               WHERE l2.document_id = d.id)::int AS line_count,
+            ${postedExists} AS posted,
             ${sortKeyTextSql(sort, "d", "l")} AS sort_key
        FROM retail_warehouse_documents d
        JOIN locations l ON l.id = d.location_id
