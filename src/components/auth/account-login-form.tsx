@@ -28,7 +28,7 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, FingerprintIcon, KeyRoundIcon } from "lucide-react";
 import {
   MfaStep,
   TENANT_MFA_THEME,
@@ -41,10 +41,12 @@ import {
   type PhoneOtpSendSpec,
 } from "@/components/auth/phone-otp-step";
 import { PhonePasswordRecovery } from "@/components/auth/phone-password-recovery";
-import { loginErrorMessage, withLoginNextParam } from "@/lib/login-contract";
+import { loginErrorMessage, REMEMBERED_LOGIN_IDLE_DAYS, TRUSTED_DEVICE_DAYS, withLoginNextParam } from "@/lib/login-contract";
 import { networkErrorMessage, useLoginRequest } from "@/components/auth/use-login-request";
 import { toPersianDigits } from "@/lib/digits";
 import { readDeviceToken } from "@/lib/device-token";
+import { AuthV20Alert } from "./auth-v20-shell";
+import styles from "./auth-v20.module.css";
 
 interface LoginResponse {
   error?: string;
@@ -65,18 +67,25 @@ interface LoginResponse {
 
 export function AccountLoginForm({
   onStaffPin,
+  onPasskey,
   identifierLabel = "شمارهٔ موبایل",
   identifierType = "text",
   defaultNext = "/dashboard",
+  variant = "default",
 }: {
   /** Shown only on a door that also offers the PIN roster (the cloud login). */
   onStaffPin?: () => void;
+  /** V20 cloud door: the existing name-then-biometric flow, reached from the passkey button. */
+  onPasskey?: () => void;
   /** `/admin` keeps its historical "ایمیل" label; the cloud door names the phone. */
   identifierLabel?: string;
   identifierType?: "text" | "email";
   /** Where a successful sign-in lands when no `?next=` was carried. */
   defaultNext?: string;
+  /** `v20` renders the approved login view; `/admin` keeps the legacy card. */
+  variant?: "default" | "v20";
 }) {
+  const v20 = variant === "v20";
   const router = useRouter();
   const next = useNextPath(defaultNext);
   const [identifier, setIdentifier] = useState("");
@@ -89,7 +98,9 @@ export function AccountLoginForm({
    * browser signed in after it closes, which the MFA step's seven-day device
    * trust does not do on its own.
    */
-  const [rememberLogin, setRememberLogin] = useState(false);
+  const [rememberLogin, setRememberLogin] = useState(v20);
+  /** V20: the trusted-device choice, separate from the persistent login. */
+  const [rememberDevice, setRememberDevice] = useState(v20);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { busy, send } = useLoginRequest();
@@ -106,10 +117,14 @@ export function AccountLoginForm({
    * `password` is the default. `otp` is the passwordless **login**; `recovery`
    * replaces the password and returns here. They are never the same screen.
    */
-  const [mode, setMode] = useState<"password" | "otp" | "recovery">("password");
+  const [mode, setMode] = useState<"password" | "otp" | "recovery">(v20 ? "otp" : "password");
   const [otpPhone, setOtpPhone] = useState("");
   const [otpSpec, setOtpSpec] = useState<PhoneOtpSendSpec | null>(null);
-  const [otpSent, setOtpSent] = useState<{ token: string; maskedPhone: string | null } | null>(null);
+  const [otpSent, setOtpSent] = useState<{
+    token: string;
+    maskedPhone: string | null;
+    expiresInSeconds: number;
+  } | null>(null);
 
   function goNext() {
     // #1573 — every door lands on the branch step first.
@@ -188,6 +203,7 @@ export function AccountLoginForm({
       const data = (await res.json().catch(() => ({}))) as {
         token?: string;
         maskedPhone?: string | null;
+        expiresInSeconds?: number;
         error?: string;
         message?: string;
         retryAfterMs?: number;
@@ -198,13 +214,337 @@ export function AccountLoginForm({
         return;
       }
       if (!res.ok || !data.token) {
-        setError(data.message ?? "ارسال کد ممکن نشد.");
+        const messageMap: Record<string, string> = {
+          invalid_phone: "شمارهٔ موبایل معتبر نیست. نمونه: ۰۹۱۲۱۲۳۴۵۶۷",
+          sms_dispatch_failed: "ارسال پیامک ممکن نشد. کمی بعد دوباره تلاش کنید.",
+          unauthorized: "مهلت این مرحله تمام شده است؛ از ابتدا تلاش کنید.",
+        };
+        setError(data.message ?? messageMap[data.error ?? ""] ?? "ارسال کد ممکن نشد.");
         return;
       }
-      setOtpSent({ token: data.token, maskedPhone: data.maskedPhone ?? null });
+      setOtpSent({
+        token: data.token,
+        maskedPhone: data.maskedPhone ?? null,
+        expiresInSeconds: typeof data.expiresInSeconds === "number" ? data.expiresInSeconds : 300,
+      });
     } catch {
       setError("ارتباط با سرور برقرار نشد.");
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // V20 cloud login — the approved full-bleed view.
+  // -------------------------------------------------------------------------
+  if (v20) {
+    if (pending) {
+      return (
+        <MfaStep
+          mfaToken={pending.token}
+          mfaMethod={pending.method}
+          availableMethods={pending.availableMethods}
+          theme={TENANT_MFA_THEME}
+          variant="v20"
+          offerTrustDevice
+          trustDeviceDefault={rememberDevice}
+          offerRememberLogin
+          rememberLoginDefault={rememberLogin}
+          endpoints={{
+            challenge: "/api/auth/mfa/challenge",
+            verify: "/api/auth/mfa/verify",
+            enrol: "/api/auth/mfa/enrol",
+          }}
+          onVerified={goNext}
+          onCancel={() => {
+            setPending(null);
+            setPassword("");
+            setShowPassword(false);
+          }}
+        />
+      );
+    }
+
+    if (selection) {
+      return (
+        <BusinessPicker
+          selection={selection}
+          busy={busy}
+          error={error}
+          variant="v20"
+          onChoose={(businessId) => void submit(null, businessId)}
+          onCancel={() => {
+            clear();
+            setPassword("");
+            setShowPassword(false);
+          }}
+        />
+      );
+    }
+
+    if (mode === "recovery") {
+      return (
+        <PhonePasswordRecovery
+          initialPhone={typedPhone()}
+          variant="v20"
+          onDone={() => {
+            setMode("password");
+            setPassword("");
+            setShowPassword(false);
+            setError(null);
+            setNotice("رمز عبور شما تغییر کرد. اکنون با رمز جدید وارد شوید.");
+          }}
+          onCancel={() => {
+            setMode("password");
+            setError(null);
+          }}
+        />
+      );
+    }
+
+    if (graceNotice) {
+      return (
+        <div className={styles.formStack}>
+          <div className={styles.authHead}>
+            <div className={styles.eyebrowRow}>
+              <span className={styles.eyebrow}>بیزامیز · ورود ابری</span>
+              <span className={`${styles.pill} ${styles.pillWarn}`}>پیشنهاد امنیتی</span>
+            </div>
+            <h1>ورود به فضای کار</h1>
+            <p>برای محافظت بیشتر از حساب، ورود دومرحله‌ای را فعال کنید.</p>
+          </div>
+          <div className={styles.setupCard}>
+            <p className={styles.fieldLabel}>ورود دومرحله‌ای را فعال کنید</p>
+            <p className={styles.fieldHint}>
+              {graceNotice.daysLeft === null
+                ? "حساب شما باید به‌زودی با ورود دومرحله‌ای محافظت شود."
+                : `${toPersianDigits(String(graceNotice.daysLeft))} روز تا اجباری‌شدن ورود دومرحله‌ای باقی مانده است.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              router.push("/settings/profile");
+              router.refresh();
+            }}
+            className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+          >
+            همین حالا فعال می‌کنم
+          </button>
+          <button type="button" onClick={goNext} className={`${styles.btn} ${styles.btnFull}`}>
+            بعداً
+          </button>
+        </div>
+      );
+    }
+
+    const stepPill = mode === "otp" ? (otpSent ? "تأیید کد" : "ورود با پیامک") : "ورود با رمز";
+    return (
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <div className={styles.eyebrowRow}>
+            <span className={styles.eyebrow}>بیزامیز · ورود ابری</span>
+            <span className={`${styles.pill} ${styles.pillSuccess}`}>{stepPill}</span>
+          </div>
+          <h1>ورود به فضای کار</h1>
+          <p>با شمارهٔ موبایل یا ایمیل وارد کسب‌وکار خود شوید.</p>
+        </div>
+
+        <div className={`${styles.chipGroup} ${styles.chipGroupFull}`} role="tablist" aria-label="روش ورود">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "otp"}
+            className={`${styles.chipTab} ${mode === "otp" ? styles.chipTabActive : ""}`}
+            onClick={() => {
+              setMode("otp");
+              setError(null);
+              setNotice(null);
+            }}
+          >
+            کد پیامکی
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "password"}
+            className={`${styles.chipTab} ${mode === "password" ? styles.chipTabActive : ""}`}
+            onClick={() => {
+              setMode("password");
+              setError(null);
+              setNotice(null);
+            }}
+          >
+            رمز عبور
+          </button>
+        </div>
+
+        {mode === "otp" ? (
+          otpSent && otpSpec ? (
+            <PhoneOtpStep
+              sendSpec={otpSpec}
+              initialToken={otpSent.token}
+              initialMaskedPhone={otpSent.maskedPhone}
+              deviceToken={readDeviceToken()}
+              remember={rememberLogin}
+              variant="v20"
+              initialTrustDevice={rememberDevice}
+              initialRemember={rememberLogin}
+              expiresInSeconds={otpSent.expiresInSeconds}
+              onVerified={() => goNext()}
+              onCancel={() => {
+                setOtpSent(null);
+                setOtpSpec(null);
+                setError(null);
+                setNotice(null);
+              }}
+            />
+          ) : (
+            <form
+              className={styles.formStack}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void startOtp();
+              }}
+              noValidate
+            >
+              {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
+              {notice ? <AuthV20Alert tone="success">{notice}</AuthV20Alert> : null}
+              <div className={styles.field}>
+                <div className={styles.fieldHead}>
+                  <label htmlFor="v20-login-phone" className={styles.fieldLabel}>
+                    شمارهٔ موبایل
+                  </label>
+                  <span className={styles.fieldHint}>نمونه: ۰۹۱۲۱۲۳۴۵۶۷</span>
+                </div>
+                <input
+                  id="v20-login-phone"
+                  className={`${styles.input} ${styles.inputLtr}`}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="0912 123 4567"
+                  required
+                  value={otpPhone}
+                  onChange={(e) => setOtpPhone(e.target.value)}
+                />
+              </div>
+              <V20SessionOptions
+                rememberDevice={rememberDevice}
+                onRememberDevice={setRememberDevice}
+                keepSignedIn={rememberLogin}
+                onKeepSignedIn={setRememberLogin}
+              />
+              <button
+                type="submit"
+                disabled={busy || !otpPhone.trim()}
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+              >
+                {busy ? "در حال ارسال…" : "ارسال کد ورود"}
+              </button>
+            </form>
+          )
+        ) : (
+          <form onSubmit={submit} className={styles.formStack} noValidate>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="v20-identifier" className={styles.fieldLabel}>
+                  شمارهٔ موبایل یا ایمیل
+                </label>
+              </div>
+              <input
+                id="v20-identifier"
+                type={identifierType}
+                dir="ltr"
+                inputMode={identifierType === "email" ? "email" : "text"}
+                autoComplete="username"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="09121234567 یا name@example.ir"
+                className={`${styles.input} ${styles.inputLtr}`}
+              />
+            </div>
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label htmlFor="v20-password" className={styles.fieldLabel}>
+                  رمز عبور
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("recovery");
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  className={styles.linkInline}
+                >
+                  فراموشی رمز عبور
+                </button>
+              </div>
+              <div className={styles.inputWrap}>
+                <input
+                  id="v20-password"
+                  type={showPassword ? "text" : "password"}
+                  dir="ltr"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className={`${styles.input} ${styles.inputLtr} ${styles.inputHasAction}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-pressed={showPassword}
+                  aria-controls="v20-password"
+                  className={styles.inputAction}
+                >
+                  {showPassword ? (
+                    <EyeOffIcon className="size-4" aria-hidden="true" />
+                  ) : (
+                    <EyeIcon className="size-4" aria-hidden="true" />
+                  )}
+                  <span className={styles.srOnly}>
+                    {showPassword ? "پنهان کردن رمز عبور" : "نمایش رمز عبور"}
+                  </span>
+                </button>
+              </div>
+            </div>
+            <V20SessionOptions
+              rememberDevice={rememberDevice}
+              onRememberDevice={setRememberDevice}
+              keepSignedIn={rememberLogin}
+              onKeepSignedIn={setRememberLogin}
+            />
+            {notice ? <AuthV20Alert tone="success">{notice}</AuthV20Alert> : null}
+            {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
+            <button
+              type="submit"
+              disabled={busy || !identifier.trim() || !password}
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+            >
+              {busy ? "در حال ورود…" : "ورود به فضای کار"}
+            </button>
+          </form>
+        )}
+
+        <div className={styles.divider}>یا روش‌های دیگر ورود</div>
+        <div className={styles.altActions}>
+          {onPasskey ? (
+            <button type="button" className={`${styles.btn} ${styles.btnFull}`} onClick={onPasskey}>
+              <FingerprintIcon aria-hidden="true" />
+              <span>کلید عبور / اثر انگشت</span>
+            </button>
+          ) : null}
+          {onStaffPin ? (
+            <button type="button" className={`${styles.btn} ${styles.btnFull}`} onClick={onStaffPin}>
+              <KeyRoundIcon aria-hidden="true" />
+              <span>ورود پرسنل با پین</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -507,5 +847,59 @@ export function AccountLoginForm({
         </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * The two V20 session choices. They are two real server authorities, not local
+ * state: «این دستگاه را به خاطر بسپار» is the seven-day trusted device
+ * (`trustDevice`) and «ورودم را حفظ کن» is the persistent login (`remember`,
+ * 30-day idle window).
+ */
+function V20SessionOptions({
+  rememberDevice,
+  onRememberDevice,
+  keepSignedIn,
+  onKeepSignedIn,
+}: {
+  rememberDevice: boolean;
+  onRememberDevice: (checked: boolean) => void;
+  keepSignedIn: boolean;
+  onKeepSignedIn: (checked: boolean) => void;
+}) {
+  return (
+    <div className={styles.sessionOpts}>
+      <div className={styles.checkRow}>
+        <label className={styles.checkLabel}>
+          <input
+            type="checkbox"
+            checked={rememberDevice}
+            onChange={(e) => onRememberDevice(e.target.checked)}
+          />
+          <span className={styles.checkText}>
+            <span>این دستگاه را به خاطر بسپار</span>
+            <small>
+              کد ۲FA تا {toPersianDigits(String(TRUSTED_DEVICE_DAYS))} روز روی این دستگاه پرسیده نشود
+            </small>
+          </span>
+        </label>
+      </div>
+      <div className={styles.checkRow}>
+        <label className={styles.checkLabel}>
+          <input
+            type="checkbox"
+            checked={keepSignedIn}
+            onChange={(e) => onKeepSignedIn(e.target.checked)}
+          />
+          <span className={styles.checkText}>
+            <span>ورودم را حفظ کن</span>
+            <small>
+              تا {toPersianDigits(String(REMEMBERED_LOGIN_IDLE_DAYS))} روز پس از بستن مرورگر هم وارد
+              فضای کار بمانید
+            </small>
+          </span>
+        </label>
+      </div>
+    </div>
   );
 }

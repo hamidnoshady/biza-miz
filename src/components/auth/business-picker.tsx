@@ -30,6 +30,7 @@
 import { useState } from "react";
 import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
 import type { BusinessChoice } from "@/lib/auth-contracts";
+import styles from "./auth-v20.module.css";
 
 /** The pending selection a door holds while the member decides. */
 export interface BusinessSelectionState {
@@ -78,6 +79,7 @@ export function BusinessPicker({
   onChoose,
   onCancel,
   description = "این حساب در چند کسب‌وکار عضویت دارد؛ وارد کدام می‌شوید؟",
+  variant = "default",
 }: {
   selection: BusinessSelectionState;
   busy?: boolean;
@@ -85,7 +87,49 @@ export function BusinessPicker({
   onChoose: (businessId: string) => void;
   onCancel: () => void;
   description?: string;
+  variant?: "default" | "v20";
 }) {
+  if (variant === "v20") {
+    return (
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <h2>انتخاب کسب‌وکار</h2>
+          <p>{description}</p>
+        </div>
+        {error ? (
+          <p className={styles.errorText} role="alert">
+            {error}
+          </p>
+        ) : null}
+        {selection.businesses.length === 0 ? (
+          <div className={styles.formStack}>
+            <p className={styles.fieldHint}>فهرست کسب‌وکارها دریافت نشد. دوباره وارد شوید.</p>
+            <LoadingSkeleton rows={2} />
+          </div>
+        ) : (
+          <ul role="group" aria-label="کسب‌وکارها" className={styles.rosterList}>
+            {selection.businesses.map((business) => (
+              <li key={business.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChoose(business.id)}
+                  className={`${styles.btn} ${styles.btnFull}`}
+                >
+                  {business.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {busy ? <LoadingSkeleton rows={1} /> : null}
+        <button type="button" onClick={onCancel} className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}>
+          انصراف و بازگشت
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div>

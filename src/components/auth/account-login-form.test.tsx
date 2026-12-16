@@ -7,7 +7,7 @@
  * and a password reset looked like the same thing. They are now distinct
  * buttons, distinct screens, and (on the server) distinct OTP purposes.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -127,5 +127,147 @@ describe("cloud account login form", () => {
 
     expect(screen.getByLabelText("ایمیل")).toBeTruthy();
     expect(screen.queryByText(/حساب‌های قدیمی/)).toBeNull();
+  });
+});
+
+describe("V20 cloud login view", () => {
+  it("opens on the SMS OTP tab with password, passkey and staff-PIN entry points", () => {
+    const onStaffPin = vi.fn();
+    const onPasskey = vi.fn();
+    render(
+      <AccountLoginForm variant="v20" onStaffPin={onStaffPin} onPasskey={onPasskey} />,
+    );
+
+    expect(screen.getByRole("heading", { name: "ورود به فضای کار" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "کد پیامکی" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "رمز عبور" }).getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByLabelText("شمارهٔ موبایل")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ارسال کد ورود" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /کلید عبور/ }));
+    expect(onPasskey).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /ورود پرسنل با پین/ }));
+    expect(onStaffPin).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches to the password tab, toggles visibility and opens the real recovery flow", () => {
+    render(<AccountLoginForm variant="v20" />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "رمز عبور" }));
+
+    expect(screen.getByLabelText("شمارهٔ موبایل یا ایمیل")).toBeTruthy();
+    const password = screen.getByLabelText("رمز عبور") as HTMLInputElement;
+    expect(password.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "نمایش رمز عبور" }));
+    expect(password.type).toBe("text");
+
+    fireEvent.click(screen.getByRole("button", { name: "فراموشی رمز عبور" }));
+    expect(screen.getByRole("heading", { name: "بازیابی رمز عبور" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ارسال کد بازیابی" })).toBeTruthy();
+  });
+
+  it("sends the real trusted-device and remembered-login flags on OTP verification", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/phone-otp/request")) {
+        return new Response(
+          JSON.stringify({
+            status: "sent",
+            token: "otp-token",
+            maskedPhone: "0912***4567",
+            expiresInSeconds: 300,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ user: { id: "u1" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AccountLoginForm variant="v20" />);
+    fireEvent.change(screen.getByLabelText("شمارهٔ موبایل"), {
+      target: { value: "09121234567" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ارسال کد ورود" }));
+
+    const code = (await screen.findByLabelText("کد تأیید ۶ رقمی")) as HTMLInputElement;
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const verifyCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(verifyCall[0]).toBe("/api/auth/phone-otp/verify");
+    expect(verifyCall[1].headers).toMatchObject({ Authorization: "Bearer otp-token" });
+    expect(JSON.parse(String(verifyCall[1].body))).toMatchObject({
+      code: "123456",
+      trustDevice: true,
+      remember: true,
+    });
+  });
+
+  it("omits trustDevice from the verify body when the device checkbox is unchecked", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/auth/phone-otp/request")) {
+        return new Response(
+          JSON.stringify({ status: "sent", token: "otp-token", maskedPhone: null }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ user: { id: "u1" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AccountLoginForm variant="v20" />);
+    fireEvent.click(screen.getByLabelText(/این دستگاه را به خاطر بسپار/));
+    fireEvent.change(screen.getByLabelText("شمارهٔ موبایل"), {
+      target: { value: "09121234567" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ارسال کد ورود" }));
+
+    const code = await screen.findByLabelText("کد تأیید ۶ رقمی");
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const body = JSON.parse(String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body));
+    expect("trustDevice" in body).toBe(false);
+    expect(body.remember).toBe(true);
+  });
+
+  it("posts the password login with the remember choice and keeps credentials out of the URL", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "invalid_credentials" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AccountLoginForm variant="v20" />);
+    fireEvent.click(screen.getByRole("tab", { name: "رمز عبور" }));
+    fireEvent.change(screen.getByLabelText("شمارهٔ موبایل یا ایمیل"), {
+      target: { value: "09121234567" },
+    });
+    fireEvent.change(screen.getByLabelText("رمز عبور"), {
+      target: { value: "s3cret-pass" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ورود به فضای کار" }));
+
+    await screen.findByRole("alert");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/login");
+    expect(url).not.toContain("s3cret");
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      identifier: "09121234567",
+      password: "s3cret-pass",
+      remember: true,
+    });
   });
 });

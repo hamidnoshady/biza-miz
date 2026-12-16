@@ -9,6 +9,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { CloudIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import styles from "./auth-v20.module.css";
 
 const REASONS: Record<string, string> = {
   expired: "مهلت ورود تمام شد. دوباره «ورود با حساب ابری» را بزنید.",
@@ -27,7 +28,8 @@ const REASONS: Record<string, string> = {
 
 const noSubscribe = () => () => {};
 
-export function CloudLoginButton() {
+export function CloudLoginButton({ variant = "default" }: { variant?: "default" | "v20" } = {}) {
+  const v20 = variant === "v20";
   const available = useSyncExternalStore(noSubscribe, () => Boolean(window.businessSuiteDesktop?.embedsCloud), () => false);
   // Set by /api/auth/cloud-login/callback when a hand-back did not sign anyone in.
   const returned = useSyncExternalStore(
@@ -61,6 +63,27 @@ export function CloudLoginButton() {
   }
 
   const message = error ?? (returned ? REASONS[returned] ?? REASONS.invalid : null);
+  if (v20) {
+    return (
+      <div className={styles.formStack} style={{ marginTop: 12 }}>
+        <button
+          type="button"
+          className={`${styles.btn} ${styles.btnFull}`}
+          onClick={start}
+          disabled={busy}
+        >
+          <CloudIcon width={15} height={15} aria-hidden="true" />
+          {busy ? "در حال بازکردن مرورگر…" : "ورود با حساب ابری"}
+        </button>
+        {waiting ? (
+          <p className={styles.fieldHint}>
+            در مرورگر وارد شوید و «ورود به برنامهٔ دسکتاپ» را بزنید؛ این صفحه خودش وارد می‌شود.
+          </p>
+        ) : null}
+        {message && !waiting ? <p className={styles.errorText}>{message}</p> : null}
+      </div>
+    );
+  }
   return (
     <div className="mt-4 space-y-2 text-center">
       <Button type="button" variant="outline" className="w-full" onClick={start} disabled={busy}>

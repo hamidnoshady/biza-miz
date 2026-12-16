@@ -102,4 +102,20 @@ describe("PIN pad keyboard entry", () => {
 
     expect(onComplete).toHaveBeenCalledWith("1234");
   });
+
+  it("keeps the same keyboard contract on the V20 login pad", () => {
+    const { onComplete, dots } = renderPad({ variant: "v20" });
+
+    type("۱", "۲", "۳", "۴");
+    expect(dots.getAttribute("aria-valuenow")).toBe("4");
+
+    type("Backspace");
+    expect(dots.getAttribute("aria-valuenow")).toBe("3");
+
+    type("Escape");
+    expect(dots.getAttribute("aria-valuenow")).toBe("0");
+
+    type("1", "2", "3", "4", "Enter");
+    expect(onComplete).toHaveBeenCalledWith("1234");
+  });
 });
