@@ -1050,6 +1050,7 @@ function PinLogin({
               type="button"
               data-roster-member={employee.id}
               role="option"
+              aria-selected={false}
               onClick={() => pick(employee)}
               className={styles.rosterItem}
             >
