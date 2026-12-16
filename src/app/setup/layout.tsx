@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
@@ -5,11 +6,13 @@ import { getBusinessIndustry } from "@/lib/industry-guard";
 import { industryProfile, labelFor } from "@/lib/industry-profile";
 import { getSetting, SETTING_KEYS } from "@/lib/settings";
 import { MoneyProvider } from "@/components/money/money-context";
-import { cardClass } from "@/app/dashboard/page-chrome";
+import { brandName } from "@/lib/brand";
 import { StepNav } from "./step-nav";
 import { SetupIndustryProvider } from "./industry-context";
+import { SetupThemeToggle } from "./setup-theme-toggle";
 import { isSetupComplete } from "@/lib/setup-state";
-import { Building2Icon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
+import { Building2Icon, ShieldCheckIcon } from "lucide-react";
+import styles from "./setup-v20.module.css";
 
 export default async function SetupLayout({
   children,
@@ -30,68 +33,71 @@ export default async function SetupLayout({
   );
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const profile = industryProfile(industry);
+  const name = brandName("fa");
 
   return (
     <SetupIndustryProvider industry={industry}>
       <MoneyProvider unit={currencyDisplay}>
-        <div className="min-h-screen bg-background">
-          <header className="border-b border-border bg-card">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
-                  <SparklesIcon className="size-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <p className="font-bold text-foreground">
-                    راه‌اندازی فضای کار
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    تغییرات هر مرحله پس از ذخیره باقی می‌ماند
-                  </p>
-                </div>
-              </div>
-              <div className="hidden items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs text-muted-foreground sm:flex">
-                <ShieldCheckIcon className="size-4 text-emerald-700 dark:text-emerald-300" />
+        <div className={styles.root}>
+          <header className={styles.topbar}>
+            <Link className={styles.brandline} href="/" aria-label={name}>
+              <span className={styles.logo} aria-hidden="true">
+                ب<span className={styles.logoDot} />
+              </span>
+              <span>
+                <strong className={styles.brandName}>{name}</strong>
+                <small className={styles.brandNote}>فضای کار یکپارچهٔ کسب‌وکار</small>
+              </span>
+            </Link>
+
+            <div className={styles.topEnd}>
+              <span className={styles.pill}>راه‌اندازی فضای کار</span>
+              <span className={`${styles.pill} ${styles.pillSuccess}`}>
+                <ShieldCheckIcon size={13} aria-hidden="true" />
                 راه‌اندازی امن
-              </div>
+              </span>
+              <SetupThemeToggle />
+              <Link className={styles.btn} href="/dashboard">
+                بازگشت به میز کار
+              </Link>
             </div>
           </header>
 
-          <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-            <section
-              className={`mb-4 p-3 sm:hidden ${cardClass}`}
-              aria-label="مراحل راه‌اندازی"
-            >
+          <main className={styles.main}>
+            <section className={styles.mobileSteps} aria-label="مراحل راه‌اندازی">
               <StepNav compact />
             </section>
-            <div className="flex items-start gap-6">
-              <aside className="sticky top-6 hidden w-64 shrink-0 sm:block">
-                <div className={`${cardClass} overflow-hidden`}>
-                  <div className="border-b border-border bg-muted/60 p-5">
-                    <div className="mb-3 flex size-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
-                      <Building2Icon className="size-5" />
+            <div className={styles.grid}>
+              <aside className={styles.aside}>
+                <div className={styles.asideCard}>
+                  <div className={styles.asideHead}>
+                    <div className={styles.asideIcon}>
+                      <Building2Icon size={18} aria-hidden="true" />
                     </div>
-                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                      نوع کسب‌وکار
-                    </p>
-                    <p className="mt-1 font-bold text-foreground">
-                      {profile.brandTitle}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    <p className={styles.asideEyebrow}>نوع کسب‌وکار</p>
+                    <p className={styles.asideTitle}>{profile.brandTitle}</p>
+                    <p className={styles.asideDesc}>
                       گام‌به‌گام تا آماده‌شدن برای ثبت{" "}
                       {labelFor(industry, "saleDocument")}
                     </p>
                   </div>
-                  <div className="p-3">
+                  <div className={styles.asideBody}>
                     <StepNav />
                   </div>
                 </div>
               </aside>
-              <main className={`min-w-0 flex-1 p-5 sm:p-8 ${cardClass}`}>
-                {children}
-              </main>
+              <div className={styles.content}>{children}</div>
             </div>
-          </div>
+          </main>
+
+          <footer className={styles.pageFoot}>
+            <span>© ۱۴۰۵ {name} — پلتفرم یکپارچهٔ مدیریت کسب‌وکار</span>
+            <nav className={styles.footLinks} aria-label="لینک‌های کمکی">
+              <a href="#privacy">حریم خصوصی</a>
+              <a href="#terms">شرایط استفاده</a>
+              <Link href="/support">پشتیبانی</Link>
+            </nav>
+          </footer>
         </div>
       </MoneyProvider>
     </SetupIndustryProvider>

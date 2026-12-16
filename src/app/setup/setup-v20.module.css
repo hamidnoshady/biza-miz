@@ -1,0 +1,364 @@
+/*
+ * The setup wizard's V20 shell. The tokens are scoped to `.root` so every
+ * wizard step — which already composes the shared Tailwind/shadcn primitives —
+ * picks up the V20 green primary, hairlines, 6px controls and warm neutrals
+ * without restating the step screens. Dark mode follows the app's `.dark`
+ * class, exactly like the login/signup shell.
+ */
+.root {
+  color-scheme: light;
+  --primary: #297a3a;
+  --primary-foreground: #ffffff;
+  --ring: #297a3a;
+  --background: #ffffff;
+  --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --secondary: #fafafa;
+  --secondary-foreground: #171717;
+  --muted: #fafafa;
+  --muted-foreground: #4d4d4d;
+  --accent: #f3f3f3;
+  --accent-foreground: #171717;
+  --destructive: #b42318;
+  --border: #ebebeb;
+  --input: #d4d4d4;
+  --radius: 6px;
+
+  --s-bg: #ffffff;
+  --s-surface: #fafafa;
+  --s-elevated: #ffffff;
+  --s-dark: #171717;
+  --s-border: #ebebeb;
+  --s-border-strong: #d4d4d4;
+  --s-text: #171717;
+  --s-muted: #4d4d4d;
+  --s-subtle: #666666;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--s-bg);
+  color: var(--s-text);
+  font-family: var(--font-vazirmatn), "Vazirmatn", Tahoma, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+:global(.dark) .root {
+  color-scheme: dark;
+  --primary: #3ea654;
+  --primary-foreground: #ffffff;
+  --ring: #3ea654;
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --card: #171717;
+  --card-foreground: #ededed;
+  --popover: #171717;
+  --popover-foreground: #ededed;
+  --secondary: #111111;
+  --secondary-foreground: #ededed;
+  --muted: #111111;
+  --muted-foreground: #a1a1a1;
+  --accent: #1c1c1c;
+  --accent-foreground: #ededed;
+  --destructive: #f97066;
+  --border: #262626;
+  --input: #3b3b3b;
+
+  --s-bg: #0a0a0a;
+  --s-surface: #111111;
+  --s-elevated: #171717;
+  --s-dark: #171717;
+  --s-border: #262626;
+  --s-border-strong: #3b3b3b;
+  --s-text: #ededed;
+  --s-muted: #a1a1a1;
+  --s-subtle: #858585;
+}
+
+.topbar {
+  height: 60px;
+  min-height: 60px;
+  background: var(--s-bg);
+  border-bottom: 1px solid var(--s-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 clamp(16px, 3vw, 36px);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.brandline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+  color: inherit;
+}
+
+.logo {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 6px;
+  background: var(--s-dark);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 17px;
+  border: 1px solid var(--s-border-strong);
+  position: relative;
+}
+
+:global(.dark) .logo {
+  background: #fff;
+  color: #171717;
+  border-color: #fff;
+}
+
+.logoDot {
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--primary);
+  border: 2px solid var(--s-bg);
+}
+
+.brandName {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.brandNote {
+  display: block;
+  font-size: 11px;
+  color: var(--s-muted);
+}
+
+.topEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--s-border);
+  background: var(--s-surface);
+  font-size: 11.5px;
+  color: var(--s-muted);
+  white-space: nowrap;
+}
+
+.pillSuccess {
+  border-color: rgba(41, 122, 58, 0.24);
+  background: rgba(41, 122, 58, 0.08);
+  color: var(--primary);
+}
+
+.iconBtn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--s-border);
+  background: var(--s-elevated);
+  color: var(--s-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.iconBtn:hover {
+  background: var(--s-surface);
+  border-color: var(--s-border-strong);
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--s-border);
+  background: var(--s-elevated);
+  color: var(--s-text);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover {
+  background: var(--s-surface);
+  border-color: var(--s-border-strong);
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.5vw, 28px) clamp(16px, 3vw, 36px) 40px;
+}
+
+.grid {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.aside {
+  position: sticky;
+  top: 80px;
+  width: 264px;
+  flex-shrink: 0;
+}
+
+.asideCard {
+  overflow: hidden;
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: var(--s-elevated);
+}
+
+.asideHead {
+  padding: 16px;
+  border-bottom: 1px solid var(--s-border);
+  background: var(--s-surface);
+}
+
+.asideIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: rgba(41, 122, 58, 0.08);
+  border: 1px solid rgba(41, 122, 58, 0.24);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+}
+
+.asideEyebrow {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.asideTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--s-text);
+}
+
+.asideDesc {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--s-muted);
+}
+
+.asideBody {
+  padding: 10px;
+}
+
+.content {
+  min-width: 0;
+  flex: 1;
+  padding: clamp(16px, 2.5vw, 28px);
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: var(--s-elevated);
+}
+
+.mobileSteps {
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: var(--s-elevated);
+}
+
+.pageFoot {
+  border-top: 1px solid var(--s-border);
+  background: var(--s-surface);
+  padding: 14px clamp(16px, 3vw, 36px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--s-subtle);
+}
+
+.footLinks {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.footLinks a:hover {
+  color: var(--s-text);
+}
+
+@media (min-width: 640px) {
+  .mobileSteps {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .grid {
+    flex-direction: column;
+  }
+
+  .aside {
+    display: none;
+  }
+
+  .topEnd .pill {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::before,
+  .root *::after {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+  }
+}

@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { cardClass } from "@/app/dashboard/page-chrome";
-import { ErrorBox, Field, InfoBox, inputClass } from "@/app/dashboard/ui";
 import { FormLoadingSkeleton } from "@/components/form-loading-skeleton";
-import { Button } from "@/components/ui/button";
+import { AuthV20Alert, AuthV20Shell } from "@/components/auth/auth-v20-shell";
+import styles from "@/components/auth/auth-v20.module.css";
 import { BRAND_NAME_FA } from "@/lib/brand";
 import { toPersianDigits } from "@/lib/digits";
 import type { Industry } from "@/lib/industries";
@@ -28,6 +27,24 @@ const STEP_TITLES: Record<StepId, string> = {
 };
 
 const STEP_ORDER: StepId[] = ["industry", "basics", "logo", "profile", "review"];
+
+const STEP_SHORT: Record<StepId, string> = {
+  industry: "نوع کسب‌وکار",
+  basics: "اطلاعات کسب‌وکار",
+  logo: "لوگو",
+  profile: "پروفایل",
+  review: "بازبینی",
+};
+
+const STEP_DESCRIPTIONS: Record<StepId, string> = {
+  industry:
+    "صنف خود را انتخاب کنید تا برنامه‌ها و تنظیمات متناسب با کسب‌وکار شما آماده شود.",
+  basics: "فقط اطلاعات ضروری کسب‌وکار را وارد کنید. نام و شمارهٔ موبایل شما قبلاً ثبت شده و دوباره پرسیده نمی‌شود.",
+  logo: "لوگو روی فاکتور و اسناد چاپ می‌شود. اگر آماده نیست، می‌توانید این مرحله را رد کنید و بعداً از تنظیمات اضافه کنید.",
+  profile: "هر دو مورد اختیاری است و رد کردن آن‌ها مانع ادامه نمی‌شود. رمز عبور را می‌توانید بعداً از بخش امنیت حساب تنظیم کنید.",
+  review:
+    "این اطلاعات همین حالا ثبت می‌شود و سپس وارد راه‌اندازی کامل کسب‌وکار می‌شوید. هیچ برنامه‌ای فعال نمی‌شود و هیچ مبلغی کسر یا از کیف پول درخواست نمی‌شود.",
+};
 
 /**
  * Industry-aware examples are copy, never a second industry registry: the keys
@@ -392,212 +409,255 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 sm:px-6 sm:py-10">
-      <div className="mx-auto w-full max-w-2xl">
-        <header className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold text-primary">{BRAND_NAME_FA}</p>
-            <h1 className="mt-1 text-xl font-bold text-foreground sm:text-2xl">
-              راه‌اندازی کوتاه کسب‌وکار
-            </h1>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {initialState.identity.fullName}
-              {initialState.identity.maskedPhone
-                ? ` — ${toPersianDigits(initialState.identity.maskedPhone)}`
-                : ""}
-            </p>
+    <AuthV20Shell active={null}>
+      <div className={styles.formStack}>
+        <div className={styles.authHead}>
+          <div className={styles.eyebrowRow}>
+            <span className={styles.eyebrow}>
+              {BRAND_NAME_FA} · راه‌اندازی کسب‌وکار جدید
+            </span>
+            <span className={`${styles.pill} ${styles.pillSuccess}`}>
+              مرحلهٔ {digits(String(stepIndex + 1))} از {digits(String(STEP_ORDER.length))}
+            </span>
           </div>
-          <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
-            مرحلهٔ {digits(String(stepIndex + 1))} از {digits(String(STEP_ORDER.length))}
-          </span>
-        </header>
+          <h1>{stepTitle}</h1>
+          <p>{STEP_DESCRIPTIONS[step]}</p>
+          <p className={styles.fieldHint}>
+            {initialState.identity.fullName}
+            {initialState.identity.maskedPhone
+              ? ` — ${toPersianDigits(initialState.identity.maskedPhone)}`
+              : ""}
+            <span aria-live="polite">
+              {saveState === "saving"
+                ? " · در حال ذخیره…"
+                : saveState === "saved"
+                  ? " · ذخیره شد"
+                  : saveState === "error"
+                    ? " · ذخیره نشد"
+                    : completion > 0
+                      ? ` · ${digits(String(completion))} مرحله ذخیره شده`
+                      : ""}
+            </span>
+          </p>
+        </div>
 
         <div
-          className="mb-4 h-2 overflow-hidden rounded-full bg-muted"
+          className={styles.stepper}
+          style={{ gridTemplateColumns: `repeat(${STEP_ORDER.length}, minmax(0, 1fr))` }}
           role="progressbar"
           aria-valuemin={1}
           aria-valuemax={STEP_ORDER.length}
           aria-valuenow={stepIndex + 1}
           aria-label="پیشرفت راه‌اندازی"
         >
-          <div
-            className="h-full rounded-full bg-primary transition-all duration-300"
-            style={{ width: `${((stepIndex + 1) / STEP_ORDER.length) * 100}%` }}
-          />
+          {STEP_ORDER.map((id, index) => {
+            const isActive = index === stepIndex;
+            const isDone = index < stepIndex;
+            return (
+              <div
+                key={id}
+                className={`${styles.stepSeg} ${isActive ? styles.stepSegActive : ""} ${
+                  isDone ? styles.stepSegDone : ""
+                }`}
+              >
+                <span className={styles.stepBar} />
+                <span className={styles.stepLbl}>{STEP_SHORT[id]}</span>
+              </div>
+            );
+          })}
         </div>
 
-        <div className={`${cardClass} p-5 sm:p-7`}>
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-foreground">{stepTitle}</h2>
-            <p className="text-xs text-muted-foreground" aria-live="polite">
-              {saveState === "saving"
-                ? "در حال ذخیره…"
-                : saveState === "saved"
-                  ? "ذخیره شد"
-                  : saveState === "error"
-                    ? "ذخیره نشد"
-                    : completion > 0
-                      ? `${digits(String(completion))} مرحله ذخیره شده`
-                      : ""}
+        {error ? <AuthV20Alert tone="danger">{error}</AuthV20Alert> : null}
+        {staleIndustry ? (
+          <AuthV20Alert tone="warn">
+            نوع کسب‌وکاری که قبلاً انتخاب کرده بودید دیگر در ثبت‌نام عمومی ارائه نمی‌شود.
+            لطفاً یک نوع دیگر انتخاب کنید؛ سایر اطلاعات شما حفظ شده است.
+          </AuthV20Alert>
+        ) : null}
+
+        {step === "industry" ? (
+          <fieldset className={styles.field}>
+            <legend className={styles.fieldLabel}>
+              نوع کسب‌وکار <span aria-hidden="true">*</span>
+            </legend>
+            <p className={styles.fieldHint}>
+              این انتخاب پس از ثبت کسب‌وکار تغییر نمی‌کند و مراحل بعدی راه‌اندازی بر اساس آن تنظیم می‌شود.
             </p>
-          </div>
-
-          <ErrorBox>{error}</ErrorBox>
-          {staleIndustry ? (
-            <InfoBox>
-              نوع کسب‌وکاری که قبلاً انتخاب کرده بودید دیگر در ثبت‌نام عمومی ارائه نمی‌شود.
-              لطفاً یک نوع دیگر انتخاب کنید؛ سایر اطلاعات شما حفظ شده است.
-            </InfoBox>
-          ) : null}
-
-          {step === "industry" ? (
-            <fieldset>
-              <legend className="mb-1 block text-sm font-medium text-foreground">
-                نوع کسب‌وکار <span aria-hidden="true">*</span>
-              </legend>
-              <p className="mb-4 text-xs leading-5 text-muted-foreground">
-                این انتخاب پس از ثبت کسب‌وکار تغییر نمی‌کند و مراحل بعدی راه‌اندازی بر اساس آن تنظیم می‌شود.
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="نوع کسب‌وکار">
-                {initialState.industries.map((item) => {
-                  const selected = industry === item.key;
-                  return (
-                    <label
-                      key={item.key}
-                      className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors ${
-                        selected
-                          ? "border-amber-400 bg-amber-50 text-foreground dark:bg-amber-500/10"
-                          : "border-border bg-card hover:bg-muted/60"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="industry"
-                        value={item.key}
-                        checked={selected}
-                        onChange={() => {
-                          setIndustry(item.key);
-                          setStaleIndustry(false);
-                        }}
-                        className="size-4 accent-amber-600"
-                      />
-                      <span>{item.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ) : null}
+            <div className={styles.industryGrid} role="radiogroup" aria-label="نوع کسب‌وکار">
+              {initialState.industries.map((item) => {
+                const selected = industry === item.key;
+                return (
+                  <label
+                    key={item.key}
+                    className={`${styles.indCard} ${selected ? styles.indCardSelected : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="industry"
+                      value={item.key}
+                      checked={selected}
+                      onChange={() => {
+                        setIndustry(item.key);
+                        setStaleIndustry(false);
+                      }}
+                      className={styles.srOnly}
+                    />
+                    <span>{item.label}</span>
+                    <span className={styles.indDot} aria-hidden="true" />
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : null}
 
           {step === "basics" ? (
-            <div>
-              <p className="mb-4 text-xs leading-5 text-muted-foreground">
-                فقط اطلاعات ضروری کسب‌وکار را وارد کنید. نام و شمارهٔ موبایل شما قبلاً ثبت شده و دوباره پرسیده نمی‌شود.
-              </p>
-              <Field label="نام کسب‌وکار *">
+            <div className={styles.formStack}>
+              <div className={styles.fieldRow2}>
+                <div className={styles.field}>
+                  <label htmlFor="onboarding-business-name" className={styles.fieldLabel}>
+                    نام کسب‌وکار *
+                  </label>
+                  <input
+                    id="onboarding-business-name"
+                    className={styles.input}
+                    value={businessName}
+                    onChange={(event) => setBusinessName(event.target.value)}
+                    placeholder={industry ? BUSINESS_NAME_EXAMPLES[industry] : "مثلاً فروشگاه بهار"}
+                    autoComplete="organization"
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="onboarding-location-name" className={styles.fieldLabel}>
+                    نام شعبهٔ اول
+                  </label>
+                  <input
+                    id="onboarding-location-name"
+                    className={styles.input}
+                    value={locationName}
+                    onChange={(event) => setLocationName(event.target.value)}
+                    placeholder="شعبه مرکزی"
+                    autoComplete="off"
+                  />
+                  <span className={styles.fieldHint}>
+                    اختیاری؛ اگر خالی بماند «شعبه مرکزی» ثبت می‌شود.
+                  </span>
+                </div>
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="onboarding-address" className={styles.fieldLabel}>
+                  نشانی کسب‌وکار
+                </label>
                 <input
-                  className={inputClass}
-                  value={businessName}
-                  onChange={(event) => setBusinessName(event.target.value)}
-                  placeholder={industry ? BUSINESS_NAME_EXAMPLES[industry] : "مثلاً فروشگاه بهار"}
-                  autoComplete="organization"
-                  required
-                />
-              </Field>
-              <Field
-                label="نام شعبهٔ اول"
-                hint="اختیاری؛ اگر خالی بماند «شعبه مرکزی» ثبت می‌شود."
-              >
-                <input
-                  className={inputClass}
-                  value={locationName}
-                  onChange={(event) => setLocationName(event.target.value)}
-                  placeholder="شعبه مرکزی"
-                  autoComplete="off"
-                />
-              </Field>
-              <Field label="نشانی کسب‌وکار" hint="اختیاری؛ روی اسناد و مسیریابی شعبه استفاده می‌شود.">
-                <input
-                  className={inputClass}
+                  id="onboarding-address"
+                  className={styles.input}
                   value={address}
                   onChange={(event) => setAddress(event.target.value)}
                   autoComplete="street-address"
                 />
-              </Field>
-              <Field label="تلفن کسب‌وکار" hint="اختیاری؛ شمارهٔ شخصی شما دوباره پرسیده نمی‌شود.">
+                <span className={styles.fieldHint}>
+                  اختیاری؛ روی اسناد و مسیریابی شعبه استفاده می‌شود.
+                </span>
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="onboarding-phone" className={styles.fieldLabel}>
+                  تلفن کسب‌وکار
+                </label>
                 <input
-                  className={inputClass}
+                  id="onboarding-phone"
+                  className={`${styles.input} ${styles.inputLtr}`}
                   value={phone}
                   onChange={(event) => setPhone(event.target.value)}
                   dir="ltr"
                   inputMode="tel"
                   autoComplete="tel"
                 />
-              </Field>
+                <span className={styles.fieldHint}>
+                  اختیاری؛ شمارهٔ شخصی شما دوباره پرسیده نمی‌شود.
+                </span>
+              </div>
             </div>
           ) : null}
 
           {step === "logo" ? (
-            <div>
-              <p className="mb-4 text-xs leading-5 text-muted-foreground">
-                لوگو روی فاکتور و اسناد چاپ می‌شود. اگر آماده نیست، می‌توانید این مرحله را رد کنید و بعداً از تنظیمات اضافه کنید.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                {logo ? (
-                  <img
-                    src={logo.dataUrl}
-                    alt="پیش‌نمایش لوگوی کسب‌وکار"
-                    className="h-20 w-auto max-w-48 rounded-xl border border-border bg-card p-1"
-                  />
-                ) : (
-                  <div className="flex h-20 w-36 items-center justify-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
-                    بدون لوگو
+            <div className={styles.formStack}>
+              <div className={styles.setupCard}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                  {logo ? (
+                    <img
+                      src={logo.dataUrl}
+                      alt="پیش‌نمایش لوگوی کسب‌وکار"
+                      style={{
+                        height: 80,
+                        width: "auto",
+                        maxWidth: 192,
+                        borderRadius: 6,
+                        border: "1px solid var(--v20-border)",
+                        background: "var(--v20-bg)",
+                        padding: 4,
+                      }}
+                    />
+                  ) : (
+                    <div
+                      className={styles.fieldHint}
+                      style={{
+                        display: "flex",
+                        height: 80,
+                        width: 144,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        borderRadius: 6,
+                        border: "1px dashed var(--v20-border-strong)",
+                      }}
+                    >
+                      بدون لوگو
+                    </div>
+                  )}
+                  <div className={styles.field} style={{ flex: 1, minWidth: 180 }}>
+                    <input
+                      ref={fileInput}
+                      id="onboarding-logo"
+                      type="file"
+                      accept={LOGO_MIME_TYPES.join(",")}
+                      aria-label="انتخاب فایل لوگوی کسب‌وکار"
+                      disabled={busy}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void uploadLogo(file);
+                      }}
+                      className={styles.fieldHint}
+                    />
+                    <span className={styles.fieldHint}>
+                      PNG، JPEG، WebP یا SVG — حداکثر {digits(String(Math.floor(LOGO_MAX_BYTES / 1024)))} کیلوبایت.
+                    </span>
                   </div>
-                )}
-                <div className="flex flex-col gap-2">
-                  <input
-                    ref={fileInput}
-                    id="onboarding-logo"
-                    type="file"
-                    accept={LOGO_MIME_TYPES.join(",")}
-                    aria-label="انتخاب فایل لوگوی کسب‌وکار"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void uploadLogo(file);
-                    }}
-                    className="text-sm text-muted-foreground file:me-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:text-foreground"
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    PNG، JPEG، WebP یا SVG — حداکثر {digits(String(Math.floor(LOGO_MAX_BYTES / 1024)))} کیلوبایت.
-                  </span>
                 </div>
+                {logo ? (
+                  <div>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnSm}`}
+                      onClick={() => void removeLogo()}
+                      disabled={busy}
+                    >
+                      حذف لوگو
+                    </button>
+                  </div>
+                ) : null}
               </div>
-              {logo ? (
-                <div className="mt-4">
-                  <Button type="button" variant="outline" onClick={() => void removeLogo()} disabled={busy}>
-                    حذف لوگو
-                  </Button>
-                </div>
-              ) : null}
             </div>
           ) : null}
 
           {step === "profile" ? (
-            <div>
-              <p className="mb-4 text-xs leading-5 text-muted-foreground">
-                هر دو مورد اختیاری است و رد کردن آن‌ها مانع ادامه نمی‌شود. رمز عبور را می‌توانید بعداً از بخش امنیت حساب تنظیم کنید.
-              </p>
-              <Field
-                label="ایمیل"
-                hint={
-                  emailVerified
-                    ? "ایمیل فعلی تأیید شده است."
-                    : "برای اطلاع‌رسانی حساس و بازیابی حساب، تأیید ایمیل لازم است."
-                }
-              >
+            <div className={styles.formStack}>
+              <div className={styles.field}>
+                <label htmlFor="onboarding-email" className={styles.fieldLabel}>
+                  ایمیل
+                </label>
                 <input
-                  className={inputClass}
+                  id="onboarding-email"
+                  className={`${styles.input} ${styles.inputLtr}`}
                   type="email"
                   value={email}
                   onChange={(event) => {
@@ -608,22 +668,24 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
                   autoComplete="email"
                   placeholder="name@example.com"
                 />
-              </Field>
+                <span className={styles.fieldHint}>
+                  {emailVerified
+                    ? "ایمیل فعلی تأیید شده است."
+                    : "برای اطلاع‌رسانی حساس و بازیابی حساب، تأیید ایمیل لازم است."}
+                </span>
+              </div>
               {emailNotice ? (
-                <p className="mb-4 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground" role="status">
+                <p className={styles.noticeText} role="status">
                   {emailNotice}
                 </p>
               ) : null}
-              <Field
-                label="کد ملی"
-                hint={
-                  initialState.identity.hasNationalId
-                    ? "کد ملی قبلاً به‌صورت رمزنگاری‌شده ثبت شده است. برای جایگزینی، مقدار تازه را وارد کنید."
-                    : "به‌صورت رمزنگاری‌شده ذخیره می‌شود و در فهرست‌های معمولی نمایش داده نمی‌شود."
-                }
-              >
+              <div className={styles.field}>
+                <label htmlFor="onboarding-national-id" className={styles.fieldLabel}>
+                  کد ملی
+                </label>
                 <input
-                  className={inputClass}
+                  id="onboarding-national-id"
+                  className={`${styles.input} ${styles.inputLtr}`}
                   value={nationalId}
                   onChange={(event) => setNationalId(event.target.value)}
                   dir="ltr"
@@ -632,82 +694,122 @@ function OnboardingWizardLoaded({ initialState }: { initialState: OnboardingStat
                   maxLength={12}
                   placeholder="۱۰ رقم"
                 />
-              </Field>
+                <span className={styles.fieldHint}>
+                  {initialState.identity.hasNationalId
+                    ? "کد ملی قبلاً به‌صورت رمزنگاری‌شده ثبت شده است. برای جایگزینی، مقدار تازه را وارد کنید."
+                    : "به‌صورت رمزنگاری‌شده ذخیره می‌شود و در فهرست‌های معمولی نمایش داده نمی‌شود."}
+                </span>
+              </div>
             </div>
           ) : null}
 
           {step === "review" ? (
-            <div>
-              <p className="mb-4 text-xs leading-5 text-muted-foreground">
-                این اطلاعات همین حالا ثبت می‌شود و سپس وارد راه‌اندازی کامل کسب‌وکار می‌شوید. هیچ برنامه‌ای فعال نمی‌شود و هیچ مبلغی کسر یا از کیف پول درخواست نمی‌شود.
-              </p>
-              <dl className="divide-y divide-border rounded-xl border border-border">
-                <SummaryRow label="نوع کسب‌وکار" value={industry ? industryLabel(initialState, industry) : "—"} />
-                <SummaryRow label="نام کسب‌وکار" value={businessName || "—"} />
-                <SummaryRow label="شعبهٔ اول" value={locationName || "شعبه مرکزی"} />
-                <SummaryRow label="نشانی" value={address || "—"} />
-                <SummaryRow label="تلفن کسب‌وکار" value={phone || "—"} />
-                <SummaryRow label="ایمیل" value={email ? `${email}${emailVerified ? " (تأییدشده)" : " (تأییدنشده)"}` : "ثبت نشده"} />
-                <SummaryRow
-                  label="کد ملی"
-                  value={nationalId.trim() || initialState.identity.hasNationalId ? "ثبت می‌شود (رمزنگاری‌شده)" : "ثبت نشده"}
-                />
-                <SummaryRow label="لوگو" value={logo ? "انتخاب شده" : "بدون لوگو"} />
-              </dl>
+            <div className={styles.formStack}>
+              <div className={styles.setupCard}>
+                <h3>
+                  <span>خلاصهٔ راه‌اندازی کسب‌وکار</span>
+                  <span className={`${styles.pill} ${styles.pillSuccess}`}>آمادهٔ ساخت</span>
+                </h3>
+                <div className={styles.buildSteps}>
+                  <SummaryRow label="نوع کسب‌وکار" value={industry ? industryLabel(initialState, industry) : "—"} />
+                  <SummaryRow label="نام کسب‌وکار" value={businessName || "—"} />
+                  <SummaryRow label="شعبهٔ اول" value={locationName || "شعبه مرکزی"} />
+                  <SummaryRow label="نشانی" value={address || "—"} />
+                  <SummaryRow label="تلفن کسب‌وکار" value={phone || "—"} />
+                  <SummaryRow
+                    label="ایمیل"
+                    value={email ? `${email}${emailVerified ? " (تأییدشده)" : " (تأییدنشده)"}` : "ثبت نشده"}
+                  />
+                  <SummaryRow
+                    label="کد ملی"
+                    value={
+                      nationalId.trim() || initialState.identity.hasNationalId
+                        ? "ثبت می‌شود (رمزنگاری‌شده)"
+                        : "ثبت نشده"
+                    }
+                  />
+                  <SummaryRow label="لوگو" value={logo ? "انتخاب شده" : "بدون لوگو"} />
+                </div>
+              </div>
               {logo ? (
-                <div className="mt-3">
+                <div>
                   <img
                     src={logo.dataUrl}
                     alt="پیش‌نمایش لوگوی کسب‌وکار"
-                    className="h-16 w-auto max-w-40 rounded-lg border border-border bg-card p-1"
+                    style={{
+                      height: 64,
+                      width: "auto",
+                      maxWidth: 160,
+                      borderRadius: 6,
+                      border: "1px solid var(--v20-border)",
+                      background: "var(--v20-bg)",
+                      padding: 4,
+                    }}
                   />
                 </div>
               ) : null}
-              <label className="mt-5 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.target.checked)}
-                  className="mt-0.5 size-4 accent-emerald-600"
-                />
-                <span>
-                  اطلاعات بالا را بررسی کردم و تأیید می‌کنم که کسب‌وکار با همین مشخصات ساخته شود.
-                </span>
-              </label>
+              <div className={styles.opt2faBanner}>
+                <div>
+                  <strong>تأیید دو‌مرحله‌ای (Google Authenticator) · اختیاری</strong>
+                  <small>
+                    پس از ساخت کسب‌وکار و ورود به میز کار، از تنظیمات امنیت حساب فعال می‌شود.
+                  </small>
+                </div>
+              </div>
+              <div className={styles.sessionOpts}>
+                <div className={styles.checkRow}>
+                  <label className={styles.checkLabel}>
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      onChange={(event) => setConfirmed(event.target.checked)}
+                    />
+                    <span className={styles.checkText}>
+                      <span>
+                        اطلاعات بالا را بررسی کردم و تأیید می‌کنم که کسب‌وکار با همین مشخصات ساخته شود.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
           ) : null}
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <Button
+          <div className={styles.altActions}>
+            <button
               type="button"
-              variant="outline"
+              className={`${styles.btn} ${styles.btnFull}`}
               onClick={() => setStepIndex((index) => Math.max(0, index - 1))}
               disabled={stepIndex === 0 || busy || saveState === "saving"}
             >
               بازگشت
-            </Button>
-            <div className="flex flex-wrap items-center gap-2">
-              {step === "logo" && !logo ? (
-                <Button type="button" variant="outline" onClick={skipLogo} disabled={busy || saveState === "saving"}>
-                  رد کردن لوگو
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                onClick={() => void continueStep()}
-                disabled={busy || saveState === "saving" || (step === "review" && !confirmed)}
-              >
-                {step === "review" ? "ثبت کسب‌وکار و ادامه" : "ذخیره و ادامه"}
-              </Button>
-            </div>
+            </button>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnPrimary} ${styles.btnFull}`}
+              onClick={() => void continueStep()}
+              disabled={busy || saveState === "saving" || (step === "review" && !confirmed)}
+            >
+              {step === "review" ? "ثبت کسب‌وکار و ادامه" : "ذخیره و ادامه"}
+            </button>
           </div>
-        </div>
+          {step === "logo" && !logo ? (
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnGhost} ${styles.btnFull}`}
+              onClick={skipLogo}
+              disabled={busy || saveState === "saving"}
+            >
+              رد کردن لوگو
+            </button>
+          ) : null}
 
-        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
-          نام و شمارهٔ موبایل شما در ثبت‌نام گرفته شده و دوباره پرسیده نمی‌شود. انتخاب برنامه‌ها، قیمت‌ها و کیف پول فقط در مرحلهٔ بعد از راه‌اندازی کامل نمایش داده می‌شود.
-        </p>
+          <p className={styles.fieldHint}>
+            نام و شمارهٔ موبایل شما در ثبت‌نام گرفته شده و دوباره پرسیده نمی‌شود. انتخاب برنامه‌ها،
+            قیمت‌ها و کیف پول فقط در مرحلهٔ بعد از راه‌اندازی کامل نمایش داده می‌شود.
+          </p>
       </div>
-    </main>
+    </AuthV20Shell>
   );
 }
 
@@ -717,9 +819,9 @@ function industryLabel(state: OnboardingState, industry: Industry): string {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-4 p-3 text-sm">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="text-end font-medium text-foreground">{value}</dd>
+    <div className={styles.buildRow}>
+      <span>{label}</span>
+      <b>{value}</b>
     </div>
   );
 }
