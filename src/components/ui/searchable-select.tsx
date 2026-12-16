@@ -138,7 +138,7 @@ export function SearchableSelect({
           dir={dir}
           align="start"
           sideOffset={4}
-          className="z-50 w-(--radix-popover-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md outline-none"
+          className="z-[200] w-(--radix-popover-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md outline-none"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <div className="border-b border-border p-2">
