@@ -5,7 +5,7 @@ import { query } from "@/lib/db";
 import { isUuid } from "@/lib/uuid";
 import { actionableLocationIds } from "@/lib/authorize";
 import { resolveActiveLocation } from "@/lib/setup-state";
-import { isStockMovementType } from "@/lib/stock-movements";
+import { integerRialText, isStockMovementType } from "@/lib/stock-movements";
 
 /**
  * «سند انبار» / cardex — the append-only stock ledger, newest first.
@@ -66,7 +66,8 @@ export const GET = withTenantScope(async (request: NextRequest) => {
                 sm.occurred_at,
                 sm.type::text AS type,
                 sm.quantity::text AS quantity,
-                sm.unit_cost::text AS unit_cost,
+                CASE WHEN sm.unit_cost IS NULL THEN NULL
+                     ELSE round(sm.unit_cost)::text END AS unit_cost,
                 CASE WHEN sm.unit_cost IS NULL THEN NULL
                      ELSE round(abs(sm.quantity) * sm.unit_cost)::text END AS value_rial,
                 ii.name AS item_name,
@@ -93,5 +94,15 @@ export const GET = withTenantScope(async (request: NextRequest) => {
     [active, type || null, search],
   );
 
-  return NextResponse.json({ rows, limit: ROW_LIMIT });
+  // Belt-and-braces for money columns: even a legacy/raw numeric cast with a
+  // fractional tail must reach the screen as integer Rial text, never as a
+  // value the money formatter rejects and crashes on.
+  return NextResponse.json({
+    rows: rows.map((row) => ({
+      ...row,
+      unit_cost: integerRialText(row.unit_cost),
+      value_rial: integerRialText(row.value_rial),
+    })),
+    limit: ROW_LIMIT,
+  });
 });

@@ -44,3 +44,29 @@ export function movementDirection(quantity: string | number): "in" | "out" | "no
   if (!Number.isFinite(value) || value === 0) return "none";
   return value > 0 ? "in" : "out";
 }
+
+/**
+ * Integer Rial text for the ledger's money columns.
+ *
+ * `stock_movements.unit_cost` is `numeric(24,9)` since migration 0012, so a
+ * raw `::text` carries a fractional tail ("1000.000000000"); the platform's
+ * money formatters accept only integer Rial text and throw otherwise. Round
+ * half-away-from-zero (PostgreSQL's numeric round) so the ledger and a SQL
+ * `round(unit_cost)` agree, and return null for anything non-numeric so a
+ * display can fall back to «—» instead of crashing the screen.
+ */
+export function integerRialText(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const text = String(value).trim();
+  if (/^-?\d+$/.test(text)) return text;
+  if (!/^-?\d+\.\d+$/.test(text)) return null;
+  const negative = text.startsWith("-");
+  const unsigned = negative ? text.slice(1) : text;
+  const [whole, fraction = ""] = unsigned.split(".");
+  const rounded =
+    fraction.length > 0 && fraction.charCodeAt(0) >= 0x35 // "5"
+      ? (BigInt(whole) + 1n).toString()
+      : whole;
+  const normalized = rounded.replace(/^0+(?=\d)/, "");
+  return negative && normalized !== "0" ? `-${normalized}` : normalized;
+}
