@@ -103,12 +103,19 @@ export function CatalogueTabs<T extends string>({
       {tabs.map((tab) => {
         const selected = tab.key === active;
         const tabId = `${idPrefix}-tab-${tab.key}`;
+        const countId = tab.count != null ? `${tabId}-count` : undefined;
         return (
           <button
             key={tab.key}
             id={tabId}
             type="button"
             role="tab"
+            // The visible count is part of the button text; keep the
+            // accessible name the plain label so screen readers and the
+            // E2E suites address the tab by its name, with the count as
+            // its description.
+            aria-label={tab.label}
+            aria-describedby={countId}
             aria-selected={selected}
             aria-controls={panelId}
             tabIndex={selected ? 0 : -1}
@@ -120,7 +127,9 @@ export function CatalogueTabs<T extends string>({
           >
             {tab.label}
             {tab.count != null ? (
-              <span className={styles.tabCount}>{tab.count.toLocaleString("fa-IR")}</span>
+              <span id={countId} className={styles.tabCount}>
+                {tab.count.toLocaleString("fa-IR")}
+              </span>
             ) : null}
           </button>
         );
