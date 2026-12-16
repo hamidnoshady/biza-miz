@@ -379,16 +379,17 @@ export function StockLevelsSection({
               className="w-36 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
               aria-label="فیلتر دسته"
             />
-            <select
+            <SearchableSelect
               value={valuationFilter}
-              onChange={(e) => setValuationFilter(e.target.value as "all" | "valued" | "missing")}
-              className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
-              aria-label="فیلتر وضعیت ارزش‌گذاری"
-            >
-              <option value="all">همه — وضعیت ارزش‌گذاری</option>
-              <option value="valued">ارزش‌دار</option>
-              <option value="missing">بدون بها (بها نامشخص)</option>
-            </select>
+              onChange={(value) => setValuationFilter(value as "all" | "valued" | "missing")}
+              options={[
+                { value: "all", label: "همه — وضعیت ارزش‌گذاری" },
+                { value: "valued", label: "ارزش‌دار" },
+                { value: "missing", label: "بدون بها (بها نامشخص)" },
+              ]}
+              className="w-44 text-xs"
+              ariaLabel="فیلتر وضعیت ارزش‌گذاری"
+            />
           </div>
         }
       />

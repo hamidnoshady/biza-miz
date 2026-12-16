@@ -13,6 +13,7 @@
 import { useId, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronRightIcon, SearchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import styles from "./inventory-v20.module.css";
 
 export interface InventorySectionDef<K extends string> {
@@ -287,19 +288,19 @@ export function InventoryCommandHeader({
           ) : null}
           <label className={styles.scopeWrap}>
             <span>انبار:</span>
-            <select
+            <SearchableSelect
               className={styles.scopeSelect}
               value={warehouseId}
-              onChange={(event) => onWarehouseChange(event.target.value)}
-              aria-label="انتخاب انبار جاری"
-            >
-              <option value="">همهٔ انبارها</option>
-              {warehouses.map((warehouse) => (
-                <option key={warehouse.id} value={warehouse.id}>
-                  {warehouse.is_active ? warehouse.name : `${warehouse.name} (غیرفعال)`}
-                </option>
-              ))}
-            </select>
+              onChange={onWarehouseChange}
+              options={[
+                { value: "", label: "همهٔ انبارها" },
+                ...warehouses.map((warehouse) => ({
+                  value: warehouse.id,
+                  label: warehouse.is_active ? warehouse.name : `${warehouse.name} (غیرفعال)`,
+                })),
+              ]}
+              ariaLabel="انتخاب انبار جاری"
+            />
           </label>
         </div>
         <div className={styles.badges}>

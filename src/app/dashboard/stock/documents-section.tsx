@@ -660,19 +660,19 @@ export function DocumentsSection() {
           </div>
           <div className="w-full sm:w-44">
             <label className="mb-1 block text-xs font-medium text-muted-foreground">ارزش‌گذاری</label>
-            <select
-              className={inputClass}
+            <SearchableSelect
               value={valuation}
-              onChange={(e) => {
-                setValuationState(e.target.value as "all" | "valued" | "missing");
+              onChange={(value) => {
+                setValuationState(value as "all" | "valued" | "missing");
                 setNextCursor(null);
               }}
-              aria-label="فیلتر ارزش‌گذاری"
-            >
-              <option value="all">همه</option>
-              <option value="valued">دارای بهای تمام‌شده</option>
-              <option value="missing">بدون بهای تمام‌شده</option>
-            </select>
+              options={[
+                { value: "all", label: "همه" },
+                { value: "valued", label: "دارای بهای تمام‌شده" },
+                { value: "missing", label: "بدون بهای تمام‌شده" },
+              ]}
+              ariaLabel="فیلتر ارزش‌گذاری"
+            />
           </div>
           {/* P2 filters (#923): amount band, creator, posting state, order. */}
           <div className="w-full sm:w-44">

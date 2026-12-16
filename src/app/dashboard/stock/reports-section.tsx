@@ -508,26 +508,44 @@ export function ReportsSection() {
               نمایش کالاهای غیرفعال
             </label>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground">ارزش‌گذاری (valuation):</label>
-              <select value={valuation} onChange={(e) => setValuation(e.target.value as "all" | "valued" | "missing")} className="rounded-lg border border-border bg-card px-2 py-1 text-xs">
-                <option value="all">همه (valuation completeness — همه)</option>
-                <option value="valued">ارزش‌دار (has cost)</option>
-                <option value="missing">بدون بها (missing_cost)</option>
-              </select>
+              <label className="text-xs text-muted-foreground">ارزش‌گذاری:</label>
+              <SearchableSelect
+                value={valuation}
+                onChange={(value) => setValuation(value as "all" | "valued" | "missing")}
+                options={[
+                  { value: "all", label: "همه" },
+                  { value: "valued", label: "ارزش‌دار" },
+                  { value: "missing", label: "بدون بها" },
+                ]}
+                className="h-9 text-xs"
+                ariaLabel="ارزش‌گذاری"
+              />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-muted-foreground">مرتب‌سازی:</label>
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-lg border border-border bg-card px-2 py-1 text-xs">
-                <option value="name">نام</option>
-                <option value="shortage">کمبود</option>
-                <option value="quantity">موجودی</option>
-                <option value="value">ارزش</option>
-                <option value="age">قدمت</option>
-              </select>
-              <select value={sortDir} onChange={(e) => setSortDir(e.target.value as "asc" | "desc")} className="rounded-lg border border-border bg-card px-2 py-1 text-xs">
-                <option value="asc">صعودی</option>
-                <option value="desc">نزولی</option>
-              </select>
+              <SearchableSelect
+                value={sortBy}
+                onChange={setSortBy}
+                options={[
+                  { value: "name", label: "نام" },
+                  { value: "shortage", label: "کمبود" },
+                  { value: "quantity", label: "موجودی" },
+                  { value: "value", label: "ارزش" },
+                  { value: "age", label: "قدمت" },
+                ]}
+                className="h-9 w-32 text-xs"
+                ariaLabel="مرتب‌سازی گزارش"
+              />
+              <SearchableSelect
+                value={sortDir}
+                onChange={(value) => setSortDir(value as "asc" | "desc")}
+                options={[
+                  { value: "asc", label: "صعودی" },
+                  { value: "desc", label: "نزولی" },
+                ]}
+                className="h-9 w-24 text-xs"
+                ariaLabel="جهت مرتب‌سازی"
+              />
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button type="button" variant="outline" size="sm" onClick={handleRetry} aria-label="بارگذاری مجدد">
