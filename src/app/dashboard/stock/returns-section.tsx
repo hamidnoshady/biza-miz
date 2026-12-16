@@ -20,17 +20,16 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { EyeIcon, FileTextIcon, PlusIcon, PrinterIcon, RefreshCwIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { MediaPickerDialog, type PickedMedia } from "../media/media-picker";
-import { V18SlideOver } from "../v18/v18-ui";
-import { api, ErrorBox, errorMessage, Field, InfoBox, inputClass } from "../ui";
+import { V18Button, V18SlideOver } from "../v18/v18-ui";
+import { api, ErrorBox, errorMessage, Field, InfoBox } from "../ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
-import { EmptyState, LoadingSkeleton, SectionCardSkeleton, StatusBadge } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import printStyles from "./returns-print.module.css";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
@@ -631,7 +630,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
   }
 
   if (items === null || suppliers === null || purchases === null || canWrite === null) {
-    return <SectionCardSkeleton rows={6} label="در حال بارگذاری فرم حواله بازگشت" />;
+    return <LoadingSkeleton rows={6} label="در حال بارگذاری فرم حواله برگشت" />;
   }
 
   if (canWrite === false) {
@@ -644,10 +643,10 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
     return (
       <EmptyState>
         <span className="block">دریافت اطلاعات لازم برای فرم (کالاها، خریدها، تأمین‌کنندگان) ناموفق بود.</span>
-        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
+        <V18Button type="button" size="sm" className="mt-3" onClick={() => setReloadKey((k) => k + 1)}>
           <RefreshCwIcon aria-hidden="true" className="size-4" />
           تلاش دوباره
-        </Button>
+        </V18Button>
       </EmptyState>
     );
   }
@@ -678,7 +677,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
             </Field>
           ) : (
             <Field label="تأمین‌کننده و انبار خرید">
-              <div className={`${inputClass} flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1`} aria-live="polite">
+              <div className={`v18-input flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1`} aria-live="polite">
                 {purchaseLoading ? (
                   <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted" role="status" aria-label="در حال خواندن مشخصات خرید" />
                 ) : purchaseDetail ? (
@@ -726,7 +725,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
           </Field>
           <Field label="دلیل برگشت" hint="مثلاً: کالای معیوب، مغایرت با سفارش، انقضای نزدیک">
             <input
-              className={inputClass}
+              className="v18-input"
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
@@ -742,9 +741,9 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">اقلام برگشت</h3>
-            <Button
+            <V18Button
               type="button"
-              variant="outline"
+             
               size="sm"
               onClick={() => {
                 setPosted(null);
@@ -754,7 +753,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
             >
               <PlusIcon aria-hidden="true" className="size-4" />
               افزودن ردیف
-            </Button>
+            </V18Button>
           </div>
 
           {weightCount > 0 ? (
@@ -776,16 +775,16 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-muted-foreground">ردیف {toPersianDigits(String(index + 1))}</span>
                   {lines.length > 1 ? (
-                    <Button
+                    <V18Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="sm"
                       className="text-muted-foreground hover:text-destructive"
                       onClick={() => removeLine(line.key)}
                       aria-label={`حذف ردیف ${index + 1}`}
                     >
                       <Trash2Icon aria-hidden="true" className="size-4" />
-                    </Button>
+                    </V18Button>
                   ) : null}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -840,7 +839,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
                   {isSerial && !purchaseId ? (
                     <Field label="شماره سریال دستگاه" hint="سریال دقیق واحدی که برمی‌گردد؛ باید در انبار باشد.">
                       <input
-                        className={inputClass}
+                        className="v18-input"
                         dir="ltr"
                         value={line.serialNumber}
                         onChange={(e) => updateLine(line.key, { serialNumber: e.target.value })}
@@ -880,7 +879,7 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
                     <PersianNumberInput
                       inputMode="decimal"
                       allowNegative={false}
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       value={isSerial ? "1" : line.quantity}
                       onChange={(e) => updateLine(line.key, { quantity: e.target.value })}
@@ -958,12 +957,12 @@ function ReturnVoucherForm({ onPosted }: { onPosted: () => void }) {
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={busy} onClick={() => void submit()} className="min-h-11 flex-1 sm:flex-none sm:px-8">
+          <V18Button type="button" disabled={busy} onClick={() => void submit()} className="min-h-11 flex-1 sm:flex-none sm:px-8">
             {busy ? "در حال ثبت…" : "ثبت قطعی حواله بازگشت"}
-          </Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={resetForm} className="min-h-11">
+          </V18Button>
+          <V18Button type="button" disabled={busy} onClick={resetForm} className="min-h-11">
             فرم جدید
-          </Button>
+          </V18Button>
         </div>
       </div>
   );
@@ -1238,7 +1237,7 @@ function ReturnRegister({
       }
       const cell = (v: string | null) => `"${(v ?? "").replace(/"/g, '""')}"`;
       const csv = [
-        "شماره,تاریخ,تأمین‌کننده,خرید مبنا,انبار,روش تسویه,اعتبار تأمین‌کننده (ریال),بهای خارج‌شده (ریال),مغایرت (ریال),ثبت‌کننده,دلیل",
+        `شماره,تاریخ,تأمین‌کننده,خرید مبنا,انبار,روش تسویه,اعتبار تأمین‌کننده (${money.unitLabel}),بهای خارج‌شده (${money.unitLabel}),مغایرت (${money.unitLabel}),ثبت‌کننده,دلیل`,
         ...collected.map((r) =>
           [
             r.return_number,
@@ -1247,9 +1246,9 @@ function ReturnRegister({
             r.purchase_id ? "خرید مرتبط" : "مستقیم",
             cell(r.location_name),
             SETTLEMENT_LABELS[r.settlement_method] ?? r.settlement_method,
-            r.supplier_credit_rial,
-            r.total_value_rial,
-            r.variance_rial,
+            money.formatText(r.supplier_credit_rial, { withUnit: false }),
+            money.formatText(r.total_value_rial, { withUnit: false }),
+            money.formatText(r.variance_rial, { withUnit: false }),
             cell(r.created_by_name),
             cell(r.reason),
           ].join(","),
@@ -1278,13 +1277,13 @@ function ReturnRegister({
         description="حواله‌های ثبت‌شده با تأمین‌کننده، خرید مبنا، انبار، مبلغ و روش تسویه. برای جزئیات، سند و چاپ، یک ردیف را باز کنید."
         actions={
           <>
-            <Button type="button" variant="outline" size="sm" disabled={exporting || (rows?.length ?? 0) === 0} onClick={() => void exportCsv()}>
+            <V18Button type="button" size="sm" disabled={exporting || (rows?.length ?? 0) === 0} onClick={() => void exportCsv()}>
               {exporting ? "در حال تهیه…" : "خروجی CSV"}
-            </Button>
+            </V18Button>
             {onCreate ? (
-              <Button type="button" size="sm" disabled={!canWrite} onClick={onCreate}>
+              <V18Button type="button" size="sm" disabled={!canWrite} onClick={onCreate}>
                 ثبت برگشت
-              </Button>
+              </V18Button>
             ) : null}
           </>
         }
@@ -1321,7 +1320,7 @@ function ReturnRegister({
           <div className="relative w-full sm:w-64">
             <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" />
             <input
-              className={`${inputClass} ps-9`}
+              className={`v18-input ps-9`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="جستجوی شماره / تأمین‌کننده / دلیل"
@@ -1341,10 +1340,10 @@ function ReturnRegister({
           <div className="p-4 sm:p-5">
             <EmptyState>
               <span className="block">دریافت حواله‌ها ناموفق بود.</span>
-              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setRetryKey((k) => k + 1)}>
+              <V18Button type="button" size="sm" className="mt-3" onClick={() => setRetryKey((k) => k + 1)}>
                 <RefreshCwIcon aria-hidden="true" className="size-4" />
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </EmptyState>
           </div>
         ) : rows.length === 0 ? (
@@ -1391,10 +1390,10 @@ function ReturnRegister({
                     </StatusBadge>
                   </Td>
                   <Td className="text-end">
-                    <Button
+                    <V18Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="sm"
                       className="text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1404,7 +1403,7 @@ function ReturnRegister({
                       title="جزئیات حواله"
                     >
                       <EyeIcon aria-hidden="true" className="size-4" />
-                    </Button>
+                    </V18Button>
                   </Td>
                 </DataTableRow>
               ))}
@@ -1418,12 +1417,12 @@ function ReturnRegister({
               {toPersianDigits(String(total))} حواله
             </span>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <V18Button type="button" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                 قبلی
-              </Button>
-              <Button type="button" variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>
+              </V18Button>
+              <V18Button type="button" size="sm" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>
                 بعدی
-              </Button>
+              </V18Button>
             </div>
           </div>
         ) : null}
@@ -1494,10 +1493,10 @@ function ReturnRegister({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold">اسناد پشتیبان</h4>
                   {detail.canManageAttachments ? (
-                    <Button type="button" variant="outline" size="sm" disabled={attachmentBusy} onClick={() => setShowAttachmentPicker(true)}>
+                    <V18Button type="button" size="sm" disabled={attachmentBusy} onClick={() => setShowAttachmentPicker(true)}>
                       <PlusIcon aria-hidden="true" className="size-4" />
                       افزودن سند پشتیبان
-                    </Button>
+                    </V18Button>
                   ) : null}
                 </div>
                 {detail.attachments.length === 0 ? (
@@ -1518,10 +1517,10 @@ function ReturnRegister({
                           <span className="text-xs text-muted-foreground">{attachment.created_by_name ?? "—"} · {formatJalali(attachment.created_at, { withTime: true })}</span>
                         </span>
                         {detail.canManageAttachments ? (
-                          <Button type="button" variant="ghost" size="sm" disabled={attachmentBusy} onClick={() => void removeSupportingFile(attachment.media_asset_id)}>
+                          <V18Button type="button" variant="ghost" size="sm" disabled={attachmentBusy} onClick={() => void removeSupportingFile(attachment.media_asset_id)}>
                             <Trash2Icon aria-hidden="true" className="size-4" />
                             برداشتن پیوست
-                          </Button>
+                          </V18Button>
                         ) : null}
                       </li>
                     ))}
@@ -1647,7 +1646,7 @@ function ReturnRegister({
                 <div className="space-y-3 rounded-xl border border-destructive/30 p-3" aria-label="معکوس‌سازی حسابرسی‌شده">
                   <Field label="دلیل معکوس‌سازی">
                     <textarea
-                      className={`${inputClass} min-h-20 resize-y`}
+                      className={`v18-input min-h-20 resize-y`}
                       value={reversalReason}
                       maxLength={500}
                       onChange={(event) => setReversalReason(event.currentTarget.value)}
@@ -1663,15 +1662,15 @@ function ReturnRegister({
                     <span>تأیید می‌کنم که موجودی، حساب پرداختنی و سند حسابداری با یک عملیات جبرانی معکوس می‌شوند.</span>
                   </label>
                   {reversalError ? <p role="alert" className="text-sm text-destructive">{reversalError}</p> : null}
-                  <Button
+                  <V18Button
                     type="button"
-                    variant="destructive"
+                    variant="danger"
                     size="sm"
                     disabled={reversalBusy || !reversalConfirmed || !reversalReason.trim()}
                     onClick={() => void reverseSelectedReturn()}
                   >
                     {reversalBusy ? "در حال ثبت سند جبرانی…" : "معکوس‌سازی حسابرسی‌شده"}
-                  </Button>
+                  </V18Button>
                 </div>
               ) : null}
               <p className="text-xs text-muted-foreground">
@@ -1679,10 +1678,10 @@ function ReturnRegister({
               </p>
 
               <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" onClick={() => setPrintData(detail)}>
+                <V18Button type="button" size="sm" onClick={() => setPrintData(detail)}>
                   <PrinterIcon aria-hidden="true" className="size-4" />
                   چاپ / PDF
-                </Button>
+                </V18Button>
               </div>
             </div>
           )}
@@ -1715,8 +1714,8 @@ function ReturnRegister({
                     <th>کالا</th>
                     <th>بچ / سریال</th>
                     <th>تعداد</th>
-                    <th>اعتبار تأمین‌کننده (ریال)</th>
-                    <th>بهای خارج‌شده (ریال)</th>
+                    <th>اعتبار تأمین‌کننده ({money.unitLabel})</th>
+                    <th>بهای خارج‌شده ({money.unitLabel})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1725,16 +1724,16 @@ function ReturnRegister({
                       <td>{line.item_name}</td>
                       <td>{line.batch_number ?? line.serial_number ?? "—"}</td>
                       <td className={printStyles.num}>{formatQuantity(line.quantity)}</td>
-                      <td className={printStyles.num}>{toPersianDigits(line.supplier_credit_rial)}</td>
-                      <td className={printStyles.num}>{toPersianDigits(line.value_rial)}</td>
+                      <td className={printStyles.num}>{money.formatText(line.supplier_credit_rial, { withUnit: false })}</td>
+                      <td className={printStyles.num}>{money.formatText(line.value_rial, { withUnit: false })}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <p>
-                جمع اعتبار: {toPersianDigits(printData.document.supplier_credit_rial)} ریال · جمع بهای خارج‌شده:{" "}
-                {toPersianDigits(printData.document.total_value_rial)} ریال · مغایرت:{" "}
-                {toPersianDigits(printData.document.variance_rial)} ریال
+                جمع اعتبار: {money.formatText(printData.document.supplier_credit_rial)} · جمع بهای خارج‌شده:{" "}
+                {money.formatText(printData.document.total_value_rial)} · مغایرت:{" "}
+                {money.formatText(printData.document.variance_rial)}
               </p>
               {printData.journal ? (
                 <>
@@ -1743,8 +1742,8 @@ function ReturnRegister({
                     <thead>
                       <tr>
                         <th>حساب</th>
-                        <th>بدهکار (ریال)</th>
-                        <th>بستانکار (ریال)</th>
+                        <th>بدهکار ({money.unitLabel})</th>
+                        <th>بستانکار ({money.unitLabel})</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1753,8 +1752,8 @@ function ReturnRegister({
                           <td>
                             {line.account_name} ({toPersianDigits(line.account_code)})
                           </td>
-                          <td className={printStyles.num}>{toPersianDigits(line.debit)}</td>
-                          <td className={printStyles.num}>{toPersianDigits(line.credit)}</td>
+                          <td className={printStyles.num}>{money.formatText(line.debit, { withUnit: false })}</td>
+                          <td className={printStyles.num}>{money.formatText(line.credit, { withUnit: false })}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -36,12 +36,11 @@ import {
   SparklesIcon,
   SwitchCameraIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { LoadingSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
-import { V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { InventoryChip } from "./v20/inventory-v20-ui";
-import { api, inputClass } from "@/app/dashboard/ui";
+import { api } from "@/app/dashboard/ui";
 import { toPersianDigits } from "@/lib/digits";
 import { MAX_IMAGE_DATA_URL_CHARS, type VisualProfileRecord } from "@/lib/inventory-visual-profiles";
 import type { Box, NormalizedBox, VisionImage } from "@/lib/vision/image";
@@ -867,9 +866,9 @@ export function VisionCountDialog({
           {still ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <Button
+                <V18Button
                   type="button"
-                  variant="outline"
+                 
                   className="min-h-11"
                   onClick={() => {
                     resetStill();
@@ -877,7 +876,7 @@ export function VisionCountDialog({
                   }}
                 >
                   بازگشت
-                </Button>
+                </V18Button>
                 {effectiveCount > 0 || aiCount ? (
                   <div className="flex items-center gap-2">
                     <StatusBadge tone={confidenceBadge(confidence).tone}>
@@ -962,7 +961,7 @@ export function VisionCountDialog({
                     {pendingTagSource === "ai" ? " (پیشنهاد هوش مصنوعی)" : ""}. ذخیرهٔ آن شمارش
                     همهٔ تصاویر بعدی این قلم را خودکار می‌کند.
                   </p>
-                  <Button
+                  <V18Button
                     type="button"
                     variant="ghost"
                     className="min-h-11"
@@ -977,8 +976,8 @@ export function VisionCountDialog({
                     }}
                   >
                     انصراف
-                  </Button>
-                  <Button
+                  </V18Button>
+                  <V18Button
                     type="button"
                     className="min-h-11"
                     disabled={savingTag}
@@ -990,16 +989,16 @@ export function VisionCountDialog({
                     }}
                   >
                     {savingTag ? "در حال ذخیرهٔ برچسب…" : "ذخیرهٔ برچسب تصویری"}
-                  </Button>
+                  </V18Button>
                 </div>
               ) : null}
 
               {!hasProfile && !pendingTagBox ? (
                 <div className="flex flex-wrap gap-2">
                   {tagMode !== "tap" ? (
-                    <Button
+                    <V18Button
                       type="button"
-                      variant="outline"
+                     
                       className="min-h-11 flex-1"
                       onClick={() => {
                         setTagMode("tap");
@@ -1008,12 +1007,12 @@ export function VisionCountDialog({
                     >
                       <CrosshairIcon className="size-4" aria-hidden="true" />
                       برچسب با لمس نمونه
-                    </Button>
+                    </V18Button>
                   ) : null}
                   {tagMode !== "box-first" && tagMode !== "box-second" ? (
-                    <Button
+                    <V18Button
                       type="button"
-                      variant="outline"
+                     
                       className="min-h-11 flex-1"
                       onClick={() => {
                         setTagMode("box-first");
@@ -1023,39 +1022,39 @@ export function VisionCountDialog({
                     >
                       <ScanIcon className="size-4" aria-hidden="true" />
                       کادر دستی
-                    </Button>
+                    </V18Button>
                   ) : null}
-                  <Button
+                  <V18Button
                     type="button"
-                    variant="outline"
+                   
                     className="min-h-11 flex-1"
                     onClick={() => void runAiCount()}
                     disabled={aiBusy}
                   >
                     <SparklesIcon className="size-4" aria-hidden="true" />
                     {aiBusy ? "در حال شمارش هوشمند…" : "برچسب‌گذاری و شمارش با هوش مصنوعی"}
-                  </Button>
+                  </V18Button>
                 </div>
               ) : null}
 
               {hasProfile ? (
-                <Button
+                <V18Button
                   type="button"
-                  variant="outline"
+                 
                   className="min-h-11 w-full"
                   onClick={() => void runAiCount()}
                   disabled={aiBusy}
                 >
                   <SparklesIcon className="size-4" aria-hidden="true" />
                   {aiBusy ? "در حال شمارش هوشمند…" : "شمارش با هوش مصنوعی (اعتبار مصرف می‌شود)"}
-                </Button>
+                </V18Button>
               ) : null}
 
               <div className="rounded-xl border border-border p-3">
                 <label className="grid gap-1 text-xs font-medium">
                   <span>مقدار شمارش‌شده ({item.unit})</span>
                   <PersianNumberInput
-                    className={inputClass}
+                    className="v18-input"
                     dir="ltr"
                     inputMode="decimal"
                     value={qty}
@@ -1069,25 +1068,25 @@ export function VisionCountDialog({
                   </p>
                 ) : null}
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                  <Button
+                  <V18Button
                     type="button"
-                    size="lg"
+                   
                     className="min-h-11 flex-1 font-semibold"
                     onClick={() => applyCount("add")}
                     disabled={applying || !qty.trim()}
                   >
                     {applying ? "در حال ثبت…" : "افزودن به شمارش"}
-                  </Button>
-                  <Button
+                  </V18Button>
+                  <V18Button
                     type="button"
-                    size="lg"
-                    variant="outline"
+                   
+                   
                     className="min-h-11 flex-1"
                     onClick={() => applyCount("replace")}
                     disabled={applying || !qty.trim()}
                   >
                     ثبت به‌جای مقدار فعلی
-                  </Button>
+                  </V18Button>
                 </div>
               </div>
             </div>
@@ -1133,34 +1132,34 @@ export function VisionCountDialog({
                         ) : null}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <Button
+                        <V18Button
                           type="button"
-                          size="lg"
+                         
                           className="min-h-11 flex-1 font-semibold"
                           onClick={captureLiveFrame}
                         >
                           <CircleDotIcon className="size-4" aria-hidden="true" />
                           گرفتن تصویر
-                        </Button>
-                        <Button
+                        </V18Button>
+                        <V18Button
                           type="button"
-                          variant="outline"
+                         
                           className="min-h-11"
                           onClick={() => void startCamera(facing === "environment" ? "user" : "environment")}
                         >
                           <SwitchCameraIcon className="size-4" aria-hidden="true" />
                           تعویض دوربین
-                        </Button>
+                        </V18Button>
                         {torchAvailable ? (
-                          <Button
+                          <V18Button
                             type="button"
-                            variant="outline"
+                           
                             className="min-h-11"
                             aria-pressed={torchOn}
                             onClick={() => void toggleTorch()}
                           >
                             {torchOn ? "خاموش کردن فلاش" : "روشن کردن فلاش"}
-                          </Button>
+                          </V18Button>
                         ) : null}
                       </div>
                     </>
@@ -1170,14 +1169,14 @@ export function VisionCountDialog({
                       <p className="text-sm text-muted-foreground">
                         دوربین را باز کنید، از قلم‌ها تصویر بگیرید و شمارش خودکار را ببینید.
                       </p>
-                      <Button
+                      <V18Button
                         type="button"
                         className="min-h-11"
                         onClick={() => void startCamera("environment")}
                         disabled={cameraStatus === "starting"}
                       >
                         {cameraStatus === "starting" ? "در حال آماده‌سازی دوربین…" : "شروع دوربین"}
-                      </Button>
+                      </V18Button>
                     </div>
                   )}
                   {cameraError ? (
@@ -1209,13 +1208,13 @@ export function VisionCountDialog({
                     <p className="text-sm text-muted-foreground">
                       عکس موجودی قلم را انتخاب کنید؛ شمارش خودکار روی همان عکس انجام می‌شود.
                     </p>
-                    <Button
+                    <V18Button
                       type="button"
                       className="min-h-11"
                       onClick={() => photoInputRef.current?.click()}
                     >
                       انتخاب عکس
-                    </Button>
+                    </V18Button>
                   </div>
                   {tagHint ? (
                     <p className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive" role="alert">
@@ -1252,21 +1251,21 @@ export function VisionCountDialog({
                     ) : null}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button
+                    <V18Button
                       type="button"
-                      variant="outline"
+                     
                       className="min-h-11 flex-1"
                       onClick={() => videoInputRef.current?.click()}
                       disabled={videoBusy}
                     >
                       <FileVideoIcon className="size-4" aria-hidden="true" />
                       {videoBusy ? "در حال باز کردن ویدیو…" : "انتخاب ویدیو"}
-                    </Button>
+                    </V18Button>
                     {hasVideo ? (
                       <>
-                        <Button
+                        <V18Button
                           type="button"
-                          variant="outline"
+                         
                           className="min-h-11"
                           onClick={() => {
                             const video = fileVideoRef.current;
@@ -1284,14 +1283,14 @@ export function VisionCountDialog({
                         >
                           <PlayIcon className="size-4" aria-hidden="true" />
                           {videoPlaying ? "توقف" : "پخش"}
-                        </Button>
-                        <Button
+                        </V18Button>
+                        <V18Button
                           type="button"
                           className="min-h-11 flex-1 font-semibold"
                           onClick={confirmVideoCount}
                         >
                           تأیید شمارش ویدیو
-                        </Button>
+                        </V18Button>
                       </>
                     ) : null}
                   </div>

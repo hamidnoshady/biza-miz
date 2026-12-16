@@ -9,6 +9,7 @@
  */
 
 import { useRef, useState } from "react";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import {
   CameraIcon,
   CheckCircle2Icon,
@@ -16,7 +17,6 @@ import {
   TriangleAlertIcon,
   XCircleIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -24,7 +24,7 @@ import { MAX_RECEIPT_IMAGE_BYTES, parseReceiptImageDataUrl } from "@/lib/ai-rece
 import { LoadingSkeleton } from "../page-chrome";
 import { InventoryPanel } from "./v20/inventory-v20-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
-import { api, Field, inputClass } from "../ui";
+import { api, Field } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { InventoryItem } from "./inventory-manager";
 
@@ -311,28 +311,28 @@ export function InvoiceOcrPanel({
             if (file) void runOcr(file);
           }}
         />
-        <Button
+        <V18Button
           type="button"
-          variant="outline"
+         
           className="min-h-12 flex-1"
           disabled={disabled || busy}
           onClick={() => cameraRef.current?.click()}
         >
           <CameraIcon className="size-4" aria-hidden="true" />
           عکس با دوربین
-        </Button>
-        <Button
+        </V18Button>
+        <V18Button
           type="button"
-          variant="outline"
+         
           className="min-h-12 flex-1"
           disabled={disabled || busy}
           onClick={() => fileRef.current?.click()}
         >
           <FileImageIcon className="size-4" aria-hidden="true" />
           بارگذاری تصویر
-        </Button>
+        </V18Button>
         {result ? (
-          <Button
+          <V18Button
             type="button"
             variant="ghost"
             className="min-h-12"
@@ -343,7 +343,7 @@ export function InvoiceOcrPanel({
             }}
           >
             پاک کردن
-          </Button>
+          </V18Button>
         ) : null}
       </div>
 
@@ -409,7 +409,7 @@ export function InvoiceOcrPanel({
               />
             </Field>
             <Field label="یادداشت">
-              <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+              <input className="v18-input" value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
           </div>
 
@@ -487,7 +487,7 @@ export function InvoiceOcrPanel({
                     </Field>
                     <Field label={`مقدار${line.unit ? ` (${line.unit})` : ""}`}>
                       <PersianNumberInput
-                        className={inputClass}
+                        className="v18-input"
                         dir="ltr"
                         inputMode="decimal"
                         allowNegative={false}
@@ -497,7 +497,7 @@ export function InvoiceOcrPanel({
                     </Field>
                     <Field label={`مبلغ (${money.unitLabel})`}>
                       <PersianNumberInput
-                        className={inputClass}
+                        className="v18-input"
                         dir="ltr"
                         inputMode="numeric"
                         allowNegative={false}
@@ -523,14 +523,14 @@ export function InvoiceOcrPanel({
           </ul>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button
+            <V18Button
               type="button"
               className="min-h-12 sm:min-w-52"
               disabled={disabled || busy || lines.every((l) => !l.include)}
               onClick={applyToForm}
             >
               انتقال به فرم خرید
-            </Button>
+            </V18Button>
           </div>
         </div>
       ) : null}

@@ -9,8 +9,7 @@ import { formatQuantity } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
 import { formatJalali } from "@/lib/jalali";
 import { JalaliDatePicker } from "../jalali-date-picker";
-import { api, ErrorBox, Field, inputClass } from "../ui";
-import { Button } from "@/components/ui/button";
+import { api, ErrorBox, Field } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PurchasePaymentAccountSelect } from "@/app/dashboard/purchase-payment-account-select";
 import { JournalPeekDialog } from "@/app/(app)/accounting/journal-peek-dialog";
@@ -725,7 +724,7 @@ export function PurchasesSection({
           </Field>
           <Field label={`مقدار خرید (${invItem?.purchase_unit || invItem?.unit || "واحد"})`}>
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="decimal"
               allowNegative={false}
@@ -735,7 +734,7 @@ export function PurchasesSection({
           </Field>
           <Field label={`مبلغ کل (${money.unitLabel})`}>
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="numeric"
               allowNegative={false}
@@ -751,9 +750,9 @@ export function PurchasesSection({
               : ""}
           </span>
           <div className="mb-4 flex items-end">
-            <Button type="button" variant="outline" onClick={() => onRemove(i)} disabled={source.length === 1}>
+            <V18Button type="button" onClick={() => onRemove(i)} disabled={source.length === 1}>
               حذف ردیف
-            </Button>
+            </V18Button>
           </div>
         </div>
       );
@@ -856,7 +855,7 @@ export function PurchasesSection({
               <JalaliDatePicker value={purchaseDate} onChange={setPurchaseDate} placeholder="امروز" />
             </Field>
             <Field label="یادداشت">
-              <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="اختیاری" />
+              <input className="v18-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="اختیاری" />
             </Field>
           </div>
 
@@ -893,16 +892,16 @@ export function PurchasesSection({
             </div>
           ) : null}
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button type="button" variant="outline" onClick={addLine}>افزودن ردیف</Button>
+            <V18Button type="button" onClick={addLine}>افزودن ردیف</V18Button>
             <div className="w-full sm:w-52">
-              <Button
+              <V18Button
                 type="submit"
-                size="lg"
+               
                 className="w-full px-5 font-semibold"
                 disabled={busy || (ocrMismatch !== null && !ocrMismatchApproved)}
               >
                 ثبت پیش‌نویس خرید
-              </Button>
+              </V18Button>
             </div>
           </div>
         </form>
@@ -954,7 +953,7 @@ export function PurchasesSection({
           </Field>
           <Field label="شمارهٔ فاکتور">
             <input
-              className={inputClass}
+              className="v18-input"
               dir="auto"
               value={filterInvoice}
               onChange={(e) => setFilterInvoice(e.target.value)}
@@ -973,11 +972,9 @@ export function PurchasesSection({
             {money.formatText(totals?.goodsRial ?? "0")}
             {totals && totals.vatRial !== "0" ? <> · مالیات {money.formatText(totals.vatRial)}</> : null}
           </span>
-          <Button asChild type="button" variant="outline" size="sm">
-            <a href={csvHref} download>
-              خروجی CSV
-            </a>
-          </Button>
+          <a href={csvHref} download className="v18-btn is-sm">
+            خروجی CSV
+          </a>
         </div>
 
         <ul className="divide-y divide-border rounded-lg border border-border">
@@ -1011,15 +1008,15 @@ export function PurchasesSection({
                   <div className="grid w-full grid-cols-2 gap-2 lg:flex lg:w-auto lg:flex-wrap lg:items-end lg:justify-end">
                     {/* Every status opens — a cancelled purchase's contents are
                         still a record the operator may need to review. */}
-                    <Button type="button" variant="outline" onClick={() => toggleExpanded(p.id)}>
+                    <V18Button type="button" onClick={() => toggleExpanded(p.id)}>
                       {isExpanded ? "بستن" : "مشاهده جزئیات"}
-                    </Button>
+                    </V18Button>
                     {canManage && (p.status === "draft" || p.status === "ordered") ? (
                       <>
                         {p.status === "draft" ? (
-                          <Button type="button" variant="outline" disabled={busy} onClick={() => transition(p.id, "ordered")}>
+                          <V18Button type="button" disabled={busy} onClick={() => transition(p.id, "ordered")}>
                             ثبت سفارش
-                          </Button>
+                          </V18Button>
                         ) : null}
                         <label className="col-span-2 grid min-w-0 gap-1 text-xs font-medium lg:col-span-1 lg:w-44">
                           <span>روش تسویه</span>
@@ -1049,21 +1046,21 @@ export function PurchasesSection({
                             />
                           </div>
                         ) : null}
-                        <Button type="button"
+                        <V18Button type="button"
                           disabled={busy || (!p.supplier_name && (settlementByPurchase[p.id] ?? "credit") === "credit" && !supplierByPurchase[p.id])}
                           onClick={() => transition(p.id, "received", settlementByPurchase[p.id] ?? "credit")}
                         >
                           دریافت کالا
-                        </Button>
-                        <Button type="button" variant="outline" disabled={busy} onClick={() => transition(p.id, "cancelled")}>
+                        </V18Button>
+                        <V18Button type="button" disabled={busy} onClick={() => transition(p.id, "cancelled")}>
                           لغو
-                        </Button>
+                        </V18Button>
                       </>
                     ) : null}
                     {canManage && p.status !== "received" ? (
-                      <Button type="button" variant="destructive" disabled={busy} onClick={() => void removePurchase(p.id)}>
+                      <V18Button type="button" variant="danger" disabled={busy} onClick={() => void removePurchase(p.id)}>
                         حذف
-                      </Button>
+                      </V18Button>
                     ) : null}
                   </div>
                 </div>
@@ -1073,9 +1070,9 @@ export function PurchasesSection({
                     {!detail && detailError ? (
                       <div className="space-y-2">
                         <p className="text-sm text-destructive" role="alert">{detailError}</p>
-                        <Button type="button" variant="outline" onClick={() => loadDetail(p.id)}>
+                        <V18Button type="button" onClick={() => loadDetail(p.id)}>
                           تلاش دوباره
-                        </Button>
+                        </V18Button>
                       </div>
                     ) : !detail ? (
                       <LoadingSkeleton rows={3} compact />
@@ -1093,7 +1090,7 @@ export function PurchasesSection({
                             <JalaliDatePicker value={editPurchaseDate} onChange={setEditPurchaseDate} />
                           </Field>
                           <Field label="یادداشت">
-                            <input className={inputClass} value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="اختیاری" />
+                            <input className="v18-input" value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="اختیاری" />
                           </Field>
                         </div>
                         <div className="space-y-2">
@@ -1111,10 +1108,10 @@ export function PurchasesSection({
                           purchaseDate={editPurchaseDate}
                         />
                         <div className="flex flex-col gap-2 sm:flex-row">
-                          <Button type="button" variant="outline" onClick={() => setEditLines((prev) => [...prev, emptyLine()])}>افزودن ردیف</Button>
-                          <Button type="button" variant="outline" onClick={() => setEditing(false)}>انصراف</Button>
+                          <V18Button type="button" onClick={() => setEditLines((prev) => [...prev, emptyLine()])}>افزودن ردیف</V18Button>
+                          <V18Button type="button" onClick={() => setEditing(false)}>انصراف</V18Button>
                           <div className="w-full sm:w-52">
-                            <Button type="submit" size="lg" className="w-full px-5 font-semibold" disabled={busy}>ذخیره تغییرات</Button>
+                            <V18Button type="submit" className="w-full px-5 font-semibold" disabled={busy}>ذخیره تغییرات</V18Button>
                           </div>
                         </div>
                       </form>
@@ -1191,9 +1188,9 @@ export function PurchasesSection({
                               {p.status === "received" && p.settlement_method ? (SETTLEMENT_LABELS[p.settlement_method] ?? "—") : "—"}
                               {detail?.purchase.financial_account_name ? ` · ${detail.purchase.financial_account_name}` : ""}
                               {detail?.purchase.journal_entry_id ? (
-                                <Button variant="link" size="sm" onClick={() => setJournalEntryId(detail.purchase.journal_entry_id ?? null)}>
+                                <V18Button variant="ghost" size="sm" onClick={() => setJournalEntryId(detail.purchase.journal_entry_id ?? null)}>
                                   مشاهده سند حسابداری
-                                </Button>
+                                </V18Button>
                               ) : null}
                             </dd>
                           </div>
@@ -1212,13 +1209,13 @@ export function PurchasesSection({
                         {returning ? (
                           <form onSubmit={submitReturn} className="mt-4 space-y-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/15 p-3">
                             <p className="text-sm font-semibold">برگشت کالا به تأمین‌کننده</p>
-                            <p className="text-xs text-muted-foreground">مقدار برگشتی را در واحد پایه وارد کنید. قیمت‌ها در سیستم به ریال ذخیره می‌شوند و اینجا به تومان نمایش داده می‌شوند.</p>
+                            <p className="text-xs text-muted-foreground">مقدار برگشتی را در واحد پایه وارد کنید. مقادیر در واحد پول انتخابی کسب‌وکار نمایش داده می‌شوند.</p>
                             <div className="space-y-2">
                               {detail.items.map((it) => (
                                 <div key={it.id} className="grid gap-2 sm:grid-cols-[1fr_9rem] sm:items-end">
                                   <span className="text-sm">{it.inventory_item_name} <span className="text-xs text-muted-foreground">({formatQuantity(it.quantity)} {it.unit})</span></span>
                                   <Field label={`مقدار برگشت (${it.unit})`}>
-                                    <PersianNumberInput className={inputClass} dir="ltr" inputMode="decimal" allowNegative={false} value={returnQuantities[it.id] ?? ""} onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.id]: e.target.value }))} />
+                                    <PersianNumberInput className="v18-input" dir="ltr" inputMode="decimal" allowNegative={false} value={returnQuantities[it.id] ?? ""} onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.id]: e.target.value }))} />
                                   </Field>
                                 </div>
                               ))}
@@ -1233,26 +1230,26 @@ export function PurchasesSection({
                                 ]} />
                               </Field>
                               <Field label="دلیل برگشت">
-                                <input className={inputClass} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="مثلاً کالای معیوب" required />
+                                <input className="v18-input" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="مثلاً کالای معیوب" required />
                               </Field>
                             </div>
                             <div className="flex flex-col gap-2 sm:flex-row">
-                              <Button type="submit" size="lg" className="w-full px-5 font-semibold" disabled={busy}>ثبت برگشت</Button>
-                              <Button type="button" variant="outline" onClick={() => setReturning(false)}>انصراف</Button>
+                              <V18Button type="submit" className="w-full px-5 font-semibold" disabled={busy}>ثبت برگشت</V18Button>
+                              <V18Button type="button" onClick={() => setReturning(false)}>انصراف</V18Button>
                             </div>
                           </form>
                         ) : null}
 
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           {!canManage ? null : isEditable(p.status) ? (
-                            <Button type="button" variant="outline" disabled={busy} onClick={() => startEditing(p)}>
+                            <V18Button type="button" disabled={busy} onClick={() => startEditing(p)}>
                               ویرایش
-                            </Button>
+                            </V18Button>
                           ) : p.status === "received" ? (
                             <>
-                              <Button type="button" variant="outline" disabled={busy} onClick={startReturning}>
+                              <V18Button type="button" disabled={busy} onClick={startReturning}>
                                 برگشت به تأمین‌کننده
-                              </Button>
+                              </V18Button>
                               <p className="text-xs text-muted-foreground">
                                 {inventorySystem === "periodic"
                                   ? // Issue #915 — ادواری is a credit note: Debit تسویه / Credit «خرید طی دوره» (۵۱۰۵)، بدون اثر انبار.
@@ -1281,9 +1278,9 @@ export function PurchasesSection({
           {listError ? (
             <li className="flex flex-col items-start gap-2 p-3 text-sm">
               <p className="text-destructive" role="alert">{listError}</p>
-              <Button type="button" variant="outline" onClick={loadPurchases}>
+              <V18Button type="button" onClick={loadPurchases}>
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </li>
           ) : null}
           {purchases && purchases.length === 0 && !listError ? (
@@ -1293,22 +1290,22 @@ export function PurchasesSection({
 
         {pagination && pagination.pages > 1 ? (
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
-            <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+            <V18Button type="button" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
               صفحهٔ قبل
-            </Button>
+            </V18Button>
             <span className="text-muted-foreground">
               صفحهٔ {toPersianDigits(String(Math.min(page, pagination.pages)))} از{" "}
               {toPersianDigits(String(pagination.pages))} · {toPersianDigits(String(pagination.total))} خرید
             </span>
-            <Button
+            <V18Button
               type="button"
-              variant="outline"
+             
               size="sm"
               disabled={page >= pagination.pages}
               onClick={() => setPage(page + 1)}
             >
               صفحهٔ بعد
-            </Button>
+            </V18Button>
           </div>
         ) : null}
       </InventoryPanel>

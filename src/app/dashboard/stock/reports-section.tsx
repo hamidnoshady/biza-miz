@@ -10,7 +10,7 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircleIcon, DownloadIcon, PrinterIcon, RefreshCwIcon, SearchIcon, FileSpreadsheetIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { V18Button } from "../v18/v18-ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { formatPersianNumber, formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -18,7 +18,7 @@ import { formatJalali } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
 import { api } from "../ui";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
-import { InventoryPanel, InventoryStat } from "../inventory/v20/inventory-v20-ui";
+import { InventoryChip, InventoryPanel, InventorySearch, InventoryStat } from "../inventory/v20/inventory-v20-ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th, DataTableFoot } from "@/app/dashboard/data-table";
 import type { Warehouse } from "./warehouses-section";
 import { toCsv, sheetsToXlsxBuffer } from "@/lib/data-transfer/codecs";
@@ -94,7 +94,7 @@ function persianErrorMessage(code?: string, fallback?: string): string {
   return fallback || "خطا در دریافت گزارش؛ دوباره تلاش کنید.";
 }
 
-function buildExportTable(rows: ReportRow[], type: "low" | "dead"): { columns: ReportColumn[]; rows: Record<string, unknown>[] } {
+function buildExportTable(rows: ReportRow[], type: "low" | "dead", unitLabel: string): { columns: ReportColumn[]; rows: Record<string, unknown>[] } {
   const columns: ReportColumn[] = type === "low"
     ? [
         { key: "itemName", label: "کالا" },
@@ -104,8 +104,8 @@ function buildExportTable(rows: ReportRow[], type: "low" | "dead"): { columns: R
         { key: "reorderPoint", label: "نقطه سفارش" },
         { key: "level", label: "وضعیت" },
         { key: "unit", label: "واحد" },
-        { key: "unitCost", label: "بهای واحد (ریال)" },
-        { key: "valueRialText", label: "ارزش (ریال) — دقیق" },
+        { key: "unitCost", label: `بهای واحد (${unitLabel})` },
+        { key: "valueRialText", label: `ارزش (${unitLabel}) — دقیق` },
         { key: "hasMissingCost", label: "وضعیت بها" },
       ]
     : [
@@ -117,8 +117,8 @@ function buildExportTable(rows: ReportRow[], type: "low" | "dead"): { columns: R
         { key: "firstStockedAt", label: "اولین موجودی" },
         { key: "ageDays", label: "قدمت (روز)" },
         { key: "unit", label: "واحد" },
-        { key: "unitCost", label: "بهای واحد (ریال)" },
-        { key: "valueRialText", label: "ارزش (ریال) — دقیق" },
+        { key: "unitCost", label: `بهای واحد (${unitLabel})` },
+        { key: "valueRialText", label: `ارزش (${unitLabel}) — دقیق` },
         { key: "hasMissingCost", label: "وضعیت بها" },
       ];
   const exportRows: Record<string, unknown>[] = rows.map((r) => ({
@@ -342,7 +342,7 @@ export function ReportsSection() {
     setExporting(type === "low" ? "low-csv" : "dead-csv");
     try {
       const rows = await fetchFullRows(type);
-      const table = buildExportTable(rows, type);
+      const table = buildExportTable(rows, type, money.unitLabel);
       // Use shared codec: exact valueRialText via cellValue with Jalali handling
       const csv = toCsv(
         table.columns.map(c => c.label),
@@ -356,13 +356,13 @@ export function ReportsSection() {
     } finally {
       setExporting(null);
     }
-  }, [fetchFullRows]);
+  }, [fetchFullRows, money.unitLabel]);
 
   const exportXlsx = useCallback(async (type: "low" | "dead") => {
     setExporting(type === "low" ? "low-xlsx" : "dead-xlsx");
     try {
       const rows = await fetchFullRows(type);
-      const table = buildExportTable(rows, type);
+      const table = buildExportTable(rows, type, money.unitLabel);
       const buf = await sheetsToXlsxBuffer([{
         name: type === "low" ? "کمبود موجودی — کل فیلتر" : "کالای راکد — کل فیلتر",
         columns: table.columns,
@@ -376,7 +376,7 @@ export function ReportsSection() {
     } finally {
       setExporting(null);
     }
-  }, [fetchFullRows]);
+  }, [fetchFullRows, money.unitLabel]);
 
   if (loading && !low && !dead) {
     return (
@@ -432,15 +432,9 @@ export function ReportsSection() {
             <label className="mb-1 block text-xs font-medium text-muted-foreground">بازهٔ کالای راکد</label>
             <div className="flex flex-wrap gap-1.5">
               {DAYS_OPTIONS.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => handleDaysSelect(d)}
-                  className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${days === d ? "border-amber-300 bg-amber-100 font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-100" : "border-border bg-card hover:bg-muted"}`}
-                  aria-pressed={days === d}
-                >
+                <InventoryChip key={d} selected={days === d} onClick={() => handleDaysSelect(d)}>
                   {toPersianDigits(String(d))} روز
-                </button>
+                </InventoryChip>
               ))}
             </div>
             <div className="mt-2 flex items-center gap-2">
@@ -448,13 +442,13 @@ export function ReportsSection() {
                 value={customDays}
                 onChange={(e) => setCustomDays(e.target.value.replace(/[^\d]/g, ""))}
                 placeholder="سفارشی"
-                className="w-24 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+                className="v18-input w-24"
                 aria-label="بازه سفارشی"
                 grouping={false}
               />
-              <Button type="button" variant="outline" size="sm" onClick={handleCustomDays} disabled={!customDays}>
+              <V18Button type="button" size="sm" onClick={handleCustomDays} disabled={!customDays}>
                 اعمال
-              </Button>
+              </V18Button>
               {applied && applied.daysApplied !== 90 ? (
                 <span className="text-xs text-muted-foreground">اعمال‌شده: {toPersianDigits(String(applied.daysApplied))} روز · مبنای راکد {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}</span>
               ) : applied?.cutoff ? (
@@ -465,29 +459,21 @@ export function ReportsSection() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">جستجو (نام/ SKU)</label>
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setLowPage(1);
-                  setDeadPage(1);
-                }}
-                placeholder="جستجوی کالا…"
-                className="w-full rounded-lg border border-border bg-card py-1.5 pe-3 ps-8 text-sm"
-              />
-            </div>
+            <InventorySearch
+              value={search}
+              onChange={(value) => {
+                setSearch(value);
+                setLowPage(1);
+                setDeadPage(1);
+              }}
+              placeholder="جستجوی کالا…"
+              label="جستجوی کالا"
+            />
             <div className="mt-2 flex flex-wrap gap-1.5">
-              { (["all", "out", "low"] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSeverity(s)}
-                  className={`rounded-full border px-2.5 py-1 text-xs ${severity === s ? "border-amber-300 bg-amber-100 font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-100" : "border-border bg-card"}`}
-                >
-                  {s === "all" ? "همه" : s === "out" ? "تمام‌شده" : "کم‌موجودی"}
-                </button>
+              {(["all", "out", "low"] as const).map((key) => (
+                <InventoryChip key={key} selected={severity === key} onClick={() => setSeverity(key)}>
+                  {key === "all" ? "همه" : key === "out" ? "تمام‌شده" : "کم‌موجودی"}
+                </InventoryChip>
               ))}
             </div>
             <div className="mt-2 space-y-1">
@@ -497,7 +483,7 @@ export function ReportsSection() {
                 value={category}
                 onChange={(e) => { setCategory(e.target.value); setLowPage(1); setDeadPage(1); }}
                 placeholder="فیلتر دسته…"
-                className="w-full rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+                className="v18-input w-full"
               />
             </div>
           </div>
@@ -548,14 +534,14 @@ export function ReportsSection() {
               />
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={handleRetry} aria-label="بارگذاری مجدد">
+              <V18Button type="button" size="sm" onClick={handleRetry} aria-label="بارگذاری مجدد">
                 <RefreshCwIcon className="size-4" aria-hidden="true" />
                 به‌روزرسانی
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={handlePrint}>
+              </V18Button>
+              <V18Button type="button" variant="ghost" size="sm" onClick={handlePrint}>
                 <PrinterIcon className="size-4" aria-hidden="true" />
                 چاپ / PDF — کل فیلتر
-              </Button>
+              </V18Button>
             </div>
           </div>
         </div>
@@ -566,9 +552,9 @@ export function ReportsSection() {
               <AlertCircleIcon className="size-4" aria-hidden="true" />
               {error}
             </span>
-            <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+            <V18Button type="button" size="sm" onClick={handleRetry}>
               تلاش دوباره
-            </Button>
+            </V18Button>
           </div>
         ) : null}
 
@@ -589,26 +575,26 @@ export function ReportsSection() {
         <InventoryStat
           label="ارزش خوابیده (راکد)"
           value={money.formatText(deadValuedText ?? "0")}
-          hint={`جمع ارزش راکد (ریال → ${money.unitLabel}) · متن دقیق ارزش`}
+          hint={`جمع ارزش راکد (${money.unitLabel}) · متن دقیق ارزش`}
         />
         <InventoryPanel eyebrow="خروجی" title="اقدامات — خروجی کل فیلتر">
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => exportCsv("low")} disabled={exporting !== null || !low?.rows.length} aria-label="CSV کمبود — کل فیلتر">
+            <V18Button type="button" size="sm" onClick={() => exportCsv("low")} disabled={exporting !== null || !low?.rows.length} aria-label="CSV کمبود — کل فیلتر">
               <DownloadIcon className="size-4" aria-hidden="true" />
               {exporting === "low-csv" ? "…" : "CSV کمبود (کل)"}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => exportXlsx("low")} disabled={exporting !== null} aria-label="XLSX کمبود — کل فیلتر">
+            </V18Button>
+            <V18Button type="button" size="sm" onClick={() => exportXlsx("low")} disabled={exporting !== null} aria-label="XLSX کمبود — کل فیلتر">
               <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
               {exporting === "low-xlsx" ? "…" : "اکسل کمبود (کل)"}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => exportCsv("dead")} disabled={exporting !== null || !dead?.rows.length} aria-label="CSV راکد — کل فیلتر">
+            </V18Button>
+            <V18Button type="button" size="sm" onClick={() => exportCsv("dead")} disabled={exporting !== null || !dead?.rows.length} aria-label="CSV راکد — کل فیلتر">
               <DownloadIcon className="size-4" aria-hidden="true" />
               {exporting === "dead-csv" ? "…" : "CSV راکد (کل)"}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => exportXlsx("dead")} disabled={exporting !== null} aria-label="XLSX راکد — کل فیلتر">
+            </V18Button>
+            <V18Button type="button" size="sm" onClick={() => exportXlsx("dead")} disabled={exporting !== null} aria-label="XLSX راکد — کل فیلتر">
               <FileSpreadsheetIcon className="size-4" aria-hidden="true" />
               {exporting === "dead-xlsx" ? "…" : "اکسل راکد (کل)"}
-            </Button>
+            </V18Button>
           </div>
           <p className="text-xs text-muted-foreground">خروجی‌ها تمام نتیجهٔ فیلترشده (نه فقط صفحهٔ جاری) را با متن دقیق ارزش صادر می‌کنند؛ برچسب «کل فیلتر» یا «صفحه جاری» در نام فایل.</p>
         </InventoryPanel>
@@ -623,9 +609,9 @@ export function ReportsSection() {
           {error && !low ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-center text-sm text-destructive">
               <p>{error}</p>
-              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={handleRetry}>
+              <V18Button type="button" size="sm" className="mt-3" onClick={handleRetry}>
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </div>
           ) : !low || low.rows.length === 0 ? (
             <EmptyState>چیزی زیر نقطهٔ سفارش نیست.</EmptyState>
@@ -646,7 +632,7 @@ export function ReportsSection() {
                   {low.rows.map((r) => (
                     <DataTableRow key={r.itemId}>
                       <Td>
-                        <Link href={`/dashboard/inventory?focus=${r.itemId}`} className="font-medium text-foreground hover:underline">
+                        <Link href={`/accounting/inventory?tab=items`} className="font-medium text-foreground hover:underline">
                           {r.itemName}
                         </Link>
                         {r.category ? <span className="ms-1 text-xs text-muted-foreground">· {r.category}</span> : null}
@@ -686,15 +672,15 @@ export function ReportsSection() {
               </DataTable>
               {low.pagination && low.pagination.pages > 1 ? (
                 <div className="flex items-center justify-between pt-2">
-                  <Button variant="outline" size="sm" disabled={(low.pagination?.page ?? 1) <= 1} onClick={() => goLowPage((low.pagination?.page ?? 1) - 1)}>
+                  <V18Button size="sm" disabled={(low.pagination?.page ?? 1) <= 1} onClick={() => goLowPage((low.pagination?.page ?? 1) - 1)}>
                     قبلی
-                  </Button>
+                  </V18Button>
                   <span className="text-xs tabular-nums">
                     صفحه {toPersianDigits(String(low.pagination!.page))} از {toPersianDigits(String(low.pagination!.pages))} · {toPersianDigits(String(low.pagination!.total))} ردیف — کل {toPersianDigits(String(lowTotal))} ردیف فیلترشده
                   </span>
-                  <Button variant="outline" size="sm" disabled={(low.pagination?.page ?? 1) >= (low.pagination?.pages ?? 1)} onClick={() => goLowPage((low.pagination?.page ?? 1) + 1)}>
+                  <V18Button size="sm" disabled={(low.pagination?.page ?? 1) >= (low.pagination?.pages ?? 1)} onClick={() => goLowPage((low.pagination?.page ?? 1) + 1)}>
                     بعدی
-                  </Button>
+                  </V18Button>
                 </div>
               ) : null}
             </div>
@@ -709,9 +695,9 @@ export function ReportsSection() {
           {error && !dead ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-center text-sm text-destructive">
               <p>{error}</p>
-              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={handleRetry}>
+              <V18Button type="button" size="sm" className="mt-3" onClick={handleRetry}>
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </div>
           ) : !dead || dead.rows.length === 0 ? (
             <EmptyState>کالای راکدی نیست.</EmptyState>
@@ -732,7 +718,7 @@ export function ReportsSection() {
                   {dead.rows.map((r) => (
                     <DataTableRow key={r.itemId}>
                       <Td>
-                        <Link href={`/dashboard/inventory?focus=${r.itemId}`} className="font-medium text-foreground hover:underline">
+                        <Link href={`/accounting/inventory?tab=items`} className="font-medium text-foreground hover:underline">
                           {r.itemName}
                         </Link>
                         {r.category ? <span className="ms-1 text-xs text-muted-foreground">· {r.category}</span> : null}
@@ -751,7 +737,7 @@ export function ReportsSection() {
                         <div className="flex flex-col gap-1">
                           <Link href={`/accounting/inventory?tab=stock-levels&warehouse=${locationId ?? ""}`} className="underline">موجودی انبار</Link>
                           <Link href={`/accounting/inventory?tab=documents&search=${encodeURIComponent(r.sku ?? r.itemName)}`} className="underline">اسناد مرتبط</Link>
-                          <Link href={`/dashboard/stock/documents-section?item=${r.itemId}`} className="underline">حرکت انبار</Link>
+                          <Link href={`/accounting/inventory?tab=documents&search=${encodeURIComponent(r.sku ?? r.itemName)}`} className="underline">حرکت انبار</Link>
                         </div>
                       </Td>
                     </DataTableRow>
@@ -770,15 +756,15 @@ export function ReportsSection() {
               </DataTable>
               {dead.pagination && dead.pagination.pages > 1 ? (
                 <div className="flex items-center justify-between pt-2">
-                  <Button variant="outline" size="sm" disabled={(dead.pagination?.page ?? 1) <= 1} onClick={() => goDeadPage((dead.pagination?.page ?? 1) - 1)}>
+                  <V18Button size="sm" disabled={(dead.pagination?.page ?? 1) <= 1} onClick={() => goDeadPage((dead.pagination?.page ?? 1) - 1)}>
                     قبلی
-                  </Button>
+                  </V18Button>
                   <span className="text-xs tabular-nums">
                     صفحه {toPersianDigits(String(dead.pagination!.page))} از {toPersianDigits(String(dead.pagination!.pages))} · {toPersianDigits(String(dead.pagination!.total))} ردیف — کل {toPersianDigits(String(deadTotal))} ردیف فیلترشده
                   </span>
-                  <Button variant="outline" size="sm" disabled={(dead.pagination?.page ?? 1) >= (dead.pagination?.pages ?? 1)} onClick={() => goDeadPage((dead.pagination?.page ?? 1) + 1)}>
+                  <V18Button size="sm" disabled={(dead.pagination?.page ?? 1) >= (dead.pagination?.pages ?? 1)} onClick={() => goDeadPage((dead.pagination?.page ?? 1) + 1)}>
                     بعدی
-                  </Button>
+                  </V18Button>
                 </div>
               ) : null}
             </div>
@@ -786,49 +772,6 @@ export function ReportsSection() {
         </InventoryPanel>
       </div>
 
-      <InventoryPanel eyebrow="راهنما" title="راهنمای گزارش و پیوندها">
-        <p>
-          <strong className="text-foreground">کمبود:</strong> شامل کالاهای فعالِ قابل فروش (جز والد تنوع) با موجودی صفر (فاقد ردیف item_stock → ۰) یا کمتر/مساوی نقطهٔ سفارش مثبت. کالاهای وزنی/سریالی و اقلام غیرفعال نیز در شمارش/ارزش لحاظ یا در سطل مجزای برچسب‌دار گزارش می‌شوند — حذف خاموش ندارند.
-        </p>
-        <p>
-          <strong className="text-foreground">راکد:</strong> موجودی مثبت که {toPersianDigits(String(days))} روز فروش معتبر نداشته؛ برای «هرگز فروخته‌نشده» سنِّ موجودی (تاریخ اولین موجودی) مبناست، نه صرفاً نبود فروش. کالای تازه‌رسیده تا گذر زمان به عنوان راکد طبقه‌بندی نمی‌شود. آخرین فروش پس از ابطال/برگشت، با بازمحاسبه از فروش‌های غیرباطل تعیین می‌شود. مبنای راکد: {applied?.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"}.
-        </p>
-        <p>
-          <strong className="text-foreground">ارزش‌گذاری:</strong> ارزش = مقدار × بهای تمام‌شدهٔ میانگین وزنی (ریال) با دقت عددی دقیق؛ خروجی از متن دقیق ارزش استفاده می‌کند؛ نمایش در واحد پول انتخابی کسب‌وکار (ریال/تومان). ردیف‌های بدون بهای تمام‌شده با «بها نامشخص» و شمارش جداگانه مشخص و در جمعِ ارزشِ قابل اعتماد لحاظ نمی‌شوند.
-        </p>
-        <p className="flex flex-wrap gap-2">
-          <Link href="/accounting/reports?tab=inventory" className="underline">
-            گزارش‌های مرکزی حسابداری
-          </Link>
-          <span>·</span>
-          <Link href={`/accounting/inventory?tab=stock-levels&warehouse=${locationId ?? ""}`} className="underline">
-            موجودی انبار
-          </Link>
-          <span>·</span>
-          <Link href={`/accounting/inventory?tab=documents`} className="underline">
-            اسناد انبار
-          </Link>
-          <span>·</span>
-          <Link href={`/accounting/inventory?tab=counts`} className="underline">گزارش حرکت انبار</Link>
-          <span>·</span>
-          <span>چاپ با Ctrl+P؛ خروجی CSV/XLSX کل فیلتر (نه فقط صفحهٔ جاری) را با برچسب «کل فیلتر» صادر می‌کند.</span>
-        </p>
-        {applied ? (
-          <p className="rounded-lg bg-muted/50 px-2 py-1">
-            اعمال‌شده: انبار <span className="font-medium text-foreground">{selectedWarehouse?.name ?? applied.locationId ?? "—"}</span> · بازهٔ راکد {toPersianDigits(String(applied.daysApplied))} روز · مبنای راکد {applied.cutoff ? toPersianDigits(formatJalali(applied.cutoff)) : "—"} · تاریخ مرجع {toPersianDigits(formatJalali(applied.todayIso))} · دسته: {applied.category ?? "—"} · ارزش‌گذاری: {applied.valuation ?? "همه"} · جستجو: {applied.search ?? "—"} · شامل غیرفعال: {applied.includeInactive ? "بله" : "خیر"}
-          </p>
-        ) : null}
-      </InventoryPanel>
-
-      <InventoryPanel eyebrow="دامنهٔ گزارش" title="صنایع غذایی (F&B)">
-        <p className="text-xs text-muted-foreground">
-          گزارش‌های انبار غذایی (ارزش موجودی، ضایعات، تولید، خرید به تفکیک تأمین‌کننده) در{" "}
-          <Link href="/accounting/reports" className="font-medium text-foreground underline">
-            گزارش‌های حسابداری
-          </Link>{" "}
-          موجود است؛ این بخش گزارش خرده‌فروشی مبتنی بر <code dir="ltr">items/item_stock</code> را نمایش می‌دهد و موتور گزارش جداگانه‌ای ایجاد نمی‌کند.
-        </p>
-      </InventoryPanel>
     </div>
   );
 }

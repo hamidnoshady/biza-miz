@@ -10,11 +10,10 @@ import { useMoney } from "@/components/money/money-context";
 import { expectedMaterialCost, productionUnitCost } from "@/lib/production";
 import { quantityText, rialText } from "@/lib/inventory-exact";
 import { FactoryIcon } from "lucide-react";
-import { api, Field, inputClass } from "../ui";
-import { Button } from "@/components/ui/button";
+import { api, Field } from "../ui";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import type { InventoryItem, Runner } from "./inventory-manager";
-import { SectionCardSkeleton } from "../page-chrome";
+import { LoadingSkeleton } from "../page-chrome";
 import { InventoryEmpty, InventoryPanel } from "./v20/inventory-v20-ui";
 
 /**
@@ -137,8 +136,8 @@ export function ProductionSection({
   if (!loaded) {
     return (
       <div className="space-y-5">
-        <SectionCardSkeleton rows={5} />
-        <SectionCardSkeleton rows={4} />
+        <LoadingSkeleton rows={5} />
+        <LoadingSkeleton rows={4} />
       </div>
     );
   }
@@ -208,6 +207,7 @@ function FormulaCard({
   const [conversionCost, setConversionCost] = useState("");
   const [inputItemId, setInputItemId] = useState("");
   const [inputQuantity, setInputQuantity] = useState("");
+  const [inputOpen, setInputOpen] = useState(false);
 
   // Editing the picked formula's own header (name / yield / conversion cost).
   const [editing, setEditing] = useState(false);
@@ -290,6 +290,7 @@ function FormulaCard({
     if (ok) {
       setInputItemId("");
       setInputQuantity("");
+      setInputOpen(false);
     }
   }
 
@@ -357,6 +358,18 @@ function FormulaCard({
       eyebrow="تولید"
       title="فرمول‌های تولید"
       description="برای کالاهایی که خودتان می‌سازید: یک بار پخت چه موادی مصرف می‌کند و چند واحد محصول می‌دهد. محصول به‌دست‌آمده مثل هر قلم انبار دیگری موجودی و بهای تمام‌شده دارد."
+      actions={
+        <>
+          {selected ? (
+            <V18Button type="button" size="sm" disabled={busy} onClick={() => setInputOpen(true)}>
+              افزودن ماده
+            </V18Button>
+          ) : null}
+          <V18Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => setCreating(true)}>
+            فرمول جدید
+          </V18Button>
+        </>
+      }
     >
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -367,6 +380,7 @@ function FormulaCard({
               onChange={(id) => {
                 setFormulaId(id);
                 setEditing(false);
+                setInputOpen(false);
                 setInputItemId("");
                 setInputQuantity("");
               }}
@@ -381,18 +395,20 @@ function FormulaCard({
             />
           </Field>
         </div>
-        <div className="mb-4">
-          <Button type="button" variant="outline" disabled={busy} onClick={() => setCreating((v) => !v)}>
-            {creating ? "انصراف" : "فرمول جدید"}
-          </Button>
-        </div>
       </div>
 
-      {creating ? (
-        <form onSubmit={create} className="mb-5 grid min-w-0 gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
+      <V18SlideOver
+        open={creating}
+        onClose={() => setCreating(false)}
+        eyebrow="تولید"
+        title="فرمول جدید"
+        description="یک بار پخت چه موادی مصرف می‌کند و چند واحد محصول می‌دهد."
+        width="sm"
+      >
+        <form onSubmit={create} className="grid min-w-0 gap-3">
           <Field label="نام فرمول">
             <input
-              className={inputClass}
+              className="v18-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="مثلاً تولید کیک شکلاتی"
@@ -415,7 +431,7 @@ function FormulaCard({
           </Field>
           <Field label="مقدار تولید در هر بار پخت" hint="به واحد پایهٔ محصول، مثلاً ۸ برش">
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="decimal"
               value={outputQuantity}
@@ -426,7 +442,7 @@ function FormulaCard({
           </Field>
           <Field label={`هزینهٔ تبدیل هر بار پخت (${money.unitLabel})`} hint="دستمزد و سربار؛ اختیاری">
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="numeric"
               value={conversionCost}
@@ -434,11 +450,11 @@ function FormulaCard({
               placeholder="اختیاری"
             />
           </Field>
-          <div className="mb-4 flex items-end sm:col-span-2">
-            <Button type="submit" size="lg" className="w-full px-5 font-semibold" disabled={busy}>ثبت فرمول</Button>
-          </div>
+          <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ثبت…">
+            ثبت فرمول
+          </V18Button>
         </form>
-      ) : null}
+      </V18SlideOver>
 
       {selected ? (
         <>
@@ -462,13 +478,13 @@ function FormulaCard({
               ) : null}
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={startEditing}>
-                {editing ? "بستن ویرایش" : "ویرایش فرمول"}
-              </Button>
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={toggleActive}>
+              <V18Button type="button" size="sm" disabled={busy} onClick={startEditing}>
+                ویرایش فرمول
+              </V18Button>
+              <V18Button type="button" size="sm" disabled={busy} onClick={toggleActive}>
                 {selected.isActive ? "غیرفعال‌کردن" : "فعال‌کردن"}
-              </Button>
-              <Button
+              </V18Button>
+              <V18Button
                 type="button"
                 variant="ghost"
                 size="sm"
@@ -477,18 +493,22 @@ function FormulaCard({
                 onClick={removeFormula}
               >
                 حذف
-              </Button>
+              </V18Button>
             </div>
           </div>
 
-          {editing ? (
-            <form
-              onSubmit={saveEdits}
-              className="mb-4 grid min-w-0 gap-3 rounded-xl border border-border p-4 sm:grid-cols-2"
-            >
+          <V18SlideOver
+            open={editing}
+            onClose={() => setEditing(false)}
+            eyebrow="تولید"
+            title="ویرایش فرمول"
+            description={selected.name}
+            width="sm"
+          >
+            <form onSubmit={saveEdits} className="grid min-w-0 gap-3">
               <Field label="نام فرمول">
                 <input
-                  className={inputClass}
+                  className="v18-input"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   required
@@ -496,7 +516,7 @@ function FormulaCard({
               </Field>
               <Field label="مقدار تولید در هر بار پخت" hint={`به ${selected.outputUnit}`}>
                 <PersianNumberInput
-                  className={inputClass}
+                  className="v18-input"
                   dir="ltr"
                   inputMode="decimal"
                   value={editOutputQuantity}
@@ -506,7 +526,7 @@ function FormulaCard({
               </Field>
               <Field label={`هزینهٔ تبدیل هر بار پخت (${money.unitLabel})`} hint="دستمزد و سربار؛ اختیاری">
                 <PersianNumberInput
-                  className={inputClass}
+                  className="v18-input"
                   dir="ltr"
                   inputMode="numeric"
                   value={editConversionCost}
@@ -514,22 +534,11 @@ function FormulaCard({
                   placeholder="اختیاری"
                 />
               </Field>
-              <div className="mb-4 flex items-end gap-2 sm:col-span-2">
-                <Button type="submit" size="lg" className="px-5 font-semibold" disabled={busy}>
-                  ذخیرهٔ تغییرات
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  disabled={busy}
-                  onClick={() => setEditing(false)}
-                >
-                  انصراف
-                </Button>
-              </div>
+              <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ذخیره…">
+                ذخیرهٔ تغییرات
+              </V18Button>
             </form>
-          ) : null}
+          </V18SlideOver>
 
           <ul className="mb-3 divide-y divide-border rounded-lg border border-border">
             {selected.inputs.map((line) => (
@@ -540,7 +549,7 @@ function FormulaCard({
                 <span className="break-words">
                   {line.itemName} — {formatQuantity(line.quantity)} {line.unit}
                 </span>
-                <Button type="button" variant="outline"
+                <V18Button type="button"
                   disabled={busy}
                   onClick={() => {
                     if (!window.confirm(`مادهٔ «${line.itemName}» از فرمول حذف شود؟`)) return;
@@ -553,7 +562,7 @@ function FormulaCard({
                   }}
                 >
                   حذف
-                </Button>
+                </V18Button>
               </li>
             ))}
             {selected.inputs.length === 0 ? (
@@ -563,36 +572,45 @@ function FormulaCard({
             ) : null}
           </ul>
 
-          <form onSubmit={addInput} className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Field label="قلم انبار">
-              <SearchableSelect
-                value={inputItemId}
-                onChange={setInputItemId}
-                options={[
-                  { value: "", label: "قلم انبار را انتخاب کنید…" },
-                  ...activeItems.map((i) => ({
-                    value: i.id,
-                    label: `${i.name} (${i.unit})${i.is_produced ? " — ساخت داخلی" : ""}`,
-                    searchString: [i.name, i.sku, i.unit].filter(Boolean).join(" "),
-                  })),
-                ]}
-              />
-            </Field>
-            <Field label="مقدار مصرف در هر بار پخت">
-              <PersianNumberInput
-                className={inputClass}
-                dir="ltr"
-                inputMode="decimal"
-                value={inputQuantity}
-                onChange={(e) => setInputQuantity(e.target.value)}
-                placeholder="مثلاً ۵۰۰"
-                required
-              />
-            </Field>
-            <div className="mb-4 flex items-end">
-              <Button type="submit" size="lg" className="w-full px-5 font-semibold" disabled={busy}>ثبت ماده</Button>
-            </div>
-          </form>
+          <V18SlideOver
+            open={inputOpen}
+            onClose={() => setInputOpen(false)}
+            eyebrow="تولید"
+            title="افزودن ماده به فرمول"
+            description={selected.name}
+            width="sm"
+          >
+            <form onSubmit={addInput} className="grid min-w-0 gap-3">
+              <Field label="قلم انبار">
+                <SearchableSelect
+                  value={inputItemId}
+                  onChange={setInputItemId}
+                  options={[
+                    { value: "", label: "قلم انبار را انتخاب کنید…" },
+                    ...activeItems.map((i) => ({
+                      value: i.id,
+                      label: `${i.name} (${i.unit})${i.is_produced ? " — ساخت داخلی" : ""}`,
+                      searchString: [i.name, i.sku, i.unit].filter(Boolean).join(" "),
+                    })),
+                  ]}
+                />
+              </Field>
+              <Field label="مقدار مصرف در هر بار پخت">
+                <PersianNumberInput
+                  className="v18-input"
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={inputQuantity}
+                  onChange={(e) => setInputQuantity(e.target.value)}
+                  placeholder="مثلاً ۵۰۰"
+                  required
+                />
+              </Field>
+              <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ثبت…">
+                ثبت ماده
+              </V18Button>
+            </form>
+          </V18SlideOver>
         </>
       ) : null}
     </InventoryPanel>
@@ -804,7 +822,7 @@ function RunRow({ item, busy, run }: { item: Run; busy: boolean; run: Runner }) 
       ) : item.reversedByRunId ? (
         <span className="shrink-0 text-xs text-muted-foreground">برگشت خورده</span>
       ) : (
-        <Button type="button" variant="outline"
+        <V18Button type="button"
           disabled={busy}
           onClick={() => {
             if (
@@ -822,7 +840,7 @@ function RunRow({ item, busy, run }: { item: Run; busy: boolean; run: Runner }) 
           }}
         >
           برگشت
-        </Button>
+        </V18Button>
       )}
     </li>
   );

@@ -12,7 +12,6 @@
  */
 import { RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -20,7 +19,8 @@ import { formatJalali } from "@/lib/jalali";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
 import { InventoryPanel, InventoryStat } from "../inventory/v20/inventory-v20-ui";
-import { api, ErrorBox, InfoBox, inputClass } from "../ui";
+import { V18Button, V18SlideOver } from "../v18/v18-ui";
+import { api, ErrorBox, InfoBox } from "../ui";
 
 interface DocumentSummary {
   id: string;
@@ -217,10 +217,10 @@ export function OpeningStockSection() {
         title="موجودی اول دوره"
         description="موجودی اولیهٔ کالاها پیش از ورود به انبار و دفاتر اینجا بازبینی و ثبت می‌شود."
         actions={
-          <Button type="button" variant="outline" size="sm" onClick={loadDocuments}>
+          <V18Button type="button" size="sm" onClick={loadDocuments}>
             <RefreshCwIcon aria-hidden="true" className="size-4" />
             به‌روزرسانی
-          </Button>
+          </V18Button>
         }
       >
         {documents === null ? (
@@ -257,86 +257,100 @@ export function OpeningStockSection() {
         )}
       </InventoryPanel>
 
-      {selected && preview ? (
-        <InventoryPanel
-          eyebrow="بازبینی"
-          title={`بازبینی سند — ${STATUS_LABELS[preview.document.status]}`}
-          description={`بدهکار حساب ${toPersianDigits(preview.inventoryAccountCode)} (موجودی کالا) / بستانکار ${toPersianDigits(preview.equityAccountCode)} (تراز افتتاحیه) — تاریخ ${formatJalali(preview.document.cutoverDate)}`}
-        >
-          <DataTable caption="ردیف‌های سند موجودی افتتاحیه">
-            <DataTableHead>
-              <tr>
-                <Th>کالا</Th>
-                <Th>مقدار</Th>
-                <Th>بهای واحد</Th>
-                <Th>ارزش</Th>
-                <Th>وضعیت</Th>
-                {preview.document.status === "draft" ? <Th>عملیات</Th> : null}
-              </tr>
-            </DataTableHead>
-            <DataTableBody>
-              {preview.lines.map((line) => (
-                <DataTableRow key={line.itemId}>
-                  <Td>
-                    {line.itemName ?? "—"}
-                    {line.sku ? <span className="block text-xs text-muted-foreground">{line.sku}</span> : null}
-                  </Td>
-                  <Td numeric>{formatQuantity(line.quantity)}</Td>
-                  <Td numeric>
-                    {preview.document.status === "draft" ? (
-                      <PersianNumberInput
-                        className={inputClass}
-                        aria-label={`بهای واحد ${line.itemName ?? ""}`}
-                        value={costs[line.itemId] ?? ""}
-                        placeholder={money.formatText(line.unitCost)}
-                        onChange={(event) => setCosts((prev) => ({ ...prev, [line.itemId]: event.target.value }))}
-                        allowNegative={false}
-                      />
-                    ) : (
-                      money.formatText(line.unitCost)
-                    )}
-                  </Td>
-                  <Td numeric nowrap>{money.formatText(line.lineValue)}</Td>
-                  <Td>
-                    {line.issues.length === 0 ? (
-                      <StatusBadge tone="positive">آماده</StatusBadge>
-                    ) : (
-                      <ul className="space-y-1 text-xs text-destructive">
-                        {line.issues.map((issue) => (
-                          <li key={issue}>{message(issue)}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </Td>
-                  {preview.document.status === "draft" ? (
+      <V18SlideOver
+        open={Boolean(selected)}
+        onClose={() => {
+          setSelected(null);
+          setPreview(null);
+        }}
+        eyebrow="بازبینی"
+        title={`بازبینی سند — ${preview ? STATUS_LABELS[preview.document.status] : ""}`}
+        description={
+          preview
+            ? `بدهکار حساب ${toPersianDigits(preview.inventoryAccountCode)} (موجودی کالا) / بستانکار ${toPersianDigits(preview.equityAccountCode)} (تراز افتتاحیه) — تاریخ ${formatJalali(preview.document.cutoverDate)}`
+            : undefined
+        }
+        width="sm"
+      >
+        {!preview ? (
+          <LoadingSkeleton rows={5} />
+        ) : (
+          <>
+            <DataTable caption="ردیف‌های سند موجودی افتتاحیه">
+              <DataTableHead>
+                <tr>
+                  <Th>کالا</Th>
+                  <Th>مقدار</Th>
+                  <Th>بهای واحد</Th>
+                  <Th>ارزش</Th>
+                  <Th>وضعیت</Th>
+                  {preview.document.status === "draft" ? <Th>عملیات</Th> : null}
+                </tr>
+              </DataTableHead>
+              <DataTableBody>
+                {preview.lines.map((line) => (
+                  <DataTableRow key={line.itemId}>
                     <Td>
-                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => removeLine(line.itemId)}>
-                        حذف ردیف
-                      </Button>
+                      {line.itemName ?? "—"}
+                      {line.sku ? <span className="block text-xs text-muted-foreground">{line.sku}</span> : null}
                     </Td>
-                  ) : null}
-                </DataTableRow>
-              ))}
-            </DataTableBody>
-          </DataTable>
-          <p className="mt-3 text-sm">
-            جمع: {formatQuantity(preview.totalQuantity)} واحد — {money.formatText(preview.totalValue, { withUnit: true })}
-          </p>
-          {preview.document.status === "draft" ? (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy || Object.keys(costs).length === 0} onClick={saveCosts}>
-                ذخیرهٔ بهای واحد
-              </Button>
-              <Button type="button" disabled={busy || !preview.postable} onClick={post}>
-                ثبت موجودی افتتاحیه
-              </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
-                لغو پیش‌نویس
-              </Button>
-            </div>
-          ) : null}
-        </InventoryPanel>
-      ) : null}
+                    <Td numeric>{formatQuantity(line.quantity)}</Td>
+                    <Td numeric>
+                      {preview.document.status === "draft" ? (
+                        <PersianNumberInput
+                          className="v18-input"
+                          aria-label={`بهای واحد ${line.itemName ?? ""}`}
+                          value={costs[line.itemId] ?? ""}
+                          placeholder={money.formatText(line.unitCost)}
+                          onChange={(event) => setCosts((prev) => ({ ...prev, [line.itemId]: event.target.value }))}
+                          allowNegative={false}
+                        />
+                      ) : (
+                        money.formatText(line.unitCost)
+                      )}
+                    </Td>
+                    <Td numeric nowrap>{money.formatText(line.lineValue)}</Td>
+                    <Td>
+                      {line.issues.length === 0 ? (
+                        <StatusBadge tone="positive">آماده</StatusBadge>
+                      ) : (
+                        <ul className="space-y-1 text-xs text-destructive">
+                          {line.issues.map((issue) => (
+                            <li key={issue}>{message(issue)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </Td>
+                    {preview.document.status === "draft" ? (
+                      <Td>
+                        <V18Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => removeLine(line.itemId)}>
+                          حذف ردیف
+                        </V18Button>
+                      </Td>
+                    ) : null}
+                  </DataTableRow>
+                ))}
+              </DataTableBody>
+            </DataTable>
+            <p className="mt-3 text-sm">
+              جمع: {formatQuantity(preview.totalQuantity)} واحد — {money.formatText(preview.totalValue, { withUnit: true })}
+            </p>
+            {preview.document.status === "draft" ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <V18Button type="button" disabled={busy || Object.keys(costs).length === 0} onClick={saveCosts}>
+                  ذخیرهٔ بهای واحد
+                </V18Button>
+                <V18Button type="button" variant="primary" disabled={busy || !preview.postable} onClick={post} busy={busy} busyLabel="در حال ثبت…">
+                  ثبت موجودی افتتاحیه
+                </V18Button>
+                <V18Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
+                  لغو پیش‌نویس
+                </V18Button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </V18SlideOver>
     </div>
   );
 }

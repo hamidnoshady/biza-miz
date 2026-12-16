@@ -3,11 +3,10 @@
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlusIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
-import { api, Field, inputClass } from "../ui";
+import { api, Field } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Runner } from "./inventory-manager";
 import { LoadingSkeleton, StatusBadge } from "../page-chrome";
@@ -353,7 +352,7 @@ function TransferForm({
           </Field>
           <Field label="یادداشت">
             <input
-              className={inputClass}
+              className="v18-input"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="اختیاری"
@@ -398,7 +397,7 @@ function TransferForm({
                   </Field>
                   <Field label="مقدار">
                     <PersianNumberInput
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       inputMode="decimal"
                       allowNegative={false}
@@ -407,7 +406,7 @@ function TransferForm({
                     />
                   </Field>
                   <div className="flex items-end">
-                    <Button
+                    <V18Button
                       type="button"
                       variant="ghost"
                       size="sm"
@@ -416,7 +415,7 @@ function TransferForm({
                       disabled={lines.length === 1}
                     >
                       حذف ردیف
-                    </Button>
+                    </V18Button>
                   </div>
                 </div>
                 {err ? <p className="mt-2 text-xs text-destructive">{err}</p> : null}
@@ -435,17 +434,17 @@ function TransferForm({
         ) : null}
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="button" variant="outline" onClick={addLine} className="sm:w-auto">
+          <V18Button type="button" onClick={addLine} className="sm:w-auto">
             افزودن ردیف
-          </Button>
-          <Button
+          </V18Button>
+          <V18Button
             type="submit"
             disabled={!canSubmit}
-            size="lg"
+           
             className="w-full px-5 font-semibold sm:ms-auto sm:w-52"
           >
             ثبت انتقال
-          </Button>
+          </V18Button>
         </div>
       </form>
   );
@@ -505,10 +504,10 @@ function TransferList({
               <div className="flex shrink-0 flex-wrap gap-2">
                 {t.status === "draft" ? (
                   <>
-                    <Button variant="outline" size="sm" disabled={busy} onClick={() => transition(t.id, "ship")}>
+                    <V18Button size="sm" disabled={busy} onClick={() => transition(t.id, "ship")}>
                       ارسال
-                    </Button>
-                    <Button
+                    </V18Button>
+                    <V18Button
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -519,13 +518,13 @@ function TransferList({
                       }}
                     >
                       لغو
-                    </Button>
+                    </V18Button>
                   </>
                 ) : null}
                 {t.status === "shipped" ? (
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => transition(t.id, "receive")}>
+                  <V18Button size="sm" disabled={busy} onClick={() => transition(t.id, "receive")}>
                     تأیید دریافت
-                  </Button>
+                  </V18Button>
                 ) : null}
               </div>
             </li>

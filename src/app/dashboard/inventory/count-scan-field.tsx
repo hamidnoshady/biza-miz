@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ScanBarcodeIcon } from "lucide-react";
 import { CameraScanTrigger } from "@/components/scanner/camera-barcode-scanner";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
-import { api, Field, inputClass } from "../ui";
+import { api, Field } from "../ui";
 
 /**
  * Scan-driven entry for a physical stock count.
@@ -135,7 +135,7 @@ export function CountScanField({
         <Field label="بارکد">
           <input
             ref={inputRef}
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             value={code}
             autoFocus
@@ -152,7 +152,7 @@ export function CountScanField({
         </Field>
         <Field label="مقدار هر اسکن">
           <PersianNumberInput
-            className={inputClass}
+            className="v18-input"
             dir="ltr"
             inputMode="decimal"
             allowNegative={false}

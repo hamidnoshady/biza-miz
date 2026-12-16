@@ -34,14 +34,14 @@
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
-import { api, ErrorBox, Field, inputClass } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import { LoadingSkeleton } from "../page-chrome";
-import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
+import { InventoryChip, InventoryPanel } from "../inventory/v20/inventory-v20-ui";
+import { V18Button, V18Modal } from "../v18/v18-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { type Warehouse, warehouseErrorMessage } from "./warehouses-section";
 
@@ -75,12 +75,6 @@ const KIND_LABELS: Record<DocKind, string> = {
   internal_use: "حواله مصرف داخلی",
 };
 
-const kindChipClass = (active: boolean) =>
-  `min-h-[44px] rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40 ${
-    active
-      ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 font-semibold text-amber-950 dark:text-amber-200"
-      : "border-border bg-card text-foreground  hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 hover:text-foreground dark:hover:text-stone-100"
-  }`;
 
 interface DocLine {
   key: string;
@@ -494,24 +488,24 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
           </p>
           <p className="mt-1 text-xs">
             سند حسابداری: بدهکار {toPersianDigits(posted.debitCode)} / بستانکار {toPersianDigits(posted.creditCode)}
-            {posted.entryId ? " — در دفتر روزنامه ثبت شد." : " — (سند بدون ارزش مالی بود)"} {posted.id ? <a className="underline" href={`/accounting/inventory?doc=${posted.id}`}>مشاهده سند</a> : null}
+            {posted.entryId ? " — در دفتر روزنامه ثبت شد." : " — (سند بدون ارزش مالی بود)"} {posted.id ? <a className="underline" href={`/accounting/inventory?tab=documents&doc=${posted.id}`}>مشاهده سند</a> : null}
           </p>
         </div>
       ) : null}
       <form onSubmit={openConfirm} className="min-w-0 space-y-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="نوع سند">
-          <button type="button" className={kindChipClass(kind === "receipt")} aria-pressed={kind === "receipt"} onClick={() => switchKind("receipt")}>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="نوع سند">
+          <InventoryChip selected={kind === "receipt"} onClick={() => switchKind("receipt")}>
             {KIND_LABELS.receipt}
-          </button>
-          <button type="button" className={kindChipClass(kind === "issue")} aria-pressed={kind === "issue"} onClick={() => switchKind("issue")}>
+          </InventoryChip>
+          <InventoryChip selected={kind === "issue"} onClick={() => switchKind("issue")}>
             {KIND_LABELS.issue}
-          </button>
-          <button type="button" className={kindChipClass(kind === "disposal")} aria-pressed={kind === "disposal"} onClick={() => switchKind("disposal")}>
+          </InventoryChip>
+          <InventoryChip selected={kind === "disposal"} onClick={() => switchKind("disposal")}>
             {KIND_LABELS.disposal}
-          </button>
-          <button type="button" className={kindChipClass(kind === "internal_use")} aria-pressed={kind === "internal_use"} onClick={() => switchKind("internal_use")}>
+          </InventoryChip>
+          <InventoryChip selected={kind === "internal_use"} onClick={() => switchKind("internal_use")}>
             {KIND_LABELS.internal_use}
-          </button>
+          </InventoryChip>
         </div>
 
         {warehousesError ? (
@@ -533,18 +527,18 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
           </Field>
           {kind === "issue" ? (
             <Field label="گیرنده/مقصد (اختیاری)">
-              <input className={inputClass} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="مثلاً: شعبه مرکزی" />
+              <input className="v18-input" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="مثلاً: شعبه مرکزی" />
             </Field>
           ) : null}
           <Field label="شماره سند (اختیاری)">
-            <input className={inputClass} value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="شماره حواله کاغذی یا فاکتور" />
+            <input className="v18-input" value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="شماره حواله کاغذی یا فاکتور" />
           </Field>
           <Field label="یادداشت (اختیاری)">
-            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+            <input className="v18-input" value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
           {kind === "receipt" ? (
             <Field label="دلیل کالای رایگان (در صورت بهای صفر)">
-              <input className={inputClass} value={freeGoodsReason} onChange={(e) => setFreeGoodsReason(e.target.value)} placeholder="مثلاً: هدیه تأمین‌کننده" />
+              <input className="v18-input" value={freeGoodsReason} onChange={(e) => setFreeGoodsReason(e.target.value)} placeholder="مثلاً: هدیه تأمین‌کننده" />
             </Field>
           ) : null}
         </div>
@@ -589,7 +583,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                   <label className={lineFieldClass}>
                     <span className="xl:sr-only">تعداد</span>
                     <PersianNumberInput
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       inputMode="decimal"
                       value={line.quantity}
@@ -607,7 +601,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                     <label className={lineFieldClass}>
                       <span className="xl:sr-only">بهای هر واحد ({money.unitLabel})</span>
                       <PersianNumberInput
-                        className={inputClass}
+                        className="v18-input"
                         dir="ltr"
                         inputMode="numeric"
                         value={line.unitCost}
@@ -626,7 +620,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                     <label className={lineFieldClass}>
                       <span className="xl:sr-only">بچ/لات</span>
                       <input
-                        className={inputClass}
+                        className="v18-input"
                         value={line.lot}
                         onChange={(e) => updateLine(line.key, { lot: e.target.value })}
                         placeholder={isBatch ? "شماره بچ (اختیاری)" : "—"}
@@ -681,7 +675,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                     <label className={lineFieldClass}>
                       <span className="xl:sr-only">انقضا (شمسی)</span>
                       <JalaliDatePicker
-                        className={inputClass}
+                        className="v18-input"
                         value={line.expiryDate}
                         onChange={(iso) => updateLine(line.key, { expiryDate: iso })}
                         disabled={!isBatch}
@@ -695,7 +689,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                       <span className="block text-[11px] font-normal text-muted-foreground">پس از برداشت: {formatQuantity(String(Math.max(0, Number(item.quantity) - Number(line.quantity || 0))))}</span>
                     ) : null}
                   </span>
-                  <Button
+                  <V18Button
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -707,49 +701,54 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                   >
                     <Trash2Icon aria-hidden="true" className="size-4" />
                     <span className="xl:sr-only">حذف این قلم</span>
-                  </Button>
+                  </V18Button>
                 </div>
               );
             })
           )}
           <div className="flex items-center justify-between gap-2 pt-1">
-            <Button type="button" variant="outline" size="sm" onClick={() => setLines((current) => [...current, newLine()])}>
+            <V18Button type="button" size="sm" onClick={() => setLines((current) => [...current, newLine()])}>
               <PlusIcon aria-hidden="true" className="size-4" />
               افزودن قلم
-            </Button>
+            </V18Button>
             <span className="text-sm font-semibold tabular-nums text-foreground">≈ جمع: {money.format(totalRial)}</span>
           </div>
         </div>
 
         <div className="border-t border-border/80 pt-4">
-          <Button type="submit" disabled={busy || !locationId} size="lg" className="w-full px-5 font-semibold">
+          <V18Button type="submit" disabled={busy || !locationId} className="w-full px-5 font-semibold">
             {busy ? "در حال ثبت…" : kind === "receipt" ? "ثبت رسید انبار" : "ثبت حواله انبار"}
-          </Button>
+          </V18Button>
           <p className="mt-2 text-center text-[11px] text-muted-foreground">
             پس از تأیید، سند قطعی و غیرقابل ویرایش خواهد بود؛ حساب‌ها: {kind === "receipt" ? "موجودی بدهکار / سایر درآمد بستانکار (۴۹۰۰)" : "سایر هزینه بدهکار (۵۹۰۰) / موجودی بستانکار"} · موجودی و دفتر هم‌زمان به‌روز می‌شوند.
           </p>
         </div>
       </form>
 
-      {showConfirm ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-card p-5">
-            <h3 className="text-sm font-semibold">تأیید ثبت سند</h3>
-            <p className="mt-2 text-xs text-muted-foreground">موارد زیر ثبت خواهد شد؛ پس از ثبت قابل ویرایش نیست و شماره داخلی به آن اختصاص می‌یابد.</p>
-            <div className="mt-3 rounded-lg border border-border p-3 text-xs">
-              <p>نوع: {KIND_LABELS[kind]}</p>
-              <p>انبار: {warehouses?.find((w) => w.id === locationId)?.name ?? locationId}</p>
-              <p>تعداد ردیف: {lines.filter((l) => l.itemId).length}</p>
-              <p>جمع ارزش: {money.format(totalRial)} ({kind === "receipt" ? "بدهکار موجودی / بستانکار ۴۹۰۰" : "بدهکار ۵۹۰۰ / بستانکار موجودی"})</p>
-              <p className="mt-2 text-[11px] text-muted-foreground">برای کالای بچ‌محور، بهای واقعی بچ ملاک است؛ موجودی قبل/بعد در فهرست به‌روز می‌شود.</p>
-            </div>
-            <div className="mt-4 flex gap-2">
-              <Button onClick={submit} disabled={busy} className="flex-1">تأیید و ثبت قطعی</Button>
-              <Button variant="outline" onClick={() => setShowConfirm(false)} className="flex-1">انصراف</Button>
-            </div>
+      <V18Modal
+        open={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        title="تأیید ثبت سند"
+        description="موارد زیر ثبت خواهد شد؛ پس از ثبت قابل ویرایش نیست و شماره داخلی به آن اختصاص می‌یابد."
+        footer={
+          <div className="flex w-full gap-2">
+            <V18Button variant="primary" onClick={submit} disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="flex-1">
+              تأیید و ثبت قطعی
+            </V18Button>
+            <V18Button onClick={() => setShowConfirm(false)} className="flex-1">
+              انصراف
+            </V18Button>
           </div>
+        }
+      >
+        <div className="rounded-lg border border-border p-3 text-xs">
+          <p>نوع: {KIND_LABELS[kind]}</p>
+          <p>انبار: {warehouses?.find((w) => w.id === locationId)?.name ?? locationId}</p>
+          <p>تعداد ردیف: {toPersianDigits(String(lines.filter((l) => l.itemId).length))}</p>
+          <p>جمع ارزش: {money.format(totalRial)} ({kind === "receipt" ? "بدهکار موجودی / بستانکار ۴۹۰۰" : "بدهکار ۵۹۰۰ / بستانکار موجودی"})</p>
+          <p className="mt-2 text-[11px] text-muted-foreground">برای کالای بچ‌محور، بهای واقعی بچ ملاک است؛ موجودی قبل/بعد در فهرست به‌روز می‌شود.</p>
         </div>
-      ) : null}
+      </V18Modal>
     </InventoryPanel>
   );
 }

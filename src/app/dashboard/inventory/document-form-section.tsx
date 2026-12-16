@@ -32,16 +32,15 @@
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { toPersianDigits } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
 import { api, ErrorBox, Field } from "../ui";
 import { LoadingSkeleton } from "../page-chrome";
-import { V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { V18Button, V18Modal, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { type Warehouse, warehouseErrorMessage } from "./warehouses-section";
-import { InventoryPanel } from "./v20/inventory-v20-ui";
+import { InventoryChip, InventoryPanel } from "./v20/inventory-v20-ui";
 
 type DocKind = "receipt" | "issue";
 
@@ -60,12 +59,6 @@ const KIND_LABELS: Record<DocKind, string> = {
   issue: "حواله انبار (خروج کالا)",
 };
 
-const kindChipClass = (active: boolean) =>
-  `min-h-[44px] rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40 ${
-    active
-      ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 font-semibold text-amber-950 dark:text-amber-200"
-      : "border-border bg-card text-foreground  hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 hover:text-foreground dark:hover:text-stone-100"
-  }`;
 
 interface DocLine {
   key: string;
@@ -441,7 +434,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
           </p>
           <p className="mt-1 text-xs">
             سند در موجودی و دفتر روزنامه ثبت شد و قابل ویرایش نیست؛ برای اصلاح، سند معکوسِ مرتبط ثبت کنید.{" "}
-            {posted.id ? <a href={`/accounting/inventory?doc=${posted.id}`} className="underline">مشاهده سند</a> : null} ·{" "}
+            {posted.id ? <a href={`/accounting/inventory?tab=documents&doc=${posted.id}`} className="underline">مشاهده سند</a> : null} ·{" "}
             <a href="/accounting/journal" className="underline" target="_blank" rel="noreferrer">
               دفتر روزنامه
             </a>
@@ -449,13 +442,13 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
         </div>
       ) : null}
       <form onSubmit={openConfirm} className="min-w-0 space-y-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="نوع سند">
-          <button type="button" className={kindChipClass(kind === "receipt")} aria-pressed={kind === "receipt"} onClick={() => switchKind("receipt")}>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="نوع سند">
+          <InventoryChip selected={kind === "receipt"} onClick={() => switchKind("receipt")}>
             {KIND_LABELS.receipt}
-          </button>
-          <button type="button" className={kindChipClass(kind === "issue")} aria-pressed={kind === "issue"} onClick={() => switchKind("issue")}>
+          </InventoryChip>
+          <InventoryChip selected={kind === "issue"} onClick={() => switchKind("issue")}>
             {KIND_LABELS.issue}
-          </button>
+          </InventoryChip>
         </div>
 
         {warehousesError ? (
@@ -561,7 +554,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
                     <span className="md:hidden">ارزش: </span>در لحظه ثبت
                   </span>
                 )}
-                <Button
+                <V18Button
                   type="button"
                   variant="ghost"
                   size="sm"
@@ -573,15 +566,15 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
                 >
                   <Trash2Icon aria-hidden="true" className="size-4" />
                   <span className="md:sr-only">حذف این قلم</span>
-                </Button>
+                </V18Button>
               </div>
             ))
           )}
           <div className="flex items-center justify-between gap-2 pt-1">
-            <Button type="button" variant="outline" size="sm" onClick={() => setLines((current) => [...current, newLine()])}>
+            <V18Button type="button" size="sm" onClick={() => setLines((current) => [...current, newLine()])}>
               <PlusIcon aria-hidden="true" className="size-4" />
               افزودن قلم
-            </Button>
+            </V18Button>
             {kind === "receipt" && receiptTotal !== null ? (
               <span className="text-sm font-semibold tabular-nums text-foreground">جمع: {money.formatText(receiptTotal)}</span>
             ) : null}
@@ -594,60 +587,63 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
               {blockingReason}
             </p>
           ) : null}
-          <Button
+          <V18Button
             type="submit"
             disabled={busy || blockingReason !== ""}
             aria-describedby={blockingReason ? "warehouse-document-blocked" : undefined}
-            size="lg"
+           
             className="w-full px-5 font-semibold"
           >
             {busy ? "در حال ثبت…" : kind === "receipt" ? "ثبت رسید انبار" : "ثبت حواله انبار"}
-          </Button>
+          </V18Button>
           <p className="text-center text-[11px] text-muted-foreground">
             پس از تأیید، سند قطعی و غیرقابل ویرایش خواهد بود؛ حساب‌ها: {kind === "receipt" ? "بدهکار ۱۳۰۰ / بستانکار ۴۹۰۰" : "بدهکار ۵۹۰۰ / بستانکار ۱۳۰۰"}
           </p>
         </div>
       </form>
 
-      {showConfirm ? (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-card p-5">
-            <h3 className="text-sm font-semibold">تأیید ثبت سند</h3>
-            <p className="mt-2 text-xs text-muted-foreground">موارد زیر ثبت خواهد شد؛ پس از ثبت قابل ویرایش نیست.</p>
-            <div className="mt-3 rounded-lg border border-border p-3 text-xs">
-              <p>نوع: {KIND_LABELS[kind]}</p>
-              <p>انبار: {selectedWarehouse?.name ?? locationId}</p>
-              <p>تعداد اقلام: {lines.filter((l) => l.inventoryItemId).length}</p>
-              {receiptTotal ? <p>جمع ارزش: {money.formatText(receiptTotal)} ({kind === "receipt" ? "بدهکار ۱۳۰۰ / بستانکار ۴۹۰۰" : "بدهکار ۵۹۰۰ / بستانکار ۱۳۰۰"})</p> : null}
-              <p className="mt-2 text-[11px] text-muted-foreground">موجودی و دفتر روزنامه هم‌زمان به‌روز می‌شوند.</p>
-            </div>
-            <div className="mt-4 flex gap-2">
-              <Button onClick={() => submit()} disabled={busy} className="flex-1">
-                تأیید و ثبت قطعی
-              </Button>
-              <Button variant="outline" onClick={() => setShowConfirm(false)} className="flex-1">
-                انصراف
-              </Button>
-            </div>
+      <V18Modal
+        open={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        title="تأیید ثبت سند"
+        description="موارد زیر ثبت خواهد شد؛ پس از ثبت قابل ویرایش نیست."
+        footer={
+          <div className="flex w-full gap-2">
+            <V18Button variant="primary" onClick={() => submit()} disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="flex-1">
+              تأیید و ثبت قطعی
+            </V18Button>
+            <V18Button onClick={() => setShowConfirm(false)} className="flex-1">
+              انصراف
+            </V18Button>
           </div>
+        }
+      >
+        <div className="rounded-lg border border-border p-3 text-xs">
+          <p>نوع: {KIND_LABELS[kind]}</p>
+          <p>انبار: {selectedWarehouse?.name ?? locationId}</p>
+          <p>تعداد اقلام: {toPersianDigits(String(lines.filter((l) => l.inventoryItemId).length))}</p>
+          {receiptTotal ? <p>جمع ارزش: {money.formatText(receiptTotal)} ({kind === "receipt" ? "بدهکار ۱۳۰۰ / بستانکار ۴۹۰۰" : "بدهکار ۵۹۰۰ / بستانکار ۱۳۰۰"})</p> : null}
+          <p className="mt-2 text-[11px] text-muted-foreground">موجودی و دفتر روزنامه هم‌زمان به‌روز می‌شوند.</p>
         </div>
-      ) : null}
-      {showNegativeConfirm ? (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-500/30 dark:bg-amber-950/20">
-            <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">هشدار موجودی منفی</h3>
-            <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">این حواله باعث می‌شود موجودی یک یا چند قلم منفی شود (بیش از موجودی فیزیکی). این حالت فقط با مجوز مدیریتی مجاز است و بعداً با رسید تسویه خواهد شد.</p>
-            <div className="mt-4 flex gap-2">
-              <Button onClick={() => submit(true)} disabled={busy} className="flex-1 bg-amber-600 hover:bg-amber-700 dark:bg-amber-700">
-                تأیید با موجودی منفی
-              </Button>
-              <Button variant="outline" onClick={() => setShowNegativeConfirm(false)} className="flex-1">
-                انصراف
-              </Button>
-            </div>
+      </V18Modal>
+      <V18Modal
+        open={showNegativeConfirm}
+        onClose={() => setShowNegativeConfirm(false)}
+        title="هشدار موجودی منفی"
+        description="این حواله باعث می‌شود موجودی یک یا چند قلم منفی شود (بیش از موجودی فیزیکی). این حالت فقط با مجوز مدیریتی مجاز است و بعداً با رسید تسویه خواهد شد."
+        footer={
+          <div className="flex w-full gap-2">
+            <V18Button variant="danger" onClick={() => submit(true)} disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="flex-1">
+              تأیید با موجودی منفی
+            </V18Button>
+            <V18Button onClick={() => setShowNegativeConfirm(false)} className="flex-1">
+              انصراف
+            </V18Button>
           </div>
-        </div>
-      ) : null}
+        }
+      >
+        <p className="text-xs text-muted-foreground">ثبت این سند با موجودی منفی، حساب موجودی را بدهکار و حساب مربوط را بستانکار می‌کند.</p>
+      </V18Modal>
     </div>
   );
 }

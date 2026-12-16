@@ -26,13 +26,11 @@ import {
   HistoryIcon,
   PrinterIcon,
   RefreshCwIcon,
-  SearchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { V18SlideOver } from "../v18/v18-ui";
+import { V18Button, V18SlideOver } from "../v18/v18-ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -52,10 +50,10 @@ import {
 } from "@/lib/warehouse-document-register-options";
 import printStyles from "../warehouse-documents-print.module.css";
 import { useMoney } from "@/components/money/money-context";
-import { api, inputClass } from "../ui";
+import { api } from "../ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { EmptyState, LoadingSkeleton, StatusBadge } from "../page-chrome";
-import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
+import { InventoryChip, InventoryPanel, InventorySearch } from "../inventory/v20/inventory-v20-ui";
 import { type Warehouse } from "./warehouses-section";
 import { DataTable, DataTableBody, DataTableFoot, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 
@@ -155,8 +153,6 @@ const SORT_OPTIONS: Array<{ value: string; label: string }> = WAREHOUSE_REGISTER
   (key) => ({ value: key, label: WAREHOUSE_REGISTER_SORT_LABELS[key] }),
 );
 
-const chipClass = (active: boolean) =>
-  `min-h-[44px] rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40 ${active ? "border-amber-200 dark:border-amber-500/30 bg-amber-100 dark:bg-amber-500/20 font-semibold text-amber-950 dark:text-amber-200" : "border-border bg-card text-foreground hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/10 hover:text-foreground dark:hover:text-stone-100"}`;
 
 export function DocumentsSection() {
   const money = useMoney();
@@ -496,6 +492,14 @@ export function DocumentsSection() {
     });
   }, []);
 
+  // A posted document's «مشاهده سند» link lands with `?tab=documents&doc=<id>`:
+  // open that document's detail drawer once on mount.
+  useEffect(() => {
+    const docId = searchParams.get("doc");
+    if (docId) openDetail(docId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** The register's short label for a kind, from its own chip list. */
   const kindShortLabel = useCallback(
     (kind: string) => KIND_FILTERS.find((f) => f.key === kind)?.label ?? kind,
@@ -547,36 +551,39 @@ export function DocumentsSection() {
         {/* Print/PDF and the file exports. Both read the *complete* filtered
             register through the API, so the branch scope check is the server's. */}
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
-          <Button
+          <V18Button
             type="button"
-            variant="outline"
             size="sm"
+            icon={PrinterIcon}
             disabled={printing || documents.length === 0}
+            busy={printing}
+            busyLabel="در حال تهیه…"
             onClick={() => void printRegister()}
           >
-            <PrinterIcon aria-hidden="true" className="size-4 mr-2" />
-            {printing ? "در حال تهیه…" : "چاپ / PDF"}
-          </Button>
-          <Button
+            چاپ / PDF
+          </V18Button>
+          <V18Button
             type="button"
-            variant="outline"
             size="sm"
+            icon={DownloadIcon}
             disabled={exporting !== null || documents.length === 0}
+            busy={exporting === "csv"}
+            busyLabel="در حال تهیه…"
             onClick={() => void exportRegister("csv")}
           >
-            <DownloadIcon aria-hidden="true" className="size-4 mr-2" />
-            {exporting === "csv" ? "در حال تهیه…" : "خروجی CSV"}
-          </Button>
-          <Button
+            خروجی CSV
+          </V18Button>
+          <V18Button
             type="button"
-            variant="outline"
             size="sm"
+            icon={DownloadIcon}
             disabled={exporting !== null || documents.length === 0}
+            busy={exporting === "xlsx"}
+            busyLabel="در حال تهیه…"
             onClick={() => void exportRegister("xlsx")}
           >
-            <DownloadIcon aria-hidden="true" className="size-4 mr-2" />
-            {exporting === "xlsx" ? "در حال تهیه…" : "خروجی Excel"}
-          </Button>
+            خروجی Excel
+          </V18Button>
           {exportError ? (
             <span role="alert" className="text-xs text-destructive">
               {exportError}
@@ -584,17 +591,15 @@ export function DocumentsSection() {
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="نوع سند">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="نوع سند">
             {KIND_FILTERS.map((f) => (
-              <button
+              <InventoryChip
                 key={f.key}
-                type="button"
-                className={chipClass(kindFilter === f.key)}
-                aria-pressed={kindFilter === f.key}
+                selected={kindFilter === f.key}
                 onClick={() => setKindFilterState(f.key)}
               >
                 {f.label}
-              </button>
+              </InventoryChip>
             ))}
           </div>
           <div className="w-full sm:w-64">
@@ -608,17 +613,15 @@ export function DocumentsSection() {
               ariaLabel="فیلتر بر اساس انبار"
             />
           </div>
-          <div className="relative w-full sm:w-64">
-            <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" />
-            <input
-              className={`${inputClass} ps-9`}
+          <div className="w-full sm:w-64">
+            <InventorySearch
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+              onChange={(value) => {
+                setSearch(value);
                 setNextCursor(null);
               }}
               placeholder="جستجوی شماره سند / گیرنده / یادداشت"
-              aria-label="جستجوی سندها"
+              label="جستجوی سندها"
             />
           </div>
           <div className="w-full sm:w-72">
@@ -648,7 +651,7 @@ export function DocumentsSection() {
           <div className="w-full sm:w-44">
             <label className="mb-1 block text-xs font-medium text-muted-foreground">دسته</label>
             <input
-              className={inputClass}
+              className="v18-input"
               value={category}
               onChange={(e) => {
                 setCategoryState(e.target.value);
@@ -680,7 +683,7 @@ export function DocumentsSection() {
               مبلغ از ({money.unitLabel})
             </label>
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               value={amountMin}
               onChange={(e) => {
                 setAmountMinState(e.target.value);
@@ -696,7 +699,7 @@ export function DocumentsSection() {
               مبلغ تا ({money.unitLabel})
             </label>
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               value={amountMax}
               onChange={(e) => {
                 setAmountMaxState(e.target.value);
@@ -744,9 +747,9 @@ export function DocumentsSection() {
             />
           </div>
           {activeFilters && (
-            <Button
+            <V18Button
               type="button"
-              variant="outline"
+             
               size="sm"
               onClick={() => {
                 setKindFilterState("all");
@@ -764,7 +767,7 @@ export function DocumentsSection() {
               }}
             >
               <RefreshCwIcon aria-hidden="true" className="size-4 mr-2" /> پاک‌کردن فیلترها
-            </Button>
+            </V18Button>
           )}
         </div>
         {warehouses.length === 0 && !warehousesFailed && !loading ? (
@@ -773,9 +776,9 @@ export function DocumentsSection() {
         {warehousesFailed && (
           <div className="mt-2 p-2 rounded-lg border border-destructive/30 bg-destructive/5 text-sm text-destructive">
             بارگذاری لیست انبارها ناموفق بود.
-            <Button type="button" variant="outline" size="sm" onClick={() => fetchList(false)}>
+            <V18Button type="button" size="sm" onClick={() => fetchList(false)}>
               تلاش دوباره
-            </Button>
+            </V18Button>
           </div>
         )}
       </InventoryPanel>
@@ -789,16 +792,16 @@ export function DocumentsSection() {
           <div className="p-4 sm:p-5">
             <EmptyState>
               <span className="block">دریافت سندهای انبار ناموفق بود.</span>
-              <Button
+              <V18Button
                 type="button"
-                variant="outline"
+               
                 size="sm"
                 className="mt-3"
                 onClick={() => fetchList(false)}
               >
                 <RefreshCwIcon aria-hidden="true" className="size-4" />
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </EmptyState>
           </div>
         ) : documents.length === 0 ? (
@@ -882,20 +885,20 @@ export function DocumentsSection() {
             {nextCursor ? (
               <div className="flex items-center justify-between sm:justify-end">
                 <p className="text-xs text-muted-foreground">
-                  {documents.length} سند بارگذاری بود.
+                  {toPersianDigits(String(documents.length))} سند بارگذاری بود.
                 </p>
-                <Button
+                <V18Button
                   type="button"
                   onClick={() => fetchList(true)}
                   disabled={loading}
                   className="ml-2"
                 >
                   {loading ? "در حال بارگذاری…" : "نمایش بیشتر"}
-                </Button>
+                </V18Button>
               </div>
             ) : (
               <p className="text-xs text-muted-foreground text-end">
-                رأس فهرست — تمامی سندهای مطابق فیلترها بارگذاری بود.
+                فهرست — تمامی سندهای مطابق فیلترها بارگذاری بود.
               </p>
             )}
           </div>
@@ -929,16 +932,16 @@ export function DocumentsSection() {
           {detailFailed ? (
             <EmptyState>
               <span className="block">دریافت جزئیات سند ناموفق بود.</span>
-              <Button
+              <V18Button
                 type="button"
-                variant="outline"
+               
                 size="sm"
                 className="mt-3"
                 onClick={() => detailId && openDetail(detailId)}
               >
                 <RefreshCwIcon aria-hidden="true" className="size-4" />
                 تلاش دوباره
-              </Button>
+              </V18Button>
             </EmptyState>
           ) : detail === null ? (
             <LoadingSkeleton rows={4} label="در حال بارگذاری جزئیات سند" />
@@ -987,9 +990,9 @@ export function DocumentsSection() {
               {/* Printable sheet: the platform's A4 template rendered server-side
                   after the same branch authorization the detail ran. */}
               <div className="flex flex-wrap items-center gap-2">
-                <Button
+                <V18Button
                   type="button"
-                  variant="outline"
+                 
                   size="sm"
                   onClick={() =>
                     window.open(
@@ -1001,7 +1004,7 @@ export function DocumentsSection() {
                 >
                   <PrinterIcon aria-hidden="true" className="size-4 mr-2" />
                   چاپ / PDF سند
-                </Button>
+                </V18Button>
                 <span className="text-[11px] text-muted-foreground">
                   برگهٔ A4 با قالب چاپ پلتفرم؛ از پنجرهٔ چاپ، «ذخیره به PDF» هم در دسترس است.
                 </span>
@@ -1061,16 +1064,16 @@ export function DocumentsSection() {
                 ) : null}
                 {!detail.document.is_reversal ? (
                   <div className="mt-3 flex items-center gap-2">
-                    <Button
+                    <V18Button
                       type="button"
-                      variant="outline"
+                     
                       size="sm"
                       disabled={reversing}
                       onClick={() => setReverseConfirm(true)}
                       className="border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/30 dark:text-amber-200"
                     >
                       {reversing ? "در حال برگشت…" : "برگشت سند (سند معکوس)"}
-                    </Button>
+                    </V18Button>
                     <span className="text-[11px] text-muted-foreground">سند معکوس؛ موجودی و اسناد مالی برمی‌گردد.</span>
                   </div>
                 ) : null}
@@ -1083,7 +1086,7 @@ export function DocumentsSection() {
                     سند معکوس با مقادیر دقیق همین سند ثبت می‌شود و اثر موجودی/مالی آن را خنثی می‌کند. این عمل قابل بازگشت نیست.
                   </p>
                   <div className="mt-3 flex gap-2">
-                    <Button
+                    <V18Button
                       type="button"
                       size="sm"
                       disabled={reversing}
@@ -1116,10 +1119,10 @@ export function DocumentsSection() {
                       }}
                     >
                       تأیید برگشت
-                    </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setReverseConfirm(false)}>
+                    </V18Button>
+                    <V18Button type="button" size="sm" onClick={() => setReverseConfirm(false)}>
                       انصراف
-                    </Button>
+                    </V18Button>
                   </div>
                 </div>
               ) : null}
@@ -1289,10 +1292,10 @@ function LinkedDocumentRow({
           {" · "}
           {toPersianDigits(link.voucherNumber ?? "—")}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+        <V18Button type="button" size="sm" onClick={onOpen}>
           <ArrowLeftRightIcon aria-hidden="true" className="size-3.5 mr-1" />
           باز کردن سند
-        </Button>
+        </V18Button>
       </div>
       <p className="mt-1 text-muted-foreground">
         تاریخ: <span className="text-foreground">{formatBusinessDate(link.businessDate)}</span>

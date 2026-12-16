@@ -21,7 +21,6 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import Decimal from "decimal.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PurchasePaymentAccountSelect } from "@/app/dashboard/purchase-payment-account-select";
 import { JournalPeekDialog } from "@/app/(app)/accounting/journal-peek-dialog";
@@ -31,8 +30,8 @@ import { useMoney } from "@/components/money/money-context";
 import { canManagePurchases } from "@/lib/purchase-abilities";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
 import { buildPurchaseReceiptHtml } from "./purchase-receipt-print";
-import { api, ErrorBox, Field, inputClass } from "../ui";
-import { LoadingSkeleton, SectionCardSkeleton } from "../page-chrome";
+import { api, ErrorBox, Field } from "../ui";
+import { LoadingSkeleton } from "../page-chrome";
 import { InventoryPanel } from "../inventory/v20/inventory-v20-ui";
 import { V18Button, V18SlideOver } from "../v18/v18-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
@@ -258,16 +257,16 @@ export function PurchasesSection({
           description="دریافت خرید از تأمین‌کننده را همراه روش تسویه ثبت کنید."
         >
           <p className="text-sm text-destructive" role="alert">{loadError}</p>
-          <Button type="button" variant="outline" onClick={load}>
+          <V18Button type="button" onClick={load}>
             تلاش دوباره
-          </Button>
+          </V18Button>
         </InventoryPanel>
       );
     }
     return (
       <div className="space-y-4">
-        <SectionCardSkeleton rows={4} />
-        <SectionCardSkeleton rows={5} />
+        <LoadingSkeleton rows={4} />
+        <LoadingSkeleton rows={5} />
       </div>
     );
   }
@@ -501,7 +500,7 @@ function PurchaseHistory({
         </Field>
         <Field label="شمارهٔ فاکتور">
           <input
-            className={inputClass}
+            className="v18-input"
             dir="auto"
             value={filterInvoice}
             onChange={(e) => onFilterInvoice(e.target.value)}
@@ -520,20 +519,18 @@ function PurchaseHistory({
             {formatPersianNumber(totals?.count ?? total)} خرید · جمع کالا {money.formatText(totals?.goodsRial ?? "0")}
             {totals && totals.vatRial !== "0" ? <> · مالیات {money.formatText(totals.vatRial)}</> : null}
           </span>
-          <Button asChild type="button" variant="outline" size="sm">
-            <a href={csvHref} download>
-              خروجی CSV
-            </a>
-          </Button>
+          <a href={csvHref} download className="v18-btn is-sm">
+            خروجی CSV
+          </a>
         </div>
       ) : null}
 
       {listError ? (
         <div className="space-y-2">
           <p className="text-sm text-destructive" role="alert">{listError}</p>
-          <Button type="button" variant="outline" onClick={onRetry}>
+          <V18Button type="button" onClick={onRetry}>
             تلاش دوباره
-          </Button>
+          </V18Button>
         </div>
       ) : purchases.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
@@ -563,9 +560,9 @@ function PurchaseHistory({
                       {formatPersianNumber(p.lineCount)} قلم · {money.formatText(p.total)}
                       {p.vatAmount !== "0" ? <> + مالیات {money.formatText(p.vatAmount)}</> : null}
                     </span>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => toggleExpanded(p.id)}>
+                    <V18Button type="button" variant="ghost" size="sm" onClick={() => toggleExpanded(p.id)}>
                       {isExpanded ? "بستن" : "جزئیات"}
-                    </Button>
+                    </V18Button>
                   </span>
                 </div>
 
@@ -574,9 +571,9 @@ function PurchaseHistory({
                     {!detail && detailError ? (
                       <div className="space-y-2">
                         <p className="text-destructive" role="alert">{detailError}</p>
-                        <Button type="button" variant="outline" size="sm" onClick={() => loadDetail(p.id)}>
+                        <V18Button type="button" size="sm" onClick={() => loadDetail(p.id)}>
                           تلاش دوباره
-                        </Button>
+                        </V18Button>
                       </div>
                     ) : !detail ? (
                       <LoadingSkeleton rows={2} compact label="در حال بارگذاری جزئیات خرید" />
@@ -649,13 +646,13 @@ function PurchaseHistory({
                             print-ready copy (purchase-receipt-print.ts). */}
                         <div className="mt-2 border-t border-border pt-2">
                           {detail.purchase.journalEntryId ? (
-                            <Button type="button" variant="link" size="sm" onClick={() => setJournalEntryId(detail.purchase.journalEntryId ?? null)}>
+                            <V18Button type="button" variant="ghost" size="sm" onClick={() => setJournalEntryId(detail.purchase.journalEntryId ?? null)}>
                               مشاهده سند حسابداری
-                            </Button>
+                            </V18Button>
                           ) : null}
-                          <Button type="button" variant="outline" size="sm" onClick={() => printReceipt(detail)}>
+                          <V18Button type="button" size="sm" onClick={() => printReceipt(detail)}>
                             چاپ رسید
-                          </Button>
+                          </V18Button>
                         </div>
                       </>
                     )}
@@ -669,16 +666,16 @@ function PurchaseHistory({
 
       {pages > 1 ? (
         <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
-          <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          <V18Button type="button" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
             صفحهٔ قبل
-          </Button>
+          </V18Button>
           <span className="text-muted-foreground">
             صفحهٔ {formatPersianNumber(Math.min(page, pages))} از {formatPersianNumber(pages)} ·{" "}
             {formatPersianNumber(total)} خرید
           </span>
-          <Button type="button" variant="outline" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+          <V18Button type="button" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
             صفحهٔ بعد
-          </Button>
+          </V18Button>
         </div>
       ) : null}
       </div>
@@ -957,7 +954,7 @@ function PurchaseForm({
             <PersianNumberInput
               inputMode="decimal"
               allowNegative={false}
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
@@ -966,7 +963,7 @@ function PurchaseForm({
           </Field>
           <Field label={`بهای هر واحد (${money.unitLabel})`}>
             <PersianNumberInput
-              className={inputClass}
+              className="v18-input"
               dir="ltr"
               inputMode="numeric"
               allowNegative={false}
@@ -978,14 +975,14 @@ function PurchaseForm({
             <JalaliDatePicker value={expiry} onChange={setExpiry} />
           </Field>
           <div className="mb-4 flex items-end">
-            <Button
+            <V18Button
               type="button"
-              variant="outline"
+             
               onClick={addLine}
               className="w-full"
             >
               افزودن ردیف
-            </Button>
+            </V18Button>
           </div>
         </div>
         {isSerialItem ? (
@@ -996,7 +993,7 @@ function PurchaseForm({
                 hint="هر خط (یا با ویرگول) یک سریال — به ازای هر واحد دقیقاً یک سریال."
               >
                 <textarea
-                  className={`${inputClass} min-h-[88px]`}
+                  className={`v18-input min-h-[88px]`}
                   dir="ltr"
                   value={serialNumbers}
                   onChange={(e) => setSerialNumbers(e.target.value)}
@@ -1006,7 +1003,7 @@ function PurchaseForm({
             </div>
             <Field label="گارانتی پیش‌فرض (ماه)">
               <PersianNumberInput
-                className={inputClass}
+                className="v18-input"
                 dir="ltr"
                 inputMode="numeric"
                 allowNegative={false}
@@ -1020,7 +1017,7 @@ function PurchaseForm({
           <div className="grid min-w-0 gap-3 sm:grid-cols-3">
             <Field label="شماره بچ/لات (ساخت کارخانه)">
               <input
-                className={inputClass}
+                className="v18-input"
                 dir="ltr"
                 value={batchNumber}
                 onChange={(e) => setBatchNumber(e.target.value)}
@@ -1035,7 +1032,7 @@ function PurchaseForm({
             </Field>
             <Field label="ارجاع تأمین‌کننده (اختیاری)">
               <input
-                className={inputClass}
+                className="v18-input"
                 dir="ltr"
                 value={supplierReference}
                 onChange={(e) => setSupplierReference(e.target.value)}
@@ -1066,7 +1063,7 @@ function PurchaseForm({
                       <span className="text-xs text-muted-foreground">
                         {money.formatText(lineTotalText(l))}
                       </span>
-                      <Button
+                      <V18Button
                         type="button"
                         variant="ghost"
                         size="sm"
@@ -1074,7 +1071,7 @@ function PurchaseForm({
                         onClick={() => removeLine(i)}
                       >
                         حذف
-                      </Button>
+                      </V18Button>
                     </span>
                   </li>
                 );
@@ -1092,14 +1089,14 @@ function PurchaseForm({
           vatPercent={vatPercent}
           purchaseDate={todayIso}
         />
-        <Button
+        <V18Button
           type="button"
           disabled={busy || lines.length === 0}
           onClick={() => void submit()}
           className="min-h-11 w-full"
         >
           {busy ? "در حال ثبت…" : "ثبت خرید"}
-        </Button>
+        </V18Button>
     </div>
   );
 }
