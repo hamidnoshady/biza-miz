@@ -167,7 +167,7 @@ export function FoodServiceInventoryManager({
     if (data && !visibleInventoryTabs(data.inventorySystem).some((item) => item.key === tab)) {
       setTab("warehouses");
     }
-  }, [data, tab]);
+  }, [data, tab, setTab]);
 
   const load = useCallback(() => {
     api<InventoryData & { error?: string }>("/api/inventory")

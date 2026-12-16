@@ -360,6 +360,7 @@ export function InventoryV20Shell({
 
   useEffect(() => {
     if (!mobile || !mobileOpen) return;
+    const toggle = toggleRef.current;
     const frame = window.requestAnimationFrame(() => {
       document
         .querySelector<HTMLButtonElement>("#inventory-v20-sidebar [data-inventory-drawer-close]")
@@ -367,7 +368,7 @@ export function InventoryV20Shell({
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      toggleRef.current?.focus({ preventScroll: true });
+      toggle?.focus({ preventScroll: true });
     };
   }, [mobile, mobileOpen]);
 
