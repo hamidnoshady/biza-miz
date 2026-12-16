@@ -46,6 +46,14 @@ describe("inventory route renders in the full-bleed V20 shell", () => {
     expect(WORKSPACE_SHELL).toContain("<WorkspaceChromeSwitch");
     expect(WORKSPACE_SHELL).toContain("initialInventory={inventoryShell}");
     expect(WORKSPACE_SHELL).toContain("<TenantAssistantFrame");
+    const inventoryBranch = WORKSPACE_SHELL.slice(
+      WORKSPACE_SHELL.indexOf("const inventoryChrome"),
+      WORKSPACE_SHELL.indexOf("const standardChrome"),
+    );
+    // The inventory topbar search dispatches V18_SEARCH_EVENT, so the
+    // palette must be mounted in the inventory shell whether or not UI_V18 is on.
+    expect(inventoryBranch).toContain("{commandPalette}");
+    expect(inventoryBranch).not.toContain("{!v18 ? commandPalette : null}");
     expect(WORKSPACE_SHELL).toContain("<AppAvailabilityGate");
     expect(WORKSPACE_SHELL).toContain("<DeploymentCapabilityGate");
     expect(WORKSPACE_SHELL).toContain("<AssistantLinkProvider");

@@ -493,7 +493,7 @@ export async function WorkspaceShell({
       >
         {supportSessionBanner}
         {guardedChildren}
-        {!v18 ? commandPalette : null}
+        {commandPalette}
       </InventoryV20Shell>
     </TenantAssistantFrame>
   );

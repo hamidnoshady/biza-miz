@@ -130,7 +130,8 @@ chrome and no in-content section switcher.
   `HybridConnectivityNotice`, `TenantAssistantFrame` (global AI dock),
   `SupportSessionBanner`, `LocalOfflineShellGuard`, `AppAvailabilityGate`,
   `DeploymentCapabilityGate`, `AssistantLinkProvider` and the command palette
-  (mounted on inventory even when `UI_V18` is off).
+  (always mounted inside the inventory shell, so the topbar search works with
+  `UI_V18` on or off).
 - **Client-side chrome switch** (`workspace-chrome-switch.tsx`): because Next
   keeps the shared layout mounted across client navigations, the shell choice
   is made on the live `usePathname()` between the server-resolved inventory
