@@ -9,6 +9,13 @@
  * cancel their own pending request. Every date is Shamsi through
  * `formatJalali`, and the visual vocabulary is the orders drawer's own
  * approval card, not a new design.
+ *
+ * On the main orders page (non-compact) the card is mounted only when there is
+ * something to show: pending, approved, rejected, cancelled or expired rows.
+ * While loading, with zero rows, or after an initial load failure with no
+ * known rows it renders nothing, so the approved empty orders page keeps its
+ * original layout. The order drawer (compact) keeps its skeleton, empty,
+ * error/retry and decided states because it is the order's own card.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -170,6 +177,10 @@ export function OrderChangeApprovalsPanel({
       setBusyId(null);
     }
   }
+
+  // Main orders page: no card until at least one request/history row exists.
+  // The drawer keeps its own compact states (skeleton, empty, error + retry).
+  if (!compact && (rows === null || rows.length === 0)) return null;
 
   const pending = (rows ?? []).filter((row) => row.status === "pending");
   const decided = (rows ?? []).filter((row) => row.status !== "pending");
