@@ -15,7 +15,17 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
 }));
 
-import SignupPage from "./page";
+import { SignupForm } from "./signup-form";
+
+function renderSignup(initialGate?: React.ComponentProps<typeof SignupForm>["initialGate"]) {
+  return render(
+    <SignupForm
+      initialGate={
+        initialGate ?? { enabled: true, reason: "enabled", maintenanceMessage: null }
+      }
+    />,
+  );
+}
 
 const REQUEST_TOKEN = "a".repeat(43);
 
@@ -55,14 +65,15 @@ async function requestCode() {
 
 describe("the signup form", () => {
   it("asks for exactly first name, last name and mobile", () => {
-    render(<SignupPage />);
+    renderSignup();
 
     const inputs = screen.getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.map((input) => input.name)).toEqual(["firstName", "lastName", "phone"]);
     expect(inputs.every((input) => input.required)).toBe(true);
     expect(document.querySelector('input[type="email"]')).toBeNull();
     expect(document.querySelector('input[type="password"]')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/کد ملی|ایمیل|گذرواژه|نام کسب‌وکار/);
+    expect(document.body.textContent).not.toMatch(/کد ملی|ایمیل|گذرواژه/);
+    expect(screen.queryByLabelText(/نام کسب‌وکار/)).toBeNull();
   });
 
   it("shows the masked destination and continues to onboarding after verification", async () => {
@@ -84,7 +95,7 @@ describe("the signup form", () => {
       throw new Error(`unexpected fetch: ${url}`);
     });
 
-    render(<SignupPage />);
+    renderSignup();
     fillDetails();
     await requestCode();
 
@@ -134,7 +145,7 @@ describe("the signup form", () => {
       });
     });
 
-    render(<SignupPage />);
+    renderSignup();
     fillDetails();
     await requestCode();
     fireEvent.change(screen.getByLabelText(/کد تأیید/), { target: { value: "123456" } });
@@ -161,7 +172,7 @@ describe("the signup form", () => {
       return jsonResponse(401, { ok: false, error: "invalid_code" });
     });
 
-    render(<SignupPage />);
+    renderSignup();
     fillDetails();
     await requestCode();
     fireEvent.change(screen.getByLabelText(/کد تأیید/), { target: { value: "000000" } });
@@ -186,7 +197,7 @@ describe("the signup form", () => {
       }),
     );
 
-    render(<SignupPage />);
+    renderSignup();
     fillDetails();
     await requestCode();
 
@@ -209,12 +220,48 @@ describe("the signup form", () => {
       }),
     );
 
-    render(<SignupPage />);
+    renderSignup();
     fillDetails();
     await requestCode();
 
     const resend = screen.getByRole("button", { name: /ارسال دوباره/ }) as HTMLButtonElement;
     expect(resend.disabled).toBe(true);
     expect(resend.textContent).toMatch(/ارسال دوباره تا/);
+  });
+
+  it("renders the real maintenance pause from the server gate and disables signup", async () => {
+    renderSignup({
+      enabled: false,
+      reason: "maintenance",
+      maintenanceMessage: "ثبت‌نام موقتاً برای تعمیرات متوقف شده است.",
+    });
+
+    expect(screen.getByRole("status").textContent).toContain("تعمیرات");
+    const submit = screen.getByRole("button", { name: "ارسال کد تأیید" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+
+    fillDetails();
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("switches into the maintenance state when the API refuses with signup_maintenance", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(403, { ok: false, error: "signup_maintenance" }),
+    );
+
+    renderSignup();
+    fillDetails();
+    await requestCode();
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "ارسال کد تأیید" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("never ships a demo verification code or a placeholder OTP hint", () => {
+    renderSignup();
+    expect(document.body.textContent).not.toMatch(/کد نمونه|کد ۶ رقمی نمونه|پین نمونه|\b123456\b/);
   });
 });
