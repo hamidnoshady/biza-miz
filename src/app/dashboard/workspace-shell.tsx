@@ -65,6 +65,7 @@ import {
   isInventoryWorkspacePathname,
 } from "@/lib/inventory-workspace";
 import { InventoryV20Shell } from "./inventory/v20/inventory-shell";
+import { WorkspaceChromeSwitch } from "./workspace-chrome-switch";
 import { HybridConnectivityNotice } from "./hybrid-connectivity-notice";
 import { getGrant } from "@/lib/platform-service";
 import { isSetupComplete } from "@/lib/setup-state";
@@ -293,11 +294,11 @@ export async function WorkspaceShell({
   // the global V18/V16 chrome. Model and costing system are resolved here from
   // the same sources the page and `/api/inventory` read.
   const inventoryShell = isInventoryWorkspacePathname(requestPathname);
-  const inventoryModel = inventoryShell
-    ? inventoryWorkspaceModel(Boolean(industry && hasModule(industry, "inventory")))
-    : null;
+  const inventoryModel = inventoryWorkspaceModel(
+    Boolean(industry && hasModule(industry, "inventory")),
+  );
   const inventorySystem =
-    inventoryShell && inventoryModel === "food-service"
+    inventoryModel === "food-service"
       ? await withTenant(
           session.businessId,
           () => getInventorySystem(session.businessId),
@@ -457,6 +458,125 @@ export async function WorkspaceShell({
     gatedChildren
   );
 
+  const commandPalette = (
+    <V18CommandPalette
+      navItems={topBarNav}
+      workspaceAvailable={workspaceAvailable}
+      workspaceSections={workspaceSections}
+    />
+  );
+  const bankCloudSync = {
+    enabled: Boolean(serverSyncConfig?.enabled && serverSyncConfig.remoteUrl?.trim()),
+    remoteUrl: serverSyncConfig?.remoteUrl ?? null,
+  };
+  const inventoryChrome = (
+    <TenantAssistantFrame
+      account={`${session.businessId}:${session.sub}`}
+      enabled={aiEnabled}
+      aiProps={aiChatProps}
+      hybridSite={hybridSite}
+      skin="v18"
+    >
+      <InventoryV20Shell
+        model={inventoryModel}
+        system={inventorySystem}
+        account={`${session.businessId}:${session.sub}`}
+        fullName={session.fullName}
+        role={member.role}
+        canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+        isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+        cloudSync={bankCloudSync}
+        notificationBranch={session.locationId ?? null}
+        siteInbox={runtimeRole === "site"}
+        showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+        sidebarHidden={embedded}
+      >
+        {supportSessionBanner}
+        {guardedChildren}
+        {!v18 ? commandPalette : null}
+      </InventoryV20Shell>
+    </TenantAssistantFrame>
+  );
+  const standardChrome = (
+    <div className={v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
+      {/*
+        `embedded` covers a request that arrived with the pane's token. The
+        wrapper's attribute covers the rest: a navigation the cloud's service
+        worker forwarded without it (globals.css hides it under
+        `html[data-cloud-embed]`). `contents` keeps it out of the layout.
+      */}
+      {embedded ? null : v18 ? (
+        <V18Sidebar
+          navItems={navItems}
+          role={member.role}
+          fullName={session.fullName}
+          workspaceSections={workspaceSections}
+          workspaceAvailable={workspaceAvailable}
+          account={`${session.businessId}:${session.sub}`}
+          aiEnabled={aiEnabled}
+          canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+          isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+          appNav={v18AppNav}
+          cloudSync={bankCloudSync}
+        />
+      ) : (
+        <div data-workspace-sidebar="" className="contents"><DashboardSidebar
+          navItems={navItems}
+          role={member.role}
+          permissions={[...permissions]}
+          fullName={session.fullName}
+          brandTitle={profile.brandTitle}
+          brandSubtitle={profile.brandSubtitle}
+          industry={industry}
+          workspaceSections={workspaceSections}
+          workspaceAvailable={workspaceAvailable}
+          deploymentProfile={deployment.profile}
+          notificationBranch={session.locationId ?? null}
+          siteInbox={runtimeRole === "site"}
+          account={`${session.businessId}:${session.sub}`}
+        /></div>
+      )}
+      <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={v18 ? "v18" : "v16"}>
+      <DashboardMain
+        v18={v18}
+        hybridSite={hybridSite}
+        showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+        globalTopBar={
+          v18 ? (
+            <V18Topbar
+              account={`${session.businessId}:${session.sub}`}
+              notificationBranch={session.locationId ?? null}
+              siteInbox={runtimeRole === "site"}
+              navItems={topBarNav}
+            />
+          ) : (
+            <GlobalTopBar
+              role={member.role}
+              fullName={session.fullName}
+              account={`${session.businessId}:${session.sub}`}
+              notificationBranch={session.locationId ?? null}
+              siteInbox={runtimeRole === "site"}
+              aiEnabled={aiEnabled && permissions.has(PERMISSIONS.aiUse)}
+              navItems={topBarNav}
+              canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+              isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+              siteBusiness={
+                runtimeRole === "site"
+                  ? { name: businessName, account: `${session.businessId}:${session.sub}` }
+                  : null
+              }
+            />
+          )
+        }
+      >
+        {supportSessionBanner}
+        {guardedChildren}
+      </DashboardMain>
+      </TenantAssistantFrame>
+      {v18 ? commandPalette : null}
+    </div>
+  );
+
   return (
     <LockProvider fullName={session.fullName}>
       <MoneyProvider unit={currencyDisplay}>
@@ -500,7 +620,7 @@ export async function WorkspaceShell({
           viewport as a phone's URL bar comes and goes; `svh` would leave a gap
           once the bar retracts.
         */}
-        <div className={inventoryShell ? "contents" : v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
+        <div className="contents">
         {/*
           Issue #909 §9 — one owner for "a navigation is in flight", for the
           sidebar, the Accounting section chips/quick actions and the guard's
@@ -511,113 +631,11 @@ export async function WorkspaceShell({
         <NavigationPendingProvider>
         <HeadingFocusManager />
         {hybridSite ? <HybridConnectivityNotice /> : null}
-        {/*
-          `embedded` covers a request that arrived with the pane's token. The
-          wrapper's attribute covers the rest: a navigation the cloud's service
-          worker forwarded without it (globals.css hides it under
-          `html[data-cloud-embed]`). `contents` keeps it out of the layout.
-        */}
-        {inventoryShell || embedded ? null : v18 ? (
-          <V18Sidebar
-            navItems={navItems}
-            role={member.role}
-            fullName={session.fullName}
-            workspaceSections={workspaceSections}
-            workspaceAvailable={workspaceAvailable}
-            account={`${session.businessId}:${session.sub}`}
-            aiEnabled={aiEnabled}
-            canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
-            isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
-            appNav={v18AppNav}
-            cloudSync={{
-              enabled: Boolean(serverSyncConfig?.enabled && serverSyncConfig.remoteUrl?.trim()),
-              remoteUrl: serverSyncConfig?.remoteUrl ?? null,
-            }}
-          />
-        ) : (
-          <div data-workspace-sidebar="" className="contents"><DashboardSidebar
-            navItems={navItems}
-            role={member.role}
-            permissions={[...permissions]}
-            fullName={session.fullName}
-            brandTitle={profile.brandTitle}
-            brandSubtitle={profile.brandSubtitle}
-            industry={industry}
-            workspaceSections={workspaceSections}
-            workspaceAvailable={workspaceAvailable}
-            deploymentProfile={deployment.profile}
-            notificationBranch={session.locationId ?? null}
-            siteInbox={runtimeRole === "site"}
-            account={`${session.businessId}:${session.sub}`}
-          /></div>
-        )}
-        <TenantAssistantFrame account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} aiProps={aiChatProps} hybridSite={hybridSite} skin={inventoryShell || v18 ? "v18" : "v16"}>
-        {inventoryShell && inventoryModel ? (
-          <InventoryV20Shell
-            model={inventoryModel}
-            system={inventorySystem}
-            account={`${session.businessId}:${session.sub}`}
-            fullName={session.fullName}
-            role={member.role}
-            canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
-            isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
-            cloudSync={{
-              enabled: Boolean(serverSyncConfig?.enabled && serverSyncConfig.remoteUrl?.trim()),
-              remoteUrl: serverSyncConfig?.remoteUrl ?? null,
-            }}
-            notificationBranch={session.locationId ?? null}
-            siteInbox={runtimeRole === "site"}
-            showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
-            sidebarHidden={embedded}
-          >
-            {supportSessionBanner}
-            {guardedChildren}
-          </InventoryV20Shell>
-        ) : (
-        <DashboardMain
-          v18={v18}
-          hybridSite={hybridSite}
-          showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
-          globalTopBar={
-            v18 ? (
-              <V18Topbar
-                account={`${session.businessId}:${session.sub}`}
-                notificationBranch={session.locationId ?? null}
-                siteInbox={runtimeRole === "site"}
-                navItems={topBarNav}
-              />
-            ) : (
-              <GlobalTopBar
-                role={member.role}
-                fullName={session.fullName}
-                account={`${session.businessId}:${session.sub}`}
-                notificationBranch={session.locationId ?? null}
-                siteInbox={runtimeRole === "site"}
-                aiEnabled={aiEnabled && permissions.has(PERMISSIONS.aiUse)}
-                navItems={topBarNav}
-                canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
-                isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
-                siteBusiness={
-                  runtimeRole === "site"
-                    ? { name: businessName, account: `${session.businessId}:${session.sub}` }
-                    : null
-                }
-              />
-            )
-          }
-        >
-          {supportSessionBanner}
-          {guardedChildren}
-        </DashboardMain>
-        )}
-        </TenantAssistantFrame>
-        {v18 || inventoryShell ? (
-          <V18CommandPalette
-            navItems={topBarNav}
-            workspaceAvailable={workspaceAvailable}
-            workspaceSections={workspaceSections}
-          />
-        ) : null}
+        <WorkspaceChromeSwitch
+          initialInventory={inventoryShell}
+          inventory={inventoryChrome}
+          standard={standardChrome}
+        />
         </NavigationPendingProvider>
         </div>
         </BugReportProvider>

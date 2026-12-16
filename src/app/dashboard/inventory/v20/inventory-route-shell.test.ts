@@ -43,7 +43,8 @@ describe("inventory route renders in the full-bleed V20 shell", () => {
   it("WorkspaceShell branches `/accounting/inventory` onto InventoryV20Shell and skips V18 chrome", () => {
     expect(WORKSPACE_SHELL).toContain("isInventoryWorkspacePathname(requestPathname)");
     expect(WORKSPACE_SHELL).toContain("<InventoryV20Shell");
-    expect(WORKSPACE_SHELL).toContain("{inventoryShell || embedded ? null : v18 ? (");
+    expect(WORKSPACE_SHELL).toContain("<WorkspaceChromeSwitch");
+    expect(WORKSPACE_SHELL).toContain("initialInventory={inventoryShell}");
     expect(WORKSPACE_SHELL).toContain("<TenantAssistantFrame");
     expect(WORKSPACE_SHELL).toContain("<AppAvailabilityGate");
     expect(WORKSPACE_SHELL).toContain("<DeploymentCapabilityGate");

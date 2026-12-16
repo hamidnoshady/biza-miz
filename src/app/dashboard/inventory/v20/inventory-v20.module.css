@@ -16,7 +16,9 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--v18-border, #ebebeb);
 }
 
 .commandRow {
@@ -966,6 +968,66 @@ button.statCard[aria-pressed="true"] {
     transparent 5px,
     transparent 8px
   );
+}
+
+/* Approved V20 responsive rules (docs/design/bizamiz-inventory-v20.html) */
+@media (max-width: 768px) {
+  .commandHeader {
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+
+  .hero {
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+
+  .title {
+    font-size: 24px;
+  }
+
+  .heroAmount {
+    font-size: 26px;
+  }
+
+  .heroStat strong {
+    font-size: 14px;
+  }
+
+  .heroStat em {
+    display: none;
+  }
+
+  .heroLedger {
+    display: none;
+  }
+
+  .badges {
+    display: none;
+  }
+
+  .baseDate {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .heroStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .heroStatStatic {
+    display: none;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

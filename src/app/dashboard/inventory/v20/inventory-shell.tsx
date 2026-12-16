@@ -344,6 +344,9 @@ export function InventoryV20Shell({
   useEffect(() => {
     const width = sidebarHidden ? 0 : mobile ? 0 : collapsed ? 72 : 264;
     document.documentElement.style.setProperty("--v18-sidebar-current", `${width}px`);
+    return () => {
+      document.documentElement.style.removeProperty("--v18-sidebar-current");
+    };
   }, [collapsed, mobile, sidebarHidden]);
 
   useEffect(() => {
