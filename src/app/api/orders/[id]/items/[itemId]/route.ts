@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { updateOrderItem } from "@/lib/order-mutations";
+import { ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE } from "@/lib/order-change-approvals";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { broadcast } from "@/lib/realtime";
 import { isUuid } from "@/lib/customer-return-domain";
@@ -116,6 +117,28 @@ export const PATCH = withTenantScope(
       actor: { userId: session.sub, role: session.role, businessId: session.businessId },
     });
     if (!result.ok) {
+      if (result.approvalRequested && result.approvalRequestId) {
+        // POS #1461 — no dead-end 403: the intended change is queued for a
+        // manager decision and the order itself is untouched.
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "approval_requested",
+            code: "approval_requested",
+            approvalRequested: true,
+            approvalRequestId: result.approvalRequestId,
+            approvalRequest: {
+              id: result.approvalRequestId,
+              status: result.approvalRequestStatus ?? "pending",
+              action: voidInput ? "item_void" : quantity !== undefined ? "item_quantity" : "item_change",
+              orderId: id,
+              orderItemId: itemId,
+            },
+            message: ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE,
+          },
+          { status: 202 },
+        );
+      }
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 

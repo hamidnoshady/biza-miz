@@ -46,6 +46,7 @@ import {
 import { isOrderNumberValue } from "./order-number-lease";
 import { discountPercentForControl, normalizeVoidReason } from "./order-controls";
 import { enforceOrderControl, recordOrderAudit, type OrderActor } from "./order-control-service";
+import { createOrderChangeApprovalRequestInTransaction } from "./order-change-approval-store";
 import { enqueueKitchenDispatch } from "./kitchen-dispatch";
 import { getKitchenWorkflow, scheduleKitchenTicket } from "./kitchen-workflow";
 import { recordKitchenItemsAdded, recordKitchenTicketCreated } from "./kitchen-alert-service";
@@ -993,14 +994,254 @@ export interface UpdateOrderItemInput {
  * kitchen as a new 'sent' line, which is exactly right: the pass has to hear
  * that the bandari now comes with bread.
  */
-export async function updateOrderItem(input: UpdateOrderItemInput): Promise<
-  MutationResult<{
-    totals: OrderTotals;
-    voided: boolean;
-    /** Set when add-ons were re-picked: the id of the line that replaced the edited one. */
-    replacementItemId: string | null;
-  }>
-> {
+export interface UpdateOrderItemData {
+  totals: OrderTotals;
+  voided: boolean;
+  /** Set when add-ons were re-picked: the id of the line that replaced the edited one. */
+  replacementItemId: string | null;
+}
+
+export type UpdateOrderItemResult =
+  | { ok: true; data: UpdateOrderItemData }
+  | {
+      ok: false;
+      error: string;
+      status: number;
+      /** POS #1461 — the blocked change was recorded as a real approval request. */
+      approvalRequested?: boolean;
+      approvalRequestId?: string;
+      approvalRequestStatus?: string;
+      approvalRequest?: Record<string, unknown>;
+    };
+
+/** The intended change stored on an approval request. */
+export function buildOrderItemChangePayload(
+  input: Pick<UpdateOrderItemInput, "quantity" | "note" | "modifiers" | "modifierIds" | "void">,
+  normalizedVoidReason: string | null,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  if (input.quantity !== undefined) payload.quantity = input.quantity;
+  if (input.note !== undefined) payload.note = input.note;
+  if (input.modifiers !== undefined) payload.modifiers = input.modifiers;
+  if (input.modifierIds !== undefined) payload.modifierIds = input.modifierIds;
+  if (input.void) payload.void = { reason: normalizedVoidReason ?? undefined };
+  return payload;
+}
+
+export interface ApplyOrderItemChangeInput {
+  locationId: string;
+  orderId: string;
+  orderItemId: string;
+  quantity?: number;
+  note?: string | null;
+  modifiers?: { id: string; quantity?: number }[];
+  modifierIds?: string[];
+  void?: { reason?: string | null };
+  actor?: OrderActor & OrderStateActor & { businessId: string };
+  /** Extra audit payload (approval request trail or the post-kitchen permission basis). */
+  auditMetadata?: Record<string, unknown>;
+}
+
+/**
+ * Apply one line change inside the caller's already-open transaction. The
+ * caller has locked the open order and passed order controls; this does the
+ * validation, the write, the totals recompute, the audit row and the state
+ * sync without committing, so both the staff edit and an approved request
+ * apply the exact same mutation.
+ */
+export async function applyOrderItemChangeInTransaction(
+  client: PoolClient,
+  input: ApplyOrderItemChangeInput,
+): Promise<MutationResult<UpdateOrderItemData>> {
+  const { rows: itemRows } = await client.query<{
+    id: string;
+    status: string;
+    menu_item_id: string | null;
+    name_snapshot: string;
+    unit_price: string;
+    quantity: number;
+    note: string | null;
+    tax_rate: string;
+  }>(
+    `SELECT oi.id, oi.status, oi.menu_item_id, oi.name_snapshot, oi.unit_price, oi.quantity, oi.note,
+            COALESCE(oi.tax_rate_snapshot, mc.tax_rate, 0) AS tax_rate
+       FROM order_items oi
+       LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+       LEFT JOIN menu_categories mc ON mc.id = mi.category_id
+      WHERE oi.id = $1 AND oi.order_id = $2`,
+    [input.orderItemId, input.orderId],
+  );
+  const item = itemRows[0];
+  if (!item) {
+    return { ok: false, error: "item_not_found", status: 404 };
+  }
+  if (item.status === "voided") {
+    return { ok: false, error: "item_already_voided", status: 409 };
+  }
+
+  let normalizedVoidReason: string | null = null;
+  try {
+    if (input.void) normalizedVoidReason = normalizeVoidReason(input.void.reason);
+  } catch (reasonError) {
+    const error = reasonError instanceof Error ? reasonError.message : "void_reason_required";
+    return { ok: false, error, status: 400 };
+  }
+  const controlledAction = input.void
+    ? "item_void"
+    : input.quantity !== undefined
+      ? "item_quantity"
+      : input.note !== undefined || input.modifiers !== undefined || input.modifierIds !== undefined
+        ? "item_change"
+        : null;
+
+  let quantity = item.quantity;
+  if (input.quantity !== undefined) {
+    quantity = Number(input.quantity);
+    if (
+      !Number.isInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > MAX_LINE_QTY
+    ) {
+      return { ok: false, error: "invalid_item", status: 400 };
+    }
+  }
+  const note =
+    input.note !== undefined ? input.note?.trim() || null : item.note;
+
+  // The discount is carried from the locked order by the caller through
+  // recomputeOrderTotals below.
+  const discount: DiscountInput = input.void
+    ? { type: null }
+    : { type: null };
+
+  let replacementItemId: string | null = null;
+
+  if (input.void) {
+    await client.query(
+      "UPDATE order_items SET status = 'voided', void_reason = $2 WHERE id = $1",
+      [input.orderItemId, normalizedVoidReason],
+    );
+  } else if (input.modifiers !== undefined || input.modifierIds !== undefined) {
+    // A line whose menu item has since been deleted has nothing to validate
+    // a new selection against, so its add-ons stay as sold.
+    if (!item.menu_item_id) {
+      return { ok: false, error: "item_not_found", status: 404 };
+    }
+    const selection = await resolveLineModifiers(
+      input.locationId,
+      item.menu_item_id,
+      [...(input.modifierIds ?? []), ...(input.modifiers ?? [])],
+      client,
+    );
+    if (!selection.ok) {
+      return selection;
+    }
+
+    await client.query(
+      "UPDATE order_items SET status = 'voided', void_reason = $2 WHERE id = $1",
+      [input.orderItemId, MODIFIERS_SUPERSEDED_REASON],
+    );
+    const { rows: replacement } = await client.query<{ id: string }>(
+      // The replacement keeps the superseded line's frozen VAT rate too:
+      // re-picking add-ons must not reprice tax from today's category.
+      `INSERT INTO order_items (location_id, order_id, menu_item_id, name_snapshot, unit_price, quantity, note, status, sent_to_kitchen_at, tax_rate_snapshot)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'sent', now(), $8) RETURNING id`,
+      [
+        input.locationId,
+        input.orderId,
+        item.menu_item_id,
+        item.name_snapshot,
+        item.unit_price,
+        quantity,
+        note,
+        Number(item.tax_rate),
+      ],
+    );
+    replacementItemId = replacement[0].id;
+
+    await insertOrderItemModifiers(
+      client,
+      replacementItemId,
+      selection.modifiers,
+    );
+    try {
+      await captureInventorySnapshot(
+        client,
+        replacementItemId,
+        item.menu_item_id,
+        selection.modifiers,
+      );
+    } catch (snapshotError) {
+      if (
+        snapshotError instanceof Error &&
+        snapshotError.message === "negative_ingredient_requirement"
+      ) {
+        return {
+          ok: false,
+          error: "negative_ingredient_requirement",
+          status: 400,
+        };
+      }
+      throw snapshotError;
+    }
+  } else if (input.quantity !== undefined || input.note !== undefined) {
+    await client.query(
+      "UPDATE order_items SET quantity = $2, note = $3 WHERE id = $1",
+      [input.orderItemId, quantity, note],
+    );
+  } else {
+    return { ok: false, error: "bad_request", status: 400 };
+  }
+
+  // Keep the order's existing discount when recomputing: read it fresh on the
+  // caller's transaction so an approval apply and a direct edit agree.
+  const { rows: discountRows } = await client.query<{
+    discount_type: DiscountInput["type"] | null;
+    discount_value: string | null;
+  }>("SELECT discount_type, discount_value::text AS discount_value FROM orders WHERE id = $1", [
+    input.orderId,
+  ]);
+  const currentDiscount: DiscountInput = discountRows[0]?.discount_type
+    ? { type: discountRows[0].discount_type, value: Number(discountRows[0].discount_value ?? 0) }
+    : discount;
+  const totals = await recomputeOrderTotals(client, input.orderId, currentDiscount);
+  if (input.actor && controlledAction) {
+    await recordOrderAudit(client, {
+      actor: input.actor,
+      locationId: input.locationId,
+      action: input.void
+        ? "order.item_voided"
+        : input.modifiers !== undefined || input.modifierIds !== undefined
+          ? "order.item_modifiers_changed"
+          : input.quantity !== undefined
+            ? "order.item_quantity_changed"
+            : "order.item_changed",
+      entityType: "order_item",
+      entityId: input.orderItemId,
+      reason: normalizedVoidReason ?? (replacementItemId ? MODIFIERS_SUPERSEDED_REASON : null),
+      metadata: {
+        orderId: input.orderId,
+        controlAction: controlledAction,
+        previousQuantity: item.quantity,
+        quantity,
+        previousStatus: item.status,
+        note,
+        replacementItemId,
+        modifierIds: input.modifierIds ?? input.modifiers?.map((modifier) => modifier.id) ?? null,
+        ...input.auditMetadata,
+      },
+    });
+  }
+  if (input.actor) {
+    await recordOrderState(client, { locationId: input.locationId, orderId: input.orderId, actor: input.actor });
+  }
+  return {
+    ok: true,
+    data: { totals, voided: Boolean(input.void), replacementItemId },
+  };
+}
+
+export async function updateOrderItem(input: UpdateOrderItemInput): Promise<UpdateOrderItemResult> {
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
@@ -1052,165 +1293,77 @@ export async function updateOrderItem(input: UpdateOrderItemInput): Promise<
         : input.note !== undefined || input.modifiers !== undefined || input.modifierIds !== undefined
           ? "item_change"
           : null;
+    let auditMetadata: Record<string, unknown> | undefined;
     if (controlledAction && input.actor) {
       try {
-        await enforceOrderControl(client, {
+        const control = await enforceOrderControl(client, {
           actor: input.actor,
           locationId: input.locationId,
           orderId: input.orderId,
           action: controlledAction,
         });
+        if (control.outcome.basis === "post_kitchen_permission") {
+          auditMetadata = {
+            controlBasis: "orders.edit_after_kitchen",
+            authorizedVia: "orders.edit_after_kitchen",
+          };
+        }
       } catch (controlError) {
-        await client.query("ROLLBACK");
+        const code =
+          typeof controlError === "object" && controlError !== null && "code" in controlError
+            ? String(controlError.code)
+            : "";
         const error = controlError instanceof Error ? controlError.message : "order_control_failed";
         const status = typeof controlError === "object" && controlError !== null &&
           "status" in controlError && typeof controlError.status === "number"
           ? controlError.status
           : 403;
+        if (code === "manager_approval_required" && status === 403 && input.actor.userId) {
+          // POS #1461 — instead of a dead-end 403 the blocked change is
+          // recorded as a real approval request. Nothing on the order has
+          // been mutated yet; commit the request and its audit row only.
+          const created = await createOrderChangeApprovalRequestInTransaction(client, {
+            actor: { ...input.actor, userId: input.actor.userId },
+            locationId: input.locationId,
+            orderId: input.orderId,
+            orderItemId: input.orderItemId,
+            action: controlledAction!,
+            payload: buildOrderItemChangePayload(input, normalizedVoidReason),
+            reason: normalizedVoidReason,
+          });
+          await client.query("COMMIT");
+          return {
+            ok: false,
+            error: "manager_approval_required",
+            status: 403,
+            approvalRequested: true,
+            approvalRequestId: created.request.id,
+            approvalRequestStatus: created.request.status,
+          };
+        }
+        await client.query("ROLLBACK");
         return { ok: false, error, status };
       }
     }
 
-    const discount: DiscountInput = locked.order.discount_type
-      ? {
-          type: locked.order.discount_type,
-          value: Number(locked.order.discount_value ?? 0),
-        }
-      : { type: null };
-
-    let quantity = item.quantity;
-    if (input.quantity !== undefined) {
-      quantity = Number(input.quantity);
-      if (
-        !Number.isInteger(quantity) ||
-        quantity <= 0 ||
-        quantity > MAX_LINE_QTY
-      ) {
-        await client.query("ROLLBACK");
-        return { ok: false, error: "invalid_item", status: 400 };
-      }
-    }
-    const note =
-      input.note !== undefined ? input.note?.trim() || null : item.note;
-
-    let replacementItemId: string | null = null;
-
-    if (input.void) {
-      await client.query(
-        "UPDATE order_items SET status = 'voided', void_reason = $2 WHERE id = $1",
-        [input.orderItemId, normalizedVoidReason],
-      );
-    } else if (input.modifiers !== undefined || input.modifierIds !== undefined) {
-      // A line whose menu item has since been deleted has nothing to validate
-      // a new selection against, so its add-ons stay as sold.
-      if (!item.menu_item_id) {
-        await client.query("ROLLBACK");
-        return { ok: false, error: "item_not_found", status: 404 };
-      }
-      const selection = await resolveLineModifiers(
-        input.locationId,
-        item.menu_item_id,
-        [...(input.modifierIds ?? []), ...(input.modifiers ?? [])],
-        client,
-      );
-      if (!selection.ok) {
-        await client.query("ROLLBACK");
-        return selection;
-      }
-
-      await client.query(
-        "UPDATE order_items SET status = 'voided', void_reason = $2 WHERE id = $1",
-        [input.orderItemId, MODIFIERS_SUPERSEDED_REASON],
-      );
-      const { rows: replacement } = await client.query<{ id: string }>(
-        // The replacement keeps the superseded line's frozen VAT rate too:
-        // re-picking add-ons must not reprice tax from today's category.
-        `INSERT INTO order_items (location_id, order_id, menu_item_id, name_snapshot, unit_price, quantity, note, status, sent_to_kitchen_at, tax_rate_snapshot)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'sent', now(), $8) RETURNING id`,
-        [
-          input.locationId,
-          input.orderId,
-          item.menu_item_id,
-          item.name_snapshot,
-          item.unit_price,
-          quantity,
-          note,
-          Number(item.tax_rate),
-        ],
-      );
-      replacementItemId = replacement[0].id;
-
-      await insertOrderItemModifiers(
-        client,
-        replacementItemId,
-        selection.modifiers,
-      );
-      try {
-        await captureInventorySnapshot(
-          client,
-          replacementItemId,
-          item.menu_item_id,
-          selection.modifiers,
-        );
-      } catch (snapshotError) {
-        if (
-          snapshotError instanceof Error &&
-          snapshotError.message === "negative_ingredient_requirement"
-        ) {
-          await client.query("ROLLBACK");
-          return {
-            ok: false,
-            error: "negative_ingredient_requirement",
-            status: 400,
-          };
-        }
-        throw snapshotError;
-      }
-    } else if (input.quantity !== undefined || input.note !== undefined) {
-      await client.query(
-        "UPDATE order_items SET quantity = $2, note = $3 WHERE id = $1",
-        [input.orderItemId, quantity, note],
-      );
-    } else {
+    const applied = await applyOrderItemChangeInTransaction(client, {
+      locationId: input.locationId,
+      orderId: input.orderId,
+      orderItemId: input.orderItemId,
+      quantity: input.quantity,
+      note: input.note,
+      modifiers: input.modifiers,
+      modifierIds: input.modifierIds,
+      void: input.void,
+      actor: input.actor,
+      auditMetadata,
+    });
+    if (!applied.ok) {
       await client.query("ROLLBACK");
-      return { ok: false, error: "bad_request", status: 400 };
-    }
-
-    const totals = await recomputeOrderTotals(client, input.orderId, discount);
-    if (input.actor) {
-      if (controlledAction) {
-        await recordOrderAudit(client, {
-          actor: input.actor,
-          locationId: input.locationId,
-          action: input.void
-            ? "order.item_voided"
-            : input.modifiers !== undefined || input.modifierIds !== undefined
-              ? "order.item_modifiers_changed"
-              : input.quantity !== undefined
-                ? "order.item_quantity_changed"
-                : "order.item_changed",
-          entityType: "order_item",
-          entityId: input.orderItemId,
-          reason: normalizedVoidReason ?? (replacementItemId ? MODIFIERS_SUPERSEDED_REASON : null),
-          metadata: {
-            orderId: input.orderId,
-            controlAction: controlledAction,
-            previousQuantity: item.quantity,
-            quantity,
-            previousStatus: item.status,
-            note,
-            replacementItemId,
-            modifierIds: input.modifierIds ?? input.modifiers?.map((modifier) => modifier.id) ?? null,
-          },
-        });
-      }
-      await recordOrderState(client, { locationId: input.locationId, orderId: input.orderId, actor: input.actor });
+      return applied;
     }
     await client.query("COMMIT");
-    return {
-      ok: true,
-      data: { totals, voided: Boolean(input.void), replacementItemId },
-    };
+    return applied;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

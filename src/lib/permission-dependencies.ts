@@ -18,6 +18,9 @@ export const PERMISSION_DEPENDENCIES: Partial<Record<Permission, readonly Permis
   "orders.create": ["menu.view", "orders.view"],
   "orders.discount": ["orders.create"],
   "orders.void_item": ["orders.create"],
+  // POS #1461 — the direct post-kitchen edit grant only means anything on top
+  // of the ordinary order-edit capability. It is never implied by it.
+  "orders.edit_after_kitchen": ["orders.create"],
   "orders.amend_closed": ["orders.void"],
   "payments.refund": ["payments.take"],
   "reservations.manage": ["reservations.view"],

@@ -53,6 +53,16 @@ export const PERMISSIONS = {
    */
   ordersAmendClosed: "orders.amend_closed",
   ordersDiscount: "orders.discount",
+  /**
+   * POS #1461 / ESH-250 — editing or voiding a line the kitchen already holds
+   * without stopping for manager approval, while the branch's
+   * `orders.controls.postKitchenChangeRequiresManager` switch is on. It is a
+   * delegatable grant, not a role bypass: no default till/floor preset holds
+   * it, so existing staff keep queuing an approval request until an owner
+   * deliberately grants it per member or through a custom role. Owner, admin
+   * and manager keep their existing role bypass regardless of this key.
+   */
+  ordersEditAfterKitchen: "orders.edit_after_kitchen",
   paymentsTake: "payments.take",
   paymentsRefund: "payments.refund",
 
@@ -569,6 +579,9 @@ export interface PermissionMetadata {
 
 const HIGH_RISK = new Set<Permission>([
   PERMISSIONS.ordersAmendClosed,
+  // POS #1461 — rewriting a line the kitchen already started without a second
+  // pair of eyes; every such edit is audited.
+  PERMISSIONS.ordersEditAfterKitchen,
   PERMISSIONS.paymentsRefund,
   PERMISSIONS.crmMerge,
   PERMISSIONS.crmExport,
@@ -684,7 +697,7 @@ export function isOwnerOnlyPermission(permission: Permission): boolean {
 
 const {
   aiUse, aiManage, aiAutomationsManage, aiUsageView,
-  ordersView, ordersCreate, ordersVoid, ordersVoidItem, ordersAmendClosed, ordersDiscount, paymentsTake, paymentsRefund,
+  ordersView, ordersCreate, ordersVoid, ordersVoidItem, ordersAmendClosed, ordersDiscount, ordersEditAfterKitchen, paymentsTake, paymentsRefund,
   tablesManage, tablesEdit, reservationsView, reservationsManage, kitchenView, deliveryManage, deliveryConfigure,
   menuView, menuEdit,
   inventoryView, inventoryAdjust, purchasesManage, inventoryNegativeStockOverride,

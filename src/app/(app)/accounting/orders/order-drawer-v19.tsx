@@ -42,6 +42,8 @@ import { toPersianDigits, toLatinDigits } from "@/lib/digits";
 import { printKitchenTicket, printSaleReceipt } from "@/lib/printing/client";
 import { ClosedOrderAmendment } from "@/app/dashboard/orders/closed-order-amendment";
 import { CustomerReturnPanel } from "@/app/dashboard/orders/customer-return-panel";
+import { ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE } from "@/lib/order-change-approvals";
+import { OrderChangeApprovalsPanel } from "./order-change-approvals";
 import styles from "./orders-v19.module.css";
 import {
   MoneyValue,
@@ -171,6 +173,7 @@ export function OrderDrawerV19({
   const [panel, setPanel] = useState<"pay" | "discount" | "void" | null>(null);
   const [voidingItemId, setVoidingItemId] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [approvalsKey, setApprovalsKey] = useState(0);
 
   const [methodId, setMethodId] = useState("");
   const [reference, setReference] = useState("");
@@ -267,14 +270,27 @@ export function OrderDrawerV19({
     setBusyAction(`void-${itemId}`);
     setError("");
     try {
-      const { ok, data } = await api<{ error?: string }>(`/api/orders/${orderId}/items/${itemId}`, {
+      const { ok, data } = await api<{
+        error?: string;
+        approvalRequested?: boolean;
+        approvalRequestId?: string;
+        message?: string;
+      }>(`/api/orders/${orderId}/items/${itemId}`, {
         method: "PATCH",
         body: JSON.stringify({ void: { reason: "حذف ردیف از پنل سفارش" } }),
       });
+      if (data.approvalRequested || data.approvalRequestId) {
+        setVoidingItemId(null);
+        setNotice(data.message ?? ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE);
+        setApprovalsKey((key) => key + 1);
+        onChanged();
+        return;
+      }
       if (!ok) {
         setError(errorMessage(data.error ?? "action_failed"));
         return;
       }
+      setApprovalsKey((key) => key + 1);
       refresh("ردیف از سفارش حذف شد و جمع سفارش دوباره محاسبه شد.");
     } catch {
       setError("حذف ردیف انجام نشد.");
@@ -341,15 +357,28 @@ export function OrderDrawerV19({
     setBusyAction("discount");
     setError("");
     try {
-      const { ok, data } = await api<{ error?: string }>(`/api/orders/${orderId}`, {
+      const { ok, data } = await api<{
+        error?: string;
+        approvalRequested?: boolean;
+        approvalRequestId?: string;
+        message?: string;
+      }>(`/api/orders/${orderId}`, {
         method: "PATCH",
         body: JSON.stringify({ discount: { type: discountType, value } }),
       });
+      if (data.approvalRequested || data.approvalRequestId) {
+        setPanel(null);
+        setNotice(data.message ?? ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE);
+        setApprovalsKey((key) => key + 1);
+        onChanged();
+        return;
+      }
       if (!ok) {
         setError(errorMessage(data.error ?? "invalid_discount"));
         return;
       }
       setDiscountValue("");
+      setApprovalsKey((key) => key + 1);
       refresh("تخفیف سفارش ثبت شد.");
     } catch {
       setError("ثبت تخفیف انجام نشد.");
@@ -367,15 +396,28 @@ export function OrderDrawerV19({
     setBusyAction("void");
     setError("");
     try {
-      const { ok, data } = await api<{ error?: string }>(`/api/orders/${orderId}`, {
+      const { ok, data } = await api<{
+        error?: string;
+        approvalRequested?: boolean;
+        approvalRequestId?: string;
+        message?: string;
+      }>(`/api/orders/${orderId}`, {
         method: "PATCH",
         body: JSON.stringify({ void: { reason: voidReason.trim() } }),
       });
+      if (data.approvalRequested || data.approvalRequestId) {
+        setPanel(null);
+        setNotice(data.message ?? ORDER_CHANGE_APPROVAL_REQUESTED_MESSAGE);
+        setApprovalsKey((key) => key + 1);
+        onChanged();
+        return;
+      }
       if (!ok) {
         setError(errorMessage(data.error ?? "void_failed"));
         return;
       }
       setVoidReason("");
+      setApprovalsKey((key) => key + 1);
       refresh("سفارش باطل شد.");
     } catch {
       setError("ابطال سفارش انجام نشد.");
@@ -670,6 +712,17 @@ export function OrderDrawerV19({
             </div>
           </section>
         ) : null}
+
+        <OrderChangeApprovalsPanel
+          orderId={order.id}
+          timeZone={timeZone}
+          compact
+          refreshKey={approvalsKey}
+          onChanged={() => {
+            void load();
+            onChanged();
+          }}
+        />
 
         <div className={styles.actionsBlock}>
           <div className={styles.actionGrid}>

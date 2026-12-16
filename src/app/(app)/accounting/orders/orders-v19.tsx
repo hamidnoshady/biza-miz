@@ -46,6 +46,7 @@ import { toPersianDigits } from "@/lib/digits";
 import { formatJalali, isoDateInTimeZone } from "@/lib/jalali";
 import { AI_ASK_EVENT } from "@/lib/dashboard-events";
 import { OrderDrawerV19, type OrderDrawerPermissions } from "./order-drawer-v19";
+import { OrderChangeApprovalsPanel } from "./order-change-approvals";
 import styles from "./orders-v19.module.css";
 import {
   MoneyValue,
@@ -804,6 +805,8 @@ export function OrdersV19({
             </div>
           </section>
         ) : null}
+
+        <OrderChangeApprovalsPanel timeZone={timeZone} onChanged={() => void load(true)} />
 
         <section className={styles.panel} aria-labelledby="orders-queue-title">
           <div className={styles.panelHead}>
