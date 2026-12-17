@@ -777,22 +777,32 @@ async function main() {
       if (!page.url().includes("/accounting/products/new")) {
         fail("retail-product", `expected /accounting/products/new for retail business, got ${page.url()}`);
       }
+      // The V20 product studio opens media in its «استودیوی تصاویر محصول» drawer,
+      // which wraps the same canonical MediaImageField / MediaGalleryField.
       await page.getByPlaceholder("مثلاً پیراهن مردانه").fill(PRODUCT_NAME);
+      await page.getByRole("button", { name: "باز کردن استودیوی تصاویر محصول", exact: true }).click();
+      // The V18SlideOver drawer is labelled by its heading («تصویر اصلی و گالری»).
+      const mediaStudio = page.getByRole("dialog", { name: "تصویر اصلی و گالری" });
+      await mediaStudio.waitFor({ state: "visible", timeout: 10_000 });
 
       // Open shared Media picker for main cover image and select our uploaded image
-      await page.getByRole("button", { name: "انتخاب از کتابخانه", exact: true }).first().click();
-      const coverDialog = page.locator('[role="dialog"]');
+      await mediaStudio.getByRole("button", { name: "انتخاب از کتابخانه", exact: true }).first().click();
+      // The picker's <h2> is the field label it was opened with; the edit drawer's is the file name.
+      const coverDialog = page.getByRole("dialog", { name: "تصویر اصلی محصول (اختیاری)" });
+      await coverDialog.waitFor({ state: "visible", timeout: 10_000 });
       await coverDialog.locator(`button:has-text("${FILE_NAME}")`).first().click();
       await coverDialog.waitFor({ state: "hidden", timeout: 10_000 });
       log("retail-product", "selected main product cover image from shared /media picker");
 
       // Open canonical /media AssetDrawer editor, run deterministic 90° rotation, and select new version
-      await page.getByRole("button", { name: "ویرایش / هوش مصنوعی", exact: true }).first().click();
-      const editDrawer = page.locator('[role="dialog"]');
+      await mediaStudio.getByRole("button", { name: "ویرایش / هوش مصنوعی", exact: true }).first().click();
+      const editDrawer = page.getByRole("dialog", { name: FILE_NAME });
+      await editDrawer.waitFor({ state: "visible", timeout: 10_000 });
       await editDrawer.getByRole("button", { name: "چرخش ۹۰° راست", exact: true }).click();
       await editDrawer.getByText("نسخهٔ جدید ساخته و به کتابخانه اضافه شد. آن را در فهرست ببینید.").waitFor({ timeout: 15_000 });
       await editDrawer.getByRole("button", { name: "استفاده از این نسخه", exact: true }).first().click();
       await editDrawer.waitFor({ state: "hidden", timeout: 10_000 });
+      await mediaStudio.waitFor({ state: "hidden", timeout: 10_000 });
       log("retail-product", "rotated cover image via canonical /media editor and explicitly applied derived version");
 
       // Submit real product creation and confirm success banner
