@@ -412,32 +412,45 @@ export async function resolveActiveLocationForUser(
   userId: string,
   requestedLocationId: string | null = null,
 ): Promise<LocationRow | null> {
-  const [locations, ctx] = await Promise.all([
-    businessLocations(businessId),
-    locationAccessContext(userId),
-  ]);
-  if (locations.length === 0) return null;
+  // Server Components render without an HTTP `withTenantScope` wrapper, and
+  // `getSession()`'s `enterWith` scope can be lost mid-render when a background
+  // tick's `.run()` interleaves (see `isSetupComplete`). Every read below is
+  // RLS-protected, so this helper owns the scope instead of trusting the
+  // ambient one: otherwise `/accounting/products/new` on a jewellery or watch
+  // business resolved no branch, and its guard bounced the member to
+  // `/accounting/overview`. Nesting inside a route's scope is harmless.
+  return withTenant(
+    businessId,
+    async () => {
+      const [locations, ctx] = await Promise.all([
+        businessLocations(businessId),
+        locationAccessContext(userId),
+      ]);
+      if (locations.length === 0) return null;
 
-  const ids = locations.map((l) => l.id);
-  // #1573 — a paired Hybrid / Full-Offline site acts as exactly one branch.
-  // The session may still carry a stale `activeLocationId` (from before the
-  // pairing, or from a forged request); it is never allowed to move a local
-  // write to another branch. A pinned branch the member cannot reach is a
-  // failure, not a fallback: falling back would silently pick a second branch
-  // on a machine that is only authorised for one.
-  const siteBranch = await localSiteBranch(businessId, ids);
-  if (siteBranch.paired) {
-    if (!siteBranch.ok) return null;
-    if (!canAccessLocation(ctx, ids, siteBranch.locationId)) return null;
-    return locations.find((l) => l.id === siteBranch.locationId) ?? null;
-  }
+      const ids = locations.map((l) => l.id);
+      // #1573 — a paired Hybrid / Full-Offline site acts as exactly one branch.
+      // The session may still carry a stale `activeLocationId` (from before the
+      // pairing, or from a forged request); it is never allowed to move a local
+      // write to another branch. A pinned branch the member cannot reach is a
+      // failure, not a fallback: falling back would silently pick a second branch
+      // on a machine that is only authorised for one.
+      const siteBranch = await localSiteBranch(businessId, ids);
+      if (siteBranch.paired) {
+        if (!siteBranch.ok) return null;
+        if (!canAccessLocation(ctx, ids, siteBranch.locationId)) return null;
+        return locations.find((l) => l.id === siteBranch.locationId) ?? null;
+      }
 
-  const targetId =
-    requestedLocationId && canAccessLocation(ctx, ids, requestedLocationId)
-      ? requestedLocationId
-      : defaultAccessibleLocationId(ctx, ids);
+      const targetId =
+        requestedLocationId && canAccessLocation(ctx, ids, requestedLocationId)
+          ? requestedLocationId
+          : defaultAccessibleLocationId(ctx, ids);
 
-  return locations.find((l) => l.id === targetId) ?? null;
+      return locations.find((l) => l.id === targetId) ?? null;
+    },
+    { locationId: requestedLocationId, userId },
+  );
 }
 
 /** Why a paired site's branch list is empty, for the switcher's explanation. */
