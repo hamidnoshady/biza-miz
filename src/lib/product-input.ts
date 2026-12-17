@@ -76,6 +76,8 @@ export interface ParsedProductCreateInput {
   reorderReminderQty: number | null;
   leadTimeDays: number | null;
   storageLocation: string | null;
+  /** Optional ISO calendar date (YYYY-MM-DD) the product arrived in the warehouse. */
+  arrivalDate?: string | null;
   taxSalePercent: number | null;
   taxPurchasePercent: number | null;
   sellPrice: number | null;
@@ -97,7 +99,7 @@ export const MAX_PRODUCT_GALLERY_MEDIA = 24;
 
 const PRODUCT_CREATE_FIELDS = new Set([
   "name", "sku", "barcode", "coverMediaId", "galleryMediaIds", "isSellable", "publishStatus", "shortDescription", "longDescription", "unit", "subUnit", "conversionFactor",
-  "minOrderQty", "reorderReminderQty", "leadTimeDays", "storageLocation",
+  "minOrderQty", "reorderReminderQty", "leadTimeDays", "storageLocation", "arrivalDate",
   "taxSalePercent", "taxPurchasePercent", "sellPrice", "purchasePrice", "quantity", "variants",
   // Advisory provenance for the sale price (issue #924 review item 3). It is a
   // recognised field so a form that sends it is not rejected as malformed.
@@ -165,6 +167,27 @@ function optionalText(
     );
   }
   return trimmed;
+}
+
+/** Optional ISO calendar date (YYYY-MM-DD) — the form converts Shamsi input before sending. */
+function isoDateValue(value: unknown, issues: ProductValidationIssue[]): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    issue(issues, "arrivalDate", "order", "invalid_date", "تاریخ ورود به انبار معتبر نیست.");
+    return null;
+  }
+  const clean = value.trim();
+  const [year, month, day] = clean.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    issue(issues, "arrivalDate", "order", "invalid_date", "تاریخ ورود به انبار معتبر نیست.");
+    return null;
+  }
+  return clean;
 }
 
 function descriptionValue(
@@ -615,6 +638,7 @@ export function parseProductCreateInput(raw: unknown): ProductInputResult {
     issues,
   ).number;
   const storageLocation = optionalText(raw.storageLocation, "storageLocation", "order", 200, issues);
+  const arrivalDate = isoDateValue(raw.arrivalDate, issues);
 
   let publishStatus: ProductPublishStatus = "published";
   if (raw.publishStatus !== undefined && raw.publishStatus !== null && raw.publishStatus !== "") {
@@ -748,6 +772,7 @@ export function parseProductCreateInput(raw: unknown): ProductInputResult {
       reorderReminderQty,
       leadTimeDays,
       storageLocation,
+      arrivalDate,
       taxSalePercent,
       taxPurchasePercent,
       sellPrice,

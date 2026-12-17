@@ -1,33 +1,32 @@
-/** Source-level regressions for the add-product form's phone/tablet layout. */
+/** Source-level regressions for the V20 add-product studio's phone/tablet layout. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const source = readFileSync(
-  join(fileURLToPath(new URL("./", import.meta.url)), "product-add-section.tsx"),
-  "utf8",
-);
+const here = fileURLToPath(new URL("./", import.meta.url));
+const studio = readFileSync(join(here, "v20/product-studio.tsx"), "utf8");
+const css = readFileSync(join(here, "v20/products-v20.module.css"), "utf8");
 
-describe("add-product responsive layout", () => {
-  it("stacks the form and draft rail until the desktop breakpoint", () => {
-    expect(source).toMatch(/lg:grid-cols-\[minmax\(0,1fr\)_19rem\]/);
-    expect(source).toMatch(/<aside className="min-w-0 lg:sticky lg:top-4">/);
+describe("add-product V20 responsive layout", () => {
+  it("stacks the studio and side rail until the desktop breakpoint", () => {
+    expect(css).toMatch(/@media \(min-width: 1280px\)/);
+    expect(studio).toContain("<aside className={styles.studioSide}");
   });
 
   it("keeps the save and draft actions reachable on phones", () => {
-    expect(source).toMatch(/sticky bottom-3[^\n]+lg:hidden/);
-    expect(source).toContain("در حال ثبت…");
+    expect(studio).toContain('className={styles.mobileSave}');
+    expect(studio).toContain("در حال ثبت…");
+    expect(css).toMatch(/@media \(min-width: 1080px\)\s*{\s*\.mobileSave\s*{\s*display: none;/);
   });
 
-  it("uses stacked base grids and only adds columns at breakpoints", () => {
-    expect(source).not.toMatch(/(?<![a-z]:)(?<!:)\bgrid-cols-\[/);
-    expect(source).toMatch(/sm:grid-cols-2/);
-    expect(source).toMatch(/xl:grid-cols-3/);
+  it("stacks base grids and only adds columns at breakpoints", () => {
+    expect(css).toMatch(/\.grid2\s*{\s*display: grid;\s*grid-template-columns: repeat\(2/);
+    expect(css).toMatch(/@media \(max-width: 640px\)[\s\S]*?\.grid2,[\s\S]*?grid-template-columns: 1fr;/);
   });
 
-  it("keeps destructive row and draft actions at touch size", () => {
-    expect(source).toMatch(/size="icon"/);
-    expect(source).toMatch(/className="size-10 shrink-0 text-destructive/);
+  it("keeps destructive and action controls at touch size on phones", () => {
+    expect(css).toMatch(/\.vdelBtn\s*{\s*width: 34px;\s*height: 34px;/);
+    expect(css).toMatch(/@media \(max-width: 640px\)[\s\S]*?\.btn\s*{\s*min-height: 44px;/);
   });
 });

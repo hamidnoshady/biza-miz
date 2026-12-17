@@ -66,6 +66,24 @@ export const PATCH = withTenantScope(
       body[key] = normalized.value;
     }
 
+    if (body.arrivalDate !== undefined) {
+      if (body.arrivalDate === null || body.arrivalDate === "") {
+        body.arrivalDate = null;
+      } else if (typeof body.arrivalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.arrivalDate)) {
+        const [year, month, day] = body.arrivalDate.split("-").map(Number);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        if (
+          date.getUTCFullYear() !== year ||
+          date.getUTCMonth() !== month - 1 ||
+          date.getUTCDate() !== day
+        ) {
+          return NextResponse.json({ error: "invalid_arrival_date" }, { status: 400 });
+        }
+      } else {
+        return NextResponse.json({ error: "invalid_arrival_date" }, { status: 400 });
+      }
+    }
+
     const numeric = (value: unknown) =>
       value === null || value === undefined || value === "" ? null : Number(value);
     for (const key of [

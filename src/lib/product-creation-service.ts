@@ -60,6 +60,7 @@ function commonMeta(input: ParsedProductCreateInput): ItemMetaPatch {
     reorderReminderQty: input.reorderReminderQty,
     leadTimeDays: input.leadTimeDays,
     storageLocation: input.storageLocation,
+    arrivalDate: input.arrivalDate,
     taxSalePercent: input.taxSalePercent,
     taxPurchasePercent: input.taxPurchasePercent,
     isSellable: input.isSellable,

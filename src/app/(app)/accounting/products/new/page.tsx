@@ -16,14 +16,8 @@ export default async function ProductAddPage() {
     </PageShell>
   );
   const { draftScope } = await requireProductWorkspace({ edit: true });
-  return (
-    <PageShell>
-      <PageHeader
-        title="افزودن محصول"
-        description="ثبت محصول ساده یا خانوادهٔ چندتنوعی با قیمت، موجودی اولیه، واحد، سفارش، مالیات و بارکد — پیش‌نویس‌ها فقط روی همین دستگاه می‌مانند."
-        actions={<KnowledgeHelpButton section="pos" />}
-      />
-      <ProductAddSection draftScope={draftScope} />
-    </PageShell>
-  );
+  // The approved V20 studio draws its own command header, cockpit, panel and
+  // side rail inside the full-bleed Products V20 shell (WorkspaceShell), so
+  // the page renders the studio directly with no PageShell/PageHeader wrapper.
+  return <ProductAddSection draftScope={draftScope} />;
 }

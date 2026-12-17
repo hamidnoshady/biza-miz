@@ -65,6 +65,12 @@ import {
   isInventoryWorkspacePathname,
 } from "@/lib/inventory-workspace";
 import { InventoryV20Shell } from "./inventory/v20/inventory-shell";
+import { isProductsStudioPathname } from "@/lib/products-studio-shell";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
+import {
+  ProductsV20Shell,
+  type ProductsShellNavGroup,
+} from "./products/v20/products-shell";
 import { WorkspaceChromeSwitch } from "./workspace-chrome-switch";
 import { HybridConnectivityNotice } from "./hybrid-connectivity-notice";
 import { getGrant } from "@/lib/platform-service";
@@ -305,6 +311,13 @@ export async function WorkspaceShell({
           { locationId: session.locationId, userId: session.sub },
         )
       : null;
+  // `/accounting/products/new` is the full-bleed V20 Products studio for the
+  // shared trade-goods workspace: it owns the shell inside the same gates and
+  // providers, and lists the real Accounting workspace menu the server built
+  // for this member (so groups, labels, counts and permission filtering are
+  // the same ones the rest of Accounting shows).
+  const productsStudioEnabled = isProductWorkspaceIndustry(industry);
+  const productsStudioShell = isProductsStudioPathname(requestPathname) && productsStudioEnabled;
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const permissions = member.permissions;
   const settingsTabs = visibleSettingsTabs(permissions, { role: member.role, features, industry });
@@ -359,6 +372,18 @@ export async function WorkspaceShell({
             : undefined,
       };
     });
+  const productsStudioGroups: ProductsShellNavGroup[] = productsStudioEnabled
+    ? accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) }).map((group) => ({
+        key: group.key,
+        label: group.label ?? "",
+        entries: group.entries.map((entry) => ({
+          label: entry.label,
+          href: entry.href,
+          iconKey: entry.iconKey,
+          section: entry.section,
+        })),
+      }))
+    : [];
   // The same assistant capabilities are resolved once by the shared shell for
   // both the full home and the persistent sidebar. Neither the client nor the
   // model supplies the actor's permissions or enabled app set.
@@ -495,6 +520,33 @@ export async function WorkspaceShell({
         {guardedChildren}
         {commandPalette}
       </InventoryV20Shell>
+    </TenantAssistantFrame>
+  );
+  const productsStudioChrome = (
+    <TenantAssistantFrame
+      account={`${session.businessId}:${session.sub}`}
+      enabled={aiEnabled}
+      aiProps={aiChatProps}
+      hybridSite={hybridSite}
+      skin="v18"
+    >
+      <ProductsV20Shell
+        groups={productsStudioGroups}
+        account={`${session.businessId}:${session.sub}`}
+        fullName={session.fullName}
+        role={member.role}
+        canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+        isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+        cloudSync={bankCloudSync}
+        notificationBranch={session.locationId ?? null}
+        siteInbox={runtimeRole === "site"}
+        showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+        sidebarHidden={embedded}
+      >
+        {supportSessionBanner}
+        {guardedChildren}
+        {commandPalette}
+      </ProductsV20Shell>
     </TenantAssistantFrame>
   );
   const standardChrome = (
@@ -634,6 +686,9 @@ export async function WorkspaceShell({
         <WorkspaceChromeSwitch
           initialInventory={inventoryShell}
           inventory={inventoryChrome}
+          initialProductsStudio={productsStudioShell}
+          productsStudio={productsStudioChrome}
+          productsStudioEnabled={productsStudioEnabled}
           standard={standardChrome}
         />
         </NavigationPendingProvider>
