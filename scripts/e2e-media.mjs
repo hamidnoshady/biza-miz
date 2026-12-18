@@ -772,6 +772,7 @@ async function main() {
     );
     const origIndustry = origIndRes.rows[0]?.industry ?? "food_service";
     await db.query(`UPDATE businesses SET industry = 'accessories' WHERE slug = $1`, [BUSINESS_SLUG]);
+    let rotatedAssetId;
     try {
       await goto(page, "/accounting/products/new");
       if (!page.url().includes("/accounting/products/new")) {
@@ -782,32 +783,49 @@ async function main() {
       await page.getByPlaceholder("مثلاً پیراهن مردانه").fill(PRODUCT_NAME);
       await page.getByRole("button", { name: "باز کردن استودیوی تصاویر محصول", exact: true }).click();
       // The V18SlideOver drawer is labelled by its heading («تصویر اصلی و گالری»).
-      const mediaStudio = page.getByRole("dialog", { name: "تصویر اصلی و گالری" });
+      const mediaStudio = page.getByRole("dialog", { name: "تصویر اصلی و گالری", exact: true });
       await mediaStudio.waitFor({ state: "visible", timeout: 10_000 });
+      const coverSection = mediaStudio.getByRole("region", { name: "تصویر اصلی محصول", exact: true });
 
-      // Open shared Media picker for main cover image and select our uploaded image
-      await mediaStudio.getByRole("button", { name: "انتخاب از کتابخانه", exact: true }).first().click();
-      // The picker's <h2> is the field label it was opened with; the edit drawer's is the file name.
-      const coverDialog = page.getByRole("dialog", { name: "تصویر اصلی محصول (اختیاری)" });
+      // Open the cover picker, not the gallery picker, and select our uploaded image.
+      await coverSection.getByRole("button", { name: "انتخاب از کتابخانه", exact: true }).click();
+      const coverDialog = page.getByRole("dialog", { name: "تصویر اصلی محصول (اختیاری)", exact: true });
       await coverDialog.waitFor({ state: "visible", timeout: 10_000 });
-      await coverDialog.locator(`button:has-text("${FILE_NAME}")`).first().click();
+      await coverDialog.locator(`button[title="${FILE_NAME}"]`).click();
       await coverDialog.waitFor({ state: "hidden", timeout: 10_000 });
       log("retail-product", "selected main product cover image from shared /media picker");
 
-      // Open canonical /media AssetDrawer editor, run deterministic 90° rotation, and select new version
-      await mediaStudio.getByRole("button", { name: "ویرایش / هوش مصنوعی", exact: true }).first().click();
-      const editDrawer = page.getByRole("dialog", { name: FILE_NAME });
+      await coverSection.getByRole("button", { name: "ویرایش / هوش مصنوعی", exact: true }).click();
+      const editDrawer = page.getByRole("dialog", { name: FILE_NAME, exact: true });
       await editDrawer.waitFor({ state: "visible", timeout: 10_000 });
-      await editDrawer.getByRole("button", { name: "چرخش ۹۰° راست", exact: true }).click();
-      await editDrawer.getByText("نسخهٔ جدید ساخته و به کتابخانه اضافه شد. آن را در فهرست ببینید.").waitFor({ timeout: 15_000 });
-      await editDrawer.getByRole("button", { name: "استفاده از این نسخه", exact: true }).first().click();
-      await editDrawer.waitFor({ state: "hidden", timeout: 10_000 });
+      const [rotated] = await Promise.all([
+        page.waitForResponse(
+          (response) => new URL(response.url()).pathname === `/api/media/${uploadedAssetId}/transform` && response.request().method() === "POST",
+          { timeout: 15_000 },
+        ),
+        editDrawer.getByRole("button", { name: "چرخش ۹۰° راست", exact: true }).click(),
+      ]);
+      const { asset } = await rotated.json();
+      const transform = asset?.transformOps?.[0];
+      if (rotated.status() !== 201 || !asset?.id || !asset.fileName || asset.id === uploadedAssetId
+        || asset.sourceAssetId !== uploadedAssetId || transform?.operation !== "rotate" || transform.params?.degrees !== 90) {
+        fail("retail-product", `expected a new 90° rotation of ${uploadedAssetId}, got HTTP ${rotated.status()} ${JSON.stringify(asset ?? null)}`);
+      }
+      rotatedAssetId = asset.id;
+
+      // The same editor now shows the derived asset and takes its accessible name from that file.
+      const rotatedDrawer = page.getByRole("dialog", { name: asset.fileName, exact: true });
+      await rotatedDrawer.getByText("نسخهٔ جدید ساخته و به کتابخانه اضافه شد. آن را در فهرست ببینید.", { exact: true }).waitFor({ timeout: 15_000 });
+      // Only the heading row applies the asset currently shown; lineage rows have their own buttons.
+      await rotatedDrawer.locator("div:has(> h2)").getByRole("button", { name: "استفاده از این نسخه", exact: true }).click();
+      await rotatedDrawer.waitFor({ state: "hidden", timeout: 10_000 });
+      await mediaStudio.getByRole("button", { name: "انجام شد", exact: true }).click();
       await mediaStudio.waitFor({ state: "hidden", timeout: 10_000 });
-      log("retail-product", "rotated cover image via canonical /media editor and explicitly applied derived version");
+      log("retail-product", `transform returned 201 for a 90° rotation (${uploadedAssetId} → ${rotatedAssetId}); explicitly applied the derived cover`);
 
       // Submit real product creation and confirm success banner
-      await page.getByRole("button", { name: "ثبت محصول", exact: true }).first().click();
-      await page.getByText(/محصول با موفقیت ذخیره شد/).first().waitFor({ timeout: 15_000 });
+      await page.locator('button[form="product-add-form"]').getByText("ثبت محصول", { exact: true }).click();
+      await page.getByRole("status").getByText(/محصول با موفقیت ذخیره شد/).waitFor({ timeout: 15_000 });
       log("retail-product", "saved retail product with selected versioned media asset");
     } finally {
       await db.query(`UPDATE businesses SET industry = $2 WHERE slug = $1`, [BUSINESS_SLUG, origIndustry]);
@@ -818,24 +836,25 @@ async function main() {
       [PRODUCT_NAME],
     );
     const selectedProductMediaId = savedItemRes.rows[0]?.image_media_id;
-    if (!selectedProductMediaId || selectedProductMediaId === uploadedAssetId) {
+    if (!selectedProductMediaId || selectedProductMediaId !== rotatedAssetId) {
       fail(
         "retail-product",
-        `expected product image_media_id to point at rotated version (distinct from ${uploadedAssetId}), got ${selectedProductMediaId}`,
+        `expected product image_media_id to point at rotated version ${rotatedAssetId}, got ${selectedProductMediaId}`,
       );
     }
-    const guardDeleteStatus = await page.evaluate(async (id) => {
+    const guardDelete = await page.evaluate(async (id) => {
       const r = await fetch(`/api/media/${id}`, { method: "DELETE" });
-      return r.status;
+      const body = await r.json().catch(() => null);
+      return { status: r.status, error: body?.error };
     }, selectedProductMediaId);
-    if (guardDeleteStatus !== 409) {
+    if (guardDelete.status !== 409 || guardDelete.error !== "asset_in_use") {
       fail(
         "retail-product",
-        `expected 409 asset_in_use when deleting retail product cover image, got ${guardDeleteStatus}`,
+        `expected 409 asset_in_use when deleting retail product cover image, got ${JSON.stringify(guardDelete)}`,
       );
     }
     await db.query(`DELETE FROM items WHERE name = $1`, [PRODUCT_NAME]);
-    log("retail-product", "confirmed retail product versioned image saves cleanly and enforces 409 asset_in_use delete protection");
+    log("retail-product", `confirmed items.image_media_id is ${selectedProductMediaId} and DELETE returns 409 asset_in_use`);
 
     console.log("\n[e2e-media] ALL STEPS PASSED\n");
   } finally {
