@@ -57,5 +57,15 @@ describe("product metadata mutation permissions", () => {
     }
     expect(updateItemMeta).not.toHaveBeenCalled();
   });
+  it("normalises an empty arrival date and rejects a malformed one", async () => {
+    const ok = await PATCH(new NextRequest("http://localhost/api/products/items/item/meta", { method: "PATCH", body: JSON.stringify({ arrivalDate: "" }) }), context);
+    expect(ok.status).toBe(200);
+    expect(vi.mocked(updateItemMeta).mock.calls[0][1]).toMatchObject({ arrivalDate: null });
+    for (const bad of ["1405/09/25", "2026-02-31", 20261217]) {
+      const response = await PATCH(new NextRequest("http://localhost/api/products/items/item/meta", { method: "PATCH", body: JSON.stringify({ arrivalDate: bad }) }), context);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "invalid_arrival_date" });
+    }
+  });
 });
 

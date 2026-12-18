@@ -185,8 +185,7 @@ describe("ProductAddSection attribute drafts", () => {
     expect(await screen.findByText(/نیاز به بازبینی دارند/)).toBeTruthy();
     expect(submitted).toBeUndefined();
 
-    await user.click(screen.getByRole("button", { name: "ویژگی طیف رنگ برای تنوع ۱" }));
-    await user.click(await screen.findByRole("option", { name: "آبی" }));
+    await user.selectOptions(screen.getByLabelText("ویژگی طیف رنگ برای تنوع ۱"), "آبی");
     await user.click(screen.getByRole("button", { name: "ساختار تازه را بررسی کردم؛ مقدارها را حفظ کن" }));
     await user.click(screen.getAllByRole("button", { name: "ثبت محصول و تنوع‌ها" })[0]);
 
@@ -288,6 +287,7 @@ describe("ProductAddSection attribute drafts", () => {
 
     // 2. Product with canonical /media AI edit + version selection + multi-select gallery
     await user.type(await screen.findByPlaceholderText("مثلاً پیراهن مردانه"), "پیراهن سفید رسمی");
+    await user.click(screen.getByRole("button", { name: "باز کردن استودیوی تصاویر محصول" }));
     await user.click(screen.getByRole("button", { name: "انتخاب از کتابخانه" }));
     await screen.findByText("shirt-front.png");
     // Open canonical /media AssetDrawer directly from picker card
@@ -301,6 +301,7 @@ describe("ProductAddSection attribute drafts", () => {
     await user.click(screen.getByRole("button", { name: "افزودن تصاویر گالری" }));
     await user.click(await screen.findByTitle("shirt-side.png"));
     await user.click(screen.getByRole("button", { name: /تأیید انتخاب/ }));
+    await user.click(screen.getByRole("button", { name: "انجام شد" }));
 
     await user.click(screen.getAllByRole("button", { name: "ثبت محصول" })[0]);
     await waitFor(() => expect(submittedPayloads.length).toBe(2));
@@ -321,7 +322,7 @@ describe("ProductAddSection attribute drafts", () => {
     render(<ProductAddSection draftScope="business-1:branch-a" />);
 
     await user.click(await screen.findByRole("tab", { name: "تنوع‌ها" }));
-    expect(await screen.findByText("ساخت ماتریس تنوع (سایز × رنگ)")).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: /ساخت ماتریس تنوع/ }));
 
     await user.selectOptions(screen.getByLabelText("محور اول ماتریس"), sizeId);
     await user.type(screen.getByLabelText("مقادیر محور اول"), "M{Enter}L");

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * «پیشنهاد قیمت فروش» on the New Product pricing tab.
+ * «پیشنهاد قیمت فروش» on the New Product pricing step.
  *
  * The overhead, profit target, rounding and tax basis are the business's
  * decisions and live in «تنظیمات ← قیمت‌گذاری» (`retail-pricing-policy.ts`);
@@ -15,8 +15,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import type { ParsedPriceRecommendation } from "@/lib/product-input";
@@ -26,9 +25,10 @@ import {
   type ProfitMode,
   type RetailPricingPolicy,
 } from "@/lib/retail-pricing-policy";
-import { api, errorMessage, Field, inputClass } from "../ui";
-import { PercentInput, PriceInput } from "../number-fields";
-import { LoadingSkeleton, SectionCard } from "../page-chrome";
+import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { api, errorMessage } from "../ui";
+import { LoadingSkeleton } from "../page-chrome";
+import styles from "./v20/products-v20.module.css";
 
 interface PolicyResponse {
   policy: RetailPricingPolicy;
@@ -140,17 +140,20 @@ export function RetailPriceAdvisor({
   const formatAmount = (rial: number) => toPersianDigits(money.format(rial));
 
   const suggestedText = outcome?.ok ? String(money.toInput(outcome.recommendation.suggestedPriceRial)) : "";
-  const alreadyApplied = outcome?.ok === true && sellPrice.trim() !== "" && toLatinDigits(sellPrice).replace(/[٬,\s]/g, "") === suggestedText;
+  const alreadyApplied =
+    outcome?.ok === true &&
+    sellPrice.trim() !== "" &&
+    toLatinDigits(sellPrice).replace(/[٬,\s]/g, "") === suggestedText;
 
   function renderResult() {
     if (policyState.status === "loading") return <LoadingSkeleton rows={2} label="در حال بارگذاری تنظیمات قیمت‌گذاری" />;
     if (policyState.status === "error") {
       return (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p className="text-destructive">{policyState.message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadPolicy()}>
+        <div className={styles.advisorActionRow}>
+          <p className={styles.fieldHintError}>{policyState.message}</p>
+          <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void loadPolicy()}>
             تلاش دوباره
-          </Button>
+          </button>
         </div>
       );
     }
@@ -163,12 +166,12 @@ export function RetailPriceAdvisor({
             ? "سود هدف هنوز تعیین نشده است. آن را در تنظیمات قیمت‌گذاری وارد کنید، یا برای همین محصول سود اختصاصی بگذارید."
             : "با مقدارهای فعلی قیمتی قابل محاسبه نیست؛ مقدارها را بررسی کنید.";
       return (
-        <p className="text-sm leading-6 text-muted-foreground" aria-live="polite">
+        <p aria-live="polite">
           {message}
           {outcome.reason === "no_profit" ? (
             <>
               {" "}
-              <Link href={PRICING_SETTINGS_HREF} className="font-medium text-primary underline-offset-4 hover:underline">
+              <Link href={PRICING_SETTINGS_HREF} className={styles.link}>
                 باز کردن تنظیمات قیمت‌گذاری
               </Link>
             </>
@@ -180,13 +183,13 @@ export function RetailPriceAdvisor({
     const { breakdown } = outcome.preview;
     const overheadRial = breakdown.costRial - Number(outcome.recommendation.inputs.referenceCostRial);
     return (
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0" aria-live="polite">
-          <p className="text-xs font-medium text-muted-foreground">قیمت فروش پیشنهادی</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+      <div className={styles.advisorActionRow}>
+        <div aria-live="polite" style={{ minWidth: 0 }}>
+          <p className={styles.fieldHint}>قیمت فروش پیشنهادی</p>
+          <p className={`${styles.num}`} style={{ fontSize: 22, fontWeight: 700, margin: "4px 0", color: "var(--p-text)" }}>
             {formatAmount(outcome.recommendation.suggestedPriceRial)}
           </p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <p className={styles.fieldHint}>
             بهای تمام‌شده {formatAmount(breakdown.costRial)}
             {overheadRial > 0 ? ` (سربار ${formatAmount(overheadRial)})` : ""} · سود {formatAmount(breakdown.grossProfitRial)}
             {outcome.preview.taxPreview && outcome.recommendation.inputs.taxMode === "exclusive"
@@ -194,21 +197,21 @@ export function RetailPriceAdvisor({
               : ""}
           </p>
         </div>
-        <Button
+        <button
           type="button"
+          className={`${styles.btn} ${styles.btnPrimary}`}
           disabled={alreadyApplied}
           onClick={() => onApply(suggestedText, outcome.recommendation)}
-          className="w-full sm:w-auto"
         >
           {alreadyApplied ? (
             <>
-              <CheckIcon aria-hidden="true" className="size-4" />
+              <CheckIcon size={15} aria-hidden="true" />
               قیمت پیشنهادی اعمال شده
             </>
           ) : (
             "اعمال قیمت پیشنهادی"
           )}
-        </Button>
+        </button>
       </div>
     );
   }
@@ -231,113 +234,135 @@ export function RetailPriceAdvisor({
       ]
     : [];
 
+  const percentClassName = `${styles.input} ${styles.num}`;
+
   return (
-    <SectionCard
-      title="پیشنهاد قیمت فروش"
-      description="بر پایهٔ قیمت خرید و تنظیمات قیمت‌گذاری کسب‌وکار محاسبه می‌شود. تا وقتی محصول را ذخیره نکنید چیزی ثبت نمی‌شود."
-      actions={
-        <Link href={PRICING_SETTINGS_HREF} className="text-xs font-medium text-primary underline-offset-4 hover:underline">
+    <section className={styles.subBlock} aria-label="پیشنهاد قیمت فروش">
+      <div className={styles.subHead}>
+        <div className={styles.subTitle}>
+          <span className={styles.subIco} aria-hidden="true">
+            <SparklesIcon size={15} />
+          </span>
+          <div>
+            <h3>پیشنهاد قیمت فروش</h3>
+            <p>بر پایهٔ قیمت خرید و تنظیمات قیمت‌گذاری کسب‌وکار محاسبه می‌شود. تا وقتی محصول را ذخیره نکنید چیزی ثبت نمی‌شود.</p>
+          </div>
+        </div>
+        <Link href={PRICING_SETTINGS_HREF} className={`${styles.link} ${styles.linkBtn}`}>
           تنظیمات قیمت‌گذاری
         </Link>
-      }
-    >
-      <div className="space-y-4">
-        <div className="rounded-xl border border-border/80 bg-muted/40 p-4">{renderResult()}</div>
-
-        {policy ? (
-          <ul aria-label="تنظیمات قیمت‌گذاری کسب‌وکار" className="flex flex-wrap gap-2">
-            {policySummary.map((item) => (
-              <li key={item} className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
-                {item}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {policy ? (
-          <div className="rounded-xl border border-border/80">
-            <button
-              type="button"
-              aria-expanded={overridesOpen}
-              aria-controls="retail-price-advisor-overrides"
-              onClick={() => setOverridesOpen((open) => !open)}
-              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-4 py-2 text-start text-sm font-medium text-foreground hover:bg-muted/60"
-            >
-              <span className="flex items-center gap-2">
-                <SlidersHorizontalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-                سربار یا سود اختصاصی برای این محصول
-                {hasOverrides ? (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950 dark:bg-amber-500/20 dark:text-amber-200">فعال</span>
-                ) : null}
-              </span>
-              <ChevronDownIcon
-                aria-hidden="true"
-                className={`size-4 shrink-0 text-muted-foreground transition-transform ${overridesOpen ? "rotate-180" : ""}`}
-              />
-            </button>
-            {overridesOpen ? (
-              <div id="retail-price-advisor-overrides" className="space-y-3 border-t border-border/80 p-4">
-                <p className="text-xs leading-5 text-muted-foreground">
-                  فقط برای کالاهایی که با بقیه فرق دارند. فیلد خالی یعنی مقدار تنظیمات قیمت‌گذاری.
-                </p>
-                <div className="grid min-w-0 gap-x-4 sm:grid-cols-2">
-                  <Field label="سربار ثابت اختصاصی">
-                    <PriceInput
-                      id="retail-advisor-fixed-overhead"
-                      value={fixedOverhead}
-                      onChange={(event) => setFixedOverhead(event.target.value)}
-                      placeholder={policy.fixedOverheadRial ? toPersianDigits(money.toInput(policy.fixedOverheadRial)) : "از تنظیمات"}
-                    />
-                  </Field>
-                  <Field label="سربار درصدی اختصاصی">
-                    <PercentInput
-                      id="retail-advisor-percent-overhead"
-                      value={percentOverhead}
-                      onChange={(event) => setPercentOverhead(event.target.value)}
-                      placeholder={policy.percentOverhead ? toPersianDigits(policy.percentOverhead) : "از تنظیمات"}
-                    />
-                  </Field>
-                  <Field label="روش سود اختصاصی">
-                    <select
-                      id="retail-advisor-profit-mode"
-                      className={inputClass}
-                      value={profitMode}
-                      onChange={(event) => setProfitMode(event.target.value as ProfitMode)}
-                    >
-                      <option value="markup">نشانه‌گذاری روی بها</option>
-                      <option value="margin">حاشیهٔ سود از قیمت فروش</option>
-                    </select>
-                  </Field>
-                  <Field
-                    label={profitMode === "margin" ? "حاشیهٔ سود اختصاصی" : "نشانه‌گذاری اختصاصی"}
-                    hint={profitOutOfRange ? undefined : "اگر وارد کنید، جای سود هدف تنظیمات می‌نشیند."}
-                  >
-                    <PercentInput
-                      id="retail-advisor-profit-percent"
-                      value={profitPercent}
-                      onChange={(event) => setProfitPercent(event.target.value)}
-                      aria-invalid={profitOutOfRange || undefined}
-                      placeholder={policy.profitPercent == null ? "از تنظیمات" : toPersianDigits(policy.profitPercent)}
-                    />
-                    {profitOutOfRange ? (
-                      <p className="mt-1 text-xs text-destructive">
-                        {profitMode === "margin"
-                          ? "حاشیهٔ سود باید از ۰ تا کمتر از ۱۰۰ باشد."
-                          : "نشانه‌گذاری باید از ۰ تا ۱۰٬۰۰۰ باشد."}
-                      </p>
-                    ) : null}
-                  </Field>
-                </div>
-                {hasOverrides ? (
-                  <Button type="button" variant="outline" size="sm" onClick={clearOverrides}>
-                    پاک‌کردن مقدارهای اختصاصی
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
       </div>
-    </SectionCard>
+
+      <div className={styles.advisorResult}>{renderResult()}</div>
+
+      {policy ? (
+        <ul aria-label="تنظیمات قیمت‌گذاری کسب‌وکار" className={styles.advisorPills}>
+          {policySummary.map((item) => (
+            <li key={item} className={styles.advisorPill}>
+              {item}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {policy ? (
+        <div className={styles.disclosure}>
+          <button
+            type="button"
+            aria-expanded={overridesOpen}
+            aria-controls="retail-price-advisor-overrides"
+            onClick={() => setOverridesOpen((open) => !open)}
+            className={styles.disclosureBtn}
+          >
+            <span>
+              <SlidersHorizontalIcon size={15} aria-hidden="true" />
+              سربار یا سود اختصاصی برای این محصول
+              {hasOverrides ? (
+                <span className={`${styles.pill} ${styles.pillSuccess}`}>فعال</span>
+              ) : null}
+            </span>
+            <ChevronDownIcon size={15} aria-hidden="true" />
+          </button>
+          {overridesOpen ? (
+            <div id="retail-price-advisor-overrides" className={styles.disclosureBody}>
+              <p style={{ marginBottom: 12 }}>فقط برای کالاهایی که با بقیه فرق دارند. فیلد خالی یعنی مقدار از تنظیمات قیمت‌گذاری خوانده می‌شود.</p>
+              <div className={styles.grid2}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>سربار ثابت اختصاصی</span>
+                  <PersianNumberInput
+                    id="retail-advisor-fixed-overhead"
+                    className={styles.input}
+                    dir="ltr"
+                    value={fixedOverhead}
+                    allowNegative={false}
+                    onChange={(event) => setFixedOverhead(event.target.value)}
+                    placeholder={policy.fixedOverheadRial ? toPersianDigits(money.toInput(policy.fixedOverheadRial)) : "از تنظیمات"}
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>سربار درصدی اختصاصی</span>
+                  <PersianNumberInput
+                    id="retail-advisor-percent-overhead"
+                    className={percentClassName}
+                    dir="ltr"
+                    inputMode="decimal"
+                    allowDecimal
+                    allowNegative={false}
+                    grouping={false}
+                    value={percentOverhead}
+                    onChange={(event) => setPercentOverhead(event.target.value)}
+                    placeholder={policy.percentOverhead ? toPersianDigits(policy.percentOverhead) : "از تنظیمات"}
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>روش سود اختصاصی</span>
+                  <select
+                    id="retail-advisor-profit-mode"
+                    className={styles.input}
+                    value={profitMode}
+                    onChange={(event) => setProfitMode(event.target.value as ProfitMode)}
+                  >
+                    <option value="markup">نشانه‌گذاری روی بها</option>
+                    <option value="margin">حاشیهٔ سود از قیمت فروش</option>
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    {profitMode === "margin" ? "حاشیهٔ سود اختصاصی" : "نشانه‌گذاری اختصاصی"}
+                  </span>
+                  <PersianNumberInput
+                    id="retail-advisor-profit-percent"
+                    className={percentClassName}
+                    dir="ltr"
+                    inputMode="decimal"
+                    allowDecimal
+                    allowNegative={false}
+                    grouping={false}
+                    value={profitPercent}
+                    onChange={(event) => setProfitPercent(event.target.value)}
+                    aria-invalid={profitOutOfRange || undefined}
+                    placeholder={policy.profitPercent == null ? "از تنظیمات" : toPersianDigits(policy.profitPercent)}
+                  />
+                  {profitOutOfRange ? (
+                    <span className={styles.fieldError}>
+                      {profitMode === "margin"
+                        ? "حاشیهٔ سود باید از ۰ تا کمتر از ۱۰۰ باشد."
+                        : "نشانه‌گذاری باید از ۰ تا ۱۰٬۰۰۰ باشد."}
+                    </span>
+                  ) : (
+                    <span className={styles.fieldHint}>اگر وارد کنید، جای سود هدف تنظیمات می‌نشیند.</span>
+                  )}
+                </label>
+              </div>
+              {hasOverrides ? (
+                <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={clearOverrides}>
+                  پاک‌کردن مقدارهای اختصاصی
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

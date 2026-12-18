@@ -58,4 +58,46 @@ describe("WorkspaceChromeSwitch", () => {
     );
     expect(screen.getByText("V18 standard chrome")).toBeTruthy();
   });
+
+  it("shows the products studio chrome only when enabled on /accounting/products/new", () => {
+    hoisted.pathname = "/accounting/products/new";
+    const { rerender } = render(
+      <WorkspaceChromeSwitch
+        initialInventory={false}
+        inventory={<div>V20 inventory chrome</div>}
+        initialProductsStudio
+        productsStudio={<div>V20 products chrome</div>}
+        productsStudioEnabled
+        standard={<div>V18 standard chrome</div>}
+      />,
+    );
+    expect(screen.getByText("V20 products chrome")).toBeTruthy();
+    hoisted.pathname = "/accounting/products";
+    rerender(
+      <WorkspaceChromeSwitch
+        initialInventory={false}
+        inventory={<div>V20 inventory chrome</div>}
+        initialProductsStudio
+        productsStudio={<div>V20 products chrome</div>}
+        productsStudioEnabled
+        standard={<div>V18 standard chrome</div>}
+      />,
+    );
+    expect(screen.getByText("V18 standard chrome")).toBeTruthy();
+  });
+
+  it("keeps the standard chrome for a specialist trade even on the add-product route", () => {
+    hoisted.pathname = "/accounting/products/new";
+    render(
+      <WorkspaceChromeSwitch
+        initialInventory={false}
+        inventory={<div>V20 inventory chrome</div>}
+        productsStudio={<div>V20 products chrome</div>}
+        productsStudioEnabled={false}
+        standard={<div>V18 standard chrome</div>}
+      />,
+    );
+    expect(screen.getByText("V18 standard chrome")).toBeTruthy();
+    expect(screen.queryByText("V20 products chrome")).toBeNull();
+  });
 });

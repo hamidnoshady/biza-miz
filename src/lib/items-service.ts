@@ -54,6 +54,8 @@ export interface Item {
   publishStatus: ProductPublishStatus;
   shortDescription: string | null;
   longDescription: string | null;
+  /** Optional warehouse arrival date (ISO YYYY-MM-DD), shown Shamsi. */
+  arrivalDate: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,6 +97,7 @@ interface ItemRow extends Record<string, unknown> {
   publish_status?: ProductPublishStatus;
   short_description?: string | null;
   long_description?: string | null;
+  arrival_date?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -117,6 +120,7 @@ function mapItem(row: ItemRow): Item {
     publishStatus: row.publish_status ?? "published",
     shortDescription: row.short_description ?? null,
     longDescription: row.long_description ?? null,
+    arrivalDate: row.arrival_date ? String(row.arrival_date).slice(0, 10) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -243,6 +247,7 @@ export interface ItemMetaPatch {
   publishStatus?: ProductPublishStatus;
   shortDescription?: string | null;
   longDescription?: string | null;
+  arrivalDate?: string | null;
 }
 
 export async function updateItemMeta(
@@ -274,6 +279,7 @@ export async function updateItemMeta(
   if (patch.publishStatus !== undefined) push("publish_status", patch.publishStatus);
   if (patch.shortDescription !== undefined) push("short_description", patch.shortDescription);
   if (patch.longDescription !== undefined) push("long_description", patch.longDescription);
+  if (patch.arrivalDate !== undefined) push("arrival_date", patch.arrivalDate);
   if (sets.length === 0) return getItem(id, client);
   sets.push(`updated_at = now()`);
 

@@ -131,6 +131,20 @@ describe("parseProductCreateInput", () => {
     );
   });
 
+  it("accepts an optional ISO arrival date and rejects malformed ones", () => {
+    const ok = parseProductCreateInput({ ...validBase, arrivalDate: "2026-12-17" });
+    expect(ok.ok && ok.data.arrivalDate).toBe("2026-12-17");
+    const blank = parseProductCreateInput({ ...validBase });
+    expect(blank.ok && blank.data.arrivalDate).toBeNull();
+    for (const bad of ["1405/09/25", "2026-02-30", "not-a-date"]) {
+      const result = parseProductCreateInput({ ...validBase, arrivalDate: bad });
+      expect(result).toMatchObject({
+        ok: false,
+        issues: expect.arrayContaining([expect.objectContaining({ code: "invalid_date", field: "arrivalDate", section: "order" })]),
+      });
+    }
+  });
+
   it("requires a coherent primary/sub-unit conversion", () => {
     const missingFactor = parseProductCreateInput({ name: "کالا", unit: "عدد", subUnit: "کارتن" });
     expect(missingFactor).toMatchObject({
