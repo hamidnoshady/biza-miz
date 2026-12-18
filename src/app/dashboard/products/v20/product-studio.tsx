@@ -169,7 +169,7 @@ function formUnit(form: FormState): string {
   return form.unit.trim() || "عدد";
 }
 
-export function ProductAddSection({ draftScope }: { draftScope: string }) {
+export function ProductAddSection({ draftScope, industry, apiBase }: { draftScope: string; industry: string; apiBase: string }) {
   const money = useMoney();
   const storageKey = `${DRAFTS_KEY_PREFIX}:${draftScope}`;
   const nameRef = useRef<HTMLInputElement | null>(null);
@@ -621,7 +621,7 @@ export function ProductAddSection({ draftScope }: { draftScope: string }) {
       error?: string;
       message?: string;
       issues?: ProductValidationIssue[];
-    }>("/api/products/items", {
+    }>(apiBase, {
       method: "POST",
       body: JSON.stringify(parsed.data),
     });

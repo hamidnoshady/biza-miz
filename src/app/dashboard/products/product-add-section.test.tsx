@@ -42,6 +42,7 @@ function installFetch(
   onCreate?: (payload: Record<string, unknown>) => void,
   createdItemId?: string,
 ) {
+  const apiBase = "/api/accessories"; // matches the apiBase prop in tests
   fetchMock.mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
     if (url === "/api/products/attributes") return jsonResponse({ definitions });
@@ -60,7 +61,7 @@ function installFetch(
         defaultTaxPercent: null,
       });
     }
-    if (url === "/api/products/items" && init?.method === "POST") {
+    if (url === apiBase && init?.method === "POST") {
       onCreate?.(JSON.parse(String(init.body)) as Record<string, unknown>);
       return jsonResponse({ ok: true, message: "created", ...(createdItemId ? { item: { id: createdItemId } } : {}) });
     }
@@ -85,7 +86,7 @@ describe("ProductAddSection attribute drafts", () => {
   it("keeps price recommendations advisory until explicitly applied and allows a manual override", async () => {
     installFetch([]);
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
     await user.click(await screen.findByRole("tab", { name: "قیمت‌گذاری" }));
 
     const purchaseLabels = await screen.findAllByText(/قیمت خرید \(/);
@@ -111,7 +112,7 @@ describe("ProductAddSection attribute drafts", () => {
     let submitted: Record<string, unknown> | undefined;
     installFetch([], (payload) => { submitted = payload; });
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.type(await screen.findByLabelText(/نام محصول/), "دستبند چرم");
     await user.click(screen.getByRole("tab", { name: "توضیحات و انتشار" }));
@@ -135,7 +136,7 @@ describe("ProductAddSection attribute drafts", () => {
     // crashing the form the success banner lives in.
     installFetch([], undefined, "0f0e6f3a-1b1c-4d5e-8f90-1a2b3c4d5e6f");
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.type(await screen.findByLabelText(/نام محصول/), "دستبند چرم");
     await user.click(screen.getAllByRole("button", { name: /ثبت محصول/ })[0]);
@@ -151,7 +152,7 @@ describe("ProductAddSection attribute drafts", () => {
     installFetch([definition], (payload) => { submitted = payload; });
     window.localStorage.setItem("products-add-drafts:v2:business-1:branch-a", JSON.stringify(legacyDraft({ رنگ: "قرمز" })));
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.click((await screen.findAllByRole("button", { name: /پیراهن/ }))[0]);
     await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
@@ -176,7 +177,7 @@ describe("ProductAddSection attribute drafts", () => {
       },
     }]));
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.click((await screen.findAllByRole("button", { name: /پیراهن/ }))[0]);
     await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
@@ -265,7 +266,7 @@ describe("ProductAddSection attribute drafts", () => {
           },
         });
       }
-      if (url === "/api/products/items" && init?.method === "POST") {
+      if (url === "/api/accessories" && init?.method === "POST") {
         submittedPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({ ok: true, message: "created" });
       }
@@ -273,7 +274,7 @@ describe("ProductAddSection attribute drafts", () => {
     });
 
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     // 1. Plain product creation with zero images succeeds cleanly
     await user.type(await screen.findByPlaceholderText("مثلاً پیراهن مردانه"), "کالای ساده بدون عکس");
@@ -319,7 +320,7 @@ describe("ProductAddSection attribute drafts", () => {
     const color: AttributeDefinition = { ...definition, id: colorId, name: "رنگ", options: ["مشکی"] };
     installFetch([size, color]);
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.click(await screen.findByRole("tab", { name: "تنوع‌ها" }));
     await user.click(await screen.findByRole("button", { name: /ساخت ماتریس تنوع/ }));

@@ -66,7 +66,6 @@ import {
 } from "@/lib/inventory-workspace";
 import { InventoryV20Shell } from "./inventory/v20/inventory-shell";
 import { isProductsStudioPathname } from "@/lib/products-studio-shell";
-import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 import {
   ProductsV20Shell,
   type ProductsShellNavGroup,
@@ -311,12 +310,13 @@ export async function WorkspaceShell({
           { locationId: session.locationId, userId: session.sub },
         )
       : null;
-  // `/accounting/products/new` is the full-bleed V20 Products studio for the
-  // shared trade-goods workspace: it owns the shell inside the same gates and
-  // providers, and lists the real Accounting workspace menu the server built
-  // for this member (so groups, labels, counts and permission filtering are
-  // the same ones the rest of Accounting shows).
-  const productsStudioEnabled = isProductWorkspaceIndustry(industry);
+  // `/accounting/products/new` is the full-bleed V20 Products studio for ALL
+  // business types (retail, jewelry, watch, automotive). It owns the shell
+  // inside the same gates and providers, and lists the real Accounting
+  // workspace menu the server built for this member (so groups, labels,
+  // counts and permission filtering are the same ones the rest of Accounting
+  // shows).
+  const productsStudioEnabled = true;
   const productsStudioShell = isProductsStudioPathname(requestPathname) && productsStudioEnabled;
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const permissions = member.permissions;
