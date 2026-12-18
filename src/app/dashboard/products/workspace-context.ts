@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { getBusinessIndustry } from "@/lib/industry-guard";
+import { type Industry } from "@/lib/industries";
 import { hasCapability } from "@/lib/industry-profile";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { isRetailCatalogueIndustry, type RetailCatalogueIndustry } from "@/lib/industries";
@@ -21,7 +22,7 @@ import {
  * add-product drafts isolated by business and branch on shared devices.
  */
 export async function requireProductWorkspace(options: { edit?: boolean } = {}): Promise<{
-  industry: string;
+  industry: Industry;
   apiBase: string;
   draftScope: string;
   canEdit: boolean;
