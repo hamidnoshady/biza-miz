@@ -29,6 +29,8 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const apiBase = "/api/accessories";
+
 function installFetch(onCreate?: (payload: Record<string, unknown>) => void, onDescribe?: (payload: Record<string, unknown>) => void) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
@@ -56,7 +58,7 @@ function installFetch(onCreate?: (payload: Record<string, unknown>) => void, onD
         costRial: 0,
       });
     }
-    if (url === "/api/products/items" && init?.method === "POST") {
+    if (url === apiBase && init?.method === "POST") {
       onCreate?.(JSON.parse(String(init.body)) as Record<string, unknown>);
       return jsonResponse({ ok: true, message: "created", item: { id: "item-1" } });
     }
@@ -80,7 +82,7 @@ describe("Products V20 studio", () => {
   it("renders the seven-step rail and moves between steps with the footers", async () => {
     installFetch();
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     const tabs = await screen.findAllByRole("tab");
     expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
@@ -109,7 +111,7 @@ describe("Products V20 studio", () => {
       describeBody = body;
     });
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.type(await screen.findByLabelText(/نام محصول/), "پیراهن رسمی");
     await user.click(screen.getByRole("tab", { name: "توضیحات و انتشار" }));
@@ -138,7 +140,7 @@ describe("Products V20 studio", () => {
   it("applies a scanned/manual barcode from the offcanvas to the product", async () => {
     installFetch();
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.click(await screen.findByRole("button", { name: "اسکن بارکد محصول با دوربین گوشی یا بارکدخوان" }));
     const manual = await screen.findByLabelText(/یا بارکد را وارد کنید/);
@@ -150,7 +152,7 @@ describe("Products V20 studio", () => {
   it("stores drafts in the side rail and reopens them", async () => {
     installFetch();
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     // An untouched form (default publishStatus) is not content, so stash stays disabled.
     const stash = (await screen.findByRole("button", { name: "ذخیره پیش‌نویس" })) as HTMLButtonElement;
@@ -177,7 +179,7 @@ describe("Products V20 studio", () => {
       submitted = payload;
     });
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.type(await screen.findByLabelText(/نام محصول/), "کفش چرم");
     await user.click(screen.getByRole("tab", { name: "سفارش" }));
@@ -192,7 +194,7 @@ describe("Products V20 studio", () => {
   it("adds a variant, scans its barcode and bulk-applies a sale price", async () => {
     installFetch();
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" />);
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
 
     await user.click(await screen.findByRole("tab", { name: "تنوع‌ها" }));
     await user.click(screen.getByRole("button", { name: "افزودن تنوع" }));

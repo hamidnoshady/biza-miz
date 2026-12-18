@@ -141,7 +141,7 @@ describe("variant workspace permission flags", () => {
   });
 
   it.each(["food_service", "service_saas", "architecture_construction", "advertising_agency"] as const)(
-    "keeps the variant workspace closed to service-only trade %s",
+    "now allows all industries including service-only trade %s to use the V20 studio",
     async (industry) => {
       vi.mocked(getBusinessIndustry).mockResolvedValue(industry);
       vi.mocked(memberAccessFor).mockResolvedValue({
@@ -149,7 +149,9 @@ describe("variant workspace permission flags", () => {
         isActive: true,
         permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust]),
       });
-      await expect(requireProductWorkspace()).rejects.toThrow("redirect:/accounting/overview");
+      const context = await requireProductWorkspace();
+      expect(context.industry).toBe(industry);
+      expect(context.canEdit).toBe(true);
     },
   );
 
