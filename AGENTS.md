@@ -53,6 +53,19 @@ damage when missed:
   `Intl.DateTimeFormat` with the `fa-IR` locale (which resolves to the Persian/Shamsi calendar).
   Read the "Shamsi-only dates" section of CLAUDE.md before touching any date.
 
+## Frontend consistency and responsive review
+
+- For every frontend change, including changes to shared components and small fixes, follow the [frontend review checklist](docs/design/dashboard-redesign-workflow.md#frontend-review-checklist). Compare the affected UI with current redesigned pages in the same design system before editing. Reuse shared components and the same typography roles, spacing, colors, icons, dimensions, and interaction patterns across pages.
+- Before review, verify the affected UI in a browser at desktop, tablet, and phone widths in light and dark themes. Check RTL, other supported directions, and relevant business and interaction states. Record the reference pages, what you tested, and any gaps.
+
+## Bizamiz page redesigns
+
+- Apply the [dashboard redesign workflow](docs/design/dashboard-redesign-workflow.md) to every Bizamiz page redesign. Use the `frontend-design` skill, inspect the live page and its backend APIs, and cover applicable business-type variations.
+- Keep existing references and each page's HTML review in `docs/design/`. Wait for Hamid's HTML approval before implementing the page in Bizamiz.
+- In the same change that ships an approved redesign, remove its superseded runtime layouts, components, styles, assets, and obsolete flags after checking static and indirect consumers. Keep shared code that other pages use, documented compatibility redirects, and design references in `docs/design/`. Verify that each applicable business type renders the approved design through its normal entry point.
+- Verify each implemented page on staging. Promote the redesign to production only after the full page set passes staging verification and Hamid authorizes the release.
+
+
 ## Prompt vocabulary
 
 **Product identity rule:** this is a multi-industry platform with exactly four standalone business apps: Accounting, Growth & Marketing, CRM, and Website Management. Sales/POS, operations, inventory, reporting and settings are work areas or shared utilities, not additional apps. The AI assistant is the platform home. Never present the platform as only a café/restaurant POS; hospitality wording belongs in hospitality features. See [docs/architecture/app-boundaries.md](docs/architecture/app-boundaries.md).

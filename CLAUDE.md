@@ -1440,3 +1440,31 @@ Issue #866 lives inside Accounting at `/accounting/tax-invoices`. Read
 > coworker event job, still bounded by the Phase 31 messaging caps and exact rendered
 > message cost. It creates only campaign/recipient/outbox rows; the tick remains the
 > sole path to reserve credit, contact a provider, settle and post cost.
+
+## Bandwidth-conscious development (limited internet)
+
+The user has a capped connection. Every agent must minimise external traffic:
+
+1. **Never `npm install` / `pnpm install` from scratch** — reuse the existing `node_modules` and lockfile. Run `npm ci --prefer-offline` or `pnpm install --offline` only when the lockfile actually changed. If dependencies are unchanged, skip the install step entirely.
+2. **Docker: pull base images once, then build locally.** Use `docker build --pull=never` for routine builds. Cache layers with `BUILDKIT_INLINE_CACHE=1` and a local registry cache (`docker buildx create --use --driver docker-container` with `--cache-to/from`). Do not re-pull `node:20-alpine`, `postgres:16`, etc. on every job.
+3. **Playwright / browser binaries:** install once (`npx playwright install --with-deps chromium` on the machine), then set `PLAYWRIGHT_BROWSERS_PATH=0` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` so CI and local runs reuse the cached Chromium.
+4. **Fonts / static assets:** the approved HTML previews bundle `Vazirmatn-Variable.woff2` locally. Never fetch Google Fonts or external CDNs at runtime. Use the committed font file.
+5. **Test databases:** run the embedded Postgres (`scripts/dev-postgres.mjs`) locally instead of a remote instance. The `npm run test:db` target already does this — prefer it over any external DB.
+6. **Git:** `git fetch --depth=1` for the target branch only. Avoid `git pull` on the whole history. Shallow clones for new worktrees: `git worktree add --no-checkout` then sparse-checkout the needed paths.
+7. **CI logs / artifacts:** do not stream or download full logs unless debugging a failure. Use `gh run view --json jobs --jq` to read only the needed fields. Download artifacts only when the user explicitly asks.
+8. **Language models:** all model calls run server-side (OpenRouter, 9router, etc.) — they do not count against the user's bandwidth. No local model pulls.
+9. **Package manager:** the repo uses `pnpm` with a shared store (`pnpm store path`). Keep the store warm; do not `pnpm store prune` unless disk space is critical.
+
+Before starting any job, verify the local cache is usable. If a step would trigger a large download, pause and report the expected size so the user can decide.
+
+## HTML previews are global design contracts
+
+Every `*.html` preview under `docs/design/` or `C:\Users\hamid\OpenBot\Agents\...` is the **single source of truth** for the target screen. Rules:
+
+1. **Global design by default.** The HTML preview defines the exact visual contract for all business types (retail, hospitality, jewelry/watch, automotive). It uses the approved platform design system: tokens, primitives, RTL, Persian digits, Shamsi dates, teal/amber semantics, rounded-2xl cards, 1px warm hairlines.
+2. **Business-type variations ≤ 10%.** If a business type needs a different layout, field, or component, the variation is encoded *inside the HTML preview itself* (conditional CSS/JS). The platform implementation reads the same signals and applies them. No separate HTML per business type.
+3. **Staging must match HTML exactly.** When a preview is approved and the platform page is implemented, the deployed staging page must be pixel-for-pixel identical to the HTML preview at all breakpoints (1440, 768, 375), in both light and dark themes. No "close enough" — use the HTML as the reference.
+4. **HTML must follow platform design rules.** Every HTML preview must use the design system tokens (`--primary`, `--bg`, `--surface`, `--border`, `--text`, `--radius-*`, `--shadow-*`, `--fast/--base/--ease`), compose from the same primitives (`PageShell`, `SectionCard`, `DataTable`, `FilterChip`, `KpiCard`, `inputClass`, `Field`, `Button`), and pass `npm run test:design` (design-lint + primitive-lint + loading-coverage + visual-regression guard). If a preview violates the design system, it is rejected before implementation.
+5. **No auth on staging/demo.** Staging (`https://staging.bizamiz.ir`) and the `/demo/` tenant must allow unauthenticated access to all pages so previews can be reviewed without login. The auth gate is disabled for the `demo` business slug and the staging hostname via a middleware flag. Production keeps full auth.
+
+These rules apply to every new preview and every page implementation. Before shipping, verify: (a) HTML passes design-lint, (b) staging render matches HTML at 3×2 viewports, (c) demo tenant opens without credentials.
