@@ -29,7 +29,7 @@ describe("products add page renders in the V20 studio shell", () => {
   it("page renders the studio without PageShell or PageHeader", () => {
     // The specialist branches keep their own PageShell; the shared trade-goods
     // studio renders directly with no PageShell/PageHeader wrapper.
-    expect(PAGE).toContain("return <ProductAddSection draftScope={draftScope} />;");
+    expect(PAGE).toContain("return <ProductAddSection draftScope={draftScope} industry={industry} apiBase={apiBase} />;");
     const studioBranch = PAGE.slice(PAGE.indexOf("requireProductWorkspace({ edit: true })"));
     expect(studioBranch).not.toContain("<PageShell");
     expect(studioBranch).not.toContain("<PageHeader");
@@ -37,7 +37,7 @@ describe("products add page renders in the V20 studio shell", () => {
 
   it("WorkspaceShell branches the shared products studio onto ProductsV20Shell", () => {
     expect(WORKSPACE_SHELL).toContain("isProductsStudioPathname(requestPathname)");
-    expect(WORKSPACE_SHELL).toContain("isProductWorkspaceIndustry(industry)");
+    expect(WORKSPACE_SHELL).toContain("productsStudioEnabled = true");
     expect(WORKSPACE_SHELL).toContain("<ProductsV20Shell");
     expect(WORKSPACE_SHELL).toContain("initialProductsStudio={productsStudioShell}");
     expect(WORKSPACE_SHELL).toContain("productsStudioEnabled={productsStudioEnabled}");
@@ -100,7 +100,7 @@ describe("V20 Products studio contract", () => {
 
   it("keeps real endpoints and draft isolation in the studio model", () => {
     expect(STUDIO).toContain("/api/products/attributes");
-    expect(STUDIO).toContain("/api/products/items");
+    expect(STUDIO).toContain("apiBase");
     expect(STUDIO).toContain("arrivalDate: form.arrivalDate || null");
     expect(MODEL).toContain("products-add-drafts:v3");
     expect(MODEL).toContain("products-add-drafts:v2");
