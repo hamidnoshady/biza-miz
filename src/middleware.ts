@@ -1112,47 +1112,6 @@ function isInternalRoutePath(pathname: string): boolean {
   );
 }
 
-/**
- * Detect if the request is for staging or the demo business.
- * Staging (staging.bizamiz.ir) and the demo business slug bypass auth
- * so previews can be reviewed without login. Production keeps full auth.
- */
-function isStagingOrDemoRequest(
-  request: NextRequest,
-  host: ParsedHost | null,
-  parsedHost: (ParsedHost & { root: string }) | null
-): boolean {
-  // Staging hostname bypass — check both raw host header and parsed host root
-  const hostHeader = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
-  const normalizedHost = hostHeader.toLowerCase().replace(/:\d+$/, "");
-  if (normalizedHost.includes("staging.bizamiz.ir")) {
-    return true;
-  }
-
-  // Also check parsed host root (covers subdomains when Host header is rewritten)
-  if (parsedHost?.root && parsedHost.root.includes("staging.bizamiz.ir")) {
-    return true;
-  }
-
-  // Demo business slug bypass — the demo tenant uses a known slug
-  if (host?.kind === "business" && host.label === "demo") {
-    return true;
-  }
-
-  // Also check for demo subdomain pattern (demo.{root})
-  if (host?.kind === "business" && host.label.startsWith("demo")) {
-    return true;
-  }
-
-  // Demo path prefix bypass (e.g., /demo/ on staging or any host)
-  const { pathname } = request.nextUrl;
-  if (pathname === "/demo" || pathname.startsWith("/demo/")) {
-    return true;
-  }
-
-  return false;
-}
-
 async function handleRateLimits(
   request: NextRequest,
   pathname: string,
@@ -1721,13 +1680,6 @@ async function handle(request: NextRequest, requestHeaders: Headers) {
   }
 
   if (isPublicPath(pathname)) {
-    return NextResponse.next({ request: { headers: requestHeaders } });
-  }
-
-  // Staging / demo bypass: allow unauthenticated access to all pages on
-  // staging.bizamiz.ir and for the demo business slug. This lets previews
-  // be reviewed without login while production keeps full auth.
-  if (isStagingOrDemoRequest(request, host, parsedHost)) {
     return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
