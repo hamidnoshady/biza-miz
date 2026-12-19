@@ -1118,10 +1118,15 @@ function isInternalRoutePath(pathname: string): boolean {
  * so previews can be reviewed without login. Production keeps full auth.
  */
 function isStagingOrDemoRequest(request: NextRequest, host: ParsedHost | null): boolean {
-  // Staging hostname bypass
+  // Staging hostname bypass — check both raw host header and parsed host root
   const hostHeader = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
   const normalizedHost = hostHeader.toLowerCase().replace(/:\d+$/, "");
   if (normalizedHost.includes("staging.bizamiz.ir")) {
+    return true;
+  }
+
+  // Also check parsed host root (covers subdomains when Host header is rewritten)
+  if (host?.root && host.root.includes("staging.bizamiz.ir")) {
     return true;
   }
 
