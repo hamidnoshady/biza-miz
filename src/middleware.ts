@@ -1117,7 +1117,11 @@ function isInternalRoutePath(pathname: string): boolean {
  * Staging (staging.bizamiz.ir) and the demo business slug bypass auth
  * so previews can be reviewed without login. Production keeps full auth.
  */
-function isStagingOrDemoRequest(request: NextRequest, host: ParsedHost | null): boolean {
+function isStagingOrDemoRequest(
+  request: NextRequest,
+  host: ParsedHost | null,
+  parsedHost: (ParsedHost & { root: string }) | null
+): boolean {
   // Staging hostname bypass — check both raw host header and parsed host root
   const hostHeader = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
   const normalizedHost = hostHeader.toLowerCase().replace(/:\d+$/, "");
@@ -1126,7 +1130,7 @@ function isStagingOrDemoRequest(request: NextRequest, host: ParsedHost | null): 
   }
 
   // Also check parsed host root (covers subdomains when Host header is rewritten)
-  if (host?.root && host.root.includes("staging.bizamiz.ir")) {
+  if (parsedHost?.root && parsedHost.root.includes("staging.bizamiz.ir")) {
     return true;
   }
 
@@ -1723,7 +1727,7 @@ async function handle(request: NextRequest, requestHeaders: Headers) {
   // Staging / demo bypass: allow unauthenticated access to all pages on
   // staging.bizamiz.ir and for the demo business slug. This lets previews
   // be reviewed without login while production keeps full auth.
-  if (isStagingOrDemoRequest(request, host)) {
+  if (isStagingOrDemoRequest(request, host, parsedHost)) {
     return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
