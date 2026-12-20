@@ -4,6 +4,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AttributesSection } from "./attributes-section";
 import type { AttributeDefinition } from "@/lib/product-attributes-service";
+import { INDUSTRIES } from "@/lib/industries";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 
 const definition: AttributeDefinition = {
   id: "5b04a6c7-df35-4f35-b26b-1534bce6b391",
@@ -219,5 +221,25 @@ describe("AttributesSection", () => {
     expect(screen.getByText("سبز")).toBeTruthy();
     expect(screen.queryByText("کرم")).toBeNull();
     expect(screen.getByText("+۳")).toBeTruthy();
+  });
+
+  it("never triggers a load error across all industries on normal mount", async () => {
+    for (const industry of INDUSTRIES) {
+      fetchMock.mockReset();
+      if (isProductWorkspaceIndustry(industry)) {
+        fetchMock.mockResolvedValueOnce(listResponse());
+        const { unmount } = render(<AttributesSection canEdit industry={industry} />);
+        expect(await screen.findByText("رنگ")).toBeTruthy();
+        expect(screen.queryByText(/بارگیری نشد/)).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        unmount();
+      } else {
+        const { unmount } = render(<AttributesSection canEdit industry={industry} />);
+        expect(await screen.findByTestId("attributes-unavailable")).toBeTruthy();
+        expect(screen.queryByText(/بارگیری نشد/)).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+        unmount();
+      }
+    }
   });
 });
