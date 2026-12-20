@@ -4,6 +4,7 @@ import { SpecialistAttributes } from "@/app/dashboard/products/specialist-attrib
 import { AttributesSection } from "@/app/dashboard/products/attributes-section";
 import { WooAttributeMapping } from "@/app/dashboard/products/woo-attribute-mapping";
 import { requireProductWorkspace, specialistCatalogueForPage } from "@/app/dashboard/products/workspace-context";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 
 /** «ویژگی محصول» — the attribute master: cards, add and edit. */
 export default async function AttributesPage() {
@@ -15,17 +16,25 @@ export default async function AttributesPage() {
     </PageShell>
   );
   const { canEdit, canManageStore, industry } = await requireProductWorkspace();
+  // Attribute definitions are a variant-workspace concept. For a trade with no
+  // variant catalogue (a café, a service business, construction) there is no
+  // attribute book and no WooCommerce attribute mapping: the section says so
+  // plainly instead of surfacing the shared API's 403 industry_mismatch as a
+  // load error, and the store-mapping card is withheld for the same reason.
+  const goodsWorkspace = isProductWorkspaceIndustry(industry);
   return (
     <PageShell>
       <PageHeader
         title="ویژگی محصول"
-        description={canEdit
-          ? "نمایش و ویرایش ویژگی‌های محصول شعبه — رنگ، برند و هر ویژگی دیگری با مقدارهای مجازش."
-          : "نمایش ویژگی‌های محصول شعبه و مقدارهای مجاز؛ این دسترسی فقط‌خواندنی است."}
+        description={goodsWorkspace
+          ? (canEdit
+              ? "نمایش و ویرایش ویژگی‌های محصول شعبه — رنگ، برند و هر ویژگی دیگری با مقدارهای مجازش."
+              : "نمایش ویژگی‌های محصول شعبه و مقدارهای مجاز؛ این دسترسی فقط‌خواندنی است.")
+          : "ویژگی‌های محصول بخشی از فضای کار کالا هستند و برای نوع کسب‌وکار شما تعریف نمی‌شوند."}
         actions={<KnowledgeHelpButton section="pos" />}
       />
       <AttributesSection canEdit={canEdit} industry={industry} />
-      {canManageStore ? <WooAttributeMapping /> : null}
+      {goodsWorkspace && canManageStore ? <WooAttributeMapping /> : null}
     </PageShell>
   );
 }

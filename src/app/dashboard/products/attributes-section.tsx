@@ -3,14 +3,22 @@
 /**
  * «ویژگی محصول» — branch-scoped attribute definitions. Existing variant rows
  * keep their historical name/value snapshots when a definition changes.
+ *
+ * V20 redesign ("the swatch ledger"): a toolbar with search + a status segment
+ * + the template action, numbered specimen cards with option chips, an explicit
+ * read-only hint, and a graceful "not available for this trade" state for a
+ * business whose catalogue is not the variant workspace. The branch-scoped
+ * read/write/delete/template endpoints and every flow are unchanged.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  EyeIcon,
   MoreVerticalIcon,
   PencilIcon,
   PlusIcon,
+  TagIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -41,6 +49,7 @@ import {
 } from "@/lib/product-attributes";
 import type { AttributeDefinition } from "@/lib/product-attributes-service";
 import type { Industry } from "@/lib/industries";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 import { attributeTemplatesFor, type AttributeTemplate } from "@/lib/product-attribute-templates";
 import { api, ErrorBox, Field, inputClass } from "../ui";
 import { cardClass, EmptyState, SectionCardSkeleton } from "../page-chrome";
@@ -77,6 +86,13 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
   // caller does not say which industry the branch is — the button simply
   // does not render rather than offering a bundle that may not fit.
   const templates = industry ? attributeTemplatesFor(industry) : [];
+  // Attribute definitions are a variant-workspace concept. A café, a service
+  // trade or a construction office has no variant catalogue, so the shared
+  // /api/products/attributes route (correctly) answers 403 industry_mismatch
+  // for it. Rather than surface that as a load failure, say plainly that the
+  // attribute book belongs to the goods workspace. Specialists (jewelry / watch
+  // / automotive) never reach here: the page routes them to their native view.
+  const unavailable = Boolean(industry && !isProductWorkspaceIndustry(industry));
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -108,6 +124,12 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
       loadAbort.current?.abort();
     };
   }, [load]);
+
+  const counts = useMemo(() => {
+    const rows = definitions ?? [];
+    const active = rows.filter((definition) => definition.isActive).length;
+    return { all: rows.length, active, inactive: rows.length - active };
+  }, [definitions]);
 
   const visibleDefinitions = useMemo(() => {
     const needle = attributeComparisonKey(search);
@@ -176,6 +198,21 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
     await load();
   }
 
+  if (unavailable) {
+    return (
+      <section className={`${cardClass} flex flex-col items-start gap-3 p-5 sm:p-6`} data-testid="attributes-unavailable">
+        <span className="inline-grid size-9 place-items-center rounded-xl bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-200">
+          <TagIcon className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="text-base font-semibold text-foreground">دفتر ویژگی برای این کسب‌وکار تعریف نشده است</h2>
+        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+          ویژگی‌های محصول بخشی از فضای کار کالا هستند و برای کسب‌وکارهایی که فهرست کالای متغیر (رنگ، اندازه و مانند آن) ندارند ساخته نمی‌شوند.
+          اگر این کسب‌وکار موجودی کالا دارد، ویژگی‌ها هنگام ثبت محصول در بخش محصولات مدیریت می‌شوند.
+        </p>
+      </section>
+    );
+  }
+
   if (view.mode === "form") {
     return (
       <AttributeForm
@@ -196,8 +233,6 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
       {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100">{notice}</p> : null}
       <ErrorBox>{error}</ErrorBox>
 
-      {loadState === "loading" && definitions === null ? <SectionCardSkeleton rows={3} /> : null}
-
       {loadState === "error" && definitions === null ? (
         <section role="alert" className={`${cardClass} flex flex-wrap items-center justify-between gap-3 p-4`}>
           <p className="text-sm text-destructive">{loadError}</p>
@@ -207,30 +242,49 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
         </section>
       ) : null}
 
+      {loadState === "loading" && definitions === null ? <SectionCardSkeleton rows={3} /> : null}
+
       {definitions !== null ? (
-        <div className="min-w-0 space-y-4">
-          {loadError ? (
-            <section role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-3 text-sm text-destructive">
-              <p>{loadError}</p>
-              <Button type="button" variant="outline" size="sm" disabled={loadState === "loading"} onClick={() => void load()}>
-                تلاش دوباره
-              </Button>
-            </section>
-          ) : null}
-          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div data-tour-id="attributes.filters" className="grid min-w-0 flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <Field label="جست‌وجوی ویژگی">
-                <input className={inputClass} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="مثلاً رنگ" />
-              </Field>
-              <Field label="وضعیت">
-                <select className={inputClass} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-                  <option value="all">همه</option>
-                  <option value="active">فعال</option>
-                  <option value="inactive">غیرفعال</option>
-                </select>
-              </Field>
+        <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-semibold text-foreground">
+              <span className="inline-grid size-7 place-items-center rounded-lg bg-amber-100 text-amber-950 dark:bg-amber-500/20 dark:text-amber-200">
+                <TagIcon className="size-4" aria-hidden="true" />
+              </span>
+              دفتر ویژگی‌های شعبه
+            </h2>
+            <p className="text-xs text-muted-foreground">{toPersianDigits(visibleDefinitions.length)} ویژگی</p>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between" data-tour-id="attributes.filters">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                className={`${inputClass} sm:max-w-xs`}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="مثلاً رنگ"
+                aria-label="جست‌وجوی ویژگی"
+              />
+              <div className="inline-flex shrink-0 rounded-xl border border-border/80 bg-muted/40 p-1" role="group" aria-label="فیلتر وضعیت">
+                {([
+                  { key: "all" as const, label: "همه", count: counts.all },
+                  { key: "active" as const, label: "فعال", count: counts.active },
+                  { key: "inactive" as const, label: "غیرفعال", count: counts.inactive },
+                ]).map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    onClick={() => setStatusFilter(option.key)}
+                    aria-pressed={statusFilter === option.key}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${statusFilter === option.key ? "bg-amber-100 text-amber-950 dark:bg-amber-500/25 dark:text-amber-100" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {option.label}
+                    <span className="text-[11px] text-muted-foreground/80">{toPersianDigits(option.count)}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               {canEdit && templates.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -241,30 +295,44 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
                   <DropdownMenuContent align="end">
                     {templates.map((template) => (
                       <DropdownMenuItem key={template.key} disabled={mutating} onClick={() => void applyTemplate(template)}>
-                      {template.label}
+                        {template.label}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
-              <p className="text-xs text-muted-foreground">
-                {toPersianDigits(visibleDefinitions.length)} ویژگی
-              </p>
+              {canEdit ? (
+                <Button type="button" size="sm" disabled={mutating} data-tour-id="attributes.add" onClick={() => setView({ mode: "form", definition: null })}>
+                  <PlusIcon aria-hidden="true" className="size-4" />
+                  افزودن ویژگی
+                </Button>
+              ) : null}
             </div>
           </div>
 
+          {loadError ? (
+            <section role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-3 text-sm text-destructive">
+              <p>{loadError}</p>
+              <Button type="button" variant="outline" size="sm" disabled={loadState === "loading"} onClick={() => void load()}>
+                تلاش دوباره
+              </Button>
+            </section>
+          ) : null}
+
           {visibleDefinitions.length === 0 ? (
-            <EmptyState>
-              {definitions.length === 0
-                ? "هنوز ویژگی‌ای تعریف نشده است."
-                : "ویژگی‌ای با این جست‌وجو و فیلتر پیدا نشد."}
-            </EmptyState>
+            <div className="mt-4">
+              <EmptyState>
+                {definitions.length === 0
+                  ? "هنوز ویژگی‌ای تعریف نشده است. با «افزودن ویژگی» یا «افزودن از قالب» شروع کنید."
+                  : "ویژگی‌ای با این جست‌وجو و فیلتر پیدا نشد."}
+              </EmptyState>
+            </div>
           ) : (
-            <div data-tour-id="attributes.cards" className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div data-tour-id="attributes.cards" className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {visibleDefinitions.map((definition, index) => (
                 <section key={definition.id} className={`${cardClass} relative min-w-0 p-4`}>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950 dark:bg-amber-500/20 dark:text-amber-200">
+                    <span className="inline-grid size-8 place-items-center rounded-lg bg-amber-100 text-sm font-bold text-amber-950 dark:bg-amber-500/20 dark:text-amber-200" aria-hidden="true">
                       {toPersianDigits(index + 1)}
                     </span>
                     {canEdit ? (
@@ -279,11 +347,7 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
                             <PencilIcon aria-hidden="true" className="size-4" />
                             ویرایش
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={mutating}
-                            className="text-rose-600 dark:text-rose-400"
-                            onClick={() => setPendingDelete(definition)}
-                          >
+                          <DropdownMenuItem disabled={mutating} className="text-rose-600 dark:text-rose-400" onClick={() => setPendingDelete(definition)}>
                             <Trash2Icon aria-hidden="true" className="size-4" />
                             حذف ویژگی
                           </DropdownMenuItem>
@@ -292,32 +356,40 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
                     ) : null}
                   </div>
                   <h3 className="mt-3 break-words font-semibold text-foreground">{definition.name}</h3>
-                  <p className="mt-1 break-words text-xs text-muted-foreground">
-                    {definition.options.length > 0 ? definition.options.join("، ") : "مقدار آزاد؛ گزینهٔ ازپیش‌تعریف‌شده ندارد"}
-                  </p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {definition.usageCount > 0
-                      ? `استفاده در ${toPersianDigits(definition.usageCount)} تنوع`
-                      : "هنوز در تنوعی استفاده نشده است"}
-                  </p>
-                  {!definition.isActive ? <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">غیرفعال</p> : null}
+                  {definition.options.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {definition.options.slice(0, 6).map((option) => (
+                        <span key={option} className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{option}</span>
+                      ))}
+                      {definition.options.length > 6 ? (
+                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">+{toPersianDigits(definition.options.length - 6)}</span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">مقدار آزاد؛ گزینهٔ ازپیش‌تعریف‌شده ندارد</p>
+                  )}
+                  <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted-foreground">
+                      {definition.usageCount > 0 ? `استفاده در ${toPersianDigits(definition.usageCount)} تنوع` : "هنوز در تنوعی استفاده نشده است"}
+                    </span>
+                    <span className={`rounded-md px-1.5 py-0.5 font-medium ${definition.isActive ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-200"}`}>
+                      {definition.isActive ? "فعال" : "غیرفعال"}
+                    </span>
+                  </div>
                 </section>
               ))}
-              {canEdit ? (
-                <button
-                  type="button"
-                  data-tour-id="attributes.add"
-                  onClick={() => setView({ mode: "form", definition: null })}
-                  disabled={mutating}
-                  className="flex min-h-40 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border text-sm font-medium text-foreground/70 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
-                >
-                  <PlusIcon aria-hidden="true" className="size-5" />
-                  افزودن ویژگی
-                </button>
-              ) : null}
             </div>
           )}
-        </div>
+
+          {!canEdit ? (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-border/80 bg-muted/40 p-3 text-sm text-muted-foreground" data-testid="attributes-readonly-hint">
+              <EyeIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong className="text-foreground">نمای فقط‌خواندنی.</strong> با این دسترسی می‌توانید ویژگی‌ها و مقدارهای مجاز را ببینید و جست‌وجو و فیلتر کنید؛ افزودن، ویرایش، حذف و اعمال قالب در دسترس نیست.
+              </span>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       <Dialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !mutating) setPendingDelete(null); }}>
