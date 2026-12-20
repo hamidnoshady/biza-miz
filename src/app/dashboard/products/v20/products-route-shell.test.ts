@@ -1,10 +1,12 @@
 /**
- * Source contracts for the full-bleed V20 Products studio shell.
+ * Source contracts for the unified full-bleed V20 Products workspace shell.
  *
- * `/accounting/products/new` (the shared trade-goods workspace) renders inside
- * `ProductsV20Shell` from `WorkspaceShell` with no global V18/V16 chrome, and
- * the page itself draws no `PageShell`/`PageHeader`: the studio owns the
- * command header, cockpit, panel and side rail.
+ * `/accounting/products` and every sibling route under `/accounting/products/*`
+ * render inside `ProductsV20Shell` from `WorkspaceShell` with no global V18/V16
+ * chrome. `/accounting/products/new` draws no `PageShell`/`PageHeader` because
+ * the studio owns the command header, cockpit, panel and side rail; nested
+ * `.v18-page-content` padding on sibling catalogue pages is neutralized in
+ * `products-shell.module.css` so there is no double padding.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,6 +24,7 @@ const PAGE = readFileSync(
 const WORKSPACE_SHELL = read("workspace-shell.tsx");
 const SWITCH = read("workspace-chrome-switch.tsx");
 const SHELL = read("products/v20/products-shell.tsx");
+const SHELL_CSS = read("products/v20/products-shell.module.css");
 const STUDIO = read("products/v20/product-studio.tsx");
 const MODEL = read("products/v20/studio-model.ts");
 
@@ -44,6 +47,8 @@ describe("products add page renders in the V20 studio shell", () => {
     expect(WORKSPACE_SHELL).toContain("accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) })");
     expect(SWITCH).toContain("isProductsStudioPathname");
     expect(SWITCH).toContain("productsStudioEnabled && isProductsStudioPathname(live)");
+    expect(SHELL_CSS).toContain(".pageContent :global(.v18-page-content)");
+    expect(SHELL).toContain("PRODUCTS_CRUMB_LABELS");
   });
 
   it("keeps real providers, gates and shared platform pieces around the shell", () => {

@@ -17,14 +17,7 @@ import { tablePageWindow } from "@/lib/table-page";
 import { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue } from "react";
 import { FileSpreadsheetIcon, HistoryIcon, PencilIcon, PlusIcon, RefreshCwIcon, SaveIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { CatalogueDrawer } from "@/app/dashboard/catalogue/catalogue-ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
@@ -1265,48 +1258,14 @@ function PriceHistoryDialog({
   }
 
   return (
-    <Dialog open={item !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{item ? `تاریخچهٔ قیمت ${item.name}` : "تاریخچهٔ قیمت"}</DialogTitle>
-          <DialogDescription>
-            هر تغییر قیمت — دستی، گروهی، ورود اطلاعات، هوش مصنوعی، همگام‌سازی، سیستم یا قیمت پیشنهادی — با مقدار
-            پیش و پس، منبع، تغییردهنده و زمان ثبت می‌شود و قابل ویرایش نیست.
-          </DialogDescription>
-        </DialogHeader>
-        {failed ? (
-          <p className="text-sm text-destructive">تاریخچه خوانده نشد. دوباره تلاش کنید.</p>
-        ) : rows === null ? (
-          <LoadingSkeleton rows={4} label="در حال خواندن تاریخچهٔ قیمت" />
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">برای این کالا هنوز تغییری ثبت نشده است.</p>
-        ) : (
-          <div className="max-h-80 overflow-auto">
-            <DataTable caption={`تغییرات ثبت‌شدهٔ قیمت ${item?.name ?? ""}`}>
-              <DataTableHead>
-                <Th>تاریخ</Th>
-                <Th>ستون</Th>
-                <Th>از → به</Th>
-                <Th>منبع</Th>
-                <Th>تغییردهنده</Th>
-                <Th>دلیل</Th>
-              </DataTableHead>
-              <DataTableBody>
-                {rows.map((row) => (
-                  <DataTableRow key={row.id}>
-                    <Td className="text-xs">{formatJalali(row.createdAt, { withTime: true })}</Td>
-                    <Td className="text-xs">{columnLabel(row)}</Td>
-                    <Td className="text-xs">{`${priceText(row.oldPrice)} → ${priceText(row.newPrice)}`}</Td>
-                    <Td className="text-xs">{productPriceSourceLabel(row.source)}</Td>
-                    <Td className="text-xs">{row.actorName ?? "—"}</Td>
-                    <Td className="text-xs">{productPriceReasonLabel(row.reason) || "—"}</Td>
-                  </DataTableRow>
-                ))}
-              </DataTableBody>
-            </DataTable>
-          </div>
-        )}
-        <DialogFooter>
+    <CatalogueDrawer
+      open={item !== null}
+      onClose={() => onOpenChange(false)}
+      title={item ? `تاریخچهٔ قیمت ${item.name}` : "تاریخچهٔ قیمت"}
+      subtitle="هر تغییر قیمت — دستی، گروهی، ورود اطلاعات، هوش مصنوعی، همگام‌سازی، سیستم یا قیمت پیشنهادی — با مقدار پیش و پس، منبع، تغییردهنده و زمان ثبت می‌شود و قابل ویرایش نیست."
+      width="lg"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
@@ -1320,9 +1279,42 @@ function PriceHistoryDialog({
           <Button type="button" size="sm" onClick={() => onOpenChange(false)}>
             بستن
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      }
+    >
+      {failed ? (
+        <p className="text-sm text-destructive">تاریخچه خوانده نشد. دوباره تلاش کنید.</p>
+      ) : rows === null ? (
+        <LoadingSkeleton rows={4} label="در حال خواندن تاریخچهٔ قیمت" />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">برای این کالا هنوز تغییری ثبت نشده است.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <DataTable caption={`تغییرات ثبت‌شدهٔ قیمت ${item?.name ?? ""}`}>
+            <DataTableHead>
+              <Th>تاریخ</Th>
+              <Th>ستون</Th>
+              <Th>از → به</Th>
+              <Th>منبع</Th>
+              <Th>تغییردهنده</Th>
+              <Th>دلیل</Th>
+            </DataTableHead>
+            <DataTableBody>
+              {rows.map((row) => (
+                <DataTableRow key={row.id}>
+                  <Td className="text-xs">{formatJalali(row.createdAt, { withTime: true })}</Td>
+                  <Td className="text-xs">{columnLabel(row)}</Td>
+                  <Td className="text-xs">{`${priceText(row.oldPrice)} → ${priceText(row.newPrice)}`}</Td>
+                  <Td className="text-xs">{productPriceSourceLabel(row.source)}</Td>
+                  <Td className="text-xs">{row.actorName ?? "—"}</Td>
+                  <Td className="text-xs">{productPriceReasonLabel(row.reason) || "—"}</Td>
+                </DataTableRow>
+              ))}
+            </DataTableBody>
+          </DataTable>
+        </div>
+      )}
+    </CatalogueDrawer>
   );
 }
 
@@ -1428,23 +1420,49 @@ function ListsModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>لیست قیمت‌ها</DialogTitle>
-          <DialogDescription>
-            هر لیست یک ستون قیمت در جدول است (مثلاً «عمده» یا «همکار»). حذف یک لیست، قیمت‌های ثبت‌شده
-            در آن ستون را هم پاک می‌کند.
-          </DialogDescription>
-        </DialogHeader>
-
+    <CatalogueDrawer
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title="لیست قیمت‌ها"
+      subtitle="هر لیست یک ستون قیمت در جدول است (مثلاً «عمده» یا «همکار»). حذف یک لیست، قیمت‌های ثبت‌شده در آن ستون را هم پاک می‌کند."
+      width="sm"
+      footer={
+        <div className="w-full space-y-2">
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <input
+              className={`${inputClass} flex-1`}
+              value={name}
+              maxLength={60}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                void add();
+              }}
+              aria-label="نام لیست قیمت جدید"
+              placeholder="نام لیست جدید (مثلاً عمده)"
+            />
+            <Button type="button" disabled={busy || !name.trim()} onClick={add}>
+              <PlusIcon aria-hidden="true" className="size-4" />
+              افزودن
+            </Button>
+          </div>
+          {error ? (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      }
+    >
+      <div className="space-y-4">
         {hasUnsaved ? (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
             ⚠️ تغییرات ذخیره‌نشده‌ای در جدول دارید. افزودن/حذف/تغییر نام لیست باعث بارگذاری مجدد جدول و از دست رفتن تغییرات می‌شود. ابتدا «ذخیره» یا «لغو تغییرات» را بزنید، یا با آگاهی ادامه دهید.
           </p>
         ) : null}
 
-        <ul className="max-h-64 space-y-2 overflow-y-auto">
+        <ul className="space-y-2">
           {lists.map((list) => (
             <li
               key={list.id}
@@ -1562,35 +1580,8 @@ function ListsModal({
             <li className="text-xs text-muted-foreground">لیست قیمتی تعریف نشده است.</li>
           ) : null}
         </ul>
-
-        <DialogFooter className="flex-col gap-2 sm:flex-col sm:items-stretch">
-          <div className="flex w-full flex-wrap items-center gap-2">
-            <input
-              className={`${inputClass} flex-1`}
-              value={name}
-              maxLength={60}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                void add();
-              }}
-              aria-label="نام لیست قیمت جدید"
-              placeholder="نام لیست جدید (مثلاً عمده)"
-            />
-            <Button type="button" disabled={busy || !name.trim()} onClick={add}>
-              <PlusIcon aria-hidden="true" className="size-4" />
-              افزودن
-            </Button>
-          </div>
-          {error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </CatalogueDrawer>
   );
 }
 
@@ -1723,16 +1714,39 @@ function QuickUpdateModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>تغییر قیمت سریع</DialogTitle>
-          <DialogDescription>
-            یک درصد یا مبلغ ثابت روی همهٔ قیمت‌های یک ستون اعمال می‌شود. این کار بازگشت‌پذیر نیست.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
+    <CatalogueDrawer
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title="تغییر قیمت سریع"
+      subtitle="یک درصد یا مبلغ ثابت روی همهٔ قیمت‌های یک ستون اعمال می‌شود. این کار بازگشت‌پذیر نیست."
+      width="sm"
+      footer={
+        <div className="w-full space-y-2">
+          {confirming ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                همهٔ قیمت‌های ستون «{targetLabel}» {direction === "increase" ? "افزایش" : "کاهش"} می‌یابد به اندازهٔ {toPersianDigits(numeric)}{mode === "percent" ? "٪" : ` ${money.unitLabel}`}
+                {preview ? ` — ${toPersianDigits(preview.count)} کالا تحت تأثیر قرار می‌گیرد` : ""}. ادامه می‌دهید؟
+              </p>
+              <div className="flex gap-2">
+                <Button type="button" className="flex-1" disabled={busy} onClick={apply}>
+                  {busy ? "در حال اعمال…" : "بله، اعمال کن"}
+                </Button>
+                <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setConfirming(false)}>انصراف</Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="flex-1" disabled={previewLoading || !valid} onClick={doPreview}>
+                {previewLoading ? "در حال پیش‌نمایش…" : "پیش‌نمایش"}
+              </Button>
+              <Button type="button" className="flex-1" disabled={busy || !valid} onClick={() => { setError(""); setConfirming(true); }}>اعمال تغییرات</Button>
+            </div>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4">
           <Field label="اعمال بر لیست">
             <select
               className={inputClass}
@@ -1822,9 +1836,8 @@ function QuickUpdateModal({
               {error}
             </p>
           ) : null}
-        </div>
 
-        {preview ? (
+          {preview ? (
             <div className="rounded-lg bg-muted p-3 text-xs space-y-1">
               <p>
                 پیش‌نمایش: {toPersianDigits(preview.count)} کالا تغییر می‌کند
@@ -1850,30 +1863,7 @@ function QuickUpdateModal({
               {target === "purchase" ? <p className="text-amber-700 dark:text-amber-300">توجه: قیمت خرید تنها برای کالاهای با موجودی صفر تغییر می‌کند؛ بقیه بدون تغییر می‌مانند.</p> : null}
             </div>
           ) : null}
-        <DialogFooter className="flex-col gap-2 sm:flex-col sm:items-stretch">
-          {confirming ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                همهٔ قیمت‌های ستون «{targetLabel}» {direction === "increase" ? "افزایش" : "کاهش"} می‌یابد به اندازهٔ {toPersianDigits(numeric)}{mode === "percent" ? "٪" : ` ${money.unitLabel}`}
-                {preview ? ` — ${toPersianDigits(preview.count)} کالا تحت تأثیر قرار می‌گیرد` : ""}. ادامه می‌دهید؟
-              </p>
-              <div className="flex gap-2">
-                <Button type="button" className="flex-1" disabled={busy} onClick={apply}>
-                  {busy ? "در حال اعمال…" : "بله، اعمال کن"}
-                </Button>
-                <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setConfirming(false)}>انصراف</Button>
-              </div>
-            </>
-          ) : (
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" disabled={previewLoading || !valid} onClick={doPreview}>
-                {previewLoading ? "در حال پیش‌نمایش…" : "پیش‌نمایش"}
-              </Button>
-              <Button type="button" className="flex-1" disabled={busy || !valid} onClick={() => { setError(""); setConfirming(true); }}>اعمال تغییرات</Button>
-            </div>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </CatalogueDrawer>
   );
 }
