@@ -310,7 +310,7 @@ export async function WorkspaceShell({
           { locationId: session.locationId, userId: session.sub },
         )
       : null;
-  // `/accounting/products` and `/accounting/products/*` use the unified V20
+  // `/accounting/products` and every sibling route beneath it use the unified V20
   // Products shell for ALL business types (retail, jewelry, watch, automotive). It owns the shell
   // inside the same gates and providers, and lists the real Accounting
   // workspace menu the server built for this member (so groups, labels,
