@@ -6,12 +6,22 @@ import { WooAttributeMapping } from "@/app/dashboard/products/woo-attribute-mapp
 import { requireProductWorkspace, specialistCatalogueForPage } from "@/app/dashboard/products/workspace-context";
 import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 
+const SPECIALIST_DESCRIPTIONS = {
+  jewelry: "نمایش مشخصات وزن، عیار و سنگ‌های ثبت‌شده در سامانهٔ تخصصی طلا و جواهر شعبهٔ فعال؛ این نما فقط‌خواندنی است.",
+  watch: "نمایش مشخصات فنی مدل‌های ثبت‌شده در سامانهٔ تخصصی ساعت شعبهٔ فعال؛ این نما فقط‌خواندنی است.",
+  automotive: "نمایش مشخصات فنی خودروهای ثبت‌شده در سامانهٔ تخصصی خودرو شعبهٔ فعال؛ این نما فقط‌خواندنی است.",
+} as const;
+
 /** «ویژگی محصول» — the attribute master: cards, add and edit. */
 export default async function AttributesPage() {
   const specialist = await specialistCatalogueForPage();
   if (specialist) return (
     <PageShell>
-      <PageHeader title="مشخصات محصولات" description="مشخصات ثبت‌شده در سامانهٔ تخصصی شعبهٔ فعال؛ این نما فقط‌خواندنی است." actions={<KnowledgeHelpButton section={specialist.industry} />} />
+      <PageHeader
+        title="مشخصات محصولات"
+        description={SPECIALIST_DESCRIPTIONS[specialist.industry]}
+        actions={<KnowledgeHelpButton section={specialist.industry} />}
+      />
       <SpecialistAttributes industry={specialist.industry} />
     </PageShell>
   );
