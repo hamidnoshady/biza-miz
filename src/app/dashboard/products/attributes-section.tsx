@@ -95,6 +95,9 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
   const unavailable = Boolean(industry && !isProductWorkspaceIndustry(industry));
 
   const load = useCallback(async () => {
+    // A trade without a variant catalogue has no attribute book to fetch: never
+    // issue the shared GET for it (it would only answer 403 industry_mismatch).
+    if (unavailable) return false;
     const sequence = ++loadSequence.current;
     loadAbort.current?.abort();
     const controller = new AbortController();
@@ -106,24 +109,29 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
     loadAbort.current = null;
     if (!result.ok || !Array.isArray(result.data.definitions)) {
       setLoadState("error");
-      setLoadError(result.data.error === "forbidden"
-        ? "دسترسی مشاهدهٔ ویژگی‌های محصول ندارید."
-        : "ویژگی‌های محصول بارگیری نشد؛ اتصال را بررسی و دوباره تلاش کنید.");
+      setLoadError(
+        result.data.error === "forbidden"
+          ? "دسترسی مشاهدهٔ ویژگی‌های محصول ندارید."
+          : result.data.error === "industry_mismatch"
+            ? "ویژگی‌های محصول برای نوع کسب‌وکار شما تعریف نشده است."
+            : "ویژگی‌های محصول بارگیری نشد؛ اتصال را بررسی و دوباره تلاش کنید.",
+      );
       return false;
     }
     setDefinitions(result.data.definitions);
     setLoadState("ready");
     setLoadError("");
     return true;
-  }, []);
+  }, [unavailable]);
 
   useEffect(() => {
+    if (unavailable) return;
     void load();
     return () => {
       loadSequence.current += 1;
       loadAbort.current?.abort();
     };
-  }, [load]);
+  }, [load, unavailable]);
 
   const counts = useMemo(() => {
     const rows = definitions ?? [];
@@ -276,10 +284,10 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
                     type="button"
                     onClick={() => setStatusFilter(option.key)}
                     aria-pressed={statusFilter === option.key}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${statusFilter === option.key ? "bg-amber-100 text-amber-950 dark:bg-amber-500/25 dark:text-amber-100" : "text-muted-foreground hover:text-foreground"}`}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 ${statusFilter === option.key ? "bg-amber-100 text-amber-950 dark:bg-amber-500/25 dark:text-amber-100" : "text-muted-foreground hover:text-foreground"}`}
                   >
                     {option.label}
-                    <span className="text-[11px] text-muted-foreground/80">{toPersianDigits(option.count)}</span>
+                    <span className={statusFilter === option.key ? "text-[11px] text-amber-950/70 dark:text-amber-100/80" : "text-[11px] text-muted-foreground/80"}>{toPersianDigits(option.count)}</span>
                   </button>
                 ))}
               </div>
@@ -323,7 +331,11 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
             <div className="mt-4">
               <EmptyState>
                 {definitions.length === 0
-                  ? "هنوز ویژگی‌ای تعریف نشده است. با «افزودن ویژگی» یا «افزودن از قالب» شروع کنید."
+                  ? !canEdit
+                    ? "هنوز ویژگی‌ای در این شعبه تعریف نشده است."
+                    : templates.length > 0
+                      ? "هنوز ویژگی‌ای تعریف نشده است. با «افزودن ویژگی» یا «افزودن از قالب» شروع کنید."
+                      : "هنوز ویژگی‌ای تعریف نشده است. با «افزودن ویژگی» شروع کنید."
                   : "ویژگی‌ای با این جست‌وجو و فیلتر پیدا نشد."}
               </EmptyState>
             </div>
@@ -359,10 +371,10 @@ export function AttributesSection({ canEdit, industry }: { canEdit: boolean; ind
                   {definition.options.length > 0 ? (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {definition.options.slice(0, 6).map((option) => (
-                        <span key={option} className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{option}</span>
+                        <span key={option} className="max-w-full break-words rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{option}</span>
                       ))}
                       {definition.options.length > 6 ? (
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">+{toPersianDigits(definition.options.length - 6)}</span>
+                        <span className="max-w-full break-words rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">+{toPersianDigits(definition.options.length - 6)}</span>
                       ) : null}
                     </div>
                   ) : (
