@@ -166,4 +166,58 @@ describe("AttributesSection", () => {
     await screen.findByText("رنگ");
     expect(screen.queryByRole("button", { name: "افزودن از قالب" })).toBeNull();
   });
+
+  it("shows the not-available state for a trade without a variant catalogue and never calls the attributes API", async () => {
+    render(<AttributesSection canEdit industry="food_service" />);
+    expect(await screen.findByTestId("attributes-unavailable")).toBeTruthy();
+    expect(screen.queryByText(/بارگیری نشد/)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("filters by the status segment and shows accurate Persian counts", async () => {
+    const inactive: AttributeDefinition = { ...definition, id: "second-id", name: "جنس", isActive: false };
+    fetchMock.mockResolvedValueOnce(listResponse([definition, inactive]));
+    const user = userEvent.setup();
+    render(<AttributesSection canEdit />);
+
+    expect(await screen.findByText("رنگ")).toBeTruthy();
+    const activeBtn = screen.getByRole("button", { name: /^فعال/ });
+    // "همه ۲" / "فعال ۱" / "غیرفعال ۱" — counts carried in the button text
+    expect(activeBtn.textContent).toContain("۱");
+    await user.click(activeBtn);
+    expect(screen.getByText("رنگ")).toBeTruthy();
+    expect(screen.queryByText("جنس")).toBeNull();
+    const inactiveBtn = screen.getByRole("button", { name: /^غیرفعال/ });
+    await user.click(inactiveBtn);
+    expect(await screen.findByText("جنس")).toBeTruthy();
+    expect(screen.queryByText("رنگ")).toBeNull();
+  });
+
+  it("shows the read-only hint only for view-only members and uses copy that matches the available actions", async () => {
+    fetchMock.mockResolvedValueOnce(listResponse([]));
+    const { unmount } = render(<AttributesSection canEdit={false} industry="accessories" />);
+    expect(await screen.findByTestId("attributes-readonly-hint")).toBeTruthy();
+    expect((await screen.findByText(/هنوز ویژگی‌ای/)).textContent).toBe("هنوز ویژگی‌ای در این شعبه تعریف نشده است.");
+    unmount();
+
+    fetchMock.mockResolvedValueOnce(listResponse([]));
+    render(<AttributesSection canEdit industry="accessories" />);
+    // accessories has no template presets, so the empty copy must not mention "افزودن از قالب"
+    expect((await screen.findByText(/هنوز ویژگی‌ای/)).textContent).toContain("با «افزودن ویژگی» شروع کنید");
+    expect(screen.queryByTestId("attributes-readonly-hint")).toBeNull();
+  });
+
+  it("caps option chips at six and shows a Persian overflow badge", async () => {
+    const many: AttributeDefinition = {
+      ...definition,
+      options: ["سفید", "مشکی", "طوسی", "آبی", "قرمز", "سبز", "کرم", "قهوه‌ای", "زرد"],
+    };
+    fetchMock.mockResolvedValueOnce(listResponse([many]));
+    render(<AttributesSection canEdit />);
+
+    expect(await screen.findByText("سفید")).toBeTruthy();
+    expect(screen.getByText("سبز")).toBeTruthy();
+    expect(screen.queryByText("کرم")).toBeNull();
+    expect(screen.getByText("+۳")).toBeTruthy();
+  });
 });
