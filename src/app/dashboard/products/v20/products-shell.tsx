@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * The full-bleed V20 Products studio shell
+ * The unified full-bleed V20 Products workspace shell
  * (`docs/design/bizamiz-products-new-v20.html`).
  *
- * `/accounting/products/new` renders inside this shell instead of the global
+ * `/accounting/products` and every sibling route under `/accounting/products/*`
+ * render inside this shell instead of the global
  * V18/V19 dashboard chrome: its own RTL sidebar (268px, collapsed 72px rail,
  * mobile off-canvas drawer), its own topbar and page scroll column. The sidebar
  * lists the real Accounting workspace menu the server built for this member
@@ -65,6 +66,18 @@ const PRODUCTS_NAV_ICONS: Record<string, LucideIcon> = {
   "/accounting/products/reports": BarChart3Icon,
 };
 
+const PRODUCTS_CRUMB_LABELS: Record<string, string> = {
+  "/accounting/products/new": "افزودن محصول",
+  "/accounting/products/attributes": "ویژگی محصول",
+  "/accounting/products/prices": "بروزرسانی قیمت‌ها",
+  "/accounting/products/barcode-templates": "بارکد و برچسب محصولات",
+  "/accounting/products/reports": "گزارش‌های کالا",
+};
+
+function normalizePathname(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
 function productsNavIcon(href: string, iconKey?: string): LucideIcon {
   return PRODUCTS_NAV_ICONS[href] ?? navIconFor(href, iconKey);
 }
@@ -102,9 +115,10 @@ function entryIsActive(
   pathname: string,
   search: string,
 ): boolean {
+  const normalized = normalizePathname(pathname);
   const [base, query = ""] = entry.href.split("?");
   if (query) {
-    if (pathname !== base) return false;
+    if (normalized !== base) return false;
     const expected = new URLSearchParams(query);
     for (const [key, value] of expected) {
       if (new URLSearchParams(search).get(key) !== value) return false;
@@ -112,12 +126,12 @@ function entryIsActive(
     return true;
   }
   if (base === "/accounting/directory") {
-    if (pathname !== base) return false;
+    if (normalized !== base) return false;
     const current = new URLSearchParams(search).get("view");
     return !current || current === "all";
   }
-  if (base === "/accounting/products") return pathname === base;
-  return pathname === base || pathname.startsWith(`${base}/`);
+  if (base === "/accounting/products") return normalized === base;
+  return normalized === base || normalized.startsWith(`${base}/`);
 }
 
 type WalletState =
@@ -396,12 +410,24 @@ export function ProductsV20Shell({
     [allGroups, term],
   );
 
-  const activeGroupKey = useMemo(() => {
+  const normalizedPath = normalizePathname(pathname);
+  const isProductsRoot = normalizedPath === "/accounting/products";
+  const isAddProductStudio = normalizedPath === "/accounting/products/new";
+
+  const { activeGroupKey, activeEntryLabel } = useMemo(() => {
     for (const group of allGroups) {
-      if (group.items.some((item) => entryIsActive(item, pathname, search))) return group.key;
+      const match = group.items.find((item) => entryIsActive(item, pathname, search));
+      if (match) return { activeGroupKey: group.key, activeEntryLabel: match.label };
     }
-    return null;
+    return { activeGroupKey: null, activeEntryLabel: null };
   }, [allGroups, pathname, search]);
+
+  const subpageCrumb = isProductsRoot
+    ? null
+    : (PRODUCTS_CRUMB_LABELS[normalizedPath] ?? activeEntryLabel ?? "محصولات");
+  const topbarLabel = subpageCrumb
+    ? `نوار بالایی صفحهٔ ${subpageCrumb}`
+    : "نوار بالایی صفحهٔ محصولات";
 
   const dark = mounted && resolvedTheme === "dark";
   const shellClass = ["v18-root", styles.shell, collapsed && !mobile ? styles.shellCollapsed : ""]
@@ -542,7 +568,7 @@ export function ProductsV20Shell({
                           </Link>
                         );
                       })}
-                      {group.key === "settings" ? (
+                      {group.key === "settings" && isAddProductStudio ? (
                         <button
                           type="button"
                           className={styles.sideBtn}
@@ -594,7 +620,7 @@ export function ProductsV20Shell({
       ) : null}
 
       <div className={styles.appframe}>
-        <header className={styles.topbar} aria-label="نوار بالایی صفحهٔ افزودن محصول">
+        <header className={styles.topbar} aria-label={topbarLabel}>
           <div className={styles.topStart}>
             {!sidebarHidden ? (
               <button
@@ -633,11 +659,17 @@ export function ProductsV20Shell({
               <span className={`${styles.sep} ${styles.crumbAncestor}`} aria-hidden="true">
                 /
               </span>
-              <Link href="/accounting/products">محصولات</Link>
-              <span className={styles.sep} aria-hidden="true">
-                /
-              </span>
-              <b aria-current="page">افزودن محصول</b>
+              {subpageCrumb ? (
+                <>
+                  <Link href="/accounting/products">محصولات</Link>
+                  <span className={styles.sep} aria-hidden="true">
+                    /
+                  </span>
+                  <b aria-current="page">{subpageCrumb}</b>
+                </>
+              ) : (
+                <b aria-current="page">محصولات</b>
+              )}
             </nav>
           </div>
           <div className={styles.topEnd}>

@@ -8,7 +8,7 @@
  * `offset` are real query parameters — draws that page, and keeps an edit typed
  * on one page when the user moves to another.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PriceListsSection } from "./price-lists-section";
 
@@ -520,20 +520,21 @@ describe("PriceListsSection price history", () => {
       expect(urls.some((url) => url.includes("/api/products/price-history") && url.includes("itemId=item-1"))).toBe(true);
     });
 
-    expect(await screen.findByText("تاریخچهٔ قیمت کالای 1")).toBeTruthy();
+    const historyDrawer = await screen.findByRole("dialog", { name: "تاریخچهٔ قیمت کالای 1" });
+    expect(historyDrawer).toBeTruthy();
     // Source labels come from the shared vocabulary, not a local copy.
-    expect(screen.getByText("بروزرسانی گروهی")).toBeTruthy();
-    expect(screen.getByText("ورود اطلاعات")).toBeTruthy();
-    expect(screen.getByText("مدیر فروش")).toBeTruthy();
+    expect(within(historyDrawer).getByText("بروزرسانی گروهی")).toBeTruthy();
+    expect(within(historyDrawer).getByText("ورود اطلاعات")).toBeTruthy();
+    expect(within(historyDrawer).getByText("مدیر فروش")).toBeTruthy();
     // A named-list change says which list, and a cleared price reads «بدون قیمت».
-    expect(screen.getByText("لیست قیمت — عمده")).toBeTruthy();
-    expect(screen.getByText(/بدون قیمت/)).toBeTruthy();
+    expect(within(historyDrawer).getByText("لیست قیمت — عمده")).toBeTruthy();
+    expect(within(historyDrawer).getByText(/بدون قیمت/)).toBeTruthy();
     // A machine reason is shown in Persian, not dropped (an import row with no
     // reason reads like a manual edit).
-    expect(screen.getByText("ورود از هلو")).toBeTruthy();
+    expect(within(historyDrawer).getByText("ورود از هلو")).toBeTruthy();
     // History is an audit view: no save or edit control inside it.
-    expect(screen.queryByRole("button", { name: /ذخیره/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "دانلود CSV تاریخچه" })).toBeTruthy();
+    expect(within(historyDrawer).queryByRole("button", { name: /ذخیره/ })).toBeNull();
+    expect(within(historyDrawer).getByRole("button", { name: "دانلود CSV تاریخچه" })).toBeTruthy();
   });
 });
 
@@ -672,5 +673,45 @@ describe("PriceListsSection CSV export", () => {
     expect(csv).toContain(`"5000"`);
 
     download.restore();
+  });
+});
+
+describe("PriceListsSection left-edge RTL drawers", () => {
+  it("opens price history, price lists, and quick update in the shared left-edge slide-over drawer and closes on Escape", async () => {
+    stubApi();
+    render(<PriceListsSection apiBase="/api/accessories" />);
+    await waitFor(() => expect(screen.getByText("کالای 1")).toBeTruthy());
+
+    // 1. Price lists drawer
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "مدیریت لیست‌های قیمت" }));
+    });
+    const listsDrawer = await screen.findByRole("dialog", { name: "لیست قیمت‌ها" });
+    expect(listsDrawer.classList.contains("v18-slideover")).toBe(true);
+    expect(listsDrawer.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByLabelText("نام لیست قیمت جدید").closest("footer")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "لیست قیمت‌ها" })).toBeNull());
+
+    // 2. Quick price update drawer
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "بروزرسانی سریع" }));
+    });
+    const quickDrawer = await screen.findByRole("dialog", { name: "تغییر قیمت سریع" });
+    expect(quickDrawer.classList.contains("v18-slideover")).toBe(true);
+    expect(screen.getByRole("button", { name: "اعمال تغییرات" }).closest("footer")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "تغییر قیمت سریع" })).toBeNull());
+
+    // 3. Price history drawer
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تاریخچهٔ قیمت کالای 1" }));
+    });
+    const historyDrawer = await screen.findByRole("dialog", { name: "تاریخچهٔ قیمت کالای 1" });
+    expect(historyDrawer.classList.contains("v18-slideover")).toBe(true);
+    expect(historyDrawer.classList.contains("is-lg")).toBe(true);
+    expect(screen.getByRole("button", { name: "دانلود CSV تاریخچه" }).closest("footer")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "تاریخچهٔ قیمت کالای 1" })).toBeNull());
   });
 });

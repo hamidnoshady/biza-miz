@@ -61,7 +61,10 @@ const GROUPS: ProductsShellNavGroup[] = [
       { label: "خرید و انبار", href: "/accounting/inventory" },
       { label: "لیست محصولات", href: "/accounting/products" },
       { label: "افزودن محصول", href: "/accounting/products/new" },
+      { label: "لیست قیمت", href: "/accounting/products/prices" },
       { label: "ویژگی محصول", href: "/accounting/products/attributes" },
+      { label: "بارکد و برچسب محصولات", href: "/accounting/products/barcode-templates" },
+      { label: "گزارش‌های کالا", href: "/accounting/products/reports" },
     ],
   },
   {
@@ -217,5 +220,42 @@ describe("ProductsV20Shell", () => {
     expect(within(document.getElementById("products-v20-sidebar")!).getByRole("link", { name: "افزودن محصول" })).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("button", { name: "باز کردن منو" })).toBeTruthy();
+  });
+
+  it("adapts breadcrumbs, active nav entry, and studio-only AI action for /accounting/products sibling routes", () => {
+    // Products root (/accounting/products): single current crumb "محصولات" and active "لیست محصولات".
+    hoisted.pathname = "/accounting/products";
+    const { rerender } = render(
+      <ProductsV20Shell {...baseProps}>
+        <div>catalogue body</div>
+      </ProductsV20Shell>,
+    );
+    const sidebar = document.getElementById("products-v20-sidebar")!;
+    expect(within(sidebar).getByRole("link", { name: "لیست محصولات" }).getAttribute("aria-current")).toBe("page");
+    expect(within(sidebar).getByRole("link", { name: "افزودن محصول" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByText("محصولات", { selector: "b" }).getAttribute("aria-current")).toBe("page");
+    expect(within(sidebar).queryByRole("button", { name: "تنظیمات نوشتن با هوش مصنوعی" })).toBeNull();
+
+    // Sibling subpages carry "محصولات" as link + current subpage crumb and activate their own nav row.
+    const cases: Array<[string, string, string]> = [
+      ["/accounting/products/prices", "لیست قیمت", "بروزرسانی قیمت‌ها"],
+      ["/accounting/products/attributes", "ویژگی محصول", "ویژگی محصول"],
+      ["/accounting/products/barcode-templates", "بارکد و برچسب محصولات", "بارکد و برچسب محصولات"],
+      ["/accounting/products/reports", "گزارش‌های کالا", "گزارش‌های کالا"],
+    ];
+    for (const [route, navLabel, crumbLabel] of cases) {
+      hoisted.pathname = route;
+      rerender(
+        <ProductsV20Shell {...baseProps}>
+          <div>{route}</div>
+        </ProductsV20Shell>,
+      );
+      const nav = document.getElementById("products-v20-sidebar")!;
+      expect(within(nav).getByRole("link", { name: navLabel }).getAttribute("aria-current")).toBe("page");
+      expect(within(nav).getByRole("link", { name: "لیست محصولات" }).getAttribute("aria-current")).toBeNull();
+      expect(screen.getByRole("link", { name: "محصولات" }).getAttribute("href")).toBe("/accounting/products");
+      expect(screen.getByText(crumbLabel, { selector: "b" }).getAttribute("aria-current")).toBe("page");
+      expect(within(nav).queryByRole("button", { name: "تنظیمات نوشتن با هوش مصنوعی" })).toBeNull();
+    }
   });
 });

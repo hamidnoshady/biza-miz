@@ -703,6 +703,16 @@
   padding: 20px clamp(16px, 2.8vw, 36px) 144px;
 }
 
+/* Sibling V19 catalogue views (/accounting/products) still wrap their body in
+ * .v18-page-content so /accounting/menu keeps its rhythm under DashboardMain.
+ * Inside ProductsV20Shell, .pageContent already provides the column width,
+ * horizontal padding and 144px AI-dock bottom clearance, so strip the nested
+ * frame padding to avoid double chrome. */
+.pageContent :global(.v18-page-content) {
+  max-width: none;
+  padding: 0;
+}
+
 .mobileShade {
   position: fixed;
   inset: 0;

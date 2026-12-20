@@ -59,7 +59,7 @@ describe("WorkspaceChromeSwitch", () => {
     expect(screen.getByText("V18 standard chrome")).toBeTruthy();
   });
 
-  it("shows the products studio chrome only when enabled on /accounting/products/new", () => {
+  it("shows the products V20 chrome across /accounting/products/* and restores standard chrome outside", () => {
     hoisted.pathname = "/accounting/products/new";
     const { rerender } = render(
       <WorkspaceChromeSwitch
@@ -72,7 +72,27 @@ describe("WorkspaceChromeSwitch", () => {
       />,
     );
     expect(screen.getByText("V20 products chrome")).toBeTruthy();
-    hoisted.pathname = "/accounting/products";
+    for (const nextPath of [
+      "/accounting/products",
+      "/accounting/products/attributes",
+      "/accounting/products/prices",
+      "/accounting/products/barcode-templates",
+      "/accounting/products/reports",
+    ]) {
+      hoisted.pathname = nextPath;
+      rerender(
+        <WorkspaceChromeSwitch
+          initialInventory={false}
+          inventory={<div>V20 inventory chrome</div>}
+          initialProductsStudio
+          productsStudio={<div>V20 products chrome</div>}
+          productsStudioEnabled
+          standard={<div>V18 standard chrome</div>}
+        />,
+      );
+      expect(screen.getByText("V20 products chrome")).toBeTruthy();
+    }
+    hoisted.pathname = "/accounting/overview";
     rerender(
       <WorkspaceChromeSwitch
         initialInventory={false}

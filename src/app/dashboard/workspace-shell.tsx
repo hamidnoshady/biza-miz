@@ -310,8 +310,8 @@ export async function WorkspaceShell({
           { locationId: session.locationId, userId: session.sub },
         )
       : null;
-  // `/accounting/products/new` is the full-bleed V20 Products studio for ALL
-  // business types (retail, jewelry, watch, automotive). It owns the shell
+  // `/accounting/products` and `/accounting/products/*` use the unified V20
+  // Products shell for ALL business types (retail, jewelry, watch, automotive). It owns the shell
   // inside the same gates and providers, and lists the real Accounting
   // workspace menu the server built for this member (so groups, labels,
   // counts and permission filtering are the same ones the rest of Accounting

@@ -2,7 +2,7 @@
 
 /**
  * Switches the workspace chrome between the full-bleed V20 shells
- * (`/accounting/inventory`, `/accounting/products/new`) and the ordinary
+ * (`/accounting/inventory`, `/accounting/products/*`) and the ordinary
  * V18/V16 shell on client-side navigation.
  *
  * `WorkspaceShell` is a shared layout: when Next navigates between two routes
