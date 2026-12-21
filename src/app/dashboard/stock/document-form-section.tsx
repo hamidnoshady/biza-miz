@@ -144,8 +144,18 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
   // Refactored lot fetch state per (business, branch, item) key: `${locationId}:${itemId}`
   const [lotState, setLotState] = useState<Record<string, LotFetchState>>({});
+  const [lotReloadKey, setLotReloadKey] = useState(0);
   const [lotOptions, setLotOptions] = useState<Record<string, BatchOption[]>>({});
   const lotRequestsRef = useRef(new Map<string, AbortController>());
+  // Mirror of lotState for the fetch effect, so it can check "loading/success"
+  // without listing lotState as a dependency (listing it made the cleanup
+  // abort the request the same effect had just started).
+  const lotStateRef = useRef<Record<string, LotFetchState>>({});
+  function setLotEntry(key: string, state: LotFetchState) {
+    const next = { ...lotStateRef.current, [key]: state };
+    lotStateRef.current = next;
+    setLotState(next);
+  }
 
   const loadWarehouses = useCallback(() => {
     setWarehousesError(null);
@@ -167,12 +177,21 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
   // changes — retrying a failed items fetch must not wipe the user's lines.
   useEffect(() => {
     setLines([newLine()]);
+    lotStateRef.current = {};
     setLotState({});
     setLotOptions({});
     // Cancel in-flight lot requests and clear markers
     for (const c of lotRequestsRef.current.values()) c.abort();
     lotRequestsRef.current.clear();
   }, [locationId]);
+
+  useEffect(
+    () => () => {
+      for (const c of lotRequestsRef.current.values()) c.abort();
+      lotRequestsRef.current.clear();
+    },
+    [],
+  );
 
   useEffect(() => {
     setItemsError(null);
@@ -219,46 +238,69 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
 
   const itemById = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items]);
 
-  // Issue lot fetch: keyed per (branch, item) with deterministic loading/success/error/retry
+  // Issue lot fetch: keyed per (branch, item) with deterministic
+  // loading/success/error/retry. Aborts only keys that are no longer needed —
+  // never the requests this run just started.
   useEffect(() => {
     if (kind !== "issue" || !locationId) return;
-    const neededIds = [...new Set(lines.map((l) => l.itemId).filter((id) => id && itemById.get(id)?.tracking === "batch"))];
+    const neededIds = [
+      ...new Set(
+        lines
+          .map((l) => l.itemId)
+          .filter((id) => id && itemById.get(id)?.tracking === "batch"),
+      ),
+    ];
+    const neededKeys = new Set<string>();
     for (const itemId of neededIds) {
       const key = `${locationId}:${itemId}`;
-      const existing = lotState[key];
-      if (existing && (existing.status === "loading" || existing.status === "success")) continue;
-      // Cancel previous controller for this key if any
+      neededKeys.add(key);
+      const existing = lotStateRef.current[key];
+      // Loading/success/error all settle the key; only an explicit retry resets
+      // an error entry to idle and bumps lotReloadKey.
+      if (existing && existing.status !== "idle") continue;
       const prev = lotRequestsRef.current.get(key);
       if (prev) prev.abort();
       const controller = new AbortController();
       lotRequestsRef.current.set(key, controller);
-      setLotState((cur) => ({ ...cur, [key]: { status: "loading" } }));
-      api<{ batches: BatchOption[] }>(`/api/stock/batches?item=${encodeURIComponent(itemId)}&branch=${encodeURIComponent(locationId)}`)
+      setLotEntry(key, { status: "loading" });
+      api<{ batches: BatchOption[] }>(
+        `/api/stock/batches?item=${encodeURIComponent(itemId)}&branch=${encodeURIComponent(locationId)}`,
+      )
         .then(({ ok, data }) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || lotRequestsRef.current.get(key) !== controller) return;
+          lotRequestsRef.current.delete(key);
           if (ok) {
             setLotOptions((cur) => ({ ...cur, [itemId]: data.batches }));
-            setLotState((cur) => ({ ...cur, [key]: { status: "success", batches: data.batches } }));
+            setLotEntry(key, { status: "success", batches: data.batches });
           } else {
-            setLotState((cur) => ({ ...cur, [key]: { status: "error", message: "بارگذاری بچ‌ها ناموفق بود." } }));
+            setLotEntry(key, { status: "error", message: "بارگذاری بچ‌ها ناموفق بود." });
           }
-          lotRequestsRef.current.delete(key);
         })
         .catch(() => {
-          if (controller.signal.aborted) return;
-          setLotState((cur) => ({ ...cur, [key]: { status: "error", message: "خطا در ارتباط" } }));
+          if (controller.signal.aborted || lotRequestsRef.current.get(key) !== controller) return;
           lotRequestsRef.current.delete(key);
+          setLotEntry(key, { status: "error", message: "خطا در ارتباط" });
         });
     }
-    const controllers = lotRequestsRef.current;
-    return () => {
-      for (const c of controllers.values()) c.abort();
-    };
-  }, [kind, lines, locationId, itemById, lotState]);
+    for (const [key, controller] of lotRequestsRef.current.entries()) {
+      if (!neededKeys.has(key)) {
+        controller.abort();
+        lotRequestsRef.current.delete(key);
+        // A cancelled load must not stay "loading" forever if the item is
+        // added back to a line later.
+        if (lotStateRef.current[key]?.status === "loading") {
+          setLotEntry(key, { status: "idle" });
+        }
+      }
+    }
+    // `lines` and `itemById` are inputs to which lot keys are needed; they do
+    // not cancel in-flight lot requests.
+  }, [kind, lines, locationId, itemById, lotReloadKey]);
 
   function resetLotCache() {
     for (const c of lotRequestsRef.current.values()) c.abort();
     lotRequestsRef.current.clear();
+    lotStateRef.current = {};
     setLotState({});
     setLotOptions({});
   }
@@ -641,7 +683,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
                         <LoadingSkeleton label="در حال بارگذاری بچ‌ها" />
                       ) : state?.status === "error" ? (
                         <span className="text-xs text-rose-600 dark:text-rose-400">
-                          {state.message} <button type="button" className="underline" onClick={() => setLotState((c) => ({ ...c, [key]: { status: "idle" } }))}>تلاش مجدد</button>
+                          {state.message} <button type="button" className="underline" onClick={() => { setLotEntry(key, { status: "idle" }); setLotReloadKey((n) => n + 1); }}>تلاش مجدد</button>
                         </span>
                       ) : (
                         <SearchableSelect

@@ -51,11 +51,22 @@ const REASON_LABELS: Record<string, string> = {
   other: "سایر",
 };
 
-export function WasteSection({ items, busy, run }: { items: InventoryItem[]; busy: boolean; run: Runner }) {
+export function WasteSection({
+  items,
+  busy,
+  run,
+  canAdjust = true,
+}: {
+  items: InventoryItem[];
+  busy: boolean;
+  run: Runner;
+  canAdjust?: boolean;
+}) {
   const money = useMoney();
   const [entries, setEntries] = useState<WasteEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [queuedNotice, setQueuedNotice] = useState(false);
 
   const loadEntries = useCallback(() => {
     setLoadFailed(false);
@@ -63,6 +74,7 @@ export function WasteSection({ items, busy, run }: { items: InventoryItem[]; bus
       .then(({ ok, data }) => {
         if (!ok) throw new Error("waste_history_failed");
         setEntries(data.entries);
+        setQueuedNotice(false);
       })
       .catch(() => {
         setEntries([]);
@@ -80,7 +92,13 @@ export function WasteSection({ items, busy, run }: { items: InventoryItem[]; bus
         title="ضایعات"
         description="خروج غیرفروش موجودی با دلیل، مقدار و ارزش."
         actions={
-          <V18Button size="sm" variant="primary" icon={PlusIcon} onClick={() => setCreating(true)}>
+          <V18Button
+            size="sm"
+            variant="primary"
+            icon={PlusIcon}
+            onClick={() => setCreating(true)}
+            disabled={!canAdjust}
+          >
             ثبت ضایعات
           </V18Button>
         }
@@ -95,6 +113,14 @@ export function WasteSection({ items, busy, run }: { items: InventoryItem[]; bus
             />
           </div>
         </div>
+        {queuedNotice ? (
+          <p
+            role="status"
+            className="mx-4 mb-3 rounded-lg border border-amber-500/25 bg-amber-50 px-3 py-2 text-xs leading-6 text-amber-800 dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-300"
+          >
+            اتصال به سرور محلی قطع است — این ضایعات ذخیره شد و پس از اتصال مجدد ارسال می‌شود.
+          </p>
+        ) : null}
         {entries === null ? (
           <div className="p-4 pt-0">
             <LoadingSkeleton rows={4} label="در حال بارگذاری ضایعات اخیر" />
@@ -135,6 +161,8 @@ export function WasteSection({ items, busy, run }: { items: InventoryItem[]; bus
         items={items}
         busy={busy}
         run={run}
+        canAdjust={canAdjust}
+        onQueued={() => setQueuedNotice(true)}
         onDone={() => {
           setCreating(false);
           loadEntries();
@@ -150,6 +178,8 @@ function WasteDrawer({
   items,
   busy,
   run,
+  canAdjust,
+  onQueued,
   onDone,
 }: {
   open: boolean;
@@ -157,6 +187,8 @@ function WasteDrawer({
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
+  onQueued: () => void;
   onDone: () => void;
 }) {
   const [inventoryItemId, setInventoryItemId] = useState("");
@@ -164,7 +196,6 @@ function WasteDrawer({
   const [reason, setReason] = useState("spoilage");
   const [note, setNote] = useState("");
   const [quantityTouched, setQuantityTouched] = useState(false);
-  const [queuedInfo, setQueuedInfo] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -174,7 +205,6 @@ function WasteDrawer({
     setReason("spoilage");
     setNote("");
     setQuantityTouched(false);
-    setQueuedInfo(false);
     setError("");
   }, [open]);
 
@@ -191,10 +221,10 @@ function WasteDrawer({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canAdjust) return;
     const qty = quantity.trim();
     setQuantityTouched(true);
     if (!inventoryItemId || !validateQuantityText(qty).valid) return;
-    setQueuedInfo(false);
     let wasQueued = false;
     const ok = await run(
       async () => {
@@ -214,9 +244,12 @@ function WasteDrawer({
       setError,
     );
     if (ok) {
-      setQueuedInfo(wasQueued);
-      if (!wasQueued) onDone();
-      else onClose();
+      if (wasQueued) {
+        onQueued();
+        onClose();
+      } else {
+        onDone();
+      }
     }
   }
 
@@ -237,7 +270,7 @@ function WasteDrawer({
             variant="primary"
             busy={busy}
             busyLabel="در حال ثبت…"
-            disabled={activeItems.length === 0 || !inventoryItemId || !validQuantity}
+            disabled={!canAdjust || activeItems.length === 0 || !inventoryItemId || !validQuantity}
           >
             ثبت ضایعات
           </V18Button>
@@ -245,11 +278,6 @@ function WasteDrawer({
       }
     >
       <form id="waste-form" onSubmit={submit} className="space-y-3">
-        {queuedInfo ? (
-          <p className="rounded-lg border border-amber-500/25 bg-amber-50 px-3 py-2 text-xs leading-6 text-amber-800 dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-300" role="status">
-            اتصال به سرور محلی قطع است — این ضایعات ذخیره شد و پس از اتصال مجدد ارسال می‌شود.
-          </p>
-        ) : null}
         <Field label="قلم انبار">
           <SearchableSelect
             value={inventoryItemId}

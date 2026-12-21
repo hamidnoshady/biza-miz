@@ -266,18 +266,25 @@ export function DocumentsSection({
   }, [kindFilter, locationId, search, dateFrom, dateTo, amountMin, amountMax, createdBy, postingState, sort, nextCursor, searchParams, router, pathname]);
 
   // Warehouse options: distinguish loading, none authorized, and error.
-  useEffect(() => {
+  // Kept as a callback so the error banner's retry reloads the warehouses,
+  // not the document list.
+  const loadWarehouses = useCallback(() => {
     setWarehousesFailed(false);
     let cancelled = false;
-    api<{ warehouses: Warehouse[] }>("/api/inventory/warehouses").then(({ ok, data }) => {
-      if (cancelled) return;
-      if (ok) setWarehouses(data.warehouses);
-      else setWarehousesFailed(true);
-    });
+    api<{ warehouses: Warehouse[] }>("/api/inventory/warehouses")
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        if (ok) setWarehouses(data.warehouses);
+        else setWarehousesFailed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setWarehousesFailed(true);
+      });
     return () => {
       cancelled = true;
     };
   }, []);
+  useEffect(() => loadWarehouses(), [loadWarehouses]);
 
   // Cancellation-guarded list fetch; a stale response never repopulates a
   // closed filter session, and a failed fetch keeps the old rows visible
@@ -415,15 +422,17 @@ export function DocumentsSection({
   }, [filterParams, printing]);
 
   const fetchList = useCallback(
-    (append: boolean) => {
+    (append: boolean, cursor: string | null = null) => {
       const ctrl = new AbortController();
       listRequestRef.current = ctrl;
       setLoading(true);
       setLoadFailed(false);
 
       const params = filterParams(new URLSearchParams());
-      if (!append && nextCursor) params.set("cursor", "");
-      else if (append && nextCursor) params.set("cursor", nextCursor);
+      // The cursor is passed in by the caller (the current nextCursor for
+      // "load more") instead of being a dependency: setting nextCursor from
+      // the response must not recreate fetchList and refetch page one.
+      if (append && cursor) params.set("cursor", cursor);
 
       api<{
         documents: WarehouseDocument[];
@@ -449,14 +458,14 @@ export function DocumentsSection({
         },
       );
     },
-    [filterParams, nextCursor],
+    [filterParams],
   );
 
   // Fetch on mount and whenever the filter/session changes; resetting the
   // cursor when filters change keeps the ledger coherent.
   useEffect(() => {
     setNextCursor(null);
-    fetchList(false);
+    fetchList(false, null);
   }, [fetchList]);
 
   // Creator options follow the branch filter: listing actors from branches the
@@ -481,6 +490,8 @@ export function DocumentsSection({
     setDetailId(id);
     setDetail(null);
     setDetailFailed(false);
+    setReverseConfirm(false);
+    setReverseError(null);
     detailRequestRef.current = id;
     api<DetailResponse>(`/api/inventory/warehouse-documents/${id}`).then(({ ok, data }) => {
       if (detailRequestRef.current !== id) return;
@@ -747,7 +758,7 @@ export function DocumentsSection({
         {warehousesFailed && (
           <div className="mt-2 p-2 rounded-lg border border-destructive/30 bg-destructive/5 text-sm text-destructive">
             بارگذاری لیست انبارها ناموفق
-            <V18Button type="button" size="sm" onClick={() => fetchList(false)}>
+            <V18Button type="button" size="sm" onClick={() => { loadWarehouses(); }}>
               تلاش دوباره
             </V18Button>
           </div>
@@ -768,7 +779,7 @@ export function DocumentsSection({
                
                 size="sm"
                 className="mt-3"
-                onClick={() => fetchList(false)}
+                onClick={() => fetchList(false, null)}
               >
                 <RefreshCwIcon aria-hidden="true" className="size-4" />
                 تلاش دوباره
@@ -887,7 +898,7 @@ export function DocumentsSection({
                 </p>
                 <V18Button
                   type="button"
-                  onClick={() => fetchList(true)}
+                  onClick={() => fetchList(true, nextCursor)}
                   disabled={loading}
                   className="ml-2"
                 >
@@ -907,6 +918,8 @@ export function DocumentsSection({
         open={detailId !== null}
         onClose={() => {
           setDetailId(null);
+          setReverseConfirm(false);
+          setReverseError(null);
           detailRequestRef.current = null;
         }}
         title={`${detail?.document.kind === "issue" ? "حواله انبار" : "رسید انبار"}${
@@ -927,7 +940,16 @@ export function DocumentsSection({
         width="sm"
         footer={
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <V18Button onClick={() => setDetailId(null)}>بستن</V18Button>
+            <V18Button
+              onClick={() => {
+                setDetailId(null);
+                setReverseConfirm(false);
+                setReverseError(null);
+                detailRequestRef.current = null;
+              }}
+            >
+              بستن
+            </V18Button>
             <div className="flex flex-wrap items-center gap-2">
               {detail ? (
                 <V18Button
@@ -1069,7 +1091,7 @@ export function DocumentsSection({
                 ) : null}
                 {reverseError ? <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{reverseError}</p> : null}
               </div>
-              {reverseConfirm ? (
+              {reverseConfirm && !readOnly && !detail.document.is_reversal ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
                   <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">تأیید برگشت سند؟</p>
                   <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
@@ -1105,7 +1127,7 @@ export function DocumentsSection({
                         // drop the keyset cursor and reload the first page so
                         // it (and the reversed document's new state) appears.
                         setNextCursor(null);
-                        fetchList(false);
+                        fetchList(false, null);
                       }}
                     >
                       تأیید برگشت

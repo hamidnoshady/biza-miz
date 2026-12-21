@@ -255,6 +255,7 @@ export function PurchasesSection({
   // quickly another (or collapsing during the flight) must not let an older
   // response paint itself into a newer row's panel.
   const detailRequestRef = useRef(0);
+  const listRequestRef = useRef(0);
 
   // Failures raised right where the action lives; the workspace ErrorBox sits
   // above the tab rail and is easy to miss on a phone.
@@ -299,6 +300,7 @@ export function PurchasesSection({
   }, [filterParams]);
 
   const loadPurchases = useCallback(() => {
+    const requestId = ++listRequestRef.current;
     const params = new URLSearchParams(filterParams);
     if (page > 1) params.set("page", String(page));
     const qs = params.toString();
@@ -307,6 +309,9 @@ export function PurchasesSection({
       `/api/inventory/purchases${qs ? `?${qs}` : ""}`,
     )
       .then(({ ok, data }) => {
+        // Ignore a late response from the previous filter/page; the filter
+        // effect resets page to 1 right after the change and fires a new read.
+        if (requestId !== listRequestRef.current) return;
         if (ok) {
           setPurchases(data.purchases);
           setPagination(data.pagination ?? null);
@@ -315,7 +320,10 @@ export function PurchasesSection({
         }
         else setListError("خواندن فهرست خریدها ناموفق بود. اتصال را بررسی کنید.");
       })
-      .catch(() => setListError("خواندن فهرست خریدها ناموفق بود. اتصال را بررسی کنید."));
+      .catch(() => {
+        if (requestId !== listRequestRef.current) return;
+        setListError("خواندن فهرست خریدها ناموفق بود. اتصال را بررسی کنید.");
+      });
   }, [filterParams, page]);
   useEffect(loadPurchases, [loadPurchases]);
 
@@ -360,6 +368,7 @@ export function PurchasesSection({
    */
   function startEditing(row: Purchase) {
     if (!detail) return;
+    setLocalError("");
     const purchaseDate = row.purchase_date;
     setEditSupplierId(detail.purchase.supplier_id ?? "");
     setEditPurchaseDate(purchaseDate);
@@ -466,9 +475,12 @@ export function PurchasesSection({
         if (l.original && l.totalCost === l.original.text) {
           // Untouched line — keep the stored Rial exactly (see DraftLine.original).
           totalCostRial = l.original.rial;
+        } else if (!l.totalCost.trim()) {
+          // A blank «مبلغ کل» is missing input, not a zero-rial purchase.
+          totalCostRial = "";
         } else {
           try {
-            totalCostRial = money.parseText(l.totalCost || "0");
+            totalCostRial = money.parseText(l.totalCost);
           } catch {
             totalCostRial = "";
           }
@@ -626,6 +638,7 @@ export function PurchasesSection({
 
   function startReturning() {
     if (!detail) return;
+    setLocalError("");
     setReturnReason("");
     setReturnSettlement("accounts_payable");
     setReturnQuantities(Object.fromEntries(detail.items.map((it) => [it.id, ""])));
@@ -639,7 +652,11 @@ export function PurchasesSection({
 
   async function submitReturn(e: React.FormEvent) {
     e.preventDefault();
-    if (!expandedId || !returnReason.trim() || !detail) return;
+    if (!expandedId || !detail) return;
+    if (!returnReason.trim()) {
+      setLocalError("دلیل برگشت را وارد کنید.");
+      return;
+    }
     // Validate in the unit the operator typed (base units) before the server
     // does: "0" is truthy as a string, and an over-return otherwise comes
     // back as a raw underflow error.
@@ -836,6 +853,7 @@ export function PurchasesSection({
           }
         >
       <div id="purchase-draft-form" className="space-y-3">
+        <ErrorBox>{localError}</ErrorBox>
         <InvoiceOcrPanel
           items={items}
           supplierOptions={activeSuppliersOptions}
@@ -915,7 +933,14 @@ export function PurchasesSection({
         description="سفارش خرید، رسید انبار و سررسید پرداخت تأمین‌کننده در یک فهرست."
         actions={
           canManage ? (
-            <V18Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+            <V18Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setLocalError("");
+                setCreateOpen(true);
+              }}
+            >
               سفارش خرید
             </V18Button>
           ) : undefined
@@ -1067,6 +1092,7 @@ export function PurchasesSection({
 
                 {isExpanded ? (
                   <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3">
+                    <ErrorBox>{localError}</ErrorBox>
                     {!detail && detailError ? (
                       <div className="space-y-2">
                         <p className="text-sm text-destructive" role="alert">{detailError}</p>

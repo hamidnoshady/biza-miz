@@ -57,18 +57,31 @@ const STATUS_TONES: Record<Transfer["status"], "active" | "positive" | "neutral"
 export function TransfersSection({
   busy,
   run,
+  canAdjust = true,
 }: {
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const [transfers, setTransfers] = useState<Transfer[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [locations, setLocations] = useState<Location[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
 
   const loadTransfers = useCallback(() => {
-    api<{ transfers: Transfer[] }>("/api/inventory/transfers").then(({ ok, data }) => {
-      if (ok) setTransfers(data.transfers);
-    });
+    setLoadError("");
+    api<{ transfers: Transfer[] }>("/api/inventory/transfers")
+      .then(({ ok, data }) => {
+        if (ok) setTransfers(data.transfers);
+        else {
+          setTransfers([]);
+          setLoadError("دریافت انتقال‌ها ناموفق بود؛ دوباره تلاش کنید.");
+        }
+      })
+      .catch(() => {
+        setTransfers([]);
+        setLoadError("خطا در ارتباط؛ دوباره تلاش کنید.");
+      });
   }, []);
 
   useEffect(() => {
@@ -90,13 +103,29 @@ export function TransfersSection({
             variant="primary"
             icon={PlusIcon}
             onClick={() => setCreateOpen(true)}
+            disabled={!canAdjust}
           >
             انتقال جدید
           </V18Button>
         }
         flush
       >
-        <TransferList transfers={transfers} busy={busy} run={run} onChanged={loadTransfers} />
+        {loadError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3" role="alert">
+            <p className="text-sm text-destructive">{loadError}</p>
+            <V18Button size="sm" onClick={loadTransfers}>
+              تلاش دوباره
+            </V18Button>
+          </div>
+        ) : (
+          <TransferList
+            transfers={transfers}
+            busy={busy}
+            run={run}
+            canAdjust={canAdjust}
+            onChanged={loadTransfers}
+          />
+        )}
       </InventoryPanel>
       <V18SlideOver
         open={createOpen}
@@ -114,6 +143,7 @@ export function TransfersSection({
               variant="primary"
               busy={busy}
               busyLabel="در حال ثبت…"
+              disabled={!canAdjust}
             >
               ثبت انتقال
             </V18Button>
@@ -125,6 +155,7 @@ export function TransfersSection({
             locations={locations}
             busy={busy}
             run={run}
+            canAdjust={canAdjust}
             onCreated={() => {
               loadTransfers();
               setCreateOpen(false);
@@ -176,11 +207,13 @@ function TransferForm({
   locations,
   busy,
   run,
+  canAdjust,
   onCreated,
 }: {
   locations: Location[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
   onCreated: () => void;
 }) {
   const [sourceId, setSourceId] = useState("");
@@ -282,6 +315,7 @@ function TransferForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canAdjust) return;
     setFormError("");
 
     if (!sourceId || !destId) {
@@ -306,21 +340,23 @@ function TransferForm({
       }
     }
 
-    const ok = await run(() =>
-      api("/api/inventory/transfers", {
-        method: "POST",
-        body: JSON.stringify({
-          sourceLocationId: sourceId,
-          destinationLocationId: destId,
-          note: note.trim() || null,
-          idempotencyKey: `transfer-${Date.now()}`,
-          lines: filled.map((l) => ({
-            sourceInventoryItemId: l.sourceItemId,
-            destinationInventoryItemId: l.destinationItemId,
-            quantity: l.quantity,
-          })),
+    const ok = await run(
+      () =>
+        api("/api/inventory/transfers", {
+          method: "POST",
+          body: JSON.stringify({
+            sourceLocationId: sourceId,
+            destinationLocationId: destId,
+            note: note.trim() || null,
+            idempotencyKey: `transfer-${Date.now()}`,
+            lines: filled.map((l) => ({
+              sourceInventoryItemId: l.sourceItemId,
+              destinationInventoryItemId: l.destinationItemId,
+              quantity: l.quantity,
+            })),
+          }),
         }),
-      }),
+      setFormError,
     );
     if (ok) {
       setNote("");
@@ -329,7 +365,7 @@ function TransferForm({
     }
   }
 
-  const canSubmit = Boolean(sourceId) && Boolean(destId) && !sameLocation && !busy;
+  const canSubmit = Boolean(sourceId) && Boolean(destId) && !sameLocation && !busy && canAdjust;
 
   return (
       <form id="transfer-form" onSubmit={submit} className="space-y-4">
@@ -454,25 +490,37 @@ function TransferList({
   transfers,
   busy,
   run,
+  canAdjust,
   onChanged,
 }: {
   transfers: Transfer[] | null;
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
   onChanged: () => void;
 }) {
+  const [actionError, setActionError] = useState("");
   async function transition(id: string, action: "ship" | "receive" | "cancel") {
-    const ok = await run(() =>
-      api(`/api/inventory/transfers/${id}/${action}`, {
-        method: "POST",
-        body: JSON.stringify({}),
-      }),
+    if (!canAdjust) return;
+    setActionError("");
+    const ok = await run(
+      () =>
+        api(`/api/inventory/transfers/${id}/${action}`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        }),
+      setActionError,
     );
     if (ok) onChanged();
   }
 
   return (
     <div>
+      {actionError ? (
+        <p role="alert" className="border-b border-border px-4 py-3 text-sm text-destructive">
+          {actionError}
+        </p>
+      ) : null}
       {transfers === null ? (
         <div className="p-4">
           <LoadingSkeleton rows={4} label="در حال بارگذاری انتقال‌ها" />
@@ -504,14 +552,14 @@ function TransferList({
               <div className="flex shrink-0 flex-wrap gap-2">
                 {t.status === "draft" ? (
                   <>
-                    <V18Button size="sm" disabled={busy} onClick={() => transition(t.id, "ship")}>
+                    <V18Button size="sm" disabled={busy || !canAdjust} onClick={() => transition(t.id, "ship")}>
                       ارسال
                     </V18Button>
                     <V18Button
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={busy}
+                      disabled={busy || !canAdjust}
                       onClick={() => {
                         if (!window.confirm("این انتقال لغو شود؟")) return;
                         transition(t.id, "cancel");
@@ -522,7 +570,7 @@ function TransferList({
                   </>
                 ) : null}
                 {t.status === "shipped" ? (
-                  <V18Button size="sm" disabled={busy} onClick={() => transition(t.id, "receive")}>
+                  <V18Button size="sm" disabled={busy || !canAdjust} onClick={() => transition(t.id, "receive")}>
                     تأیید دریافت
                   </V18Button>
                 ) : null}

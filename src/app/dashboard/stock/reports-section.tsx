@@ -182,15 +182,15 @@ export function ReportsSection() {
       .then(({ ok, data }) => {
         if (ok && Array.isArray(data.warehouses)) {
           setWarehouses(data.warehouses);
-          if (!locationId && data.warehouses.length > 0) {
+          if (data.warehouses.length > 0) {
             const active = data.warehouses.find((w) => w.is_active) ?? data.warehouses[0];
-            if (active) setLocationId(active.id);
+            setLocationId((current) => current || (active ? active.id : ""));
           }
         }
       })
       .catch(() => {})
       .finally(() => setWarehousesLoading(false));
-  }, [locationId]);
+  }, []);
 
   useEffect(() => {
     loadWarehouses();
@@ -261,10 +261,13 @@ export function ReportsSection() {
   );
 
   useEffect(() => {
-    if (warehousesLoading && warehouses.length === 0) return;
+    // Wait for the warehouse list to settle. Including warehousesLoading here
+    // ensures a failed/empty warehouse load still triggers the report fetch
+    // (and can show its error) instead of leaving the permanent skeleton.
+    if (warehousesLoading) return;
     fetchReports();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationId, days, search, includeInactive, severity, sortBy, sortDir, category, valuation]);
+  }, [warehousesLoading, locationId, days, search, includeInactive, severity, sortBy, sortDir, category, valuation]);
 
   const goLowPage = useCallback(
     (p: number) => {

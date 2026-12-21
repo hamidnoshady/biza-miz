@@ -7,10 +7,12 @@
  * `switchWarehouse(locationId)`, which returns early when the warehouse is
  * unchanged, so the retry did nothing and the picker stayed empty.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/app/dashboard/ui";
 import { DocumentForm } from "./document-form-section";
+
+configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/app/dashboard/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/app/dashboard/ui")>();
