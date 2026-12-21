@@ -739,20 +739,14 @@ app.prepare().then(async () => {
     import("./src/lib/kavenegar/pricing-service"),
     import("./src/lib/kavenegar/reconciliation-service"),
   ]);
-  const kavenegarFundingTick = async () => {
-    const { createKavenegarManagementClient } = await import("./src/lib/kavenegar/provisioning-service");
-    await runManagedFundingTick({ client: await createKavenegarManagementClient() });
-  };
+  const kavenegarFundingTick = () => runManagedFundingTick();
   scheduleCentralTick(
     () => kavenegarFundingTick().catch((err) => console.error("kavenegar funding tick failed:", err)),
     15 * 60_000,
     5 * 60_000,
   );
   const kavenegarReconciliationTick = async () => {
-    const { createKavenegarManagementClient } = await import("./src/lib/kavenegar/provisioning-service");
-    const result = await runManagedReconciliationSweep({
-      client: await createKavenegarManagementClient(),
-    });
+    const result = await runManagedReconciliationSweep();
     if (result.drifted > 0) {
       console.error(`kavenegar reconciliation: ${result.drifted} drifted account(s)`);
     }

@@ -1033,6 +1033,25 @@ export async function createKavenegarManagementClient(): Promise<KavenegarManage
   return requireClient();
 }
 
+/**
+ * Optional-client variant for background ticks (`server.ts`).
+ *
+ * Returns `null` when managed child provisioning is disabled or no master API
+ * key is configured, so scheduled funding/reconciliation passes skip quietly
+ * instead of logging unhandled `kavenegar_master_key_missing` stack traces on
+ * environments without Kavenegar configured. Real DB or credential-store errors
+ * still propagate to the caller's error log.
+ */
+export async function createKavenegarManagementClientIfConfigured(
+  options: { policy?: ManagedChildPolicy } = {},
+): Promise<KavenegarManagementClient | null> {
+  const policy = options.policy ?? (await getManagedChildPolicy());
+  if (!policy.enabled) return null;
+  const master = await getKavenegarMasterKey();
+  if (!master.apiKey) return null;
+  return new KavenegarManagementClient(master.apiKey);
+}
+
 // ---------------------------------------------------------------------------
 // Console reads
 // ---------------------------------------------------------------------------
