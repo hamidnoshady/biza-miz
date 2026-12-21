@@ -9,6 +9,9 @@
 //   - a priced job in `ready` cannot be handed over before a sale is linked.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
 import { TailoringManager, isOverdue, progressLabel, type TailoringJob, type TailoringPermissions } from "./tailoring-manager";
 import { MeasurementsPanel, parseMeasurementInput } from "./measurements-panel";
 
@@ -34,6 +37,9 @@ beforeEach(() => {
     const url = String(input);
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url === "/api/locations/active") {
+      return new Response(JSON.stringify({ active: { id: "loc", name: "شعبه اصلی" }, locations: [{ id: "loc", name: "شعبه اصلی" }], canSwitch: false }));
+    }
     if (url.startsWith("/api/tailoring/jobs/") && method === "GET") {
       return new Response(JSON.stringify({ job: currentJob, events: [{ id: "1", fromStatus: null, toStatus: "intake", actorName: "مدیر", note: null, at: "2026-11-20T10:00:00Z" }] }));
     }

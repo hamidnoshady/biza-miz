@@ -49,7 +49,13 @@ import {
 import { CustomerPicker, type PickerCustomer } from "../customer-picker";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow } from "../filters";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -146,20 +152,115 @@ export function TailoringManager({ permissions }: { permissions: TailoringPermis
   ], [permissions]);
   const [tab, setTab] = useState<ManagerTab>(tabs[0]?.key ?? "jobs");
 
+  const [heroStats, setHeroStats] = useState<{ total: number; active: number; ready: number; overdue: number }>({
+    total: 0,
+    active: 0,
+    ready: 0,
+    overdue: 0,
+  });
+
   if (tabs.length === 0) {
     return <EmptyState title="دسترسی ندارید" icon={ScissorsIcon}>برای این بخش به دسترسی «خیاطی» یا «اندازه‌های بدن» نیاز است.</EmptyState>;
   }
 
+  const donePct = heroStats.total > 0 ? Math.round(((heroStats.total - heroStats.active) / heroStats.total) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="tailoring" navLabel="بخش‌های خیاطی و دوخت" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} /> : null}
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="خیاطی و دوخت"
+        subtitle="تعمیر، اصلاح و دوخت سفارشی: پذیرش، برآورد، تأیید مشتری، پرو، کنترل کیفیت و تحویل. اندازه‌های بدن رمزنگاری‌شده و با گزارش دسترسی نگهداری می‌شوند."
+        syncPill={
+          permissions.canManage ? (
+            <span>
+              سفارش‌های در جریان: <b className={specialStyles.num}>{toPersianDigits(heroStats.active)}</b>
+            </span>
+          ) : (
+            <span>دسترسی اندازه‌گیری</span>
+          )
+        }
+        badges={
+          permissions.canManage ? (
+            <>
+              <SpecialStatusPill tone="success">
+                آمادهٔ تحویل: {toPersianDigits(heroStats.ready)}
+              </SpecialStatusPill>
+              {heroStats.overdue > 0 ? (
+                <SpecialStatusPill tone="danger">
+                  تأخیردار: {toPersianDigits(heroStats.overdue)}
+                </SpecialStatusPill>
+              ) : null}
+            </>
+          ) : null
+        }
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "خیاطی و دوخت · گردش کار ۷ مرحله‌ای", tone: "primary" },
+          ...(permissions.canMeasure
+            ? [{ text: "اندازه‌های بدن رمزنگاری‌شده", tone: "neutral" as const }]
+            : []),
+        ]}
+        title={permissions.canManage ? "سفارش‌های خیاطی در جریان" : "میز اندازه‌گیری مشتری"}
+        amount={permissions.canManage ? toPersianDigits(heroStats.active) : toPersianDigits(tabs.length)}
+        unit={permissions.canManage ? "سفارش فعال" : "بخش مجاز"}
+        stats={[
+          {
+            label: "آمادهٔ تحویل",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.ready)} سفارش` : "—",
+            sub: "نیازمند پیوند فروش",
+            onClick: permissions.canManage ? () => setTab("jobs") : undefined,
+          },
+          {
+            label: "سفارش‌های تأخیردار",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.overdue)} مورد` : "—",
+            sub: "گذشته از تاریخ تحویل",
+          },
+          {
+            label: "کل سفارش‌های شعبه",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.total)} سفارش` : "محدود به اندازه‌ها",
+            sub: permissions.canMeasure ? "دسترسی اندازه فعال" : "بدون دسترسی اندازه",
+          },
+        ]}
+        ledgerTitle="پیشرفت صف کارگاه"
+        meters={
+          permissions.canManage
+            ? [
+                {
+                  label: "نسبت تکمیل‌شده",
+                  value: `${toPersianDigits(donePct)}٪`,
+                  segments: [
+                    { label: `تحویل/بسته (${toPersianDigits(donePct)}٪)`, pct: donePct, tone: "ok", color: "#3ea654" },
+                    { label: `در جریان (${toPersianDigits(100 - donePct)}٪)`, pct: 100 - donePct, tone: "warn", color: "#f0b429" },
+                  ],
+                },
+              ]
+            : undefined
+        }
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های خیاطی و دوخت"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} onSummaryChange={setHeroStats} /> : null}
       {tab === "measurements" && permissions.canMeasure ? <CustomerMeasurements permissions={permissions} /> : null}
       {tab === "retention" && permissions.canRetention ? <RetentionSection /> : null}
-    </IndustryManagerShell>
+    </div>
   );
 }
 
-function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
+function JobsBoard({
+  permissions,
+  onSummaryChange,
+}: {
+  permissions: TailoringPermissions;
+  onSummaryChange?: (summary: { total: number; active: number; ready: number; overdue: number }) => void;
+}) {
   const money = useMoney();
   const [jobs, setJobs] = useState<TailoringJob[] | null>(null);
   const [error, setError] = useState("");
@@ -176,8 +277,16 @@ function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
       return;
     }
     setError("");
-    setJobs(res.data.jobs ?? []);
-  }, []);
+    const next = res.data.jobs ?? [];
+    setJobs(next);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    onSummaryChange?.({
+      total: next.length,
+      active: next.filter((j) => j.status !== "picked_up" && j.status !== "cancelled").length,
+      ready: next.filter((j) => j.status === "ready").length,
+      overdue: next.filter((j) => isOverdue(j, todayIso)).length,
+    });
+  }, [onSummaryChange]);
 
   useEffect(() => {
     void load();
