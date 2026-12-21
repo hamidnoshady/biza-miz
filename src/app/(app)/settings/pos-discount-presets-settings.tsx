@@ -169,7 +169,7 @@ export function PosDiscountPresetsSettings() {
           )}
 
           <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[160px_minmax(0,1fr)_auto] sm:items-end">
-            <Field label="نوع تخفیف" htmlFor="pos-discount-preset-kind">
+            <Field label="نوع تخفیف">
               <select
                 id="pos-discount-preset-kind"
                 className={inputClass}
@@ -186,7 +186,6 @@ export function PosDiscountPresetsSettings() {
             </Field>
             <Field
               label={kind === "percent" ? "درصد تخفیف (۰ تا ۱۰۰)" : `مبلغ تخفیف (${money.unitLabel})`}
-              htmlFor="pos-discount-preset-value"
             >
               <PersianNumberInput
                 id="pos-discount-preset-value"

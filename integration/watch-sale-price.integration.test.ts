@@ -42,7 +42,7 @@ beforeAll(async () => {
 
   const testUrl = urlFor(databaseName);
   process.env.DATABASE_URL = testUrl;
-  await runMigrations(testUrl);
+  await runMigrations({ databaseUrl: testUrl, quiet: true });
 
   db = new Client({ connectionString: testUrl });
   await db.connect();
@@ -71,7 +71,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await dbLib?.closePool();
+  await dbLib?.closeDatabasePool();
   await db?.end();
   const admin = new Client({ connectionString: rootDatabaseUrl });
   await admin.connect();
@@ -164,8 +164,7 @@ describe("watch model sale price, price matrix, and append-only price history", 
       expect(bulk.changed).toBe(1);
 
       // All 4 immutable history rows are preserved in product_price_history
-      const history = await priceHistory.listPriceHistory({
-        locationId,
+      const history = await priceHistory.listPriceHistory(locationId, {
         itemId: model.id,
         limit: 20,
       });

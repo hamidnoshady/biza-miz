@@ -69,7 +69,7 @@ describe("price matrix industry policy & trade-goods price history", () => {
 
   it("records immutable product_price_history when tradeGoodsItemStockPost changes a sale price", async () => {
     queryMock.mockResolvedValueOnce({ rows: [{ unit_price: "2000000" }] });
-    const handler = tradeGoodsItemStockPost("accessories", async () => ({
+    const handler = tradeGoodsItemStockPost("wholesale", async () => ({
       session: { businessId: "biz-1", locationId: "loc-1", sub: "user-1" } as never,
       error: null,
     }));

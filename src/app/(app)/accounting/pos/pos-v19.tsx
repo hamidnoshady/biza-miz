@@ -2143,7 +2143,7 @@ export function PosV19({
           onRemove={removeLine}
           onClear={() => {
             setCart([]);
-            setOrderDiscount(0);
+            setOrderDiscount({ type: "percent", value: 0 });
           }}
           paymentMode={paymentMode}
           setPaymentMode={(next) => {

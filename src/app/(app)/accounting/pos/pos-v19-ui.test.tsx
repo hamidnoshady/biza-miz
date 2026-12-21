@@ -37,6 +37,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const DEFAULT_UI_SETTINGS = {
   defaultMode: "normal" as const,
+  requireTable: false,
   requireCustomer: false,
   autoShowReceipt: false,
 };

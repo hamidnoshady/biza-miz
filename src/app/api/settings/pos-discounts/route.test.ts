@@ -39,7 +39,7 @@ describe("/api/settings/pos-discounts", () => {
   });
 
   it("GET returns seeded defaults [0,5,10]% for any active member when unconfigured", async () => {
-    const res = await GET(new NextRequest("http://localhost/api/settings/pos-discounts"));
+    const res = await GET();
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.presets.map((p: { value: number }) => p.value)).toEqual([0, 5, 10]);

@@ -411,7 +411,7 @@ const PRE_OWNED_SOURCE_OPTIONS = [
 function UnitRow({ unit, busy, run }: { unit: SerialUnit; busy: boolean; run: Runner }) {
   const money = useMoney();
   const [panel, setPanel] = useState<"cost" | "salePrice" | "audit" | "preowned" | "transfer" | "detail" | null>(null);
-  const toggle = (next: "cost" | "audit" | "preowned" | "transfer" | "detail") =>
+  const toggle = (next: "cost" | "salePrice" | "audit" | "preowned" | "transfer" | "detail") =>
     setPanel((current) => (current === next ? null : next));
 
   return (
