@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
-import { requireProductWorkspaceForApi } from "@/lib/industry-guard";
+import { requirePriceMatrixForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { isUuid } from "@/lib/uuid";
 import { isProductPriceKind, isProductPriceSource } from "@/lib/price-history-labels";
@@ -24,7 +24,7 @@ import type { ProductPriceKind, ProductPriceSource } from "@/lib/price-history-l
 export const GET = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   const location = await resolveActiveLocation(session);

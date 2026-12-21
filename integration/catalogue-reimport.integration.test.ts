@@ -176,6 +176,14 @@ async function stageCatalogue(input: {
   );
 }
 
+async function salePriceOf(itemId: string) {
+  const { rows } = await db.query<{ sale_price_rial: string | null }>(
+    `SELECT sale_price_rial::text AS sale_price_rial FROM items WHERE id = $1`,
+    [itemId],
+  );
+  return rows[0]?.sale_price_rial ?? null;
+}
+
 async function stockOf(itemId: string) {
   const { rows } = await db.query<{ quantity: string; unit_price: string | null; unit_cost: string | null }>(
     `SELECT quantity::text AS quantity, unit_price::text AS unit_price, unit_cost::text AS unit_cost
@@ -459,8 +467,10 @@ describe("re-importing prices and stock for existing products", () => {
     );
     expect(summary.run.status).toBe("applied");
 
-    // The price is real; the quantity never became a balance or a count.
-    expect(await stockOf(items.serial)).toMatchObject({ unit_price: "900000", quantity: "0.000000000" });
+    // The price is stored on items.sale_price_rial without creating a synthetic item_stock row;
+    // the quantity never became a balance or a count, and price history records the change.
+    expect(await salePriceOf(items.serial)).toBe("900000");
+    expect(await stockOf(items.serial)).toBeNull();
     expect(await historyOf(items.serial)).toEqual([{ price_kind: "sale", old_price: null, new_price: "900000" }]);
     expect(await countLinesOf(items.serial)).toEqual([]);
   });

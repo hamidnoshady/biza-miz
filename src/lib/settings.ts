@@ -32,6 +32,8 @@ export const SETTING_KEYS = {
    * Settings section can write this row later.
    */
   posUi: "pos.ui.v1",
+  /** PosDiscountPreset[] (src/lib/pos-discount-presets.ts) — business-wide POS cart quick-discount buttons. */
+  posDiscountPresets: "pos.discount_presets",
   /**
    * FinancialRatioMapping (src/lib/financial-ratios-service.ts) —
    * `{ interestExpenseAccountCodes: string[] }`. The seeded charts have no

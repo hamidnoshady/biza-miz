@@ -22,7 +22,7 @@ import {
 } from "./watch-manager";
 import { cardClass, SectionCardSkeleton } from "../page-chrome";
 
-const watchInputClass = `${inputClass} min-h-[52px] !border-border !bg-card shadow-none placeholder:text-muted-foreground focus-visible:border-amber-500 dark:focus-visible:border-amber-500/60 focus-visible:ring-amber-400/30 dark:focus-visible:ring-amber-400/40`;
+const watchInputClass = `${inputClass} min-h-[52px] border-border bg-card shadow-none placeholder:text-muted-foreground focus-visible:border-amber-500 dark:focus-visible:border-amber-500/60 focus-visible:ring-amber-400/30 dark:focus-visible:ring-amber-400/40`;
 const secondaryActionClass =
   "min-h-[44px] border-border bg-card px-3 text-xs text-foreground/80 hover:border-amber-300 dark:hover:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:text-foreground focus-visible:border-amber-500 dark:focus-visible:border-amber-500/60 focus-visible:ring-amber-400/30 dark:focus-visible:ring-amber-400/40";
 
@@ -49,6 +49,7 @@ export function UnitsSection({
   const money = useMoney();
   const [modelName, setModelName] = useState("");
   const [modelSku, setModelSku] = useState("");
+  const [modelSalePrice, setModelSalePrice] = useState("");
   const [serviceIntervalMonths, setServiceIntervalMonths] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
   const [movement, setMovement] = useState("");
@@ -75,6 +76,7 @@ export function UnitsSection({
         body: JSON.stringify({
           name: modelName,
           sku: modelSku.trim() || null,
+          salePrice: modelSalePrice.trim() ? money.fromInput(Math.max(0, Math.round(Number(modelSalePrice)))) : null,
           serviceIntervalMonths: serviceIntervalMonths.trim() ? Number(serviceIntervalMonths) : null,
           // Phase 6 — the structured facts of the model, not free text in the name.
           attributes: {
@@ -93,6 +95,7 @@ export function UnitsSection({
     if (ok) {
       setModelName("");
       setModelSku("");
+      setModelSalePrice("");
       setServiceIntervalMonths("");
       setReferenceNo("");
       setMovement("");
@@ -204,7 +207,17 @@ export function UnitsSection({
                 placeholder="اختیاری"
               />
             </Field>
-            <Field label="فاصلهٔ سرویس (ماه)" hint="باطری کوارتز ~۲۴، موتور اتوماتیک ۳۶ تا ۶۰. خالی = بدون یادآوری.">
+            <Field label={`قیمت فروش مدل (${money.unitLabel})`} hint="اختیاری؛ در صندوق فروش پیش‌فرض می‌شود و در لیست قیمت و تاریخچه ثبت می‌گردد.">
+              <PersianNumberInput
+                className={watchInputClass}
+                dir="ltr"
+                inputMode="numeric"
+                value={modelSalePrice}
+                onChange={(e) => setModelSalePrice(e.target.value)}
+                placeholder="اختیاری"
+              />
+            </Field>
+                        <Field label="فاصلهٔ سرویس (ماه)" hint="باطری کوارتز ~۲۴، موتور اتوماتیک ۳۶ تا ۶۰. خالی = بدون یادآوری.">
               <PersianNumberInput
                 className={watchInputClass}
                 dir="ltr"
@@ -397,8 +410,8 @@ const PRE_OWNED_SOURCE_OPTIONS = [
 
 function UnitRow({ unit, busy, run }: { unit: SerialUnit; busy: boolean; run: Runner }) {
   const money = useMoney();
-  const [panel, setPanel] = useState<"cost" | "audit" | "preowned" | "transfer" | "detail" | null>(null);
-  const toggle = (next: "cost" | "audit" | "preowned" | "transfer" | "detail") =>
+  const [panel, setPanel] = useState<"cost" | "salePrice" | "audit" | "preowned" | "transfer" | "detail" | null>(null);
+  const toggle = (next: "cost" | "salePrice" | "audit" | "preowned" | "transfer" | "detail") =>
     setPanel((current) => (current === next ? null : next));
 
   return (
@@ -423,6 +436,9 @@ function UnitRow({ unit, busy, run }: { unit: SerialUnit; busy: boolean; run: Ru
           </div>
 
           <dl className="mt-3 grid min-w-0 gap-x-5 gap-y-2 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
+            <MetaItem label="قیمت فروش مدل">
+              {unit.salePrice ? money.format(unit.salePrice) : "ثبت‌نشده"}
+            </MetaItem>
             <MetaItem label="بهای تمام‌شده">
               {unit.unitCost ? money.format(unit.unitCost) : "تعیین نشده"}
             </MetaItem>
@@ -439,6 +455,16 @@ function UnitRow({ unit, busy, run }: { unit: SerialUnit; busy: boolean; run: Ru
         </div>
 
         <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={secondaryActionClass}
+            disabled={busy}
+            onClick={() => toggle("salePrice")}
+          >
+            قیمت فروش
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -508,6 +534,9 @@ function UnitRow({ unit, busy, run }: { unit: SerialUnit; busy: boolean; run: Ru
         </div>
       </div>
 
+      {panel === "salePrice" ? (
+        <SalePricePanel unit={unit} busy={busy} run={run} onDone={() => setPanel(null)} />
+      ) : null}
       {panel === "cost" ? (
         <CostPanel unit={unit} busy={busy} run={run} onDone={() => setPanel(null)} />
       ) : null}
@@ -680,6 +709,74 @@ function PreOwnedPanel({
         <div className="sm:col-span-2">
           <Button type="submit" disabled={busy} size="sm" className="min-h-[44px] border border-amber-300 dark:border-amber-500/40 px-5 font-semibold">
             ثبت دست‌دوم
+          </Button>
+        </div>
+      </form>
+    </PanelShell>
+  );
+}
+
+function SalePricePanel({
+  unit,
+  busy,
+  run,
+  onDone,
+}: {
+  unit: SerialUnit;
+  busy: boolean;
+  run: Runner;
+  onDone: () => void;
+}) {
+  const money = useMoney();
+  const [salePrice, setSalePrice] = useState(unit.salePrice ? String(money.toInput(unit.salePrice)) : "");
+  const [reason, setReason] = useState("");
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = money.tryParse(salePrice);
+    if (!parsed.ok || parsed.rial <= 0) return;
+    const ok = await run(() =>
+      api(`/api/watch/items/${unit.itemId}/price`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          salePrice: parsed.rial,
+          reason: reason.trim() || null,
+        }),
+      }),
+    );
+    if (ok) onDone();
+  }
+
+  return (
+    <PanelShell>
+      <p className="mb-3 text-xs leading-5 text-muted-foreground">
+        قیمت فروش در سطح مدل ذخیره می‌شود، برای همهٔ دستگاه‌های موجود این مدل در صندوق پیش‌فرض است و در تاریخچهٔ قیمت ثبت می‌شود.{" "}
+        <Link href="/accounting/products/prices" className="font-semibold text-primary underline underline-offset-2">
+          باز کردن لیست قیمت
+        </Link>
+      </p>
+      <form onSubmit={save} className="grid min-w-0 gap-3 sm:grid-cols-3">
+        <Field label={`قیمت فروش مدل (${money.unitLabel})`}>
+          <PersianNumberInput
+            className={watchInputClass}
+            dir="ltr"
+            inputMode="numeric"
+            value={salePrice}
+            onChange={(e) => setSalePrice(e.target.value)}
+            placeholder="مثلاً ۲۵٬۰۰۰٬۰۰۰"
+          />
+        </Field>
+        <Field label="علت تغییر (اختیاری)">
+          <input
+            className={watchInputClass}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="مثلاً به‌روزرسانی نرخ ارز"
+          />
+        </Field>
+        <div className="flex items-end">
+          <Button type="submit" disabled={busy || !salePrice.trim()} className="min-h-[52px] w-full">
+            ذخیرهٔ قیمت فروش
           </Button>
         </div>
       </form>

@@ -20,7 +20,7 @@ vi.mock("@/lib/auth", () => ({
   withTenantScope: (handler: (...args: unknown[]) => Promise<Response>) => handler,
   requirePermission: vi.fn(),
 }));
-vi.mock("@/lib/industry-guard", () => ({ requireProductWorkspaceForApi: vi.fn() }));
+vi.mock("@/lib/industry-guard", () => ({ requirePriceMatrixForApi: vi.fn() }));
 vi.mock("@/lib/setup-state", () => ({ resolveActiveLocation: vi.fn() }));
 vi.mock("@/lib/price-history", () => ({ listPriceHistory: vi.fn() }));
 
@@ -53,7 +53,7 @@ const ROW = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
-  vi.mocked(guard.requireProductWorkspaceForApi).mockResolvedValue(null);
+  vi.mocked(guard.requirePriceMatrixForApi).mockResolvedValue(null);
   vi.mocked(setup.resolveActiveLocation).mockResolvedValue({ id: "loc-1" } as never);
   vi.mocked(history.listPriceHistory).mockResolvedValue([ROW] as never);
 });

@@ -32,7 +32,7 @@ export const GET = withTenantScope(async () => {
     canSeeCost,
     items: items
       .filter((i) => i.tracking === "serial")
-      .map((i) => ({ ...i, attributes: attributes.get(i.id) ?? null })),
+      .map((i) => ({ ...i, salePrice: i.salePriceRial, attributes: attributes.get(i.id) ?? null })),
   });
 });
 
@@ -47,6 +47,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     expectedLocationId?: string;
     sku?: string | null;
     serviceIntervalMonths?: number | null;
+    salePrice?: number | null;
     attributes?: WatchItemAttributesInput | null;
   };
   try {
@@ -74,6 +75,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       name,
       sku: body.sku?.trim() || null,
       serviceIntervalMonths: body.serviceIntervalMonths == null ? null : Number(body.serviceIntervalMonths),
+      salePrice: body.salePrice == null ? null : Number(body.salePrice),
       attributes: body.attributes ?? null,
     });
     return NextResponse.json({ ok: true, item });

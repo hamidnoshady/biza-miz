@@ -15,7 +15,7 @@ import type { SessionPayload } from "./auth";
 import { query, withTenant } from "./db";
 import type { Industry } from "./industries";
 import { hasCapability, hasModule, type CapabilityKey, type ModuleKey } from "./industry-profile";
-import { isProductWorkspaceIndustry } from "./product-workspace";
+import { isPriceMatrixIndustry, isProductWorkspaceIndustry } from "./product-workspace";
 
 /**
  * Scoped with `withTenant` for the same reason `effectiveFeatures` is (see its
@@ -104,6 +104,20 @@ export async function requireProductWorkspaceForApi(
   session: SessionPayload,
 ): Promise<NextResponse | null> {
   if (!isProductWorkspaceIndustry(await getBusinessIndustry(session.businessId))) {
+    return NextResponse.json({ error: "industry_mismatch" }, { status: 403 });
+  }
+  return null;
+}
+
+/**
+ * Shared price-matrix and price-history APIs admit the six variant-workspace
+ * trades plus watch (serial models carry shelf sale prices on `items.sale_price_rial`),
+ * while `requireProductWorkspaceForApi` stays strict for unrelated variant-only routes.
+ */
+export async function requirePriceMatrixForApi(
+  session: SessionPayload,
+): Promise<NextResponse | null> {
+  if (!isPriceMatrixIndustry(await getBusinessIndustry(session.businessId))) {
     return NextResponse.json({ error: "industry_mismatch" }, { status: 403 });
   }
   return null;

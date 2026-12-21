@@ -84,6 +84,7 @@ describe("retail catalogue entry adapters", () => {
     const jewelryReporter = flatten(accessibleNavItemsFor("jewelry", { settingsTabs: [] }, "manager", new Set([PERMISSIONS.inventoryView, PERMISSIONS.reportsView]), features));
     expect(jewelryReporter.some((item) => item.href === `${ACCOUNTING_WORKSPACE_HREFS.products}/reports`)).toBe(true);
     const watchReader = flatten(accessibleNavItemsFor("watch", { settingsTabs: [] }, "manager", new Set([PERMISSIONS.inventoryView]), features));
+    expect(watchReader.some((item) => item.href === `${ACCOUNTING_WORKSPACE_HREFS.products}/prices`)).toBe(true);
     expect(watchReader.some((item) => item.href === `${ACCOUNTING_WORKSPACE_HREFS.products}/reports`)).toBe(false);
     const watchReporter = flatten(accessibleNavItemsFor("watch", { settingsTabs: [] }, "manager", new Set([PERMISSIONS.inventoryView, PERMISSIONS.reportsView]), features));
     expect(watchReporter.some((item) => item.href === `${ACCOUNTING_WORKSPACE_HREFS.products}/reports`)).toBe(true);
