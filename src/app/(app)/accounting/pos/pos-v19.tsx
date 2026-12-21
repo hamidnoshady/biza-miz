@@ -3324,6 +3324,21 @@ function OptionBody({
                 value={option.unitPrice ? String(money.toInput(option.unitPrice)) : ""}
                 onChange={(event) => setOption((current) => current ? { ...current, unitPrice: money.fromInput(Number(rial(event.target.value))) } : current)}
               />
+              <span className={styles.priceFieldHint}>
+                {product.price > 0 ? (
+                  <>
+                    قیمت ثبت‌شدهٔ مدل: {money.format(product.price)} · تغییر اینجا فقط برای همین فروش است.
+                  </>
+                ) : (
+                  <>
+                    قیمت ثبت‌نشده؛ برای ثبت دائمی به{" "}
+                    <Link href={accountingProductsHref("prices")} className={styles.priceFieldLink}>
+                      لیست قیمت
+                    </Link>{" "}
+                    بروید.
+                  </>
+                )}
+              </span>
             </V18Field>
             <V18Field label="گارانتی (ماه)" htmlFor="p19-watch-warranty">
               <PersianNumberInput

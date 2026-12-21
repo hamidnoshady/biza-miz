@@ -222,6 +222,7 @@ export interface SerialUnitSummary {
   serialNumber: string;
   status: string;
   unitCost: number | null;
+  salePrice: number | null;
   warrantyMonths: number;
   soldAt: string | null;
   warrantyStart: string | null;
@@ -241,6 +242,7 @@ export async function listSerialUnits(locationId: string): Promise<SerialUnitSum
     serial_number: string;
     status: string;
     unit_cost: string | null;
+    sale_price_rial: string | null;
     warranty_months: number;
     sold_at: string | null;
     warranty_start: string | null;
@@ -249,7 +251,7 @@ export async function listSerialUnits(locationId: string): Promise<SerialUnitSum
     condition_grade: string | null;
     box_and_papers: boolean;
   }>(
-    `SELECT s.id, s.item_id, i.name AS item_name, s.serial_number, s.status, s.unit_cost,
+    `SELECT s.id, s.item_id, i.name AS item_name, s.serial_number, s.status, s.unit_cost, i.sale_price_rial,
             s.warranty_months, s.sold_at::text AS sold_at,
             w.start_date::text AS warranty_start, w.end_date::text AS warranty_end,
             s.pre_owned, s.condition_grade, s.box_and_papers
@@ -267,6 +269,7 @@ export async function listSerialUnits(locationId: string): Promise<SerialUnitSum
     serialNumber: r.serial_number,
     status: r.status,
     unitCost: r.unit_cost == null ? null : Number(r.unit_cost),
+    salePrice: r.sale_price_rial == null ? null : Number(r.sale_price_rial),
     warrantyMonths: r.warranty_months,
     soldAt: r.sold_at,
     warrantyStart: r.warranty_start,

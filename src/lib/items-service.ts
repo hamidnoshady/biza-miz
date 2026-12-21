@@ -56,6 +56,8 @@ export interface Item {
   longDescription: string | null;
   /** Optional warehouse arrival date (ISO YYYY-MM-DD), shown Shamsi. */
   arrivalDate: string | null;
+  /** Model-level shelf sale price in Rial for serial-tracked items (migration 0345). */
+  salePriceRial: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,6 +100,7 @@ interface ItemRow extends Record<string, unknown> {
   short_description?: string | null;
   long_description?: string | null;
   arrival_date?: string | null;
+  sale_price_rial?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -121,6 +124,7 @@ function mapItem(row: ItemRow): Item {
     shortDescription: row.short_description ?? null,
     longDescription: row.long_description ?? null,
     arrivalDate: row.arrival_date ? String(row.arrival_date).slice(0, 10) : null,
+    salePriceRial: row.sale_price_rial == null ? null : Number(row.sale_price_rial),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -135,6 +139,8 @@ export interface CreateItemInput {
   parentItemId?: string | null;
   /** Phase 27 Wave 10 — service interval in months; null = no reminder. */
   serviceIntervalMonths?: number | null;
+  /** Optional model-level shelf sale price in Rial (positive integer) for serial items. */
+  salePriceRial?: number | null;
 }
 
 /** Creates a `simple` (default) item, or a bare `variant_parent` with no attributes of its own — use createVariantChild for its children. */
@@ -152,26 +158,39 @@ export async function createItem(input: CreateItemInput, client?: PoolClient): P
   // specialist forms): no inline image bytes in catalogue text.
   assertNoEmbeddedMedia({ name: input.name });
 
-  const params = [
-    input.locationId,
-    parentItemId,
-    input.name,
-    input.sku ?? null,
-    kind,
-    input.tracking ?? "none",
-    input.serviceIntervalMonths ?? null,
-  ];
+  const salePriceRial = input.salePriceRial ?? null;
+  if (salePriceRial !== null && (!Number.isSafeInteger(salePriceRial) || salePriceRial <= 0)) {
+    throw new Error("قیمت فروش باید عدد صحیح و بیشتر از صفر باشد.");
+  }
+  const hasSalePrice = salePriceRial !== null;
+  const sql = hasSalePrice
+    ? `INSERT INTO items (location_id, parent_item_id, name, sku, kind, tracking, service_interval_months, sale_price_rial)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`
+    : `INSERT INTO items (location_id, parent_item_id, name, sku, kind, tracking, service_interval_months)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`;
+  const params = hasSalePrice
+    ? [
+        input.locationId,
+        parentItemId,
+        input.name,
+        input.sku ?? null,
+        kind,
+        input.tracking ?? "none",
+        input.serviceIntervalMonths ?? null,
+        salePriceRial,
+      ]
+    : [
+        input.locationId,
+        parentItemId,
+        input.name,
+        input.sku ?? null,
+        kind,
+        input.tracking ?? "none",
+        input.serviceIntervalMonths ?? null,
+      ];
   const { rows } = client
-    ? await client.query<ItemRow>(
-        `INSERT INTO items (location_id, parent_item_id, name, sku, kind, tracking, service_interval_months)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-        params,
-      )
-    : await query<ItemRow>(
-        `INSERT INTO items (location_id, parent_item_id, name, sku, kind, tracking, service_interval_months)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-        params,
-      );
+    ? await client.query<ItemRow>(sql, params)
+    : await query<ItemRow>(sql, params);
   return mapItem(rows[0]);
 }
 

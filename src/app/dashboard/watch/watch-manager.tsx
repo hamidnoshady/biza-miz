@@ -41,6 +41,7 @@ export interface WatchModel {
   id: string;
   name: string;
   sku: string | null;
+  salePrice?: number | null;
 }
 
 export interface SerialUnit {
@@ -50,6 +51,7 @@ export interface SerialUnit {
   serialNumber: string;
   status: SerialStatus;
   unitCost: number | null;
+  salePrice?: number | null;
   warrantyMonths: number;
   soldAt: string | null;
   warrantyStart: string | null;

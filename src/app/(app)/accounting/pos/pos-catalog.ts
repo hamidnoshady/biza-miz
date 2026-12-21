@@ -213,6 +213,8 @@ interface SerialUnit {
   serialNumber: string;
   status: string;
   warrantyMonths: number;
+  salePrice?: number | null;
+  sale_price?: number | null;
 }
 
 interface VehicleRow {
@@ -407,7 +409,7 @@ async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
         id: unit.id,
         name: unit.itemName,
         sku: unit.serialNumber,
-        price: 0,
+        price: Math.max(0, Number(unit.salePrice ?? unit.sale_price ?? 0) || 0),
         category: "ساعت",
         kind: "watch",
         hasOptions: true,

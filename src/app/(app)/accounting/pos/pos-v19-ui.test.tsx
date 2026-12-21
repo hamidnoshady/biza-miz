@@ -102,12 +102,12 @@ function installCatalogFetch(industry: "accessories" | "watch" | "food_service" 
         units: [
           {
             id: "u-1",
-            item_id: "w-1",
-            item_name: "ساعت تیسوت",
-            serial_number: "TST-5401",
+            itemId: "w-1",
+            itemName: "ساعت تیسوت",
+            serialNumber: "TST-5401",
             status: "in_stock",
-            warranty_months: 24,
-            sale_price: 4_540_000,
+            warrantyMonths: 24,
+            salePrice: 4_540_000,
           },
         ],
       });
@@ -375,5 +375,43 @@ describe("POS V19 Slice 1 UI fixes", () => {
     );
     expect(noPermRender.queryByRole("button", { name: "۱۵٪" })).toBeNull();
     expect(noPermRender.queryByRole("button", { name: "دستی" })).toBeNull();
+  });
+
+  it("pre-fills watch model sale price in POS and lets operator override for that sale only", async () => {
+    installCatalogFetch("watch");
+    const user = userEvent.setup();
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="watch"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector("#p19-normal-product")?.textContent).toContain("ساعت تیسوت");
+    });
+    // Pre-filled model price in normal form (read-only until option drawer opens)
+    const normalPrice = container.querySelector<HTMLInputElement>("#p19-normal-price");
+    expect(normalPrice?.readOnly).toBe(true);
+    expect(normalPrice?.value).toBe("۴۵۴٬۰۰۰");
+
+    // Open watch option drawer and confirm pre-filled price + override for this sale
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+    const watchPriceInput = await screen.findByLabelText("قیمت فروش (تومان)") as HTMLInputElement;
+    expect(watchPriceInput.value).toBe("۴۵۴٬۰۰۰");
+    expect(screen.getByText(/تغییر اینجا فقط برای همین فروش است/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /افزودن به سبد/ }));
+    expect(container.textContent).toContain("۴۵۴٬۰۰۰ تومان");
+    expect(container.textContent).not.toContain("تومان تومان");
   });
 });
