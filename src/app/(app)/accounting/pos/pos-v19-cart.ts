@@ -42,9 +42,13 @@ export interface PosCartTotals {
   total: number;
 }
 
+export type PosOrderDiscount =
+  | { type: "percent"; value: number }
+  | { type: "amount"; value: number };
+
 export function cartTotals(
   lines: readonly (PosCartLineTotalsInput & { quantity: number })[],
-  orderDiscountPercent = 0,
+  orderDiscountInput: number | PosOrderDiscount | null = 0,
 ): PosCartTotals {
   let count = 0;
   let subtotal = 0;
@@ -58,10 +62,16 @@ export function cartTotals(
     vat += totals.vat;
   }
   const netBeforeOrderDiscount = subtotal - lineDiscount;
-  const percent = Math.min(100, Math.max(0, orderDiscountPercent));
-  const orderDiscount = Math.round(netBeforeOrderDiscount * (percent / 100));
-  // The preview's VAT used the pre-order-discount net. An order-level percent
-  // discount taken at the till is rare and small; the server re-prices it.
+  const normalized: PosOrderDiscount =
+    typeof orderDiscountInput === "number"
+      ? { type: "percent", value: orderDiscountInput }
+      : orderDiscountInput ?? { type: "percent", value: 0 };
+  const orderDiscount =
+    normalized.type === "amount"
+      ? Math.min(netBeforeOrderDiscount, Math.max(0, Math.trunc(normalized.value)))
+      : Math.round(netBeforeOrderDiscount * (Math.min(100, Math.max(0, normalized.value)) / 100));
+  // The preview's VAT used the pre-order-discount net. An order-level discount
+  // taken at the till is re-priced authoritatively on the server.
   return {
     count,
     subtotal,

@@ -6,6 +6,8 @@ import { canUsePos, PERMISSIONS } from "@/lib/permissions";
 import { industryProfile } from "@/lib/industry-profile";
 import { getBusinessVatPercent } from "@/lib/vat-policy-service";
 import { readPosUiSettings } from "@/lib/pos-ui-settings";
+import { parsePosDiscountPresets } from "@/lib/pos-discount-presets";
+import { getSetting, SETTING_KEYS } from "@/lib/settings";
 import { PosV19 } from "./pos-v19";
 
 /**
@@ -32,10 +34,12 @@ export default async function PosPage({
 
   const { table } = await searchParams;
   const industry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
-  const [defaultVatPercent, uiSettings] = await Promise.all([
+  const [defaultVatPercent, uiSettings, rawDiscountPresets] = await Promise.all([
     getBusinessVatPercent(session.businessId),
     readPosUiSettings(session.businessId, industry),
+    getSetting<unknown>(session.businessId, SETTING_KEYS.posDiscountPresets),
   ]);
+  const discountPresets = parsePosDiscountPresets(rawDiscountPresets);
   const profile = industryProfile(industry);
 
   return (
@@ -46,6 +50,7 @@ export default async function PosPage({
       uiSettings={uiSettings}
       defaultVatPercent={defaultVatPercent}
       canDiscount={permissions.has(PERMISSIONS.ordersDiscount)}
+      discountPresets={discountPresets}
       canManageCustomers={permissions.has(PERMISSIONS.partiesManage)}
       canManageDelivery={permissions.has(PERMISSIONS.deliveryManage)}
       goldDefaults={{

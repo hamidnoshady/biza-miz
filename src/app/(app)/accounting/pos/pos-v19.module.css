@@ -1278,10 +1278,86 @@
   color: var(--v18-primary);
 }
 
+.discountControls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
 .discountPills {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
+}
+
+.manualDiscountRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.manualDiscountKind {
+  display: inline-flex;
+  border: 1px solid var(--p19-border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--p19-elevated);
+}
+
+.manualDiscountKind button {
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
+  color: var(--v18-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.manualDiscountKind button.manualDiscountKindActive {
+  background: var(--v18-primary);
+  color: #fff;
+  font-weight: 700;
+}
+
+.manualDiscountInput {
+  width: 104px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--v18-border-strong);
+  border-radius: 4px;
+  background: var(--p19-elevated);
+  color: var(--v18-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.manualDiscountInput:focus {
+  border-color: var(--v18-primary);
+  box-shadow: 0 0 0 2px var(--v18-primary-soft);
+}
+
+.manualDiscountClear {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--p19-border);
+  border-radius: 4px;
+  background: var(--p19-elevated);
+  color: var(--v18-muted);
+  font-size: 11px;
+}
+
+.manualDiscountClear:hover {
+  border-color: var(--v18-danger);
+  color: var(--v18-danger);
 }
 
 .discountPills button {

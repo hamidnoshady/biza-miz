@@ -10,6 +10,7 @@ export const SETTINGS_TAB_KEYS = [
   "pricing",
   "online-platforms",
   "payment-methods",
+  "pos-discounts",
   "orders",
   "accounts",
   // Issue #1041 — the business's own service activations (setup fee + hourly
@@ -137,6 +138,12 @@ export const SETTINGS_TABS: SettingsTab[] = [
     key: "payment-methods",
     label: "روش‌های پرداخت",
     description: "روش‌های دریافت وجه، ترتیب نمایش آن‌ها در صندوق، و تقسیم مبلغ بین چند روش",
+    requiredAnyPermission: [PERMISSIONS.settingsManage],
+  },
+  {
+    key: "pos-discounts",
+    label: "تخفیف‌های صندوق فروش",
+    description: "تخفیف‌های آمادهٔ درصدی و مبلغی برای اعمال سریع در سبد خرید صندوق فروش",
     requiredAnyPermission: [PERMISSIONS.settingsManage],
   },
   {

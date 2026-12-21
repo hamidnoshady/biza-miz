@@ -35,6 +35,22 @@ describe("POS V19 line arithmetic", () => {
     expect(totals.orderDiscount).toBe(24_000);
     expect(totals.total).toBe(totals.subtotal - totals.lineDiscount - totals.orderDiscount + totals.vat);
   });
+
+  it("supports fixed-amount order discount in Rial and clamps to net subtotal", () => {
+    const fixed = cartTotals(
+      [{ unitPrice: 100_000, quantity: 2, discount: 0, vatPercent: 0 }],
+      { type: "amount", value: 50_000 },
+    );
+    expect(fixed.orderDiscount).toBe(50_000);
+    expect(fixed.total).toBe(150_000);
+
+    const clamped = cartTotals(
+      [{ unitPrice: 100_000, quantity: 1, discount: 0, vatPercent: 0 }],
+      { type: "amount", value: 500_000 },
+    );
+    expect(clamped.orderDiscount).toBe(100_000);
+    expect(clamped.total).toBe(0);
+  });
 });
 
 describe("gold quote", () => {

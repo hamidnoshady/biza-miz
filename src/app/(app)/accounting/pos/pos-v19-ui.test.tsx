@@ -293,4 +293,87 @@ describe("POS V19 Slice 1 UI fixes", () => {
     await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
     expect(await screen.findByText("قیمت واحد باید بیشتر از صفر باشد.")).toBeTruthy();
   });
+
+  it("renders configured discount presets, supports manual percent & fixed-amount discounts, and hides controls without orders.discount", async () => {
+    installCatalogFetch("accessories");
+    const user = userEvent.setup();
+
+    // Custom presets including a fixed Toman amount (54,000 Toman = 540,000 Rial)
+    const { container, unmount } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          discountPresets={[
+            { id: "p-15", kind: "percent", value: 15 },
+            { id: "a-54k", kind: "amount", value: 540_000 },
+          ]}
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector("#p19-normal-product")?.textContent).toContain("عینک آفتابی");
+    });
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+
+    // Apply fixed amount preset (54,000 تومان -> payable 454,000 - 54,000 = 400,000 تومان)
+    await user.click(screen.getByRole("button", { name: "۵۴٬۰۰۰ تومان" }));
+    expect(container.textContent).toContain("۴۰۰٬۰۰۰ تومان");
+
+    // Switch to manual amount discount (100,000 تومان -> payable 354,000 تومان)
+    await user.click(screen.getByRole("button", { name: "دستی" }));
+    await user.click(screen.getByRole("button", { name: "تومان" }));
+    const manualAmount = screen.getByLabelText("مبلغ تخفیف دستی (تومان)");
+    await user.type(manualAmount, "100000");
+    expect(container.textContent).toContain("۳۵۴٬۰۰۰ تومان");
+    unmount();
+
+    // Empty presets still render manual discount input directly
+    const emptyPresetsRender = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          discountPresets={[]}
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+    expect(emptyPresetsRender.getByLabelText("درصد تخفیف دستی")).toBeTruthy();
+    emptyPresetsRender.unmount();
+
+    // Non-permitted staff (canDiscount=false) see no preset pills and no manual discount controls
+    const noPermRender = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount={false}
+          discountPresets={[{ id: "p-15", kind: "percent", value: 15 }]}
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+    expect(noPermRender.queryByRole("button", { name: "۱۵٪" })).toBeNull();
+    expect(noPermRender.queryByRole("button", { name: "دستی" })).toBeNull();
+  });
 });

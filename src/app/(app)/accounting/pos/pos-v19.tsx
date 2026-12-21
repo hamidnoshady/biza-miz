@@ -100,7 +100,8 @@ import {
   type PosOptionGroup,
   type PosProduct,
 } from "./pos-catalog";
-import { cartTotals, lineTotals } from "./pos-v19-cart";
+import { cartTotals, lineTotals, type PosOrderDiscount } from "./pos-v19-cart";
+import { DEFAULT_POS_DISCOUNT_PRESETS, type PosDiscountPreset } from "@/lib/pos-discount-presets";
 import styles from "./pos-v19.module.css";
 
 type DrawerKey = "customer" | "table" | "courier" | "option" | "split" | null;
@@ -348,6 +349,7 @@ export function PosV19({
   uiSettings,
   defaultVatPercent,
   canDiscount,
+  discountPresets = DEFAULT_POS_DISCOUNT_PRESETS,
   canManageCustomers,
   canManageDelivery,
   goldDefaults,
@@ -358,6 +360,7 @@ export function PosV19({
   uiSettings: PosUiProps;
   defaultVatPercent: number;
   canDiscount: boolean;
+  discountPresets?: readonly PosDiscountPreset[];
   canManageCustomers: boolean;
   canManageDelivery: boolean;
   goldDefaults: { wage: number; profit: number };
@@ -376,7 +379,7 @@ export function PosV19({
   const [category, setCategory] = useState("همه");
 
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [orderDiscount, setOrderDiscount] = useState(0);
+  const [orderDiscount, setOrderDiscount] = useState<PosOrderDiscount>({ type: "percent", value: 0 });
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery">("dine_in");
   const [deliveryMode, setDeliveryMode] = useState<"pickup" | "shipping">("pickup");
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -516,7 +519,9 @@ export function PosV19({
   const discountAllowed = canDiscount && !(cart.length > 0 && cart.every((line) => line.product.kind === "gold"));
 
   useEffect(() => {
-    if (!discountAllowed && orderDiscount !== 0) setOrderDiscount(0);
+    if (!discountAllowed && orderDiscount.value !== 0) {
+      setOrderDiscount({ type: "percent", value: 0 });
+    }
   }, [discountAllowed, orderDiscount]);
 
   const cartQtyByProduct = useMemo(() => {
@@ -687,7 +692,7 @@ export function PosV19({
 
   function resetSale() {
     setCart([]);
-    setOrderDiscount(0);
+    setOrderDiscount({ type: "percent", value: 0 });
     setCustomer(null);
     setCustomerConfirmed(false);
     setTableId("");
@@ -1253,7 +1258,12 @@ export function PosV19({
           customerId: saleCustomer?.id ?? undefined,
           guestCount: orderType === "dine_in" ? guests : undefined,
           discount:
-            canDiscount && orderDiscount > 0 ? { type: "percent", value: orderDiscount } : undefined,
+            canDiscount && totals.orderDiscount > 0
+              ? {
+                  type: orderDiscount.type,
+                  value: orderDiscount.type === "percent" ? orderDiscount.value : totals.orderDiscount,
+                }
+              : undefined,
           note: note.trim() || undefined,
           items: cart.map((line) => ({
             menuItemId: line.product.id,
@@ -2128,6 +2138,7 @@ export function PosV19({
           orderDiscount={orderDiscount}
           setOrderDiscount={discountAllowed ? setOrderDiscount : () => undefined}
           canDiscount={discountAllowed}
+          discountPresets={discountPresets}
           onChangeQuantity={changeQuantity}
           onRemove={removeLine}
           onClear={() => {
@@ -2700,9 +2711,10 @@ function CartPanel(props: {
   setGuests: (value: number) => void;
   cart: CartLine[];
   totals: ReturnType<typeof cartTotals>;
-  orderDiscount: number;
-  setOrderDiscount: (value: number) => void;
+  orderDiscount: PosOrderDiscount;
+  setOrderDiscount: (value: PosOrderDiscount) => void;
   canDiscount: boolean;
+  discountPresets: readonly PosDiscountPreset[];
   onChangeQuantity: (key: string, delta: number) => void;
   onRemove: (key: string) => void;
   onClear: () => void;
@@ -2747,6 +2759,7 @@ function CartPanel(props: {
     orderDiscount,
     setOrderDiscount,
     canDiscount,
+    discountPresets,
     onChangeQuantity,
     onRemove,
     onClear,
@@ -2764,6 +2777,29 @@ function CartPanel(props: {
     canOpenOrder,
     money,
   } = props;
+
+const [manualOpen, setManualOpen] = useState(false);
+  const [manualKind, setManualKind] = useState<"percent" | "amount">("percent");
+  const [manualText, setManualText] = useState("");
+
+  const applyManualDiscount = (nextKind: "percent" | "amount", rawText: string) => {
+    setManualKind(nextKind);
+    setManualText(rawText);
+    const cleaned = toLatinDigits(rawText).replace(/[٬,\s]/g, "").trim();
+    if (!cleaned) {
+      setOrderDiscount({ type: nextKind, value: 0 });
+      return;
+    }
+    if (nextKind === "percent") {
+      const num = Number(cleaned);
+      const clamped = Number.isFinite(num) ? Math.min(100, Math.max(0, Math.round(num * 100) / 100)) : 0;
+      setOrderDiscount({ type: "percent", value: clamped });
+    } else {
+      const parsed = money.tryParse(rawText);
+      const valueRial = parsed.ok && parsed.rial > 0 ? parsed.rial : 0;
+      setOrderDiscount({ type: "amount", value: valueRial });
+    }
+  };
 
   const hidden = cartAsDrawer && !open;
 
@@ -2950,23 +2986,103 @@ function CartPanel(props: {
         <div className={styles.sumRow}>
           <span>تخفیف</span>
           {canDiscount ? (
-            <span className={styles.discountPills}>
-              {[0, 5, 10].map((percent) => (
+            <div className={styles.discountControls}>
+              <span className={styles.discountPills}>
+                {discountPresets.map((preset) => {
+                  const active =
+                    !manualOpen &&
+                    orderDiscount.type === preset.kind &&
+                    orderDiscount.value === preset.value;
+                  const label =
+                    preset.kind === "percent"
+                      ? `${toPersianDigits(preset.value)}٪`
+                      : money.format(preset.value);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? styles.discountActive : ""}
+                      onClick={() => {
+                        setManualOpen(false);
+                        setManualText("");
+                        setOrderDiscount({ type: preset.kind, value: preset.value });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
                 <button
-                  key={percent}
                   type="button"
-                  className={orderDiscount === percent ? styles.discountActive : ""}
-                  onClick={() => setOrderDiscount(percent)}
+                  aria-pressed={manualOpen || discountPresets.length === 0}
+                  className={manualOpen || (orderDiscount.value > 0 && !discountPresets.some((p) => p.kind === orderDiscount.type && p.value === orderDiscount.value)) ? styles.discountActive : ""}
+                  onClick={() => {
+                    setManualOpen((open) => {
+                      const next = !open;
+                      if (!next) {
+                        setManualText("");
+                        setOrderDiscount({ type: "percent", value: 0 });
+                      }
+                      return next;
+                    });
+                  }}
                 >
-                  {toPersianDigits(percent)}٪
+                  دستی
                 </button>
-              ))}
-            </span>
+              </span>
+              {manualOpen || discountPresets.length === 0 ? (
+                <div className={styles.manualDiscountRow}>
+                  <span className={styles.manualDiscountKind} role="group" aria-label="نوع تخفیف دستی">
+                    <button
+                      type="button"
+                      aria-pressed={manualKind === "percent"}
+                      className={manualKind === "percent" ? styles.manualDiscountKindActive : ""}
+                      onClick={() => applyManualDiscount("percent", "")}
+                    >
+                      ٪
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={manualKind === "amount"}
+                      className={manualKind === "amount" ? styles.manualDiscountKindActive : ""}
+                      onClick={() => applyManualDiscount("amount", "")}
+                    >
+                      {money.unitLabel}
+                    </button>
+                  </span>
+                  <PersianNumberInput
+                    className={styles.manualDiscountInput}
+                    inputMode={manualKind === "percent" ? "decimal" : "numeric"}
+                    allowDecimal={manualKind === "percent"}
+                    allowNegative={false}
+                    grouping={manualKind === "amount"}
+                    value={manualText}
+                    aria-label={manualKind === "percent" ? "درصد تخفیف دستی" : `مبلغ تخفیف دستی (${money.unitLabel})`}
+                    placeholder={manualKind === "percent" ? "درصد…" : `مبلغ (${money.unitLabel})…`}
+                    onChange={(event) => applyManualDiscount(manualKind, event.target.value)}
+                  />
+                  {orderDiscount.value > 0 || manualText ? (
+                    <button
+                      type="button"
+                      className={styles.manualDiscountClear}
+                      aria-label="حذف تخفیف دستی"
+                      onClick={() => {
+                        setManualText("");
+                        setOrderDiscount({ type: manualKind, value: 0 });
+                      }}
+                    >
+                      پاک
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           ) : (
             <PosMoney amount={totals.orderDiscount} />
           )}
         </div>
-        {orderDiscount > 0 ? (
+        {totals.orderDiscount > 0 ? (
           <div className={styles.sumRow}>
             <span>مبلغ تخفیف</span>
             <PosMoney amount={totals.orderDiscount} className={styles.dangerText} />

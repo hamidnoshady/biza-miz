@@ -32,6 +32,7 @@ describe("visibleSettingsTabs", () => {
       "pricing",
       "online-platforms",
       "payment-methods",
+      "pos-discounts",
       "orders",
       "printers",
       "ui",
