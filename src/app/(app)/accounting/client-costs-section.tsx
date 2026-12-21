@@ -478,8 +478,8 @@ export function ClientCostsSection({
           { text: `سیاست: ${activePolicyCode}`, tone: policy?.policy.stored ? "neutral" : "warn" },
         ]}
         title="جمع هزینه‌های ثبت‌شده در انتظار بازدریافت از کارفرما"
-        amount={money.formatText(String(unrechargedRial), { withUnit: false })}
-        unit={money.unitLabel}
+        amount={isLoading ? "در حال بارگذاری…" : money.formatText(String(unrechargedRial), { withUnit: false })}
+        unit={isLoading ? undefined : money.unitLabel}
         stats={[
           {
             label: "در انتظار فاکتور بازدریافت",

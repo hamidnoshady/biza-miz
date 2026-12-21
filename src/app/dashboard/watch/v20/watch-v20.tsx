@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BarChart3Icon,
@@ -568,9 +568,12 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     [drawer, reservations],
   );
 
+  const unitDetailReqIdRef = useRef(0);
   const loadUnitDetail = useCallback(async (unitId: string) => {
+    const reqId = ++unitDetailReqIdRef.current;
     setUnitDetailLoading(true);
     const res = await api<{ detail: SerialDetail }>(`/api/watch/units/${unitId}/detail`);
+    if (reqId !== unitDetailReqIdRef.current) return;
     setUnitDetailLoading(false);
     if (res.ok && res.data.detail) setUnitDetail(res.data.detail);
   }, []);

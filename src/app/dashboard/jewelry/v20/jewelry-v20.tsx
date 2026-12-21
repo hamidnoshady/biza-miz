@@ -189,7 +189,11 @@ export function JewelryV20Workspace() {
   const [tab, setTab] = useState<TabKey>("items");
   const [search, setSearch] = useState("");
   const [purityFilter, setPurityFilter] = useState<PurityFilter>("all");
-  const [drawer, setDrawer] = useState<ActiveDrawer>({ kind: "none" });
+  const [drawer, setDrawerState] = useState<ActiveDrawer>({ kind: "none" });
+  const setDrawer = useCallback((next: ActiveDrawer) => {
+    if (next.kind !== "none") setError("");
+    setDrawerState(next);
+  }, []);
   const [detailTab, setDetailTab] = useState<ItemDetailTab>("info");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
