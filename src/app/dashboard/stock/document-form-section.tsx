@@ -130,6 +130,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
   const [locationId, setLocationId] = useState("");
   const [items, setItems] = useState<StockItemOption[] | null>(null);
   const [itemsError, setItemsError] = useState<string | null>(null);
+  const [itemsReloadKey, setItemsReloadKey] = useState(0);
   const [recipient, setRecipient] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
   const [note, setNote] = useState("");
@@ -162,6 +163,8 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
   }, []);
   useEffect(loadWarehouses, [loadWarehouses]);
 
+  // Reset the draft and the lot cache only when the warehouse actually
+  // changes — retrying a failed items fetch must not wipe the user's lines.
   useEffect(() => {
     setLines([newLine()]);
     setLotState({});
@@ -169,6 +172,9 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
     // Cancel in-flight lot requests and clear markers
     for (const c of lotRequestsRef.current.values()) c.abort();
     lotRequestsRef.current.clear();
+  }, [locationId]);
+
+  useEffect(() => {
     setItemsError(null);
     if (!locationId) {
       setItems([]);
@@ -194,7 +200,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
     return () => {
       cancelled = true;
     };
-  }, [locationId]);
+  }, [locationId, itemsReloadKey]);
 
   const itemOptions = useMemo(
     () =>
@@ -559,7 +565,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
             </div>
           ) : itemsError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
-              {itemsError} <button type="button" className="underline" onClick={() => setLocationId(locationId)}>تلاش مجدد</button>
+              {itemsError} <button type="button" className="underline" onClick={() => setItemsReloadKey((n) => n + 1)}>تلاش مجدد</button>
             </div>
           ) : (
             lines.map((line) => {

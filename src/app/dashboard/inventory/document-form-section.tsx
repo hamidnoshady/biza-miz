@@ -160,6 +160,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
   const [showNegativeConfirm, setShowNegativeConfirm] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
+  const [itemsReloadKey, setItemsReloadKey] = useState(0);
   const pendingRef = useRef<Promise<unknown> | null>(null);
 
   const loadWarehouses = useCallback(() => {
@@ -183,9 +184,14 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
     [warehouses, locationId],
   );
 
+  // Reset the draft only when the warehouse actually changes — a failed items
+  // fetch retry (itemsReloadKey) must not wipe what the user typed.
   useEffect(() => {
     setLines([newLine()]);
     setSupplierId("");
+  }, [locationId]);
+
+  useEffect(() => {
     setItemsError(null);
     if (!locationId) {
       setItems([]);
@@ -211,7 +217,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [locationId]);
+  }, [locationId, itemsReloadKey]);
 
   function switchWarehouse(next: string) {
     if (next === locationId) return;
@@ -510,7 +516,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
           ) : itemsError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
               {itemsError}{" "}
-              <button type="button" className="underline" onClick={() => switchWarehouse(locationId)}>
+              <button type="button" className="underline" onClick={() => setItemsReloadKey((n) => n + 1)}>
                 تلاش مجدد
               </button>
             </div>

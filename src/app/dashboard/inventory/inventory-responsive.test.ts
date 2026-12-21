@@ -23,7 +23,7 @@ function read(rel: string): string {
 /** Every non-test source file of the workspace, as [name, content]. */
 function sectionFiles(): Array<[string, string]> {
   return readdirSync(INVENTORY_DIR)
-    .filter((name) => /\.(tsx|ts|css)$/.test(name) && !/\.test\.ts$/.test(name))
+    .filter((name) => /\.(tsx|ts|css)$/.test(name) && !/\.test\.tsx?$/.test(name))
     .map((name) => [name, read(name)]);
 }
 
