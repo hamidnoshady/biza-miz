@@ -757,6 +757,10 @@ export function SpecialDrawer<K extends string = string>({
 }) {
   const asideRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const el = asideRef.current;
@@ -770,7 +774,7 @@ export function SpecialDrawer<K extends string = string>({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -781,7 +785,7 @@ export function SpecialDrawer<K extends string = string>({
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <>
