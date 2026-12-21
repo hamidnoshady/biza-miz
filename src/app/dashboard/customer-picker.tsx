@@ -247,7 +247,7 @@ export function CustomerPicker({
             sideOffset={6}
             align="start"
             dir="rtl"
-            className={`z-50 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden ${popoverPanelClass}`}
+            className={`z-[200] w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden ${popoverPanelClass}`}
           >
             <div className="border-b border-border/80 p-2">
               <div className="relative">
