@@ -2,6 +2,7 @@
 import { withTenantTransaction } from "./db";
 import { createItem, setWeightAttributes } from "./items-service";
 import { upsertWatchAttributes, type WatchItemAttributesInput } from "./watch-attributes-service";
+import { recordPriceHistory } from "./price-history";
 
 interface BaseInput {
   businessId: string;
@@ -15,11 +16,34 @@ interface BaseInput {
 export async function createWatchModel(input: BaseInput & {
   serviceIntervalMonths: number | null;
   attributes: WatchItemAttributesInput | null;
+  salePrice?: number | null;
 }) {
   return withTenantTransaction(input.businessId, async () => {
-    const item = await createItem({ locationId: input.locationId, name: input.name, sku: input.sku, tracking: "serial", serviceIntervalMonths: input.serviceIntervalMonths });
+    const salePriceRial = input.salePrice ?? null;
+    const item = await createItem({
+      locationId: input.locationId,
+      name: input.name,
+      sku: input.sku,
+      tracking: "serial",
+      serviceIntervalMonths: input.serviceIntervalMonths,
+      salePriceRial,
+    });
     const attributes = input.attributes ? await upsertWatchAttributes(item.id, input.attributes) : null;
-    return { ...item, attributes };
+    if (salePriceRial !== null && salePriceRial > 0) {
+      await recordPriceHistory([
+        {
+          businessId: input.businessId,
+          locationId: input.locationId,
+          itemId: item.id,
+          priceKind: "sale",
+          oldPrice: null,
+          newPrice: salePriceRial,
+          source: "manual",
+          actorId: input.userId ?? null,
+        },
+      ]);
+    }
+    return { ...item, salePrice: item.salePriceRial, attributes };
   }, { locationId: input.locationId, userId: input.userId });
 }
 

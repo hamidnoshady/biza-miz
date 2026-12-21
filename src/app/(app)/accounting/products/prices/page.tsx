@@ -5,6 +5,7 @@ import { JewelryPriceBoard } from "@/app/dashboard/products/jewelry-price-board"
 import { PriceListsSection } from "@/app/dashboard/products/price-lists-section";
 import { WooPriceSourceSettings } from "@/app/dashboard/products/woo-price-source-settings";
 import { specialistSectionForPage, automotiveProductSectionForPage, requireProductWorkspace } from "@/app/dashboard/products/workspace-context";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 
 /** «لیست قیمت» — the price-update matrix over sale/purchase and named lists. */
 export default async function PriceListsPage() {
@@ -22,7 +23,7 @@ export default async function PriceListsPage() {
       <AutomotivePrices canEdit={automotive.canEdit} />
     </PageShell>
   );
-  const { apiBase, canEdit, canManageStore, draftScope } = await requireProductWorkspace();
+  const { industry, apiBase, canEdit, canManageStore, draftScope } = await requireProductWorkspace();
   return (
     <PageShell>
       <PageHeader
@@ -31,7 +32,7 @@ export default async function PriceListsPage() {
         actions={<KnowledgeHelpButton section="pos" />}
       />
       <PriceListsSection apiBase={apiBase} canEdit={canEdit} draftScope={draftScope} />
-      {canManageStore ? <WooPriceSourceSettings /> : null}
+      {canManageStore && isProductWorkspaceIndustry(industry) ? <WooPriceSourceSettings /> : null}
     </PageShell>
   );
 }

@@ -644,26 +644,26 @@ export function FinancialAccountsSection({
       <KpiRow>
         <KpiCard
           label="جمع مانده حساب‌ها"
-          value={`${money.formatText(data!.totalBalance)} ${money.unitLabel}`}
+          value={money.formatText(data!.totalBalance)}
           icon={WalletIcon}
         />
         <KpiCard
           label={FINANCIAL_ACCOUNT_KIND_META.bank.plural}
-          value={`${money.formatText(totals?.bank ?? "0")} ${money.unitLabel}`}
+          value={money.formatText(totals?.bank ?? "0")}
           hint="مجموع حساب‌های بانکی"
           icon={LandmarkIcon}
         />
         <KpiCard
           label={FINANCIAL_ACCOUNT_KIND_META.cash.plural}
-          value={`${money.formatText(totals?.cash ?? "0")} ${money.unitLabel}`}
+          value={money.formatText(totals?.cash ?? "0")}
           hint="وجه نقد در صندوق‌ها"
           icon={BuildingIcon}
         />
         <KpiCard
           label={`${FINANCIAL_ACCOUNT_KIND_META.petty_cash.plural} و ${FINANCIAL_ACCOUNT_KIND_META.pos_psp.plural}`}
-          value={`${money.formatText(
+          value={money.formatText(
             (BigInt(totals?.petty_cash ?? "0") + BigInt(totals?.pos_psp ?? "0")).toString(),
-          )} ${money.unitLabel}`}
+          )}
           hint={`${toPersianDigits(String(data!.activeCount))} حساب فعال`}
           icon={CreditCardIcon}
         />
@@ -945,12 +945,12 @@ export function FinancialAccountsSection({
               </dl>
               {!isZeroBalance(card.reconciliationDifference) ? (
                 <ErrorBox>
-                  مغایرت با دفتر کل: {money.formatText(card.reconciliationDifference)} {money.unitLabel}
+                  مغایرت با دفتر کل: {money.formatText(card.reconciliationDifference)}
                 </ErrorBox>
               ) : (
                 <InfoBox>
                   صورت حساب با دفتر کل تطبیق دارد؛ ماندهٔ دفتر کل{" "}
-                  {money.formatText(card.ledgerBalance)} {money.unitLabel} است.
+                  {money.formatText(card.ledgerBalance)} است.
                 </InfoBox>
               )}
               {card.rows.length === 0 ? (
@@ -1030,7 +1030,7 @@ function cardColumns(
           ) : null}
           {row.transferAmount && row.transferAmount !== "0" ? (
             <div className="text-xs text-muted-foreground">
-              مبلغ انتقال / تسویه {money.formatText(row.transferAmount)} {money.unitLabel}
+              مبلغ انتقال / تسویه {money.formatText(row.transferAmount)}
             </div>
           ) : null}
         </div>

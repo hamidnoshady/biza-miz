@@ -35,6 +35,7 @@ import {
   FileTextIcon,
   Grid2X2Icon,
   InfoIcon,
+  LockIcon,
   MapPinIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -69,7 +70,8 @@ import { CameraBarcodeScanner } from "@/components/scanner/camera-barcode-scanne
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
-import { toPersianDigits } from "@/lib/digits";
+import { accountingProductsHref } from "@/lib/app-routes";
+import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { safeRandomId } from "@/lib/client-id";
 import { kickDrawer, printSaleReceipt } from "@/lib/printing/client";
@@ -98,7 +100,8 @@ import {
   type PosOptionGroup,
   type PosProduct,
 } from "./pos-catalog";
-import { cartTotals, lineTotals } from "./pos-v19-cart";
+import { cartTotals, lineTotals, type PosOrderDiscount } from "./pos-v19-cart";
+import { DEFAULT_POS_DISCOUNT_PRESETS, type PosDiscountPreset } from "@/lib/pos-discount-presets";
 import styles from "./pos-v19.module.css";
 
 type DrawerKey = "customer" | "table" | "courier" | "option" | "split" | null;
@@ -255,6 +258,90 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+/**
+ * Renders one monetary amount in standard Iranian RTL layout:
+ * Persian digits on the right, one space, single unit label on the left.
+ */
+function PosMoney({ amount, className }: { amount: number; className?: string }) {
+  const money = useMoney();
+  return (
+    <span className={className ? `${styles.moneyAmount} ${className}` : styles.moneyAmount} dir="rtl">
+      <bdi dir="ltr">{money.format(amount, { withUnit: false })}</bdi>{" "}
+      <span>{money.unitLabel}</span>
+    </span>
+  );
+}
+
+function PosQtyStepper({
+  id,
+  value,
+  max,
+  disabled = false,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  max: number;
+  disabled?: boolean;
+  onChange: (next: string) => void;
+}) {
+  const safeMax = Math.max(1, Math.min(999, Math.trunc(max)));
+  const parsed = Number(toLatinDigits(value).replace(/[^0-9]/g, ""));
+  const current = Number.isFinite(parsed) && parsed > 0 ? Math.min(safeMax, Math.trunc(parsed)) : 1;
+
+  function step(delta: number) {
+    if (disabled) return;
+    const next = Math.max(1, Math.min(safeMax, current + delta));
+    onChange(String(next));
+  }
+
+  return (
+    <div className={styles.formStepper}>
+      <button
+        type="button"
+        className={styles.formStepperBtn}
+        aria-label="کاهش تعداد"
+        disabled={disabled || current <= 1}
+        onClick={() => step(-1)}
+      >
+        <MinusIcon size={14} aria-hidden="true" />
+      </button>
+      <PersianNumberInput
+        id={id}
+        className={styles.formStepperInput}
+        inputMode="numeric"
+        allowDecimal={false}
+        allowNegative={false}
+        grouping={false}
+        disabled={disabled}
+        value={value}
+        aria-label="تعداد"
+        onChange={(event) => {
+          const digits = toLatinDigits(event.target.value).replace(/[^0-9]/g, "");
+          if (!digits) {
+            onChange("");
+            return;
+          }
+          const clamped = Math.min(safeMax, Math.max(1, Number(digits)));
+          onChange(String(clamped));
+        }}
+        onBlur={() => {
+          onChange(String(current));
+        }}
+      />
+      <button
+        type="button"
+        className={styles.formStepperBtn}
+        aria-label="افزایش تعداد"
+        disabled={disabled || current >= safeMax}
+        onClick={() => step(1)}
+      >
+        <PlusIcon size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function PosV19({
   industry,
   isCafe,
@@ -262,6 +349,7 @@ export function PosV19({
   uiSettings,
   defaultVatPercent,
   canDiscount,
+  discountPresets = DEFAULT_POS_DISCOUNT_PRESETS,
   canManageCustomers,
   canManageDelivery,
   goldDefaults,
@@ -272,6 +360,7 @@ export function PosV19({
   uiSettings: PosUiProps;
   defaultVatPercent: number;
   canDiscount: boolean;
+  discountPresets?: readonly PosDiscountPreset[];
   canManageCustomers: boolean;
   canManageDelivery: boolean;
   goldDefaults: { wage: number; profit: number };
@@ -290,7 +379,10 @@ export function PosV19({
   const [category, setCategory] = useState("همه");
 
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [orderDiscount, setOrderDiscount] = useState(0);
+  const [orderDiscount, setOrderDiscount] = useState<PosOrderDiscount>({ type: "percent", value: 0 });
+  const [manualDiscountOpen, setManualDiscountOpen] = useState(false);
+  const [manualDiscountKind, setManualDiscountKind] = useState<"percent" | "amount">("percent");
+  const [manualDiscountText, setManualDiscountText] = useState("");
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery">("dine_in");
   const [deliveryMode, setDeliveryMode] = useState<"pickup" | "shipping">("pickup");
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -416,7 +508,17 @@ export function PosV19({
     return `انتخاب بسته: ${option?.label ?? "یک بسته انتخاب کنید…"}`;
   }, [packId, packOptions]);
 
-  const totals = useMemo(() => cartTotals(cart, orderDiscount), [cart, orderDiscount]);
+  const totals = useMemo(
+    () =>
+      cartTotals(
+        cart.map((line) => ({
+          ...line,
+          orderDiscountEligible: line.product.kind !== "gold" && !line.meta.sizePackId,
+        })),
+        orderDiscount,
+      ),
+    [cart, orderDiscount],
+  );
   const selectedPack = packs.find((pack) => pack.id === packId) ?? null;
   const packQuantity = Math.max(1, Number(rial(packQty)) || 1);
   const packConsignedMessage =
@@ -427,10 +529,18 @@ export function PosV19({
     selectedPack && !packConsignedMessage && packQuantity <= selectedPack.available
       ? sizePackCartLine(selectedPack, packQuantity, defaultVatPercent, "preview")
       : null;
-  const discountAllowed = canDiscount && !(cart.length > 0 && cart.every((line) => line.product.kind === "gold"));
+  const discountAllowed =
+    canDiscount &&
+    !(cart.length > 0 && cart.every((line) => line.product.kind === "gold" || Boolean(line.meta.sizePackId)));
 
   useEffect(() => {
-    if (!discountAllowed && orderDiscount !== 0) setOrderDiscount(0);
+    if (!discountAllowed) {
+      if (orderDiscount.value !== 0) {
+        setOrderDiscount({ type: "percent", value: 0 });
+      }
+      setManualDiscountOpen(false);
+      setManualDiscountText("");
+    }
   }, [discountAllowed, orderDiscount]);
 
   const cartQtyByProduct = useMemo(() => {
@@ -601,7 +711,9 @@ export function PosV19({
 
   function resetSale() {
     setCart([]);
-    setOrderDiscount(0);
+    setOrderDiscount({ type: "percent", value: 0 });
+    setManualDiscountOpen(false);
+    setManualDiscountText("");
     setCustomer(null);
     setCustomerConfirmed(false);
     setTableId("");
@@ -785,7 +897,7 @@ export function PosV19({
       name: product.name,
       quantity: optionTotals.lineQty,
       unitPrice: optionTotals.unit,
-      discount: option.discount,
+      discount: canDiscount ? option.discount : 0,
       vatPercent: product.vatPercent,
       tags: optionTotals.tags,
       note: option.note,
@@ -945,7 +1057,7 @@ export function PosV19({
         name: description,
         quantity,
         unitPrice: priceValue,
-        discount: money.fromInput(Number(rial(normalDiscount))),
+        discount: canDiscount ? money.fromInput(Number(rial(normalDiscount))) : 0,
         vatPercent: defaultVatPercent,
         tags: ["خدمت"],
         note: normalNote.trim(),
@@ -955,6 +1067,7 @@ export function PosV19({
       setServiceDescription("");
       setServicePrice("");
       setServiceQty("1");
+      setNormalDiscount("");
       setNormalNote("");
       return;
     }
@@ -971,14 +1084,18 @@ export function PosV19({
       openOption(normalProduct);
       return;
     }
-    const quantity = Math.max(1, Math.min(999, Number(rial(normalQty)) || 1));
+    const maxAllowedQty =
+      normalProduct.quantity !== null && Number(normalProduct.quantity) > 0
+        ? Math.min(999, Math.floor(Number(normalProduct.quantity)))
+        : 999;
+    const quantity = Math.max(1, Math.min(maxAllowedQty, Number(rial(normalQty)) || 1));
     const priceValue = normalProduct.kind === "menu"
       ? normalProduct.price
       : normalPrice.trim()
         ? money.fromInput(Number(rial(normalPrice)))
         : normalProduct.price;
     if (priceValue <= 0) {
-      setError("قیمت واحد را وارد کنید.");
+      setError("قیمت واحد باید بیشتر از صفر باشد.");
       return;
     }
     addLine({
@@ -987,7 +1104,7 @@ export function PosV19({
       name: normalProduct.name,
       quantity,
       unitPrice: priceValue,
-      discount: normalProduct.kind === "menu" ? 0 : money.fromInput(Number(rial(normalDiscount))),
+      discount: !canDiscount || normalProduct.kind === "menu" ? 0 : money.fromInput(Number(rial(normalDiscount))),
       vatPercent: normalProduct.kind === "menu" ? normalProduct.vatPercent : Number(rial(normalTax)) || normalProduct.vatPercent,
       tags: normalProduct.attributes.map((attribute) => `${attribute.name}: ${attribute.value}`),
       note: normalNote.trim(),
@@ -1163,7 +1280,12 @@ export function PosV19({
           customerId: saleCustomer?.id ?? undefined,
           guestCount: orderType === "dine_in" ? guests : undefined,
           discount:
-            canDiscount && orderDiscount > 0 ? { type: "percent", value: orderDiscount } : undefined,
+            canDiscount && totals.orderDiscount > 0
+              ? {
+                  type: orderDiscount.type,
+                  value: orderDiscount.type === "percent" ? orderDiscount.value : totals.orderDiscount,
+                }
+              : undefined,
           note: note.trim() || undefined,
           items: cart.map((line) => ({
             menuItemId: line.product.id,
@@ -1310,7 +1432,7 @@ export function PosV19({
   }
 
   function buildRetailLines(lines: CartLine[], orderDiscountRial: number): Record<string, unknown>[] {
-    const discounted = lines.filter((line) => line.product.kind !== "gold");
+    const discounted = lines.filter((line) => line.product.kind !== "gold" && !line.meta.sizePackId);
     const bases = discounted.map((line) => lineTotals({
       unitPrice: line.unitPrice,
       quantity: line.quantity,
@@ -1318,15 +1440,17 @@ export function PosV19({
       vatPercent: line.vatPercent,
     }).net);
     const baseSum = bases.reduce((sum, value) => sum + value, 0);
+    const safeOrderDiscount = Number.isFinite(orderDiscountRial) ? Math.max(0, Math.trunc(orderDiscountRial)) : 0;
+    const cappedOrderDiscount = Math.min(baseSum, safeOrderDiscount);
     let allocated = 0;
     return lines.map((line) => {
       let extraDiscount = 0;
-      if (line.product.kind !== "gold" && baseSum > 0 && orderDiscountRial > 0) {
+      if (line.product.kind !== "gold" && !line.meta.sizePackId && baseSum > 0 && cappedOrderDiscount > 0) {
         const index = discounted.indexOf(line);
         extraDiscount =
           index === discounted.length - 1
-            ? orderDiscountRial - allocated
-            : Math.round((orderDiscountRial * bases[index]) / baseSum);
+            ? cappedOrderDiscount - allocated
+            : Math.round((cappedOrderDiscount * bases[index]) / baseSum);
         allocated += extraDiscount;
       }
       const discount = line.discount + Math.max(0, extraDiscount);
@@ -1505,10 +1629,11 @@ export function PosV19({
   const today = formatJalali(new Date());
 
   return (
-    <div
-      className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}
-      data-cart-open={fullscreen && cartDrawerOpen ? "true" : undefined}
-    >
+    <div className="v18-surface-root">
+      <div
+        className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}
+        data-cart-open={fullscreen && cartDrawerOpen ? "true" : undefined}
+      >
       {fullscreen ? (
         <div className={styles.fullscreenBar}>
           <V18Button size="sm" icon={Minimize2Icon} onClick={() => setFullscreen(false)}>
@@ -1519,7 +1644,7 @@ export function PosV19({
             {businessLabel}
           </span>
           <V18Button variant="primary" size="sm" icon={ShoppingCartIcon} onClick={() => setCartDrawerOpen(true)}>
-            سبد سفارش ({toPersianDigits(totals.count)} قلم · {money.format(totals.total)} {money.unitLabel})
+            سبد سفارش ({toPersianDigits(totals.count)} قلم · <PosMoney amount={totals.total} />)
           </V18Button>
         </div>
       ) : null}
@@ -1675,7 +1800,7 @@ export function PosV19({
                     <p>ثبت ساختاری با بارکدخوان، انتخاب کالا و ویژگی‌های تخصصی صنف</p>
                   </div>
                   {industry === "jewelry" && catalog?.goldPricePerGram ? (
-                    <V18Pill tone="warn">نرخ هر گرم ۱۸ عیار: {money.format(catalog.goldPricePerGram)} {money.unitLabel}</V18Pill>
+                    <V18Pill tone="warn">نرخ هر گرم ۱۸ عیار: <PosMoney amount={catalog.goldPricePerGram} /></V18Pill>
                   ) : null}
                 </div>
 
@@ -1719,13 +1844,13 @@ export function PosV19({
                       </V18Field>
                       <div className={styles.formGrid3}>
                         <V18Field label="تعداد" htmlFor="p19-service-qty">
-                          <PersianNumberInput id="p19-service-qty" className="v18-input" inputMode="numeric" value={serviceQty} onChange={(event) => setServiceQty(event.target.value)} />
+                          <PosQtyStepper id="p19-service-qty" value={serviceQty} max={999} onChange={setServiceQty} />
                         </V18Field>
                         <V18Field label={`مبلغ واحد (${money.unitLabel})`} htmlFor="p19-service-price">
                           <PersianNumberInput id="p19-service-price" className="v18-input" inputMode="numeric" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} />
                         </V18Field>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-service-discount">
-                          <PersianNumberInput id="p19-service-discount" className="v18-input" inputMode="numeric" value={normalDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-service-discount" className="v18-input" inputMode="numeric" value={canDiscount ? normalDiscount : ""} disabled={!canDiscount} onChange={(event) => { if (canDiscount) setNormalDiscount(event.target.value); }} />
                         </V18Field>
                       </div>
                       <V18Field label="توضیح ردیف (اختیاری)" htmlFor="p19-service-note">
@@ -1734,14 +1859,35 @@ export function PosV19({
                     </>
                   ) : (
                     <>
+                      {(() => {
+                        const isUniqueUnit =
+                          normalProduct?.kind === "gold" ||
+                          normalProduct?.kind === "watch" ||
+                          normalProduct?.kind === "vehicle";
+                        const normalMaxQty = isUniqueUnit
+                          ? 1
+                          : normalProduct?.quantity !== null && normalProduct?.quantity !== undefined && Number(normalProduct.quantity) > 0
+                            ? Math.min(999, Math.floor(Number(normalProduct.quantity)))
+                            : 999;
+                        const isPriceLocked =
+                          normalProduct?.kind === "menu" ||
+                          normalProduct?.kind === "gold" ||
+                          normalProduct?.kind === "watch" ||
+                          normalProduct?.kind === "vehicle";
+                        const canOpenPriceList = !isCafe && !isServiceTrade;
+                        return (
                       <div className={styles.formGrid4}>
                         <div className={styles.span2}>
                           <V18Field label="جستجو و انتخاب کالا" htmlFor="p19-normal-product">
                             <div data-tour-id="pos.invoice-items">
                             <SearchableSelect
+                              id="p19-normal-product"
+                              className={styles.productPickerTrigger}
+                              contentClassName={styles.productPickerPopover}
                               value={normalProductKey}
                               onChange={(value) => {
                                 setNormalProductKey(value);
+                                setNormalQty("1");
                                 const selected = catalog?.products.find((product) => product.key === value);
                                 setNormalPrice(selected?.price ? String(money.toInput(selected.price)) : "");
                                 setNormalTax(selected ? String(selected.vatPercent) : "");
@@ -1755,22 +1901,85 @@ export function PosV19({
                           </V18Field>
                         </div>
                         <V18Field label="تعداد" htmlFor="p19-normal-qty">
-                          <PersianNumberInput id="p19-normal-qty" className="v18-input" inputMode="numeric" value={normalQty} onChange={(event) => setNormalQty(event.target.value)} />
-                        </V18Field>
-                        <V18Field label={`قیمت واحد (${money.unitLabel})`} htmlFor="p19-normal-price">
-                          <PersianNumberInput
-                            id="p19-normal-price"
-                            className="v18-input"
-                            inputMode="numeric"
-                            value={normalPrice}
-                            readOnly={normalProduct?.kind === "menu" || normalProduct?.kind === "gold" || normalProduct?.kind === "watch" || normalProduct?.kind === "vehicle"}
-                            onChange={(event) => setNormalPrice(event.target.value)}
+                          <PosQtyStepper
+                            id="p19-normal-qty"
+                            value={isUniqueUnit ? "1" : normalQty}
+                            max={normalMaxQty}
+                            disabled={isUniqueUnit}
+                            onChange={setNormalQty}
                           />
                         </V18Field>
+                        <V18Field
+                          label={
+                            isPriceLocked
+                              ? `قیمت واحد (${money.unitLabel})`
+                              : `قیمت این فروش (${money.unitLabel})`
+                          }
+                          htmlFor="p19-normal-price"
+                        >
+                          <div className={styles.priceInputWrap}>
+                            <PersianNumberInput
+                              id="p19-normal-price"
+                              className={isPriceLocked ? `v18-input ${styles.inputReadOnly}` : "v18-input"}
+                              inputMode="numeric"
+                              value={normalPrice}
+                              readOnly={isPriceLocked}
+                              aria-describedby="p19-normal-price-hint"
+                              placeholder={
+                                normalProduct?.kind === "gold"
+                                  ? "محاسبهٔ لحظه‌ای"
+                                  : normalProduct?.kind === "watch" && !normalProduct.price
+                                    ? "در پنجرهٔ افزودن"
+                                    : "۰"
+                              }
+                              onChange={(event) => {
+                                if (!isPriceLocked) setNormalPrice(event.target.value);
+                              }}
+                            />
+                            {isPriceLocked ? (
+                              <LockIcon size={14} className={styles.priceLockIcon} aria-hidden="true" />
+                            ) : null}
+                          </div>
+                          <span id="p19-normal-price-hint" className={styles.priceFieldHint}>
+                            {normalProduct?.kind === "menu" ? (
+                              "قیمت منو ثابت است و از بخش منو تغییر می‌کند."
+                            ) : normalProduct?.kind === "gold" ? (
+                              "قیمت طلا لحظه‌ای بر اساس وزن، عیار و نرخ روز محاسبه می‌شود."
+                            ) : normalProduct?.kind === "watch" ? (
+                              <>
+                                {normalProduct.price > 0
+                                  ? "قیمت مدل ثبت شده؛ امکان تغییر برای همین فروش در پنجرهٔ افزودن هست."
+                                  : "قیمت ثبت‌نشده؛ هنگام افزودن وارد کنید یا در لیست قیمت ثبت کنید."}
+                                {canOpenPriceList ? (
+                                  <Link href={accountingProductsHref("prices")} className={styles.priceFieldLink}>
+                                    لیست قیمت
+                                  </Link>
+                                ) : null}
+                              </>
+                            ) : normalProduct?.kind === "vehicle" ? (
+                              "قیمت خودرو از بخش قیمت خودروها تنظیم می‌شود."
+                            ) : normalProduct ? (
+                              <>
+                                {normalProduct.price > 0
+                                  ? `قیمت ثبت‌شده: ${money.format(normalProduct.price)} · تغییر اینجا فقط برای همین فروش است.`
+                                  : "قیمت ثبت‌نشده؛ برای همین فروش وارد کنید."}
+                                {canOpenPriceList ? (
+                                  <Link href={accountingProductsHref("prices")} className={styles.priceFieldLink}>
+                                    تغییر در لیست قیمت
+                                  </Link>
+                                ) : null}
+                              </>
+                            ) : (
+                              "با انتخاب کالا، قیمت ثبت‌شده نمایش داده می‌شود."
+                            )}
+                          </span>
+                        </V18Field>
                       </div>
+                        );
+                      })()}
                       <div className={styles.formGrid3}>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-normal-discount">
-                          <PersianNumberInput id="p19-normal-discount" className="v18-input" inputMode="numeric" value={normalDiscount} disabled={isCafe} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-normal-discount" className="v18-input" inputMode="numeric" value={canDiscount ? normalDiscount : ""} disabled={isCafe || !canDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
                         </V18Field>
                         <V18Field label="درصد مالیات" htmlFor="p19-normal-tax">
                           <PersianNumberInput id="p19-normal-tax" className="v18-input" inputMode="numeric" value={normalTax} readOnly={normalProduct?.kind === "menu"} onChange={(event) => setNormalTax(event.target.value)} />
@@ -1819,17 +2028,22 @@ export function PosV19({
                     <span className={styles.previewTotal}>
                       مبلغ نهایی ردیف:{" "}
                       <strong>
-                        {money.format(
-                          lineTotals({
-                            unitPrice: normalPrice.trim()
-                              ? money.fromInput(Number(rial(normalPrice)))
-                              : normalProduct?.price ?? 0,
-                            quantity: Math.max(1, Number(rial(normalQty)) || 1),
-                            discount: money.fromInput(Number(rial(normalDiscount))),
-                            vatPercent: Number(rial(normalTax)) || normalProduct?.vatPercent || 0,
-                          }).total,
-                        )}{" "}
-                        {money.unitLabel}
+                        <PosMoney
+                          amount={
+                            lineTotals({
+                              unitPrice: isServiceTrade
+                                ? money.fromInput(Number(rial(servicePrice)))
+                                : normalPrice.trim()
+                                  ? money.fromInput(Number(rial(normalPrice)))
+                                  : normalProduct?.price ?? 0,
+                              quantity: Math.max(1, Number(rial(isServiceTrade ? serviceQty : normalQty)) || 1),
+                              discount: canDiscount ? money.fromInput(Number(rial(normalDiscount))) : 0,
+                              vatPercent: isServiceTrade
+                                ? defaultVatPercent
+                                : Number(rial(normalTax)) || normalProduct?.vatPercent || 0,
+                            }).total
+                          }
+                        />
                       </strong>
                     </span>
                     <V18Button variant="primary" icon={PlusIcon} onClick={addFromNormalForm}>
@@ -1881,7 +2095,7 @@ export function PosV19({
                     {packPreview ? (
                       <p className={styles.mutedLine}>
                         خالص {money.format(packPreview.net)} · مالیات {money.format(packPreview.vat)} —{" "}
-                        <strong>{money.format(packPreview.total)} {money.unitLabel}</strong>
+                        <strong><PosMoney amount={packPreview.total} /></strong>
                       </p>
                     ) : null}
                     <div className={styles.normalActions}>
@@ -1948,12 +2162,21 @@ export function PosV19({
           totals={totals}
           orderDiscount={orderDiscount}
           setOrderDiscount={discountAllowed ? setOrderDiscount : () => undefined}
+          manualOpen={manualDiscountOpen}
+          setManualOpen={setManualDiscountOpen}
+          manualKind={manualDiscountKind}
+          setManualKind={setManualDiscountKind}
+          manualText={manualDiscountText}
+          setManualText={setManualDiscountText}
           canDiscount={discountAllowed}
+          discountPresets={discountPresets}
           onChangeQuantity={changeQuantity}
           onRemove={removeLine}
           onClear={() => {
             setCart([]);
-            setOrderDiscount(0);
+            setOrderDiscount({ type: "percent", value: 0 });
+            setManualDiscountOpen(false);
+            setManualDiscountText("");
           }}
           paymentMode={paymentMode}
           setPaymentMode={(next) => {
@@ -1989,7 +2212,7 @@ export function PosV19({
           </span>
           <span>سبد سفارش</span>
           <strong>
-            {money.format(totals.total)} {money.unitLabel}
+            <PosMoney amount={totals.total} />
           </strong>
           <ChevronLeftIcon size={16} aria-hidden="true" />
         </button>
@@ -2250,7 +2473,7 @@ export function PosV19({
         open={drawer === "option"}
         onClose={() => { setDrawer(null); setOption(null); }}
         title={option?.product.name ?? "انتخاب ویژگی"}
-        eyebrow={option ? `${option.product.sku ? `کد ${option.product.sku} · ` : ""}قیمت پایه ${money.format(option.product.price)} ${money.unitLabel}` : undefined}
+        eyebrow={option ? `${option.product.sku ? `کد ${option.product.sku} · ` : ""}قیمت پایه ${money.format(option.product.price)}` : undefined}
         footer={
           <>
             {option && option.product.kind !== "gold" && option.product.kind !== "watch" && option.product.kind !== "vehicle" ? (
@@ -2266,7 +2489,7 @@ export function PosV19({
             ) : null}
             <V18Button variant="primary" icon={CheckIcon} onClick={confirmOption}>
               افزودن به سبد
-              {optionTotals ? ` · ${money.format(optionTotals.totals.total)} ${money.unitLabel}` : ""}
+              {optionTotals ? ` · ${money.format(optionTotals.totals.total)}` : ""}
             </V18Button>
           </>
         }
@@ -2278,6 +2501,7 @@ export function PosV19({
             catalog={catalog}
             money={money}
             isCafe={isCafe}
+            canDiscount={canDiscount}
             goldDefaults={goldDefaults}
           />
         ) : null}
@@ -2287,7 +2511,7 @@ export function PosV19({
         open={drawer === "split"}
         onClose={() => setDrawer(null)}
         title="تقسیم بین چند روش پرداخت"
-        eyebrow={`مبلغ کل فاکتور: ${money.format(totals.total)} ${money.unitLabel}`}
+        eyebrow={`مبلغ کل فاکتور: ${money.format(totals.total)}`}
         footer={
           <>
             <V18Button variant="ghost" onClick={() => setDrawer(null)}>انصراف</V18Button>
@@ -2313,22 +2537,21 @@ export function PosV19({
         <div className={styles.splitMeta}>
           <div>
             <small>مبلغ قابل پرداخت</small>
-            <strong>{money.format(totals.total)} {money.unitLabel}</strong>
+            <strong><PosMoney amount={totals.total} /></strong>
           </div>
           <div>
             <small>مانده پرداخت‌نشده</small>
             <strong>
-              {money.format(
-                Math.max(
+              <PosMoney
+                amount={Math.max(
                   0,
                   totals.total -
                     Object.values(splitInputs).reduce(
                       (total, value) => total + money.fromInput(Number(rial(value))),
                       0,
                     ),
-                ),
-              )}{" "}
-              {money.unitLabel}
+                )}
+              />
             </strong>
           </div>
         </div>
@@ -2372,6 +2595,7 @@ export function PosV19({
           {toast.text}
         </div>
       ) : null}
+      </div>
     </div>
   );
 }
@@ -2396,7 +2620,7 @@ function ProductCard({
   const showImage = Boolean(src) && !imageFailed;
   const priceLabel =
     product.price > 0
-      ? `${money.format(product.price)} ${money.unitLabel}`
+      ? money.format(product.price)
       : product.quantity && Number(product.quantity) <= 0
         ? "ناموجود"
         : "قیمت توافقی";
@@ -2485,9 +2709,7 @@ function CartLineTable({
                 </span>
               </Td>
               <Td>
-                <bdi dir="ltr">
-                  {money.format(totals.total)} {money.unitLabel}
-                </bdi>
+                <PosMoney amount={totals.total} />
               </Td>
               <Td>
                 <V18IconButton label="حذف ردیف" icon={Trash2Icon} onClick={() => onRemove(line.key)} />
@@ -2524,9 +2746,16 @@ function CartPanel(props: {
   setGuests: (value: number) => void;
   cart: CartLine[];
   totals: ReturnType<typeof cartTotals>;
-  orderDiscount: number;
-  setOrderDiscount: (value: number) => void;
+  orderDiscount: PosOrderDiscount;
+  setOrderDiscount: (value: PosOrderDiscount) => void;
+  manualOpen: boolean;
+  setManualOpen: Dispatch<SetStateAction<boolean>>;
+  manualKind: "percent" | "amount";
+  setManualKind: Dispatch<SetStateAction<"percent" | "amount">>;
+  manualText: string;
+  setManualText: Dispatch<SetStateAction<string>>;
   canDiscount: boolean;
+  discountPresets: readonly PosDiscountPreset[];
   onChangeQuantity: (key: string, delta: number) => void;
   onRemove: (key: string) => void;
   onClear: () => void;
@@ -2570,7 +2799,14 @@ function CartPanel(props: {
     totals,
     orderDiscount,
     setOrderDiscount,
+    manualOpen,
+    setManualOpen,
+    manualKind,
+    setManualKind,
+    manualText,
+    setManualText,
     canDiscount,
+    discountPresets,
     onChangeQuantity,
     onRemove,
     onClear,
@@ -2588,6 +2824,27 @@ function CartPanel(props: {
     canOpenOrder,
     money,
   } = props;
+
+
+
+  const applyManualDiscount = (nextKind: "percent" | "amount", rawText: string) => {
+    setManualKind(nextKind);
+    setManualText(rawText);
+    const cleaned = toLatinDigits(rawText).replace(/[٬,\s]/g, "").trim();
+    if (!cleaned) {
+      setOrderDiscount({ type: nextKind, value: 0 });
+      return;
+    }
+    if (nextKind === "percent") {
+      const num = Number(cleaned);
+      const clamped = Number.isFinite(num) ? Math.min(100, Math.max(0, Math.round(num * 100) / 100)) : 0;
+      setOrderDiscount({ type: "percent", value: clamped });
+    } else {
+      const parsed = money.tryParse(rawText);
+      const valueRial = parsed.ok && parsed.rial > 0 ? parsed.rial : 0;
+      setOrderDiscount({ type: "amount", value: valueRial });
+    }
+  };
 
   const hidden = cartAsDrawer && !open;
 
@@ -2736,9 +2993,7 @@ function CartPanel(props: {
               <div key={line.key} className={styles.cartLine}>
                 <div className={styles.cartLineTop}>
                   <strong>{line.name}</strong>
-                  <bdi dir="ltr" className={styles.cartLinePrice}>
-                    {money.format(linePrice.total)} {money.unitLabel}
-                  </bdi>
+                  <PosMoney amount={linePrice.total} className={styles.cartLinePrice} />
                 </div>
                 <div className={styles.cartLineBottom}>
                   <span className={styles.cartLineSub}>
@@ -2771,64 +3026,151 @@ function CartPanel(props: {
       <div className={styles.cartSummary}>
         <div className={styles.sumRow}>
           <span>جمع اقلام</span>
-          <span>{money.format(totals.subtotal)} {money.unitLabel}</span>
+          <PosMoney amount={totals.subtotal} />
         </div>
         <div className={styles.sumRow}>
           <span>تخفیف</span>
           {canDiscount ? (
-            <span className={styles.discountPills}>
-              {[0, 5, 10].map((percent) => (
+            <div className={styles.discountControls}>
+              <span className={styles.discountPills}>
+                {discountPresets.map((preset) => {
+                  const active =
+                    !manualOpen &&
+                    orderDiscount.type === preset.kind &&
+                    orderDiscount.value === preset.value;
+                  const label =
+                    preset.kind === "percent"
+                      ? `${toPersianDigits(preset.value)}٪`
+                      : money.format(preset.value);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? styles.discountActive : ""}
+                      onClick={() => {
+                        setManualOpen(false);
+                        setManualText("");
+                        setOrderDiscount({ type: preset.kind, value: preset.value });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
                 <button
-                  key={percent}
                   type="button"
-                  className={orderDiscount === percent ? styles.discountActive : ""}
-                  onClick={() => setOrderDiscount(percent)}
+                  aria-pressed={manualOpen || discountPresets.length === 0}
+                  className={manualOpen || (orderDiscount.value > 0 && !discountPresets.some((p) => p.kind === orderDiscount.type && p.value === orderDiscount.value)) ? styles.discountActive : ""}
+                  onClick={() => {
+                    setManualOpen((open) => {
+                      const next = !open;
+                      if (!next) {
+                        setManualText("");
+                        setOrderDiscount({ type: "percent", value: 0 });
+                      }
+                      return next;
+                    });
+                  }}
                 >
-                  {toPersianDigits(percent)}٪
+                  دستی
                 </button>
-              ))}
-            </span>
+              </span>
+              {manualOpen || discountPresets.length === 0 ? (
+                <div className={styles.manualDiscountRow}>
+                  <span className={styles.manualDiscountKind} role="group" aria-label="نوع تخفیف دستی">
+                    <button
+                      type="button"
+                      aria-pressed={manualKind === "percent"}
+                      className={manualKind === "percent" ? styles.manualDiscountKindActive : ""}
+                      onClick={() => applyManualDiscount("percent", "")}
+                    >
+                      ٪
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={manualKind === "amount"}
+                      className={manualKind === "amount" ? styles.manualDiscountKindActive : ""}
+                      onClick={() => applyManualDiscount("amount", "")}
+                    >
+                      {money.unitLabel}
+                    </button>
+                  </span>
+                  <PersianNumberInput
+                    className={styles.manualDiscountInput}
+                    inputMode={manualKind === "percent" ? "decimal" : "numeric"}
+                    allowDecimal={manualKind === "percent"}
+                    allowNegative={false}
+                    grouping={manualKind === "amount"}
+                    value={manualText}
+                    aria-label={manualKind === "percent" ? "درصد تخفیف دستی" : `مبلغ تخفیف دستی (${money.unitLabel})`}
+                    placeholder={manualKind === "percent" ? "درصد…" : `مبلغ (${money.unitLabel})…`}
+                    onChange={(event) => applyManualDiscount(manualKind, event.target.value)}
+                  />
+                  {orderDiscount.value > 0 || manualText ? (
+                    <button
+                      type="button"
+                      className={styles.manualDiscountClear}
+                      aria-label="حذف تخفیف دستی"
+                      onClick={() => {
+                        setManualText("");
+                        setOrderDiscount({ type: manualKind, value: 0 });
+                      }}
+                    >
+                      پاک
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           ) : (
-            <span>{money.format(totals.orderDiscount)} {money.unitLabel}</span>
+            <PosMoney amount={totals.orderDiscount} />
           )}
         </div>
-        {orderDiscount > 0 ? (
+        {totals.orderDiscount > 0 ? (
           <div className={styles.sumRow}>
             <span>مبلغ تخفیف</span>
-            <span className={styles.dangerText}>{money.format(totals.orderDiscount)} {money.unitLabel}</span>
+            <PosMoney amount={totals.orderDiscount} className={styles.dangerText} />
           </div>
         ) : null}
         <div className={`${styles.sumRow} ${styles.sumTotal}`}>
           <span>قابل پرداخت</span>
-          <bdi dir="ltr">{money.format(totals.total)} {money.unitLabel}</bdi>
+          <PosMoney amount={totals.total} />
         </div>
       </div>
 
       <div className={styles.cartPayBox} data-tour-id="pos.checkout-pay">
         <div className={styles.payMethods} role="group" aria-label="روش پرداخت" data-tour-id="pos.invoice-payment">
-          {quickMethods.map((entry) => (
-            <button
-              key={entry.settlement}
-              type="button"
-              disabled={!entry.method}
-              className={paymentMode === "single" && selectedMethodId === entry.method?.id ? styles.payActive : ""}
-              onClick={() => {
-                if (entry.method) {
-                  setPaymentMode("single");
-                  setSelectedMethodId(entry.method.id);
-                }
-              }}
-              title={!entry.method ? "این روش در تنظیمات دریافت وجه فعال نیست." : undefined}
-            >
-              {entry.label}
-            </button>
-          ))}
+          {quickMethods.map((entry) => {
+            const isSelected = paymentMode === "single" && Boolean(entry.method) && selectedMethodId === entry.method?.id;
+            return (
+              <button
+                key={entry.settlement}
+                type="button"
+                disabled={!entry.method}
+                aria-pressed={isSelected}
+                className={isSelected ? styles.payActive : ""}
+                onClick={() => {
+                  if (entry.method) {
+                    setPaymentMode("single");
+                    setSelectedMethodId(entry.method.id);
+                  }
+                }}
+                title={!entry.method ? "این روش در تنظیمات دریافت وجه فعال نیست." : undefined}
+              >
+                {isSelected ? <CheckIcon size={13} aria-hidden="true" /> : null}
+                <span>{entry.label}</span>
+              </button>
+            );
+          })}
           <button
             type="button"
+            aria-pressed={paymentMode === "split"}
             className={paymentMode === "split" ? styles.payActive : ""}
             onClick={() => setPaymentMode("split")}
           >
-            تقسیم روش
+            {paymentMode === "split" ? <CheckIcon size={13} aria-hidden="true" /> : null}
+            <span>تقسیم روش</span>
           </button>
         </div>
 
@@ -2867,6 +3209,7 @@ function OptionBody({
   catalog,
   money,
   isCafe,
+  canDiscount,
   goldDefaults,
 }: {
   option: OptionDraft;
@@ -2874,6 +3217,7 @@ function OptionBody({
   catalog: PosCatalog | null;
   money: ReturnType<typeof useMoney>;
   isCafe: boolean;
+  canDiscount: boolean;
   goldDefaults: { wage: number; profit: number };
 }) {
   const product = option.product;
@@ -2945,7 +3289,7 @@ function OptionBody({
         <div className={styles.goldBox}>
           <div className={styles.goldHead}>
             <strong>محاسبه لحظه‌ای قیمت طلا</strong>
-            <V18Pill tone="warn">نرخ ۱۸ عیار: {catalog?.goldPricePerGram ? `${money.format(catalog.goldPricePerGram)} ${money.unitLabel}` : "خوانده نشد"}</V18Pill>
+            <V18Pill tone="warn">نرخ ۱۸ عیار: {catalog?.goldPricePerGram ? money.format(catalog.goldPricePerGram) : "خوانده نشد"}</V18Pill>
           </div>
           <div className={styles.formGrid2}>
             <V18Field label="وزن خالص (گرم)" htmlFor="p19-gold-weight">
@@ -3006,7 +3350,7 @@ function OptionBody({
             <span>
               طلا {money.format(quote?.metal ?? 0)} + اجرت {money.format(quote?.wage ?? 0)} + سود {money.format(quote?.profit ?? 0)} + مالیات {money.format(quote?.tax ?? 0)}
             </span>
-            <strong>{money.format(quote?.total ?? 0)} {money.unitLabel}</strong>
+            <strong><PosMoney amount={quote?.total ?? 0} /></strong>
           </div>
           <span className={styles.mutedLine}>پیش‌فرض اجرت {toPersianDigits(goldDefaults.wage)}٪ و سود {toPersianDigits(goldDefaults.profit)}٪ است.</span>
         </div>
@@ -3027,6 +3371,21 @@ function OptionBody({
                 value={option.unitPrice ? String(money.toInput(option.unitPrice)) : ""}
                 onChange={(event) => setOption((current) => current ? { ...current, unitPrice: money.fromInput(Number(rial(event.target.value))) } : current)}
               />
+              <span className={styles.priceFieldHint}>
+                {product.price > 0 ? (
+                  <>
+                    قیمت ثبت‌شدهٔ مدل: {money.format(product.price)} · تغییر اینجا فقط برای همین فروش است.
+                  </>
+                ) : (
+                  <>
+                    قیمت ثبت‌نشده؛ برای ثبت دائمی به{" "}
+                    <Link href={accountingProductsHref("prices")} className={styles.priceFieldLink}>
+                      لیست قیمت
+                    </Link>{" "}
+                    بروید.
+                  </>
+                )}
+              </span>
             </V18Field>
             <V18Field label="گارانتی (ماه)" htmlFor="p19-watch-warranty">
               <PersianNumberInput
@@ -3045,7 +3404,7 @@ function OptionBody({
         <div className={styles.extBox}>
           <strong>مشخصات خودرو</strong>
           <span>کد موجودی {toPersianDigits(product.stockNumber ?? "")}</span>
-          <span>قیمت {money.format(product.price)} {money.unitLabel}</span>
+          <span>قیمت <PosMoney amount={product.price} /></span>
           <span className={styles.mutedLine}>فروش خودرو از مسیر خودروها با قواعد رزرو و حداقل قیمت ثبت می‌شود.</span>
         </div>
       ) : null}
@@ -3119,7 +3478,7 @@ function OptionBody({
         </>
       ) : null}
 
-      {!isCafe && product.kind !== "gold" ? (
+      {!isCafe && canDiscount && product.kind !== "gold" ? (
         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-option-discount">
           <PersianNumberInput
             id="p19-option-discount"

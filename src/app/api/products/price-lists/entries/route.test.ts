@@ -25,7 +25,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/industry-guard", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/industry-guard")>();
-  return { ...actual, requireProductWorkspaceForApi: vi.fn() };
+  return { ...actual, requirePriceMatrixForApi: vi.fn() };
 });
 vi.mock("@/lib/setup-state", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/setup-state")>();
@@ -59,7 +59,7 @@ const cell = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
-  vi.mocked(guard.requireProductWorkspaceForApi).mockResolvedValue(null);
+  vi.mocked(guard.requirePriceMatrixForApi).mockResolvedValue(null);
   vi.mocked(setup.resolveActiveLocation).mockResolvedValue({ id: "loc-1" } as never);
   vi.mocked(service.savePriceEntries).mockResolvedValue({ touched: 1, conflicts: [] });
 });

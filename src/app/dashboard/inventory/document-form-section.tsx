@@ -108,7 +108,15 @@ interface PostedSummary {
   internalVoucherNumber?: string | null;
 }
 
-export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { onCreated: () => void; canAdjust?: boolean }) {
+export function DocumentFormSection({
+  onCreated,
+  canAdjust: canAdjustProp,
+  canOverrideNegativeStock = false,
+}: {
+  onCreated: () => void;
+  canAdjust?: boolean;
+  canOverrideNegativeStock?: boolean;
+}) {
   const canAdjust = canAdjustProp ?? true;
   if (!canAdjust) {
     return (
@@ -129,7 +137,7 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
       title="ثبت رسید انبار / حواله"
       description="اقلام را یکی‌یکی اضافه کنید؛ جمع سند خودکار محاسبه می‌شود. مقدار و بهای واحد لحظهٔ ثبت قطعی می‌شوند."
     >
-      <DocumentForm onCreated={onCreated} />
+      <DocumentForm onCreated={onCreated} canOverrideNegativeStock={canOverrideNegativeStock} />
     </InventoryPanel>
   );
 }
@@ -139,9 +147,16 @@ export function DocumentFormSection({ onCreated, canAdjust: canAdjustProp }: { o
  * left-edge drawer. The posting rules, idempotency key and confirmation flow
  * are the ones this file has always run.
  */
-export function DocumentForm({ onCreated }: { onCreated: () => void }) {
+export function DocumentForm({
+  onCreated,
+  canAdjust = true,
+  canOverrideNegativeStock = false,
+}: {
+  onCreated: () => void;
+  canAdjust?: boolean;
+  canOverrideNegativeStock?: boolean;
+}) {
   const money = useMoney();
-  const canAdjust = true;
   const [kind, setKind] = useState<DocKind>("receipt");
   const [warehouses, setWarehouses] = useState<Warehouse[] | null>(null);
   const [warehousesError, setWarehousesError] = useState<string | null>(null);
@@ -160,6 +175,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
   const [showNegativeConfirm, setShowNegativeConfirm] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
   const [retryNotice, setRetryNotice] = useState<string | null>(null);
+  const [itemsReloadKey, setItemsReloadKey] = useState(0);
   const pendingRef = useRef<Promise<unknown> | null>(null);
 
   const loadWarehouses = useCallback(() => {
@@ -183,9 +199,14 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
     [warehouses, locationId],
   );
 
+  // Reset the draft only when the warehouse actually changes — a failed items
+  // fetch retry (itemsReloadKey) must not wipe what the user typed.
   useEffect(() => {
     setLines([newLine()]);
     setSupplierId("");
+  }, [locationId]);
+
+  useEffect(() => {
     setItemsError(null);
     if (!locationId) {
       setItems([]);
@@ -211,7 +232,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [locationId]);
+  }, [locationId, itemsReloadKey]);
 
   function switchWarehouse(next: string) {
     if (next === locationId) return;
@@ -342,6 +363,10 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
       if (blockingReason) setError(blockingReason);
       return;
     }
+    if (allowNegativeStock && !canOverrideNegativeStock) {
+      setError("ثبت حواله با موجودی منفی برای شما مجاز نیست؛ ابتدا موجودی را با رسید افزایش دهید یا با مدیر دارای مجوز هماهنگ کنید.");
+      return;
+    }
     setPosted(null);
     setRetryNotice(null);
     const filled = lines.filter((line) => line.inventoryItemId || line.quantity.trim() || line.unitCost.trim());
@@ -386,6 +411,12 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
     if (!ok) {
       const code = (data as { error?: string }).error;
       if (code === "negative_stock_requires_confirm") {
+        if (!canOverrideNegativeStock) {
+          // The API drops allowNegativeStock without this permission, so
+          // offering the confirm modal again would loop forever.
+          setError("ثبت حواله با موجودی منفی برای شما مجاز نیست؛ ابتدا موجودی را با رسید افزایش دهید یا با مدیر دارای مجوز هماهنگ کنید.");
+          return;
+        }
         setShowNegativeConfirm(true);
         return;
       }
@@ -510,7 +541,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
           ) : itemsError ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
               {itemsError}{" "}
-              <button type="button" className="underline" onClick={() => switchWarehouse(locationId)}>
+              <button type="button" className="underline" onClick={() => setItemsReloadKey((n) => n + 1)}>
                 تلاش مجدد
               </button>
             </div>
@@ -627,7 +658,7 @@ export function DocumentForm({ onCreated }: { onCreated: () => void }) {
         </div>
       </V18Modal>
       <V18Modal
-        open={showNegativeConfirm}
+        open={showNegativeConfirm && canOverrideNegativeStock}
         onClose={() => setShowNegativeConfirm(false)}
         title="هشدار موجودی منفی"
         description="این حواله باعث می‌شود موجودی یک یا چند قلم منفی شود (بیش از موجودی فیزیکی). این حالت فقط با مجوز مدیریتی مجاز است و بعداً با رسید تسویه خواهد شد."
@@ -656,10 +687,14 @@ export function DocumentDrawer({
   open,
   onClose,
   onCreated,
+  canAdjust = true,
+  canOverrideNegativeStock = false,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
+  canAdjust?: boolean;
+  canOverrideNegativeStock?: boolean;
 }) {
   return (
     <V18SlideOver
@@ -672,6 +707,8 @@ export function DocumentDrawer({
     >
       {open ? (
         <DocumentForm
+          canAdjust={canAdjust}
+          canOverrideNegativeStock={canOverrideNegativeStock}
           onCreated={() => {
             onCreated();
             onClose();

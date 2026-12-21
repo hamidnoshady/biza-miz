@@ -32,7 +32,10 @@ beforeEach(() => {
       return { ok: true, status: 200, json: async () => ({ active: { id: "loc-1", name: "شعبه ولیعصر" }, locations: [{ id: "loc-1", name: "شعبه ولیعصر" }], canSwitch: false }) };
     }
     if (url === "/api/watch/items") {
-      return { ok: true, status: 200, json: async () => ({ items: [{ id: "m-1", name: "تیسوت PRX", sku: "T137" }] }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, items: [{ id: "m-1", name: "تیسوت PRX", sku: "T137", salePrice: 450_000_000 }] }) };
+    }
+    if (url.startsWith("/api/watch/items/") && url.endsWith("/price")) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, itemId: "m-1", salePrice: 520_000_000, previousPrice: 450_000_000, changed: true }) };
     }
     if (url === "/api/watch/units") {
       return {
@@ -48,6 +51,7 @@ beforeEach(() => {
               serialNumber: "TS-9901",
               status: "in_stock",
               unitCost: 340_000_000,
+              salePrice: 450_000_000,
               warrantyMonths: 24,
               soldAt: null,
               warrantyStart: null,
@@ -63,6 +67,7 @@ beforeEach(() => {
               serialNumber: "RL-2002",
               status: "in_stock",
               unitCost: 800_000_000,
+              salePrice: null,
               warrantyMonths: 12,
               soldAt: null,
               warrantyStart: null,
@@ -404,5 +409,61 @@ describe("WatchV20Workspace", () => {
     fireEvent.change(nameInput, { target: { value: "مدل تکراری" } });
     fireEvent.submit(dialog.querySelector("form")!);
     await waitFor(() => expect(dialog.textContent).toContain("نام مدل تکراری است"));
+  });
+
+  it("ports PR #1705 watch model sale price UI: displays unit model sale price, creates model with salePrice, and PATCHes /api/watch/items/[id]/price", async () => {
+    render(
+      <MoneyProvider unit="toman">
+        <WatchV20Workspace canImportExcel />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByText("۴۵٬۰۰۰٬۰۰۰ تومان").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("ثبت‌نشده").length).toBeGreaterThan(0);
+
+    // Create model with optional salePrice (in Toman -> Rial) and verify field reset
+    fireEvent.click(screen.getByRole("button", { name: /افزودن مدل/ }));
+    const modelDialog = screen.getByRole("dialog", { name: "افزودن مدل ساعت" });
+    const nameInput = modelDialog.querySelector("input[required]") as HTMLInputElement;
+    const modelPriceInput = screen.getByLabelText("قیمت فروش مدل") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "سیکو ۵" } });
+    fireEvent.change(modelPriceInput, { target: { value: "12000000" } });
+    fireEvent.submit(modelDialog.querySelector("form")!);
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        (c) => String(c[0]) === "/api/watch/items" && c[1]?.method === "POST",
+      );
+      expect(postCall).toBeTruthy();
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
+        name: "سیکو ۵",
+        salePrice: 120_000_000,
+      });
+    });
+    expect(modelPriceInput.value).toBe("");
+
+    // Open unit detail drawer -> switch to قیمت فروش tab -> verify price list link & PATCH /api/watch/items/m-1/price
+    fireEvent.click(screen.getAllByText("تیسوت PRX")[0]);
+    const priceTab = await screen.findByRole("tab", { name: "قیمت فروش" });
+    expect(priceTab.getAttribute("data-detail-tab")).toBe("sale_price");
+    fireEvent.click(priceTab);
+
+    const priceListLink = screen.getByRole("link", { name: "باز کردن لیست قیمت" });
+    expect(priceListLink.getAttribute("href")).toBe("/accounting/products/prices");
+
+    fireEvent.change(screen.getByLabelText("قیمت فروش جدید مدل"), { target: { value: "52000000" } });
+    fireEvent.change(screen.getByLabelText("علت تغییر قیمت"), { target: { value: "تغییر نرخ ارز" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ قیمت فروش" }));
+
+    await waitFor(() => {
+      const patchCall = fetchMock.mock.calls.find(
+        (c) => String(c[0]) === "/api/watch/items/m-1/price" && c[1]?.method === "PATCH",
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({
+        salePrice: 520_000_000,
+        reason: "تغییر نرخ ارز",
+      });
+    });
   });
 });

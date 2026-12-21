@@ -144,6 +144,7 @@ export function StockCountSection({
     surplus: string;
   }>(null);
   const [previewWarning, setPreviewWarning] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Idempotency key for this draft — prevents double-submit on retry/timeout
   const idemKeyRef = useRef<string>(`count-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -165,6 +166,24 @@ export function StockCountSection({
       });
   }, [selectedWarehouseId]);
   useEffect(loadHistory, [loadHistory]);
+
+  // A draft belongs to the warehouse it was started in. Switching the
+  // warehouse must not leave hidden old items in order/counted that would be
+  // submitted (or rejected as item_not_found) for the new branch.
+  useEffect(() => {
+    setCounted({});
+    setOrder([]);
+    setNote("");
+    setManualId("");
+    setCode("");
+    setScanFeedback(null);
+    setShowPreview(false);
+    setPreviewData(null);
+    setPreviewWarning("");
+    setSubmitError("");
+    setDetailId(null);
+    idemKeyRef.current = `count-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }, [selectedWarehouseId]);
 
   // Permission-aware: view-only members see history but not the counting form
   const isReadOnly = !canAdjust;
@@ -295,6 +314,7 @@ export function StockCountSection({
     }
 
     setBusy(true);
+    setSubmitError("");
     const { ok, data } = await api<{ error?: string; message?: string; shortage?: string; surplus?: string }>(
       "/api/stock/counts",
       {
@@ -310,7 +330,9 @@ export function StockCountSection({
     );
     setBusy(false);
     if (!ok) {
-      onError(countError(data.error, data.message));
+      // Show inside the open drawer; the parent error banner sits behind the
+      // slide-over overlay and was invisible.
+      setSubmitError(countError(data.error, data.message));
       return;
     }
     setCounted({});
@@ -319,6 +341,7 @@ export function StockCountSection({
     setScanFeedback(null);
     setShowPreview(false);
     setPreviewData(null);
+    setSubmitError("");
     setFormOpen(false);
     idemKeyRef.current = `count-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     onDone(
@@ -605,6 +628,11 @@ export function StockCountSection({
             {previewWarning}
           </p>
         ) : null}
+        {submitError ? (
+          <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            {submitError}
+          </p>
+        ) : null}
         {showPreview && previewData ? (
           <div className="mt-3 rounded-lg border border-border p-3" id={previewId}>
             <h4 className="text-sm font-semibold">پیش‌نمایش اثر مالی</h4>
@@ -648,17 +676,26 @@ export function StockCountSection({
         </p>
       </V18SlideOver>
 
-      {detailId ? <ItemCountDetailDrawer countId={detailId} onClose={() => setDetailId(null)} canAdjust={canAdjust} /> : null}
+      {detailId ? (
+        <ItemCountDetailDrawer
+          countId={detailId}
+          locationId={selectedWarehouseId}
+          onClose={() => setDetailId(null)}
+          canAdjust={canAdjust}
+        />
+      ) : null}
     </div>
   );
 }
 
 function ItemCountDetailDrawer({
   countId,
+  locationId,
   onClose,
   canAdjust,
 }: {
   countId: string;
+  locationId?: string | null;
   onClose: () => void;
   canAdjust?: boolean;
 }) {
@@ -670,7 +707,10 @@ function ItemCountDetailDrawer({
     let cancelled = false;
     setDetail(null);
     setError("");
-    api<{ count: CountDetail; error?: string }>(`/api/stock/counts/${countId}`)
+    // Scope the detail read to the warehouse selected in the list; the route
+    // authorizes the requested branch instead of assuming the active one.
+    const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
+    api<{ count: CountDetail; error?: string }>(`/api/stock/counts/${countId}${query}`)
       .then(({ ok, data }) => {
         if (cancelled) return;
         if (ok) setDetail(data.count);
@@ -682,7 +722,7 @@ function ItemCountDetailDrawer({
     return () => {
       cancelled = true;
     };
-  }, [countId]);
+  }, [countId, locationId]);
 
   return (
     <V18SlideOver

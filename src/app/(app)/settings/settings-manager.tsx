@@ -51,6 +51,7 @@ import { OnlinePlatformsSettings } from "./online-platforms-settings";
 import { OrderControlsSettings } from "./order-controls-settings";
 import { KitchenWorkflowSettings } from "./kitchen-workflow-settings";
 import { PaymentMethodsSettings } from "./payment-methods-settings";
+import { PosDiscountPresetsSettings } from "./pos-discount-presets-settings";
 import { PricingSettings } from "./pricing-settings";
 import { RetailPricingSettings } from "./retail-pricing-settings";
 import { PrintingManager } from "./printing/printing-manager";
@@ -95,6 +96,7 @@ const TAB_ICONS: Record<SettingsTabKey, LucideIcon> = {
   pricing: TagsIcon,
   "online-platforms": PanelTopIcon,
   "payment-methods": CreditCardIcon,
+  "pos-discounts": PercentIcon,
   orders: SlidersHorizontalIcon,
   accounts: CalculatorIcon,
   services: PowerIcon,
@@ -119,7 +121,7 @@ const TAB_ICONS: Record<SettingsTabKey, LucideIcon> = {
 const SETTINGS_GROUPS: Array<{ label: string; keys: SettingsTabKey[] }> = [
   { label: "کسب‌وکار", keys: ["business", "branch-management"] },
   { label: "ابر و اتصال", keys: ["cloud-sync", "desktop"] },
-  { label: "مالی و فروش", keys: ["tax", "pricing", "payment-methods", "orders", "accounts", "services"] },
+  { label: "مالی و فروش", keys: ["tax", "pricing", "payment-methods", "pos-discounts", "orders", "accounts", "services"] },
   // Keep the platform contract beside payment settings instead of making
   // owners scan past management and security sections to find it.
   { label: "فروش آنلاین", keys: ["online-platforms"] },
@@ -269,6 +271,7 @@ export function SettingsManager({
       {activeTab === "pricing" ? (isProductWorkspaceIndustry(industry) ? <RetailPricingSettings /> : <PricingSettings />) : null}
       {activeTab === "online-platforms" ? <OnlinePlatformsSettings /> : null}
       {activeTab === "payment-methods" ? <PaymentMethodsSettings /> : null}
+      {activeTab === "pos-discounts" ? <PosDiscountPresetsSettings /> : null}
       {activeTab === "orders" ? (
         <div className="space-y-4">
           <OrderControlsSettings />

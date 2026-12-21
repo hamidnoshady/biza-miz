@@ -37,7 +37,9 @@ interface SearchableSelectProps {
   disabled?: boolean;
   /** Shows content-shaped option placeholders while server-backed results are pending. */
   loading?: boolean;
+  id?: string;
   className?: string;
+  contentClassName?: string;
   dir?: "rtl" | "ltr";
   /** Accessible name for the trigger button (a labeled-by-field select doesn't need it). */
   ariaLabel?: string;
@@ -60,7 +62,9 @@ export function SearchableSelect({
   emptyText = "نتیجهای یافت نشد.",
   disabled,
   loading = false,
+  id,
   className,
+  contentClassName,
   dir = "rtl",
   ariaLabel,
   onQueryChange,
@@ -115,6 +119,7 @@ export function SearchableSelect({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
+          id={id}
           type="button"
           disabled={disabled}
           dir={dir}
@@ -138,7 +143,10 @@ export function SearchableSelect({
           dir={dir}
           align="start"
           sideOffset={4}
-          className="z-[200] w-(--radix-popover-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md outline-none"
+          className={cn(
+            "z-[200] w-(--radix-popover-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md outline-none",
+            contentClassName,
+          )}
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <div className="border-b border-border p-2">

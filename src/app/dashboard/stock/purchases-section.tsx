@@ -148,6 +148,7 @@ export function PurchasesSection({
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const listRequestRef = useRef(0);
 
   // POST /api/stock/purchases requires `purchases.manage`; without it only
   // the history renders — never a form whose submit can only answer 403.
@@ -217,6 +218,7 @@ export function PurchasesSection({
   }, [filterParams]);
 
   const loadPurchases = useCallback(() => {
+    const requestId = ++listRequestRef.current;
     setLoadError("");
     const params = new URLSearchParams(filterParams);
     if (page > 1) params.set("page", String(page));
@@ -229,17 +231,25 @@ export function PurchasesSection({
       pagination: Pagination | null;
     }>(
       `/api/stock/purchases${qs ? `?${qs}` : ""}`,
-    ).then(({ ok, data }) => {
-      if (ok) {
-        setPurchases(data.purchases);
-        setSuppliers(data.suppliers);
-        setPagination(data.pagination);
-        setTotals(data.totals ?? null);
-        setVatPercent(typeof data.vatPercent === "number" ? data.vatPercent : 0);
-      } else {
+    )
+      .then(({ ok, data }) => {
+        // A late response for an older filter/page must not overwrite the
+        // request that matches what the screen now shows.
+        if (requestId !== listRequestRef.current) return;
+        if (ok) {
+          setPurchases(data.purchases);
+          setSuppliers(data.suppliers);
+          setPagination(data.pagination);
+          setTotals(data.totals ?? null);
+          setVatPercent(typeof data.vatPercent === "number" ? data.vatPercent : 0);
+        } else {
+          setLoadError("دریافت فهرست خریدها ناموفق بود.");
+        }
+      })
+      .catch(() => {
+        if (requestId !== listRequestRef.current) return;
         setLoadError("دریافت فهرست خریدها ناموفق بود.");
-      }
-    });
+      });
   }, [filterParams, page]);
 
   const load = useCallback(() => {
@@ -286,7 +296,14 @@ export function PurchasesSection({
         pagination={pagination}
         totals={totals}
         csvHref={csvHref}
-        onCreate={canManage ? () => setFormOpen(true) : undefined}
+        onCreate={
+          canManage
+            ? () => {
+                setError("");
+                setFormOpen(true);
+              }
+            : undefined
+        }
         filterSupplier={filterSupplier}
         onFilterSupplier={(v) => {
           setFilterSupplier(v);
@@ -733,6 +750,13 @@ function PurchaseForm({
     }[]
   >([]);
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+  // Show the failure inside the open drawer; also pass it to the parent so it
+  // survives closing the drawer.
+  function reportError(message: string) {
+    setFormError(message);
+    onError(message);
+  }
 
   const selectedItem = items.find((i) => i.id === itemId) ?? null;
   const isBatchItem = selectedItem?.tracking === "batch";
@@ -763,11 +787,11 @@ function PurchaseForm({
     try {
       costRial = money.parseText(unitCost);
     } catch {
-      onError("بهای هر واحد معتبر نیست.");
+      reportError("بهای هر واحد معتبر نیست.");
       return;
     }
     if (costRial.startsWith("-")) {
-      onError("بهای هر واحد معتبر نیست.");
+      reportError("بهای هر واحد معتبر نیست.");
       return;
     }
 
@@ -779,11 +803,11 @@ function PurchaseForm({
         .map((s) => s.trim())
         .filter(Boolean);
       if (parsed.length === 0) {
-        onError("برای کالای سریالی، شماره سریال هر دستگاه را وارد کنید (هر خط یک سریال).");
+        reportError("برای کالای سریالی، شماره سریال هر دستگاه را وارد کنید (هر خط یک سریال).");
         return;
       }
       if (new Set(parsed).size !== parsed.length) {
-        onError("شماره سریال تکراری در فهرست وجود دارد.");
+        reportError("شماره سریال تکراری در فهرست وجود دارد.");
         return;
       }
       const months = Math.max(0, Math.round(Number(serialWarrantyMonths || 0)));
@@ -792,11 +816,11 @@ function PurchaseForm({
     } else {
       const qty = Number(quantity);
       if (!quantity.trim() || !Number.isFinite(qty) || qty <= 0) {
-        onError("تعداد باید عددی بزرگ‌تر از صفر باشد.");
+        reportError("تعداد باید عددی بزرگ‌تر از صفر باشد.");
         return;
       }
     }
-    onError("");
+    reportError("");
     setLines((prev) => [
       ...prev,
       {
@@ -833,16 +857,16 @@ function PurchaseForm({
     // — e.g. keyboard-submit races the re-render).
     if (busy) return;
     if (lines.length === 0) {
-      onError("حداقل یک ردیف به فهرست خرید اضافه کنید.");
+      reportError("حداقل یک ردیف به فهرست خرید اضافه کنید.");
       return;
     }
     const vatRial = draftVatRial(invoiceDraft, goodsRial, vatPercent, money.parseText);
     if (vatRial === null) {
-      onError("مبلغ مالیات بر ارزش افزوده معتبر نیست.");
+      reportError("مبلغ مالیات بر ارزش افزوده معتبر نیست.");
       return;
     }
     setBusy(true);
-    onError("");
+    reportError("");
     try {
       // Issue #915 — the stable request identity /api/stock/purchases
       // dedupes on. Persisted (sessionStorage) under a fingerprint of the
@@ -871,7 +895,7 @@ function PurchaseForm({
         // entry); drop it so the next attempt starts clean. Other failures
         // keep the key — a retry must replay, not double-post.
         if (status === 409) clearPendingIdempotencyKey(window.sessionStorage, "stock.purchase");
-        onError(data.message ?? "ثبت خرید ناموفق بود.");
+        reportError(data.message ?? "ثبت خرید ناموفق بود.");
       } else {
         clearPendingIdempotencyKey(window.sessionStorage, "stock.purchase");
         setLines([]);
@@ -919,6 +943,7 @@ function PurchaseForm({
 
   return (
     <div className="space-y-3">
+        <ErrorBox>{formError}</ErrorBox>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Field label="تأمین‌کننده">
             <SearchableSelect

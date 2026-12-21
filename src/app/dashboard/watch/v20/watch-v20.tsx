@@ -160,6 +160,7 @@ interface SerialDetail {
   serialNumber: string;
   status: string;
   unitCost: number | null;
+  salePrice?: number | null;
   warrantyMonths: number;
   soldAt: string | null;
   preOwned: boolean;
@@ -213,6 +214,7 @@ export interface WatchModel {
   id: string;
   name: string;
   sku: string | null;
+  salePrice?: number | null;
 }
 
 export interface SerialUnit {
@@ -222,6 +224,7 @@ export interface SerialUnit {
   serialNumber: string;
   status: SerialStatus;
   unitCost: number | null;
+  salePrice?: number | null;
   warrantyMonths: number;
   soldAt: string | null;
   warrantyStart: string | null;
@@ -334,7 +337,7 @@ interface ReportPayload {
 }
 
 type TabKey = "units" | "repairs" | "returns" | "reservations" | "reminders" | "reports";
-type UnitDetailTab = "info" | "preowned" | "transfer" | "history";
+type UnitDetailTab = "info" | "sale_price" | "preowned" | "transfer" | "history";
 type RepairDetailTab = "info" | "parts" | "estimate";
 
 type ActiveDrawer =
@@ -404,6 +407,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   // Add model form
   const [modelName, setModelName] = useState("");
   const [modelSku, setModelSku] = useState("");
+  const [modelSalePrice, setModelSalePrice] = useState("");
   const [serviceIntervalMonths, setServiceIntervalMonths] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
   const [movement, setMovement] = useState("");
@@ -421,6 +425,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const [unitDetailLoading, setUnitDetailLoading] = useState(false);
   const [editUnitCost, setEditUnitCost] = useState("");
   const [editUnitWarranty, setEditUnitWarranty] = useState("12");
+  const [editModelSalePrice, setEditModelSalePrice] = useState("");
+  const [editModelSaleReason, setEditModelSaleReason] = useState("");
   const [preGrade, setPreGrade] = useState("good");
   const [preBoxPapers, setPreBoxPapers] = useState(false);
   const [preSource, setPreSource] = useState<PreOwnedSourceValue>("customer_tradein");
@@ -583,6 +589,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     setUnitDetail(null);
     setEditUnitCost(unit.unitCost ? String(money.toInput(unit.unitCost)) : "");
     setEditUnitWarranty(String(unit.warrantyMonths));
+    setEditModelSalePrice(unit.salePrice ? String(money.toInput(unit.salePrice)) : "");
+    setEditModelSaleReason("");
     setPreGrade(unit.conditionGrade ?? "good");
     setPreBoxPapers(unit.boxAndPapers);
     setPreSource("customer_tradein");
@@ -635,12 +643,22 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   async function submitAddModel(e: React.FormEvent) {
     e.preventDefault();
     if (!modelName.trim()) return;
+    let salePriceRial: number | null = null;
+    if (modelSalePrice.trim()) {
+      const parsed = money.tryParse(modelSalePrice);
+      if (!parsed.ok || parsed.rial <= 0) {
+        setError("قیمت فروش باید عدد صحیح و بیشتر از صفر باشد.");
+        return;
+      }
+      salePriceRial = parsed.rial;
+    }
     const ok = await runAction(() =>
       api("/api/watch/items", {
         method: "POST",
         body: JSON.stringify({
           name: modelName.trim(),
           sku: modelSku.trim() || null,
+          salePrice: salePriceRial,
           serviceIntervalMonths: serviceIntervalMonths.trim() ? Number(serviceIntervalMonths) : null,
           attributes: {
             referenceNo: referenceNo.trim() || null,
@@ -654,6 +672,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     if (ok) {
       setModelName("");
       setModelSku("");
+      setModelSalePrice("");
       setServiceIntervalMonths("");
       setReferenceNo("");
       setMovement("");
@@ -700,7 +719,29 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     );
   }
 
-  async function submitPreOwned(e: React.FormEvent) {
+  async function submitModelSalePrice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedUnit) return;
+    const parsed = money.tryParse(editModelSalePrice);
+    if (!parsed.ok || parsed.rial <= 0) {
+      setError("قیمت فروش باید عدد صحیح و بیشتر از صفر باشد.");
+      return;
+    }
+    const ok = await runAction(() =>
+      api(`/api/watch/items/${selectedUnit.itemId}/price`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          salePrice: parsed.rial,
+          reason: editModelSaleReason.trim() || null,
+        }),
+      }),
+    );
+    if (ok) {
+      setEditModelSaleReason("");
+    }
+  }
+
+    async function submitPreOwned(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedUnit) return;
     const ok = await runAction(() =>
@@ -917,6 +958,12 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
           </span>
         </div>
       ),
+    },
+    {
+      key: "salePrice",
+      label: "قیمت فروش مدل",
+      numeric: true,
+      render: (u) => (u.salePrice ? money.format(u.salePrice) : "ثبت‌نشده"),
     },
     ...(canSeeCost
       ? [
@@ -1511,6 +1558,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
         subtitle={selectedUnit ? `سریال ${selectedUnit.serialNumber}` : undefined}
         tabs={[
           { key: "info", label: canSeeCost ? "اطلاعات و بها" : "اطلاعات دستگاه" },
+          { key: "sale_price", label: "قیمت فروش" },
           { key: "preowned", label: "سند دست‌دوم" },
           { key: "transfer", label: "انتقال شعبه" },
           { key: "history", label: "تاریخچه" },
@@ -1545,6 +1593,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                   ),
                 },
                 { label: "شماره سریال", value: <span className={styles.codeChip}>{selectedUnit.serialNumber}</span> },
+                { label: "قیمت فروش مدل", value: selectedUnit.salePrice ? money.format(selectedUnit.salePrice) : "ثبت‌نشده" },
                 ...(canSeeCost
                   ? [{ label: "بهای تمام‌شده", value: selectedUnit.unitCost ? money.format(selectedUnit.unitCost) : "تعیین نشده" }]
                   : []),
@@ -1753,6 +1802,49 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
               </div>
             ) : null}
           </>
+        ) : null}
+
+        {selectedUnit && unitDetailTab === "sale_price" ? (
+          <div className="space-y-4">
+            <SpecialInfoBanner>
+              قیمت فروش در سطح مدل ذخیره می‌شود، برای همهٔ دستگاه‌های موجود این مدل در صندوق پیش‌فرض است و در
+              تاریخچهٔ قیمت ثبت می‌شود.{" "}
+              <Link href="/accounting/products/prices" className="font-semibold underline underline-offset-2">
+                باز کردن لیست قیمت
+              </Link>
+            </SpecialInfoBanner>
+            <form onSubmit={submitModelSalePrice} className={styles.formGrid}>
+              <SpecialField label={`قیمت فروش مدل (${money.unitLabel})`} spanFull>
+                <PersianNumberInput
+                  aria-label="قیمت فروش جدید مدل"
+                  className={styles.input}
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={editModelSalePrice}
+                  onChange={(e) => setEditModelSalePrice(e.target.value)}
+                  placeholder="مثلاً ۲۵٬۰۰۰٬۰۰۰"
+                />
+              </SpecialField>
+              <SpecialField label="علت تغییر (اختیاری)" spanFull>
+                <input
+                  aria-label="علت تغییر قیمت"
+                  className={styles.input}
+                  value={editModelSaleReason}
+                  onChange={(e) => setEditModelSaleReason(e.target.value)}
+                  placeholder="مثلاً به‌روزرسانی نرخ ارز"
+                />
+              </SpecialField>
+              <div className={styles.formSpan2}>
+                <button
+                  type="submit"
+                  className={cn(styles.btn, styles.btnPrimary)}
+                  disabled={busy || !editModelSalePrice.trim()}
+                >
+                  ذخیرهٔ قیمت فروش
+                </button>
+              </div>
+            </form>
+          </div>
         ) : null}
 
         {selectedUnit && unitDetailTab === "preowned" ? (
@@ -2161,6 +2253,21 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
           </SpecialField>
           <SpecialField label="کد کالا">
             <input className={cn(styles.input, styles.mono)} dir="ltr" value={modelSku} onChange={(e) => setModelSku(e.target.value)} />
+          </SpecialField>
+          <SpecialField
+            label={`قیمت فروش مدل (${money.unitLabel})`}
+            hint="اختیاری؛ در صندوق فروش پیش‌فرض می‌شود و در لیست قیمت و تاریخچه ثبت می‌گردد."
+            spanFull
+          >
+            <PersianNumberInput
+              aria-label="قیمت فروش مدل"
+              className={styles.input}
+              dir="ltr"
+              inputMode="numeric"
+              value={modelSalePrice}
+              onChange={(e) => setModelSalePrice(e.target.value)}
+              placeholder="اختیاری"
+            />
           </SpecialField>
           <SpecialField label="شماره رفرنس">
             <input className={cn(styles.input, styles.mono)} dir="ltr" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} />

@@ -24,7 +24,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/industry-guard", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/industry-guard")>();
-  return { ...actual, requireProductWorkspaceForApi: vi.fn() };
+  return { ...actual, requirePriceMatrixForApi: vi.fn() };
 });
 vi.mock("@/lib/setup-state", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/setup-state")>();
@@ -56,7 +56,7 @@ async function put(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
-  vi.mocked(guard.requireProductWorkspaceForApi).mockResolvedValue(null);
+  vi.mocked(guard.requirePriceMatrixForApi).mockResolvedValue(null);
   vi.mocked(setup.resolveActiveLocation).mockResolvedValue({ id: "loc-1" } as never);
   vi.mocked(service.saveStockPrices).mockResolvedValue({ touched: 1, conflicts: [], skipped: [] });
   query.mockResolvedValue({ rows: [] });
@@ -148,5 +148,39 @@ describe("GET /api/products/price-lists/stock", () => {
     const response = await readHandler();
     await expect(response.json()).resolves.toEqual({ items: [] });
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("queries items LEFT JOIN item_stock so watch serial models return sale_price_rial and optimistic versions", async () => {
+    const updatedAt = new Date("2026-12-20T10:00:00Z");
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          item_id: ITEM_ID,
+          quantity: "0",
+          unit_cost: null,
+          unit_price: "25000000",
+          version: "1797760800000000",
+          updated_at: updatedAt,
+        },
+      ],
+    });
+    const response = await readHandler();
+    expect(response.status).toBe(200);
+    const sql = String(query.mock.calls[0][0]);
+    expect(sql).toContain("FROM items i");
+    expect(sql).toContain("LEFT JOIN item_stock s");
+    expect(sql).toContain("i.sale_price_rial");
+    await expect(response.json()).resolves.toEqual({
+      items: [
+        {
+          itemId: ITEM_ID,
+          quantity: "0",
+          unitCost: null,
+          unitPrice: 25_000_000,
+          version: "1797760800000000",
+          updatedAt: updatedAt.toISOString(),
+        },
+      ],
+    });
   });
 });

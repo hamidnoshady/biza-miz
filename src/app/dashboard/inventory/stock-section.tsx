@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useDeferredValue,
 } from "react";
@@ -102,6 +103,7 @@ export function StockSection({
   const [data, setData] = useState<StockLevelsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const requestRef = useRef(0);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>(initialStatus);
@@ -127,26 +129,38 @@ export function StockSection({
   }, [warehouses, locationId, onLocationChange]);
 
   const loadStock = useCallback(() => {
+    const requestId = ++requestRef.current;
+    // Clear the previous warehouse's rows immediately so they are never shown
+    // under the newly selected warehouse's name while the new request runs.
+    setData(null);
+    setError("");
     if (!locationId) {
-      setData(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
-    setError("");
     api<StockLevelsResponse & { error?: string }>(
       `/api/inventory/stock-levels?locationId=${encodeURIComponent(locationId)}`,
-    ).then(({ ok, data }) => {
-      setLoading(false);
-      if (ok && data) {
-        setData(data);
-      } else {
-        setData(null);
-        setError(
-          warehouseErrorMessage(data?.error) ||
-            "خطا در دریافت موجودی انبار. دوباره تلاش کنید.",
-        );
-      }
-    });
+    )
+      .then(({ ok, data }) => {
+        // A slow response from a previously selected warehouse must not paint
+        // over the warehouse the user is looking at now.
+        if (requestId !== requestRef.current) return;
+        setLoading(false);
+        if (ok && data) {
+          setData(data);
+        } else {
+          setError(
+            warehouseErrorMessage(data?.error) ||
+              "خطا در دریافت موجودی انبار. دوباره تلاش کنید.",
+          );
+        }
+      })
+      .catch(() => {
+        if (requestId !== requestRef.current) return;
+        setLoading(false);
+        setError("خطا در دریافت موجودی انبار. دوباره تلاش کنید.");
+      });
   }, [locationId]);
 
   useEffect(() => {

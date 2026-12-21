@@ -201,6 +201,7 @@ export async function deletePriceList(
 
 const VERSION_SQL = `(extract(epoch FROM e.updated_at) * 1000000)::bigint::text`;
 const STOCK_VERSION_SQL = `(extract(epoch FROM s.updated_at) * 1000000)::bigint::text`;
+const SERIAL_VERSION_SQL = `(extract(epoch FROM i.updated_at) * 1000000)::bigint::text`;
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -361,7 +362,14 @@ async function queryRows(
     version: string | null;
   }>(
     `SELECT i.id, i.name, i.sku, i.barcode, i.kind, p.name AS parent_name,
-            i.is_sellable, s.unit_price, s.unit_cost, ${STOCK_VERSION_SQL} AS version
+            i.is_sellable,
+            CASE WHEN i.tracking = 'serial' THEN i.sale_price_rial ELSE s.unit_price END AS unit_price,
+            s.unit_cost,
+            CASE
+              WHEN i.tracking = 'serial' THEN
+                CASE WHEN i.sale_price_rial IS NOT NULL THEN ${SERIAL_VERSION_SQL} ELSE NULL END
+              ELSE ${STOCK_VERSION_SQL}
+            END AS version
        FROM items i
        LEFT JOIN items p ON p.id = i.parent_item_id
        LEFT JOIN item_stock s ON s.item_id = i.id
@@ -719,32 +727,61 @@ async function applyStockPrices(
   cells: StockPriceUpdate[],
   scope: { locationId: string; businessId: string; userId?: string | null },
 ): Promise<StockPriceSaveResult> {
-  // Load current stock rows with version and quantity for cost guard
+  // Load items (and any stock row) with version and quantity for cost/serial guards
   const itemIds = cells.map((c) => c.itemId);
   const { rows } = await query<{
     item_id: string;
-    quantity: string;
+    tracking: string;
+    sale_price_rial: string | null;
+    serial_version: string;
+    item_updated_at: Date;
+    quantity: string | null;
     unit_cost: string | null;
     unit_price: string | null;
-    version: string;
-    updated_at: Date;
+    stock_version: string | null;
+    stock_updated_at: Date | null;
   }>(
-    `SELECT s.item_id, s.quantity::text AS quantity, s.unit_cost::text AS unit_cost, s.unit_price::text AS unit_price,
-            ${STOCK_VERSION_SQL} AS version, s.updated_at
-       FROM item_stock s
-       JOIN items i ON i.id = s.item_id AND i.location_id = $2
-      WHERE s.item_id = ANY($1::uuid[])
-      FOR UPDATE OF s`,
+    `SELECT i.id AS item_id, i.tracking, i.sale_price_rial::text AS sale_price_rial,
+            ${SERIAL_VERSION_SQL} AS serial_version, i.updated_at AS item_updated_at,
+            s.quantity::text AS quantity, s.unit_cost::text AS unit_cost, s.unit_price::text AS unit_price,
+            ${STOCK_VERSION_SQL} AS stock_version, s.updated_at AS stock_updated_at
+       FROM items i
+       LEFT JOIN item_stock s ON s.item_id = i.id
+      WHERE i.id = ANY($1::uuid[]) AND i.location_id = $2
+      FOR UPDATE OF i`,
     [itemIds, scope.locationId],
   );
-  const currentMap = new Map<string, { quantity: string; unitCost: number | null; unitPrice: number | null; version: string; updatedAt: string }>();
+  const currentMap = new Map<
+    string,
+    {
+      tracking: string;
+      hasStockRow: boolean;
+      quantity: string;
+      unitCost: number | null;
+      unitPrice: number | null;
+      version: string | null;
+      updatedAt: string | null;
+    }
+  >();
   for (const r of rows) {
+    const isSerial = r.tracking === "serial";
+    const salePrice = isSerial
+      ? r.sale_price_rial == null ? null : Number(r.sale_price_rial)
+      : r.unit_price == null ? null : Number(r.unit_price);
+    const version = isSerial
+      ? r.sale_price_rial == null ? null : r.serial_version
+      : r.stock_version;
+    const updatedAt = isSerial
+      ? r.sale_price_rial == null ? null : toIso(r.item_updated_at)
+      : r.stock_updated_at ? toIso(r.stock_updated_at) : null;
     currentMap.set(r.item_id, {
-      quantity: r.quantity,
+      tracking: r.tracking,
+      hasStockRow: r.stock_version !== null,
+      quantity: r.quantity ?? "0",
       unitCost: r.unit_cost == null ? null : Number(r.unit_cost),
-      unitPrice: r.unit_price == null ? null : Number(r.unit_price),
-      version: r.version,
-      updatedAt: toIso(r.updated_at),
+      unitPrice: salePrice,
+      version,
+      updatedAt,
     });
   }
 
@@ -761,7 +798,7 @@ async function applyStockPrices(
     // Version check
     if (cell.expectedVersion !== undefined) {
       const expected = cell.expectedVersion;
-      const unchanged = expected === null ? cur === undefined || currentPrice === null : currentVersion === expected;
+      const unchanged = expected === null ? cur === undefined || currentVersion === null || currentPrice === null : currentVersion === expected;
       if (!unchanged) {
         // If already holds requested value, skip as no-op not conflict
         if (cell.price === currentPrice) continue;
@@ -795,6 +832,10 @@ async function applyStockPrices(
     // Purchase cost guard: never overwrite weighted-average when quantity>0
     // This mirrors accessories-service setInitialUnitCost guard and cosmetics refusal
     if (cell.kind === "purchase") {
+      if (cur?.tracking === "serial") {
+        skipped.push({ itemId: cell.itemId, kind: "purchase", reason: "purchase_cost_locked_with_stock" });
+        continue;
+      }
       const qty = cur ? Number(cur.quantity) : 0;
       // Any on-hand quantity means the carrying cost is owned by receipts/lots;
       // writing it from the matrix (even from null) would revalue stock silently.
@@ -826,7 +867,23 @@ async function applyStockPrices(
   const saleUpdates = toApply.filter((c) => c.kind === "sale");
   const purchaseUpdates = toApply.filter((c) => c.kind === "purchase");
 
-  if (saleUpdates.length > 0) {
+  const serialSaleUpdates = saleUpdates.filter((u) => currentMap.get(u.itemId)?.tracking === "serial");
+  const stockSaleUpdates = saleUpdates.filter((u) => currentMap.get(u.itemId)?.tracking !== "serial");
+
+  if (serialSaleUpdates.length > 0) {
+    const { rowCount } = await query(
+      `UPDATE items i
+          SET sale_price_rial = t.price::bigint,
+              updated_at = clock_timestamp()
+         FROM unnest($1::uuid[], $2::bigint[]) AS t(item_id, price)
+        WHERE i.id = t.item_id AND i.location_id = $3 AND i.tracking = 'serial'
+       RETURNING i.id`,
+      [serialSaleUpdates.map((u) => u.itemId), serialSaleUpdates.map((u) => u.price as number), scope.locationId],
+    );
+    touched += rowCount ?? serialSaleUpdates.length;
+  }
+
+  if (stockSaleUpdates.length > 0) {
     // Ensure stock rows exist: INSERT ... ON CONFLICT UPDATE for sale price
     const { rowCount } = await query(
       `INSERT INTO item_stock (item_id, unit_price, updated_at)
@@ -834,9 +891,9 @@ async function applyStockPrices(
          FROM unnest($1::uuid[], $2::bigint[]) AS t(item_id, price)
        ON CONFLICT (item_id) DO UPDATE SET unit_price = EXCLUDED.unit_price, updated_at = clock_timestamp()
        RETURNING item_id`,
-      [saleUpdates.map((u) => u.itemId), saleUpdates.map((u) => u.price as number)],
+      [stockSaleUpdates.map((u) => u.itemId), stockSaleUpdates.map((u) => u.price as number)],
     );
-    touched += rowCount ?? saleUpdates.length;
+    touched += rowCount ?? stockSaleUpdates.length;
   }
 
   if (purchaseUpdates.length > 0) {
@@ -1068,27 +1125,32 @@ export async function previewQuickUpdate(
       totalAfter: Number(totals[0]?.total_after ?? 0),
     };
   } else {
-    const column = input.target.kind === "sale" ? "unit_price" : "unit_cost";
-    const expr = sqlExpr(expression, `s.${column}`, "$3");
-    const guard = input.target.kind === "sale" ? `AND (${expr}) > 0` : "";
+    const isSale = input.target.kind === "sale";
+    const column = isSale ? "unit_price" : "unit_cost";
+    const priceCol = isSale
+      ? "(CASE WHEN i.tracking = 'serial' THEN i.sale_price_rial ELSE s.unit_price END)"
+      : "s.unit_cost";
+    const expr = sqlExpr(expression, priceCol, "$3");
+    const guard = isSale ? `AND (${expr}) > 0` : "";
     // For purchase, add quantity=0 guard in preview as well
-    const purchaseGuard = input.target.kind === "purchase" ? `AND s.quantity = 0` : "";
+    const purchaseGuard = !isSale ? `AND s.quantity = 0` : "";
+    const joinClause = isSale ? "LEFT JOIN item_stock s ON s.item_id = i.id" : "JOIN item_stock s ON s.item_id = i.id";
     const params = [input.locationId, scopeIds, input.value];
-    const from = `FROM items i JOIN item_stock s ON s.item_id = i.id
-       WHERE i.location_id = $1 AND s.${column} IS NOT NULL
-         AND ($2::uuid[] IS NULL OR s.item_id = ANY($2::uuid[]))
+    const from = `FROM items i ${joinClause}
+       WHERE i.location_id = $1 AND ${priceCol} IS NOT NULL
+         AND ($2::uuid[] IS NULL OR i.id = ANY($2::uuid[]))
          ${guard} ${purchaseGuard}`;
 
     const { rows: totals } = await query<PreviewTotalsRow>(
       `SELECT COUNT(*)::text AS total,
-              COUNT(*) FILTER (WHERE (${expr}) <> s.${column})::text AS affected,
-              COALESCE(SUM(s.${column}), 0)::text AS total_before,
+              COUNT(*) FILTER (WHERE (${expr}) <> ${priceCol})::text AS affected,
+              COALESCE(SUM(${priceCol}), 0)::text AS total_before,
               COALESCE(SUM(${expr}), 0)::text AS total_after
          ${from}`,
       params,
     );
     const { rows: sample } = await query<PreviewSampleRow>(
-      `SELECT i.id AS item_id, i.name, s.${column}::text AS old_price,
+      `SELECT i.id AS item_id, i.name, (${priceCol})::text AS old_price,
               (${expr})::text AS new_price
          ${from}
         ORDER BY i.name LIMIT 5`,
@@ -1292,6 +1354,57 @@ export async function quickUpdatePrices(
          ) AS changed_rows`,
       [input.locationId, scope, input.value],
     );
+    if (input.target.kind === "sale") {
+      const serialExpr = sql(expression, "i.sale_price_rial", "$3");
+      const { rows: serialRows } = await query<OutcomeRow>(
+        `WITH candidates AS (
+           SELECT i.id AS item_id, i.sale_price_rial AS old_price,
+                  (${serialExpr}) AS new_price
+             FROM items i
+            WHERE i.location_id = $1
+              AND i.tracking = 'serial'
+              AND i.sale_price_rial IS NOT NULL
+              AND ($2::uuid[] IS NULL OR i.id = ANY($2::uuid[]))
+            FOR UPDATE OF i
+         ), eligible AS (
+           SELECT * FROM candidates c
+            WHERE c.new_price IS NOT NULL
+              AND c.new_price > 0
+              AND c.new_price <= ${bigintMax}
+              AND c.new_price <> c.old_price
+         ), updated AS (
+           UPDATE items i
+              SET sale_price_rial = g.new_price::bigint,
+                  updated_at = clock_timestamp()
+             FROM eligible g
+            WHERE i.id = g.item_id
+           RETURNING i.id AS item_id, i.sale_price_rial AS new_price
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM updated) AS changed,
+           (SELECT COUNT(*)::int FROM candidates c WHERE NOT (
+              c.new_price IS NOT NULL AND c.new_price > 0
+              AND c.new_price <= ${bigintMax} AND c.new_price <> c.old_price
+            )) AS skipped,
+           (SELECT COALESCE(json_agg(json_build_object(
+              'item_id', u.item_id,
+              'price_list_id', NULL::uuid,
+              'old_price', g.old_price::text,
+              'new_price', u.new_price::text
+            )), '[]'::json)
+              FROM updated u
+              JOIN eligible g ON g.item_id = u.item_id
+           ) AS changed_rows`,
+        [input.locationId, scope, input.value],
+      );
+      const stockRow = rows[0];
+      const serialRow = serialRows[0];
+      return await finish({
+        changed: (stockRow?.changed ?? 0) + (serialRow?.changed ?? 0),
+        skipped: (stockRow?.skipped ?? 0) + (serialRow?.skipped ?? 0),
+        changed_rows: [...(stockRow?.changed_rows ?? []), ...(serialRow?.changed_rows ?? [])],
+      });
+    }
     return await finish(rows[0]);
   }
 

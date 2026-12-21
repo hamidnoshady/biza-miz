@@ -18,7 +18,6 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import Decimal from "decimal.js";
@@ -284,6 +283,7 @@ export function StockCountsSection({
           countId={detailId}
           reversed={detailReversed}
           activeItems={activeItems}
+          canAdjust={canAdjust}
           onClose={() => setDetailId(null)}
           onChanged={loadCounts}
         />
@@ -312,7 +312,6 @@ function NewCountDrawer({
   const [searchQuery, setSearchQuery] = useState("");
   const [scannedIds, setScannedIds] = useState<string[]>([]);
   const [cameraCountedIds, setCameraCountedIds] = useState<Set<string>>(new Set());
-  const countedQtyRef = useRef<Record<string, string>>({});
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -360,13 +359,13 @@ function NewCountDrawer({
     [],
   );
 
+  // Read straight from the state rendered in this pass. A ref synced in a
+  // parent useEffect lagged one commit behind the child's read-back effect, so
+  // the scanner showed the previous tally (and nothing on the first scan).
   const runningTotal = useCallback(
-    (inventoryItemId: string) => countedQtyRef.current[inventoryItemId],
-    [],
+    (inventoryItemId: string) => countedQty[inventoryItemId],
+    [countedQty],
   );
-  useEffect(() => {
-    countedQtyRef.current = countedQty;
-  }, [countedQty]);
 
   const scannedItems = useMemo(
     () =>
@@ -601,12 +600,14 @@ function CountDetailDrawer({
   countId,
   reversed,
   activeItems,
+  canAdjust = true,
   onClose,
   onChanged,
 }: {
   countId: string;
   reversed: boolean;
   activeItems: InventoryItem[];
+  canAdjust?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -662,7 +663,8 @@ function CountDetailDrawer({
     () => new Map(activeItems.map((i) => [i.id, i])),
     [activeItems],
   );
-  const isReadOnly = reversed || Boolean(detail?.reversed);
+  const isReversed = reversed || Boolean(detail?.reversed);
+  const isReadOnly = isReversed || !canAdjust;
 
   async function save() {
     setBusy(true);
@@ -764,9 +766,13 @@ function CountDetailDrawer({
       ) : (
         <div className="space-y-4">
           <ErrorBox>{error}</ErrorBox>
-          {isReadOnly ? (
+          {isReversed ? (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               این شمارش قبلاً برگشت خورده است و فقط برای مشاهده نمایش داده می‌شود.
+            </p>
+          ) : !canAdjust ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              دسترسی شما فقط مشاهده است؛ امکان اصلاح یا حذف این شمارش وجود ندارد.
             </p>
           ) : null}
 

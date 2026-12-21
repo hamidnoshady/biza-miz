@@ -10,7 +10,7 @@
  * a well-formed one hands to the service.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import * as auth from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import * as db from "@/lib/db";
@@ -287,5 +287,77 @@ describe("POST /api/sales/invoices — the permission pair and the request key (
     const body = await res.json();
     expect(body.invoice.orderId).toBe("order-9");
     expect(body.invoice.total).toBe("163500");
+  });
+
+  it("rejects positive line discount with 403 when caller lacks orders.discount", async () => {
+    vi.mocked(auth.requirePermission).mockImplementation(async (perm) => {
+      if (perm === PERMISSIONS.ordersDiscount) {
+        return { session: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) } as never;
+      }
+      return { session: { businessId: "biz-1", locationId: "loc-1", sub: "cashier-1" }, error: null } as never;
+    });
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      request({
+        lines: [{ ...ONE_LINE[0], discount: 10_000 }],
+        tenders: [{ method: "cash" }],
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "forbidden" });
+    expect(invoiceService.createRetailInvoice).not.toHaveBeenCalled();
+  });
+
+  it("allows positive line discount when caller holds orders.discount", async () => {
+    vi.mocked(auth.requirePermission).mockResolvedValue({
+      session: { businessId: "biz-1", locationId: "loc-1", sub: "mgr-1" },
+      error: null,
+    } as never);
+    vi.mocked(invoiceService.createRetailInvoice).mockResolvedValue({
+      orderId: "order-disc",
+      orderNumber: "43",
+      subtotal: "100000",
+      discount: "10000",
+      tax: "0",
+      total: "90000",
+    } as never);
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      request({
+        lines: [{ ...ONE_LINE[0], discount: 10_000 }],
+        tenders: [{ method: "cash" }],
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(auth.requirePermission).toHaveBeenCalledWith(PERMISSIONS.ordersDiscount);
+  });
+
+  it("allows zero-discount invoice without orders.discount", async () => {
+    vi.mocked(auth.requirePermission).mockImplementation(async (perm) => {
+      if (perm === PERMISSIONS.ordersDiscount) {
+        return { session: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) } as never;
+      }
+      return { session: { businessId: "biz-1", locationId: "loc-1", sub: "cashier-1" }, error: null } as never;
+    });
+    vi.mocked(invoiceService.createRetailInvoice).mockResolvedValue({
+      orderId: "order-zero",
+      orderNumber: "44",
+      subtotal: "100000",
+      discount: "0",
+      tax: "0",
+      total: "100000",
+    } as never);
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      request({
+        lines: [{ ...ONE_LINE[0], discount: 0 }],
+        tenders: [{ method: "cash" }],
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(auth.requirePermission).not.toHaveBeenCalledWith(PERMISSIONS.ordersDiscount);
   });
 });

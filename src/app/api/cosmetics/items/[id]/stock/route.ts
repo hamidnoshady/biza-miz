@@ -4,7 +4,8 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { requireIndustryForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { getItem } from "@/lib/items-service";
-import { receiveStock, setUnitPrice } from "@/lib/cosmetics-service";
+import { receiveStock } from "@/lib/cosmetics-service";
+import { setStockSalePriceWithHistory } from "@/lib/stock-sale-price-service";
 import { recordItemEvent } from "@/lib/item-audit-service";
 
 async function ownedItem(session: SessionPayload, id: string) {
@@ -40,14 +41,12 @@ export const POST = withTenantScope(async (request: NextRequest, context: { para
       throw new Error("قیمت خرید آرایشی از هر بچ دریافتی می‌آید؛ آن را هنگام دریافت بچ ثبت کنید.");
     }
     if (body.unitPrice != null) {
-      await setUnitPrice(id, Number(body.unitPrice));
-      await recordItemEvent({
+      await setStockSalePriceWithHistory({
         businessId: session.businessId,
         locationId: item.locationId,
         itemId: id,
-        eventType: "item.price_changed",
-        payload: { unitPrice: Number(body.unitPrice) },
-        createdBy: session.sub,
+        unitPrice: Number(body.unitPrice),
+        actorId: session.sub,
       });
     }
     const stock =

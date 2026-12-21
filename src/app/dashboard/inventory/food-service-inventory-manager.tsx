@@ -160,6 +160,16 @@ export function FoodServiceInventoryManager({
     role === "owner" ||
     role === "admin" ||
     Boolean(permissions?.includes(PERMISSIONS.inventoryAdjust));
+  // Supplier aliases are gated by purchases.manage on the API, not
+  // inventory.adjust; the buttons must follow the same capability.
+  const canManageSuppliers =
+    role === "owner" ||
+    role === "admin" ||
+    Boolean(permissions?.includes(PERMISSIONS.purchasesManage));
+  const canOverrideNegativeStock =
+    role === "owner" ||
+    role === "admin" ||
+    Boolean(permissions?.includes(PERMISSIONS.inventoryNegativeStockOverride));
 
   useEffect(() => setError(""), [tab]);
 
@@ -438,11 +448,12 @@ export function FoodServiceInventoryManager({
               />
             ) : null}
             {tab === "periodic-closings" ? (
-              <PeriodicClosingsSection items={data.items} busy={busy} run={run} />
+              <PeriodicClosingsSection items={data.items} busy={busy} run={run} canAdjust={canAdjust} />
             ) : null}
             {tab === "documents-new" ? (
               <DocumentFormSection
                 canAdjust={canAdjust}
+                canOverrideNegativeStock={canOverrideNegativeStock}
                 onCreated={() => {
                   load();
                   void loadSupport();
@@ -452,9 +463,9 @@ export function FoodServiceInventoryManager({
             ) : null}
             {tab === "documents" ? (
               <DocumentsSection
-                readOnly={data.inventorySystem === "periodic"}
+                readOnly={data.inventorySystem === "periodic" || !canAdjust}
                 onNewDocument={
-                  data.inventorySystem === "periodic"
+                  data.inventorySystem === "periodic" || !canAdjust
                     ? undefined
                     : () => setTab("documents-new")
                 }
@@ -471,7 +482,7 @@ export function FoodServiceInventoryManager({
               />
             ) : null}
             {tab === "production" ? (
-              <ProductionSection items={data.items} busy={busy} run={run} />
+              <ProductionSection items={data.items} busy={busy} run={run} canAdjust={canAdjust} />
             ) : null}
             {tab === "recipes" ? (
               <RecipesSection
@@ -482,6 +493,7 @@ export function FoodServiceInventoryManager({
                 modifierRecipes={data.modifierRecipes}
                 busy={busy}
                 run={run}
+                canAdjust={canAdjust}
               />
             ) : null}
             {tab === "suppliers" ? (
@@ -490,7 +502,7 @@ export function FoodServiceInventoryManager({
                 busy={busy}
                 run={run}
                 locationName={activeLocationName}
-                canAdjust={canAdjust}
+                canAdjust={canManageSuppliers}
               />
             ) : null}
             {tab === "purchases" ? (
@@ -505,19 +517,21 @@ export function FoodServiceInventoryManager({
               />
             ) : null}
             {tab === "waste" ? (
-              <WasteSection items={data.items} busy={busy} run={run} />
+              <WasteSection items={data.items} busy={busy} run={run} canAdjust={canAdjust} />
             ) : null}
             {tab === "transfers" ? (
-              <TransfersSection busy={busy} run={run} />
+              <TransfersSection busy={busy} run={run} canAdjust={canAdjust} />
             ) : null}
             {tab === "barcodes" ? (
-              <BarcodesSection items={data.items} busy={busy} />
+              <BarcodesSection items={data.items} busy={busy} canAdjust={canAdjust} />
             ) : null}
         </div>
       </div>
 
       <DocumentDrawer
         open={documentDrawerOpen}
+        canAdjust={canAdjust}
+        canOverrideNegativeStock={canOverrideNegativeStock}
         onClose={() => setDocumentDrawerOpen(false)}
         onCreated={() => {
           load();

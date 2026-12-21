@@ -58,7 +58,13 @@ export function SuppliersSection({
   canAdjust?: boolean;
 }) {
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Supplier | null>(null);
+  // Keep only the id: the row is derived from the latest reloaded list, so the
+  // drawer never keeps showing a stale is_active after a toggle or delete.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = useMemo(
+    () => suppliers.find((supplier) => supplier.id === selectedId) ?? null,
+    [suppliers, selectedId],
+  );
   const [adding, setAdding] = useState(false);
   const visible = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("fa");
@@ -134,7 +140,7 @@ export function SuppliersSection({
               </DataTableHead>
               <DataTableBody>
                 {visible.map((supplier) => (
-                  <DataTableRow key={supplier.id} onClick={() => setSelected(supplier)}>
+                  <DataTableRow key={supplier.id} onClick={() => setSelectedId(supplier.id)}>
                     <Td>
                       <span className="cell-title font-medium text-foreground">
                         {supplier.displayName ?? supplier.name}
@@ -149,7 +155,7 @@ export function SuppliersSection({
                     <Td>{locationName ?? "شعبهٔ فعال"}</Td>
                     <Td>{supplier.partyId ? "دارد" : "—"}</Td>
                     <Td>
-                      {(supplier.partyActive ?? supplier.is_active) ? (
+                      {supplier.is_active ? (
                         <StatusBadge tone="positive">فعال</StatusBadge>
                       ) : (
                         <StatusBadge tone="neutral">غیرفعال</StatusBadge>
@@ -165,7 +171,7 @@ export function SuppliersSection({
                 <button
                   key={supplier.id}
                   type="button"
-                  onClick={() => setSelected(supplier)}
+                  onClick={() => setSelectedId(supplier.id)}
                   className="block w-full space-y-1 p-4 text-start"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -177,7 +183,7 @@ export function SuppliersSection({
                         {toPersianDigits((supplier.displayPhone ?? supplier.phone) || "—")}
                       </p>
                     </div>
-                    {(supplier.partyActive ?? supplier.is_active) ? (
+                    {supplier.is_active ? (
                       <StatusBadge tone="positive">فعال</StatusBadge>
                     ) : (
                       <StatusBadge tone="neutral">غیرفعال</StatusBadge>
@@ -201,7 +207,7 @@ export function SuppliersSection({
         locationName={locationName}
         onClose={() => {
           setAdding(false);
-          setSelected(null);
+          setSelectedId(null);
         }}
       />
     </>
@@ -269,7 +275,7 @@ function SupplierDrawer({
   );
   const name = supplier ? supplier.displayName ?? supplier.name : "";
   const phone = supplier ? supplier.displayPhone ?? supplier.phone : null;
-  const active = supplier ? supplier.partyActive ?? supplier.is_active : false;
+  const active = supplier ? supplier.is_active : false;
 
   async function saveNotes() {
     if (!supplier) return;
@@ -400,14 +406,17 @@ function SupplierDrawer({
             <V18Button
               size="sm"
               disabled={busy || !canAdjust}
-              onClick={() =>
-                void run(() =>
-                  api(`/api/inventory/suppliers/${supplier.id}`, {
-                    method: "PATCH",
-                    body: JSON.stringify({ isActive: !supplier.is_active }),
-                  }),
-                )
-              }
+              onClick={async () => {
+                setError("");
+                await run(
+                  () =>
+                    api(`/api/inventory/suppliers/${supplier.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ isActive: !supplier.is_active }),
+                    }),
+                  setError,
+                );
+              }}
             >
               {supplier.is_active ? "غیرفعال کردن" : "فعال کردن"}
             </V18Button>
@@ -415,9 +424,14 @@ function SupplierDrawer({
               size="sm"
               variant="danger"
               disabled={busy || !canAdjust}
-              onClick={() => {
+              onClick={async () => {
                 if (!window.confirm(`«${name}» از این شعبه حذف شود؟ (پروندهٔ شخص در اشخاص دست‌نخورده می‌ماند.)`)) return;
-                void run(() => api(`/api/inventory/suppliers/${supplier.id}`, { method: "DELETE" }), setError);
+                setError("");
+                const ok = await run(
+                  () => api(`/api/inventory/suppliers/${supplier.id}`, { method: "DELETE" }),
+                  setError,
+                );
+                if (ok) onClose();
               }}
             >
               حذف از این شعبه

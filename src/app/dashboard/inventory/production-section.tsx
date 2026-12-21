@@ -10,7 +10,7 @@ import { useMoney } from "@/components/money/money-context";
 import { expectedMaterialCost, productionUnitCost } from "@/lib/production";
 import { quantityText, rialText } from "@/lib/inventory-exact";
 import { FactoryIcon } from "lucide-react";
-import { api, Field } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import type { InventoryItem, Runner } from "./inventory-manager";
 import { LoadingSkeleton } from "../page-chrome";
@@ -95,26 +95,38 @@ export function ProductionSection({
   items,
   busy,
   run,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [runOpen, setRunOpen] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError("");
     const [formulaResult, runResult] = await Promise.allSettled([
       api<{ formulas: Formula[] }>("/api/inventory/production/formulas"),
       api<{ runs: Run[] }>("/api/inventory/production/runs"),
     ]);
+    let failed = false;
     if (formulaResult.status === "fulfilled" && formulaResult.value.ok) {
       setFormulas(formulaResult.value.data.formulas);
+    } else {
+      failed = true;
     }
     if (runResult.status === "fulfilled" && runResult.value.ok) {
       setRuns(runResult.value.data.runs);
+    } else {
+      failed = true;
+    }
+    if (failed) {
+      setLoadError("دریافت فرمول‌ها یا سابقهٔ تولید ناموفق بود؛ دوباره تلاش کنید.");
     }
     setLoaded(true);
   }, []);
@@ -125,8 +137,8 @@ export function ProductionSection({
   // The shared runner reloads the inventory overview; production has its own
   // two lists, so wrap it to refresh those on the same success.
   const runAndReload: Runner = useCallback(
-    async (fn) => {
-      const ok = await run(fn);
+    async (fn, onError) => {
+      const ok = await run(fn, onError);
       if (ok) load();
       return ok;
     },
@@ -144,12 +156,21 @@ export function ProductionSection({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <FormulaCard items={items} formulas={formulas} busy={busy} run={runAndReload} />
+      {loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3" role="alert">
+          <p className="text-sm text-destructive">{loadError}</p>
+          <V18Button type="button" size="sm" onClick={() => void load()}>
+            تلاش دوباره
+          </V18Button>
+        </div>
+      ) : null}
+      <FormulaCard items={items} formulas={formulas} busy={busy} run={runAndReload} canAdjust={canAdjust} />
       <RunCard
         formulas={formulas}
         runs={runs}
         busy={busy}
         run={runAndReload}
+        canAdjust={canAdjust}
         onNew={() => setRunOpen(true)}
       />
       <V18SlideOver
@@ -168,6 +189,7 @@ export function ProductionSection({
               variant="primary"
               busy={busy}
               busyLabel="در حال ثبت…"
+              disabled={!canAdjust}
             >
               ثبت تولید
             </V18Button>
@@ -179,6 +201,7 @@ export function ProductionSection({
             formulas={formulas}
             busy={busy}
             run={runAndReload}
+            canAdjust={canAdjust}
             onDone={() => setRunOpen(false)}
           />
         ) : null}
@@ -192,15 +215,18 @@ function FormulaCard({
   formulas,
   busy,
   run,
+  canAdjust,
 }: {
   items: InventoryItem[];
   formulas: Formula[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
 }) {
   const money = useMoney();
   const [formulaId, setFormulaId] = useState("");
   const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState("");
   const [name, setName] = useState("");
   const [outputItemId, setOutputItemId] = useState("");
   const [outputQuantity, setOutputQuantity] = useState("");
@@ -240,12 +266,18 @@ function FormulaCard({
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !outputItemId || !outputQuantity.trim()) return;
+    if (!canAdjust) return;
+    setFormError("");
+    if (!name.trim() || !outputItemId || !outputQuantity.trim()) {
+      setFormError("نام فرمول، محصول و مقدار تولید را کامل کنید.");
+      return;
+    }
     let conversionCostRial = "0";
     if (conversionCost.trim()) {
       try {
         conversionCostRial = String(money.parse(conversionCost));
       } catch {
+        setFormError("هزینهٔ تبدیل معتبر نیست.");
         return;
       }
     }
@@ -265,7 +297,7 @@ function FormulaCard({
       );
       if (result.ok && result.data.id) createdId = result.data.id;
       return result;
-    });
+    }, setFormError);
     if (ok) {
       setName("");
       setOutputItemId("");
@@ -280,12 +312,19 @@ function FormulaCard({
 
   async function addInput(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || !inputItemId || !inputQuantity.trim()) return;
-    const ok = await run(() =>
-      api(`/api/inventory/production/formulas/${selected.id}/inputs`, {
-        method: "POST",
-        body: JSON.stringify({ inventoryItemId: inputItemId, quantity: inputQuantity.trim() }),
-      }),
+    if (!canAdjust) return;
+    setFormError("");
+    if (!selected || !inputItemId || !inputQuantity.trim()) {
+      setFormError("قلم انبار و مقدار مصرف را کامل کنید.");
+      return;
+    }
+    const ok = await run(
+      () =>
+        api(`/api/inventory/production/formulas/${selected.id}/inputs`, {
+          method: "POST",
+          body: JSON.stringify({ inventoryItemId: inputItemId, quantity: inputQuantity.trim() }),
+        }),
+      setFormError,
     );
     if (ok) {
       setInputItemId("");
@@ -296,6 +335,7 @@ function FormulaCard({
 
   function startEditing() {
     if (!selected) return;
+    setFormError("");
     setEditName(selected.name);
     setEditOutputQuantity(selected.outputQuantity);
     setEditConversionCost(String(money.toInput(Number(selected.conversionCostRial))));
@@ -304,48 +344,61 @@ function FormulaCard({
 
   async function saveEdits(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || !editName.trim() || !editOutputQuantity.trim()) return;
+    if (!canAdjust) return;
+    setFormError("");
+    if (!selected || !editName.trim() || !editOutputQuantity.trim()) {
+      setFormError("نام فرمول و مقدار تولید را کامل کنید.");
+      return;
+    }
     let conversionCostRial = "0";
     if (editConversionCost.trim()) {
       try {
         conversionCostRial = String(money.parse(editConversionCost));
       } catch {
+        setFormError("هزینهٔ تبدیل معتبر نیست.");
         return;
       }
     }
-    const ok = await run(() =>
-      api(`/api/inventory/production/formulas/${selected.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: editName.trim(),
-          outputQuantity: editOutputQuantity.trim(),
-          conversionCostRial,
+    const ok = await run(
+      () =>
+        api(`/api/inventory/production/formulas/${selected.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editName.trim(),
+            outputQuantity: editOutputQuantity.trim(),
+            conversionCostRial,
+          }),
         }),
-      }),
+      setFormError,
     );
     if (ok) setEditing(false);
   }
 
   async function toggleActive() {
-    if (!selected) return;
-    await run(() =>
-      api(`/api/inventory/production/formulas/${selected.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !selected.isActive }),
-      }),
+    if (!selected || !canAdjust) return;
+    setFormError("");
+    await run(
+      () =>
+        api(`/api/inventory/production/formulas/${selected.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: !selected.isActive }),
+        }),
+      setFormError,
     );
   }
 
   async function removeFormula() {
-    if (!selected) return;
+    if (!selected || !canAdjust) return;
     if (
       !window.confirm(
         `فرمول «${selected.name}» حذف شود؟ فرمولی که سابقهٔ تولید دارد به‌جای حذف، غیرفعال می‌شود.`,
       )
     )
       return;
-    const ok = await run(() =>
-      api(`/api/inventory/production/formulas/${selected.id}`, { method: "DELETE" }),
+    setFormError("");
+    const ok = await run(
+      () => api(`/api/inventory/production/formulas/${selected.id}`, { method: "DELETE" }),
+      setFormError,
     );
     if (ok) {
       setFormulaId("");
@@ -361,11 +414,28 @@ function FormulaCard({
       actions={
         <>
           {selected ? (
-            <V18Button type="button" size="sm" disabled={busy} onClick={() => setInputOpen(true)}>
+            <V18Button
+              type="button"
+              size="sm"
+              disabled={busy || !canAdjust}
+              onClick={() => {
+                setFormError("");
+                setInputOpen(true);
+              }}
+            >
               افزودن ماده
             </V18Button>
           ) : null}
-          <V18Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => setCreating(true)}>
+          <V18Button
+            type="button"
+            size="sm"
+            variant="primary"
+            disabled={busy || !canAdjust}
+            onClick={() => {
+              setFormError("");
+              setCreating(true);
+            }}
+          >
             فرمول جدید
           </V18Button>
         </>
@@ -406,6 +476,7 @@ function FormulaCard({
         width="sm"
       >
         <form onSubmit={create} className="grid min-w-0 gap-3">
+          <ErrorBox>{formError}</ErrorBox>
           <Field label="نام فرمول">
             <input
               className="v18-input"
@@ -450,7 +521,7 @@ function FormulaCard({
               placeholder="اختیاری"
             />
           </Field>
-          <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ثبت…">
+          <V18Button type="submit" variant="primary" className="w-full" disabled={busy || !canAdjust} busy={busy} busyLabel="در حال ثبت…">
             ثبت فرمول
           </V18Button>
         </form>
@@ -478,10 +549,10 @@ function FormulaCard({
               ) : null}
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
-              <V18Button type="button" size="sm" disabled={busy} onClick={startEditing}>
+              <V18Button type="button" size="sm" disabled={busy || !canAdjust} onClick={startEditing}>
                 ویرایش فرمول
               </V18Button>
-              <V18Button type="button" size="sm" disabled={busy} onClick={toggleActive}>
+              <V18Button type="button" size="sm" disabled={busy || !canAdjust} onClick={toggleActive}>
                 {selected.isActive ? "غیرفعال‌کردن" : "فعال‌کردن"}
               </V18Button>
               <V18Button
@@ -489,7 +560,7 @@ function FormulaCard({
                 variant="ghost"
                 size="sm"
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                disabled={busy}
+                disabled={busy || !canAdjust}
                 onClick={removeFormula}
               >
                 حذف
@@ -506,6 +577,7 @@ function FormulaCard({
             width="sm"
           >
             <form onSubmit={saveEdits} className="grid min-w-0 gap-3">
+              <ErrorBox>{formError}</ErrorBox>
               <Field label="نام فرمول">
                 <input
                   className="v18-input"
@@ -534,7 +606,7 @@ function FormulaCard({
                   placeholder="اختیاری"
                 />
               </Field>
-              <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ذخیره…">
+              <V18Button type="submit" variant="primary" className="w-full" disabled={busy || !canAdjust} busy={busy} busyLabel="در حال ذخیره…">
                 ذخیرهٔ تغییرات
               </V18Button>
             </form>
@@ -550,14 +622,18 @@ function FormulaCard({
                   {line.itemName} — {formatQuantity(line.quantity)} {line.unit}
                 </span>
                 <V18Button type="button"
-                  disabled={busy}
+                  disabled={busy || !canAdjust}
                   onClick={() => {
+                    if (!canAdjust) return;
                     if (!window.confirm(`مادهٔ «${line.itemName}» از فرمول حذف شود؟`)) return;
-                    void run(() =>
-                      api(
-                        `/api/inventory/production/formulas/${selected.id}/inputs?inventoryItemId=${line.inventoryItemId}`,
-                        { method: "DELETE" },
-                      ),
+                    setFormError("");
+                    void run(
+                      () =>
+                        api(
+                          `/api/inventory/production/formulas/${selected.id}/inputs?inventoryItemId=${line.inventoryItemId}`,
+                          { method: "DELETE" },
+                        ),
+                      setFormError,
                     );
                   }}
                 >
@@ -581,6 +657,7 @@ function FormulaCard({
             width="sm"
           >
             <form onSubmit={addInput} className="grid min-w-0 gap-3">
+              <ErrorBox>{formError}</ErrorBox>
               <Field label="قلم انبار">
                 <SearchableSelect
                   value={inputItemId}
@@ -606,7 +683,7 @@ function FormulaCard({
                   required
                 />
               </Field>
-              <V18Button type="submit" variant="primary" className="w-full" disabled={busy} busy={busy} busyLabel="در حال ثبت…">
+              <V18Button type="submit" variant="primary" className="w-full" disabled={busy || !canAdjust} busy={busy} busyLabel="در حال ثبت…">
                 ثبت ماده
               </V18Button>
             </form>
@@ -622,12 +699,14 @@ function RunCard({
   runs,
   busy,
   run,
+  canAdjust,
   onNew,
 }: {
   formulas: Formula[];
   runs: Run[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
   onNew: () => void;
 }) {
   return (
@@ -641,7 +720,7 @@ function RunCard({
           variant="primary"
           icon={FactoryIcon}
           onClick={onNew}
-          disabled={formulas.filter((f) => f.isActive && f.inputs.length > 0).length === 0}
+          disabled={!canAdjust || formulas.filter((f) => f.isActive && f.inputs.length > 0).length === 0}
         >
           ثبت تولید
         </V18Button>
@@ -650,7 +729,7 @@ function RunCard({
     >
       <ul className="divide-y divide-border/80">
         {runs.map((item) => (
-          <RunRow key={item.id} item={item} busy={busy} run={run} />
+          <RunRow key={item.id} item={item} busy={busy} run={run} canAdjust={canAdjust} />
         ))}
         {runs.length === 0 ? (
           <InventoryEmpty title="هنوز تولیدی ثبت نشده است">
@@ -666,11 +745,13 @@ function RunForm({
   formulas,
   busy,
   run,
+  canAdjust,
   onDone,
 }: {
   formulas: Formula[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
   onDone: () => void;
 }) {
   const money = useMoney();
@@ -679,6 +760,7 @@ function RunForm({
   const [outputQuantity, setOutputQuantity] = useState("");
   const [conversionCost, setConversionCost] = useState("");
   const [note, setNote] = useState("");
+  const [error, setError] = useState("");
 
   const selected = formulas.find((f) => f.id === formulaId) ?? null;
 
@@ -706,32 +788,41 @@ function RunForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!formulaId || !batches.trim()) return;
+    if (!canAdjust) return;
+    setError("");
+    if (!formulaId || !batches.trim()) {
+      setError("فرمول و تعداد بار پخت را مشخص کنید.");
+      return;
+    }
     let conversionCostRial: string | null = null;
     if (conversionCost.trim()) {
       try {
         conversionCostRial = String(money.parse(conversionCost));
       } catch {
+        setError("هزینهٔ تبدیل معتبر نیست.");
         return;
       }
     }
-    const ok = await run(() =>
-      api("/api/inventory/production/runs", {
-        method: "POST",
-        body: JSON.stringify({
-          formulaId,
-          batches: batches.trim(),
-          outputQuantity: outputQuantity.trim() || null,
-          conversionCostRial,
-          note: note.trim() || null,
+    const ok = await run(
+      () =>
+        api("/api/inventory/production/runs", {
+          method: "POST",
+          body: JSON.stringify({
+            formulaId,
+            batches: batches.trim(),
+            outputQuantity: outputQuantity.trim() || null,
+            conversionCostRial,
+            note: note.trim() || null,
+          }),
         }),
-      }),
+      setError,
     );
     if (ok) onDone();
   }
 
   return (
     <form id="production-run-form" onSubmit={submit} className="space-y-3">
+      <ErrorBox>{error}</ErrorBox>
       <Field label="فرمول">
         <SearchableSelect
           value={formulaId}
@@ -793,8 +884,19 @@ function RunForm({
   );
 }
 
-function RunRow({ item, busy, run }: { item: Run; busy: boolean; run: Runner }) {
+function RunRow({
+  item,
+  busy,
+  run,
+  canAdjust,
+}: {
+  item: Run;
+  busy: boolean;
+  run: Runner;
+  canAdjust: boolean;
+}) {
   const money = useMoney();
+  const [error, setError] = useState("");
   const shortfall = Number(item.expectedQuantity) - Number(item.outputQuantity);
 
   return (
@@ -816,6 +918,11 @@ function RunRow({ item, busy, run }: { item: Run; busy: boolean; run: Runner }) 
           {item.producedByName ? ` · ${item.producedByName}` : ""}
         </p>
         {item.note ? <p className="mt-0.5 text-xs text-muted-foreground">{item.note}</p> : null}
+        {error ? (
+          <p className="mt-1 text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
       {item.isReversal ? (
         <span className="shrink-0 text-xs text-muted-foreground">سند برگشت</span>
@@ -823,19 +930,23 @@ function RunRow({ item, busy, run }: { item: Run; busy: boolean; run: Runner }) 
         <span className="shrink-0 text-xs text-muted-foreground">برگشت خورده</span>
       ) : (
         <V18Button type="button"
-          disabled={busy}
+          disabled={busy || !canAdjust}
           onClick={() => {
+            if (!canAdjust) return;
             if (
               !window.confirm(
                 `تولید «${item.formulaName}» برگشت بخورد؟ مواد به انبار بازمی‌گردد و محصول از موجودی کم می‌شود.`,
               )
             )
               return;
-            void run(() =>
-              api(`/api/inventory/production/runs/${item.id}/reverse`, {
-                method: "POST",
-                body: JSON.stringify({}),
-              }),
+            setError("");
+            void run(
+              () =>
+                api(`/api/inventory/production/runs/${item.id}/reverse`, {
+                  method: "POST",
+                  body: JSON.stringify({}),
+                }),
+              setError,
             );
           }}
         >

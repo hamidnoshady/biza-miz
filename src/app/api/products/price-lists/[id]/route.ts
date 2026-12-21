@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
-import { requireProductWorkspaceForApi } from "@/lib/industry-guard";
+import { requirePriceMatrixForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { deletePriceList, renamePriceList } from "@/lib/price-lists-service";
 
@@ -9,7 +9,7 @@ export const PATCH = withTenantScope(
   async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePermission(PERMISSIONS.inventoryAdjust);
     if (error) return error;
-    const industryError = await requireProductWorkspaceForApi(session);
+    const industryError = await requirePriceMatrixForApi(session);
     if (industryError) return industryError;
 
     const { id } = await context.params;
@@ -37,7 +37,7 @@ export const DELETE = withTenantScope(
   async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePermission(PERMISSIONS.inventoryAdjust);
     if (error) return error;
-    const industryError = await requireProductWorkspaceForApi(session);
+    const industryError = await requirePriceMatrixForApi(session);
     if (industryError) return industryError;
 
     const { id } = await context.params;
