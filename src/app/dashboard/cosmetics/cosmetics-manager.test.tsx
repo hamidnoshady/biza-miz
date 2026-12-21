@@ -31,7 +31,32 @@ beforeEach(() => {
       return { ok: true, status: 200, json: async () => ({ items: [{ id: "i-1" }, { id: "i-2" }] }) };
     }
     if (url === "/api/cosmetics/reports/near-expiry") {
-      return { ok: true, status: 200, json: async () => ({ rows: [{ daysLeft: -2 }, { daysLeft: 10 }] }) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          rows: [
+            {
+              itemId: "i-1",
+              itemName: "کرم ضدآفتاب",
+              parentName: null,
+              batchNumber: "B-101",
+              expiryDate: "2026-11-01",
+              quantity: "3",
+              bucket: "expired",
+            },
+            {
+              itemId: "i-2",
+              itemName: "سرم ویتامین سی",
+              parentName: null,
+              batchNumber: "B-102",
+              expiryDate: "2027-01-10",
+              quantity: "5",
+              bucket: "under30",
+            },
+          ],
+        }),
+      };
     }
     if (url === "/api/cosmetics/brands") {
       return { ok: true, status: 200, json: async () => ({ brands: [{ id: "b-1" }] }) };
@@ -55,6 +80,8 @@ describe("CosmeticsManager V20", () => {
     );
 
     await waitFor(() => expect(screen.getByText("بخش بچ‌ها و انقضا")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("منقضی: ۱")).toBeTruthy());
+    expect(screen.getByText("۱ بچ منقضی نیازمند اقدام")).toBeTruthy();
     expect(screen.getByRole("link", { name: /گزارش‌های آماده/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /برند و ماتریس/ }));

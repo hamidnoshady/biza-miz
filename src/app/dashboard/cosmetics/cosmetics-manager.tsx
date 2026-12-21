@@ -35,7 +35,7 @@ export function CosmeticsManager() {
   const loadSummary = useCallback(async () => {
     const [itemsRes, nearRes, brandsRes] = await Promise.allSettled([
       api<{ items: { id: string }[] }>("/api/cosmetics/items"),
-      api<{ rows: { daysLeft?: number }[] }>("/api/cosmetics/reports/near-expiry"),
+      api<{ rows: { bucket?: "expired" | "under30" | "under90" }[] }>("/api/cosmetics/reports/near-expiry"),
       api<{ brands: { id: string }[] }>("/api/cosmetics/brands"),
     ]);
     const itemCount =
@@ -44,7 +44,7 @@ export function CosmeticsManager() {
       nearRes.status === "fulfilled" && nearRes.value.ok ? (nearRes.value.data.rows ?? []) : [];
     const brandCount =
       brandsRes.status === "fulfilled" && brandsRes.value.ok ? (brandsRes.value.data.brands ?? []).length : 0;
-    const expiredCount = nearRows.filter((r) => typeof r.daysLeft === "number" && r.daysLeft <= 0).length;
+    const expiredCount = nearRows.filter((r) => r.bucket === "expired").length;
     setSummary({
       itemCount,
       brandCount,
