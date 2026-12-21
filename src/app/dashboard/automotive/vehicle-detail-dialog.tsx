@@ -3,7 +3,8 @@
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ErrorBox, Field, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "../ui";
-import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge, overlayPanelClass } from "../page-chrome";
+import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
+import { SpecialDrawer, specialStyles } from "../special-v20/special-primitives";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { MediaPickerDialog, mediaFileUrl, type PickedMedia } from "../media/media-picker";
@@ -545,21 +546,32 @@ export function VehicleDetailDialog({
   const vehicleCanTransfer = canTransferVehicle && canActInVehicleBranch && vehicle?.state !== "sold" && vehicle?.state !== "archived";
   const currentLocation = vehicle ? locations.find((location) => location.id === vehicle.locationId) : null;
 
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-foreground/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="automotive-vehicle-dialog-title">
-      <div className={`${overlayPanelClass} max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-t-2xl p-4 sm:rounded-2xl sm:p-6`}>
-        <header className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="min-w-0">
-            <h2 id="automotive-vehicle-dialog-title" className="text-lg font-semibold">پروندهٔ خودرو</h2>
-            {vehicle ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {vehicle.displayName} · <span dir="ltr" className="font-mono">{vehicle.stockNumber}</span>
-              </p>
-            ) : null}
-          </div>
-          <SecondaryButton type="button" onClick={onClose}>بستن</SecondaryButton>
-        </header>
+  const drawerTabs = vehicle
+    ? ([
+        { key: "details", label: "مشخصات و ویرایش" },
+        { key: "pricing", label: "قیمت و تاریخچه" },
+        { key: "transfers", label: "انتقال شعبه" },
+        { key: "files", label: "رسانه و مدارک" },
+        ...(canSeeCost ? [{ key: "costs", label: "بهای تمام‌شده" }] : []),
+      ] as { key: typeof selectedTab; label: string }[])
+    : undefined;
 
+  return (
+    <div className={specialStyles.workspace}>
+      <SpecialDrawer
+        open
+        onClose={() => {
+          if (!mediaPickerOpen) onClose();
+        }}
+        title="پروندهٔ خودرو"
+        subtitle={vehicle ? `${vehicle.displayName} · ${vehicle.stockNumber}` : undefined}
+        tabs={drawerTabs}
+        activeTab={selectedTab}
+        onTabChange={setSelectedTab}
+        footer={
+          <SecondaryButton type="button" onClick={onClose}>بستن</SecondaryButton>
+        }
+      >
         {error ? <ErrorBox>{error}</ErrorBox> : null}
         {notice ? <p role="status" aria-live="polite" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm">{notice}</p> : null}
         {vehicle && !canActInVehicleBranch ? (
@@ -579,29 +591,6 @@ export function VehicleDetailDialog({
               <span className="text-xs text-muted-foreground">شعبه: {currentLocation?.name ?? "—"}</span>
               <span className="text-xs text-muted-foreground">ثبت/خرید: {displayDate(vehicle.acquisitionDate)}</span>
               {vehicle.soldOn ? <span className="text-xs text-muted-foreground">فروش: {displayDate(vehicle.soldOn)}</span> : null}
-            </div>
-
-            <div role="tablist" aria-label="بخش‌های پروندهٔ خودرو" className="mb-4 flex flex-wrap gap-2 border-b border-border pb-3">
-              {([
-                ["details", "مشخصات و ویرایش"],
-                ["pricing", "قیمت و تاریخچه"],
-                ["transfers", "انتقال شعبه"],
-                ["files", "رسانه و مدارک"],
-                ...(canSeeCost ? [["costs", "بهای تمام‌شده"]] : []),
-              ] as [typeof selectedTab, string][]).map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  id={`vehicle-tab-${tab}`}
-                  aria-selected={selectedTab === tab}
-                  aria-controls="vehicle-detail-tabpanel"
-                  onClick={() => setSelectedTab(tab)}
-                  className={`rounded-lg px-3 py-2 text-sm transition-colors ${selectedTab === tab ? "bg-primary text-primary-foreground" : "border border-border hover:bg-muted"}`}
-                >
-                  {label}
-                </button>
-              ))}
             </div>
 
             <div role="tabpanel" id="vehicle-detail-tabpanel" aria-labelledby={`vehicle-tab-${selectedTab}`}>
@@ -825,7 +814,7 @@ export function VehicleDetailDialog({
             </div>
           </>
         )}
-      </div>
+      </SpecialDrawer>
       {mediaPickerOpen ? (
         <MediaPickerDialog
           title={mediaKind === "image" ? "انتخاب تصویر خودرو" : mediaKind === "video" ? "انتخاب ویدئوی خودرو" : "انتخاب مدرک خودرو"}
