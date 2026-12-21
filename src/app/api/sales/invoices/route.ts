@@ -268,6 +268,17 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
+  // Mirror POST /api/orders: any positive discount on a retail invoice line is
+  // its own financial authority (`orders.discount`), never implied by
+  // `payments.take` + `orders.create` alone.
+  const hasLineDiscount = lines.some(
+    (line) => "discount" in line && Number((line as { discount?: unknown }).discount ?? 0) > 0,
+  );
+  if (hasLineDiscount) {
+    const discountGuard = await requirePermission(PERMISSIONS.ordersDiscount);
+    if (discountGuard.error) return discountGuard.error;
+  }
+
   // Issue #839 §8 — a vehicle line sells one exact car, and its two
   // automotive-specific decisions are made *here*, at the HTTP boundary, rather
   // than trusted from the browser: selling a car needs `vehicles.sell` on top of

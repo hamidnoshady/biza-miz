@@ -644,26 +644,26 @@ export function FinancialAccountsSection({
       <KpiRow>
         <KpiCard
           label="جمع مانده حساب‌ها"
-          value={`${money.formatText(data!.totalBalance)} ${money.unitLabel}`}
+          value={money.formatText(data!.totalBalance)}
           icon={WalletIcon}
         />
         <KpiCard
           label={FINANCIAL_ACCOUNT_KIND_META.bank.plural}
-          value={`${money.formatText(totals?.bank ?? "0")} ${money.unitLabel}`}
+          value={money.formatText(totals?.bank ?? "0")}
           hint="مجموع حساب‌های بانکی"
           icon={LandmarkIcon}
         />
         <KpiCard
           label={FINANCIAL_ACCOUNT_KIND_META.cash.plural}
-          value={`${money.formatText(totals?.cash ?? "0")} ${money.unitLabel}`}
+          value={money.formatText(totals?.cash ?? "0")}
           hint="وجه نقد در صندوق‌ها"
           icon={BuildingIcon}
         />
         <KpiCard
           label={`${FINANCIAL_ACCOUNT_KIND_META.petty_cash.plural} و ${FINANCIAL_ACCOUNT_KIND_META.pos_psp.plural}`}
-          value={`${money.formatText(
+          value={money.formatText(
             (BigInt(totals?.petty_cash ?? "0") + BigInt(totals?.pos_psp ?? "0")).toString(),
-          )} ${money.unitLabel}`}
+          )}
           hint={`${toPersianDigits(String(data!.activeCount))} حساب فعال`}
           icon={CreditCardIcon}
         />

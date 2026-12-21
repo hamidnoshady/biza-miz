@@ -142,3 +142,29 @@ describe("catalogue filtering", () => {
     expect(filterProducts([row], { category: "همه", query: "کیک شکلاتی" })).toHaveLength(1);
   });
 });
+
+describe("cartTotals NaN safety and eligible order-discount base", () => {
+  it("guards against NaN and Infinity discount values without poisoning totals", () => {
+    const lines = [{ unitPrice: 100_000, quantity: 2, discount: 0, vatPercent: 0 }];
+    expect(cartTotals(lines, { type: "percent", value: Number.NaN }).orderDiscount).toBe(0);
+    expect(cartTotals(lines, { type: "amount", value: Number.NaN }).total).toBe(200_000);
+    expect(cartTotals(lines, { type: "amount", value: Number.POSITIVE_INFINITY }).orderDiscount).toBe(0);
+    expect(cartTotals(lines, { type: "percent", value: Number.POSITIVE_INFINITY }).total).toBe(200_000);
+  });
+
+  it("computes and caps order discounts strictly against eligible lines (excluding gold / size_pack)", () => {
+    const mixed = [
+      { unitPrice: 500_000, quantity: 1, discount: 0, vatPercent: 0, orderDiscountEligible: false },
+      { unitPrice: 100_000, quantity: 1, discount: 0, vatPercent: 0, orderDiscountEligible: true },
+    ];
+    // Fixed discount larger than eligible subtotal caps to eligible subtotal (100,000), never eating into ineligible lines
+    const fixed = cartTotals(mixed, { type: "amount", value: 250_000 });
+    expect(fixed.orderDiscount).toBe(100_000);
+    expect(fixed.total).toBe(500_000);
+
+    // Percent discount applies only to eligible lines
+    const pct = cartTotals(mixed, { type: "percent", value: 10 });
+    expect(pct.orderDiscount).toBe(10_000);
+    expect(pct.total).toBe(590_000);
+  });
+});

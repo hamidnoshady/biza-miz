@@ -15,8 +15,7 @@ import { getPool } from "./db";
 import { createItem, createVariantChild, getItem } from "./items-service";
 import { validateVariantAttributes, type VariantAttributeInput } from "./items";
 import { recordItemEvent } from "./item-audit-service";
-import { recordPriceHistory } from "./price-history";
-import { query } from "./db";
+import { setStockSalePriceWithHistory } from "./stock-sale-price-service";
 import { setInitialUnitCost } from "./accessories-service";
 import { resolveActiveLocation } from "./setup-state";
 import { withConsignedStock } from "./fashion-consignment-service";
@@ -142,34 +141,12 @@ export function tradeGoodsItemStockPost(industry: TradeGoodsIndustry, roleGuard:
 
     try {
       if (body.unitPrice != null) {
-        const nextPrice = Number(body.unitPrice);
-        const { rows: prevRows } = await query<{ unit_price: string | null }>(
-          `SELECT unit_price::text AS unit_price FROM item_stock WHERE item_id = $1`,
-          [id],
-        );
-        const previousPrice = prevRows[0]?.unit_price == null ? null : Number(prevRows[0].unit_price);
-        await setTradeGoodsUnitPrice(id, nextPrice);
-        if (previousPrice !== nextPrice) {
-          await recordPriceHistory([
-            {
-              businessId: session.businessId,
-              locationId: item.locationId,
-              itemId: id,
-              priceKind: "sale",
-              oldPrice: previousPrice,
-              newPrice: nextPrice,
-              source: "manual",
-              actorId: session.sub,
-            },
-          ]);
-        }
-        await recordItemEvent({
+        await setStockSalePriceWithHistory({
           businessId: session.businessId,
           locationId: item.locationId,
           itemId: id,
-          eventType: "item.price_changed",
-          payload: { oldPrice: previousPrice, unitPrice: nextPrice },
-          createdBy: session.sub,
+          unitPrice: Number(body.unitPrice),
+          actorId: session.sub,
         });
       }
       const stock = body.quantity != null

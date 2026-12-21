@@ -73,12 +73,24 @@ export const GET = withTenantScope(async () => {
     quantity: string;
     unit_cost: string | null;
     unit_price: string | null;
-    version: string;
-    updated_at: Date;
+    version: string | null;
+    updated_at: Date | null;
   }>(
-    `SELECT s.item_id, s.quantity::text AS quantity, s.unit_cost::text AS unit_cost, s.unit_price::text AS unit_price,
-            (extract(epoch FROM s.updated_at)*1000000)::bigint::text AS version, s.updated_at
-       FROM item_stock s JOIN items i ON i.id = s.item_id AND i.location_id = $1`,
+    `SELECT i.id AS item_id,
+            COALESCE(s.quantity, 0)::text AS quantity,
+            s.unit_cost::text AS unit_cost,
+            CASE WHEN i.tracking = 'serial' THEN i.sale_price_rial::text ELSE s.unit_price::text END AS unit_price,
+            CASE
+              WHEN i.tracking = 'serial' THEN
+                CASE WHEN i.sale_price_rial IS NOT NULL THEN (extract(epoch FROM i.updated_at) * 1000000)::bigint::text ELSE NULL END
+              ELSE (extract(epoch FROM s.updated_at) * 1000000)::bigint::text
+            END AS version,
+            CASE WHEN i.tracking = 'serial' THEN i.updated_at ELSE s.updated_at END AS updated_at
+       FROM items i
+       LEFT JOIN item_stock s ON s.item_id = i.id
+      WHERE i.location_id = $1
+        AND i.kind <> 'variant_parent'
+        AND (s.item_id IS NOT NULL OR (i.tracking = 'serial' AND i.sale_price_rial IS NOT NULL))`,
     [location.id],
   );
   return NextResponse.json({

@@ -380,6 +380,9 @@ export function PosV19({
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [orderDiscount, setOrderDiscount] = useState<PosOrderDiscount>({ type: "percent", value: 0 });
+  const [manualDiscountOpen, setManualDiscountOpen] = useState(false);
+  const [manualDiscountKind, setManualDiscountKind] = useState<"percent" | "amount">("percent");
+  const [manualDiscountText, setManualDiscountText] = useState("");
   const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery">("dine_in");
   const [deliveryMode, setDeliveryMode] = useState<"pickup" | "shipping">("pickup");
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -505,7 +508,17 @@ export function PosV19({
     return `انتخاب بسته: ${option?.label ?? "یک بسته انتخاب کنید…"}`;
   }, [packId, packOptions]);
 
-  const totals = useMemo(() => cartTotals(cart, orderDiscount), [cart, orderDiscount]);
+  const totals = useMemo(
+    () =>
+      cartTotals(
+        cart.map((line) => ({
+          ...line,
+          orderDiscountEligible: line.product.kind !== "gold" && !line.meta.sizePackId,
+        })),
+        orderDiscount,
+      ),
+    [cart, orderDiscount],
+  );
   const selectedPack = packs.find((pack) => pack.id === packId) ?? null;
   const packQuantity = Math.max(1, Number(rial(packQty)) || 1);
   const packConsignedMessage =
@@ -516,11 +529,17 @@ export function PosV19({
     selectedPack && !packConsignedMessage && packQuantity <= selectedPack.available
       ? sizePackCartLine(selectedPack, packQuantity, defaultVatPercent, "preview")
       : null;
-  const discountAllowed = canDiscount && !(cart.length > 0 && cart.every((line) => line.product.kind === "gold"));
+  const discountAllowed =
+    canDiscount &&
+    !(cart.length > 0 && cart.every((line) => line.product.kind === "gold" || Boolean(line.meta.sizePackId)));
 
   useEffect(() => {
-    if (!discountAllowed && orderDiscount.value !== 0) {
-      setOrderDiscount({ type: "percent", value: 0 });
+    if (!discountAllowed) {
+      if (orderDiscount.value !== 0) {
+        setOrderDiscount({ type: "percent", value: 0 });
+      }
+      setManualDiscountOpen(false);
+      setManualDiscountText("");
     }
   }, [discountAllowed, orderDiscount]);
 
@@ -693,6 +712,8 @@ export function PosV19({
   function resetSale() {
     setCart([]);
     setOrderDiscount({ type: "percent", value: 0 });
+    setManualDiscountOpen(false);
+    setManualDiscountText("");
     setCustomer(null);
     setCustomerConfirmed(false);
     setTableId("");
@@ -876,7 +897,7 @@ export function PosV19({
       name: product.name,
       quantity: optionTotals.lineQty,
       unitPrice: optionTotals.unit,
-      discount: option.discount,
+      discount: canDiscount ? option.discount : 0,
       vatPercent: product.vatPercent,
       tags: optionTotals.tags,
       note: option.note,
@@ -1082,7 +1103,7 @@ export function PosV19({
       name: normalProduct.name,
       quantity,
       unitPrice: priceValue,
-      discount: normalProduct.kind === "menu" ? 0 : money.fromInput(Number(rial(normalDiscount))),
+      discount: !canDiscount || normalProduct.kind === "menu" ? 0 : money.fromInput(Number(rial(normalDiscount))),
       vatPercent: normalProduct.kind === "menu" ? normalProduct.vatPercent : Number(rial(normalTax)) || normalProduct.vatPercent,
       tags: normalProduct.attributes.map((attribute) => `${attribute.name}: ${attribute.value}`),
       note: normalNote.trim(),
@@ -1410,7 +1431,7 @@ export function PosV19({
   }
 
   function buildRetailLines(lines: CartLine[], orderDiscountRial: number): Record<string, unknown>[] {
-    const discounted = lines.filter((line) => line.product.kind !== "gold");
+    const discounted = lines.filter((line) => line.product.kind !== "gold" && !line.meta.sizePackId);
     const bases = discounted.map((line) => lineTotals({
       unitPrice: line.unitPrice,
       quantity: line.quantity,
@@ -1418,15 +1439,17 @@ export function PosV19({
       vatPercent: line.vatPercent,
     }).net);
     const baseSum = bases.reduce((sum, value) => sum + value, 0);
+    const safeOrderDiscount = Number.isFinite(orderDiscountRial) ? Math.max(0, Math.trunc(orderDiscountRial)) : 0;
+    const cappedOrderDiscount = Math.min(baseSum, safeOrderDiscount);
     let allocated = 0;
     return lines.map((line) => {
       let extraDiscount = 0;
-      if (line.product.kind !== "gold" && baseSum > 0 && orderDiscountRial > 0) {
+      if (line.product.kind !== "gold" && !line.meta.sizePackId && baseSum > 0 && cappedOrderDiscount > 0) {
         const index = discounted.indexOf(line);
         extraDiscount =
           index === discounted.length - 1
-            ? orderDiscountRial - allocated
-            : Math.round((orderDiscountRial * bases[index]) / baseSum);
+            ? cappedOrderDiscount - allocated
+            : Math.round((cappedOrderDiscount * bases[index]) / baseSum);
         allocated += extraDiscount;
       }
       const discount = line.discount + Math.max(0, extraDiscount);
@@ -1954,7 +1977,7 @@ export function PosV19({
                       })()}
                       <div className={styles.formGrid3}>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-normal-discount">
-                          <PersianNumberInput id="p19-normal-discount" className="v18-input" inputMode="numeric" value={normalDiscount} disabled={isCafe} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-normal-discount" className="v18-input" inputMode="numeric" value={canDiscount ? normalDiscount : ""} disabled={isCafe || !canDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
                         </V18Field>
                         <V18Field label="درصد مالیات" htmlFor="p19-normal-tax">
                           <PersianNumberInput id="p19-normal-tax" className="v18-input" inputMode="numeric" value={normalTax} readOnly={normalProduct?.kind === "menu"} onChange={(event) => setNormalTax(event.target.value)} />
@@ -2137,6 +2160,12 @@ export function PosV19({
           totals={totals}
           orderDiscount={orderDiscount}
           setOrderDiscount={discountAllowed ? setOrderDiscount : () => undefined}
+          manualOpen={manualDiscountOpen}
+          setManualOpen={setManualDiscountOpen}
+          manualKind={manualDiscountKind}
+          setManualKind={setManualDiscountKind}
+          manualText={manualDiscountText}
+          setManualText={setManualDiscountText}
           canDiscount={discountAllowed}
           discountPresets={discountPresets}
           onChangeQuantity={changeQuantity}
@@ -2144,6 +2173,8 @@ export function PosV19({
           onClear={() => {
             setCart([]);
             setOrderDiscount({ type: "percent", value: 0 });
+            setManualDiscountOpen(false);
+            setManualDiscountText("");
           }}
           paymentMode={paymentMode}
           setPaymentMode={(next) => {
@@ -2468,6 +2499,7 @@ export function PosV19({
             catalog={catalog}
             money={money}
             isCafe={isCafe}
+            canDiscount={canDiscount}
             goldDefaults={goldDefaults}
           />
         ) : null}
@@ -2713,6 +2745,12 @@ function CartPanel(props: {
   totals: ReturnType<typeof cartTotals>;
   orderDiscount: PosOrderDiscount;
   setOrderDiscount: (value: PosOrderDiscount) => void;
+  manualOpen: boolean;
+  setManualOpen: Dispatch<SetStateAction<boolean>>;
+  manualKind: "percent" | "amount";
+  setManualKind: Dispatch<SetStateAction<"percent" | "amount">>;
+  manualText: string;
+  setManualText: Dispatch<SetStateAction<string>>;
   canDiscount: boolean;
   discountPresets: readonly PosDiscountPreset[];
   onChangeQuantity: (key: string, delta: number) => void;
@@ -2758,6 +2796,12 @@ function CartPanel(props: {
     totals,
     orderDiscount,
     setOrderDiscount,
+    manualOpen,
+    setManualOpen,
+    manualKind,
+    setManualKind,
+    manualText,
+    setManualText,
     canDiscount,
     discountPresets,
     onChangeQuantity,
@@ -2778,9 +2822,7 @@ function CartPanel(props: {
     money,
   } = props;
 
-const [manualOpen, setManualOpen] = useState(false);
-  const [manualKind, setManualKind] = useState<"percent" | "amount">("percent");
-  const [manualText, setManualText] = useState("");
+
 
   const applyManualDiscount = (nextKind: "percent" | "amount", rawText: string) => {
     setManualKind(nextKind);
@@ -3164,6 +3206,7 @@ function OptionBody({
   catalog,
   money,
   isCafe,
+  canDiscount,
   goldDefaults,
 }: {
   option: OptionDraft;
@@ -3171,6 +3214,7 @@ function OptionBody({
   catalog: PosCatalog | null;
   money: ReturnType<typeof useMoney>;
   isCafe: boolean;
+  canDiscount: boolean;
   goldDefaults: { wage: number; profit: number };
 }) {
   const product = option.product;
@@ -3431,7 +3475,7 @@ function OptionBody({
         </>
       ) : null}
 
-      {!isCafe && product.kind !== "gold" ? (
+      {!isCafe && canDiscount && product.kind !== "gold" ? (
         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-option-discount">
           <PersianNumberInput
             id="p19-option-discount"

@@ -403,7 +403,7 @@ describe("POS V19 Slice 1 UI fixes", () => {
     // Pre-filled model price in normal form (read-only until option drawer opens)
     const normalPrice = container.querySelector<HTMLInputElement>("#p19-normal-price");
     expect(normalPrice?.readOnly).toBe(true);
-    expect(normalPrice?.value).toBe("۴۵۴٬۰۰۰");
+    await waitFor(() => expect(normalPrice?.value).toBe("۴۵۴٬۰۰۰"));
 
     // Open watch option drawer and confirm pre-filled price + override for this sale
     await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
@@ -414,5 +414,64 @@ describe("POS V19 Slice 1 UI fixes", () => {
     await user.click(screen.getByRole("button", { name: /افزودن به سبد/ }));
     expect(container.textContent).toContain("۴۵۴٬۰۰۰ تومان");
     expect(container.textContent).not.toContain("تومان تومان");
+  });
+
+  it("clears lifted manual discount input state on cart clear and blocks per-line discount inputs when canDiscount is false", async () => {
+    installCatalogFetch("accessories");
+    const user = userEvent.setup();
+    const { container, unmount } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector("#p19-normal-product")?.textContent).toContain("عینک آفتابی");
+    });
+
+    // Add item, open manual discount, type value, then click clear cart
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+    await user.click(screen.getByRole("button", { name: "دستی" }));
+    const manualInput = await screen.findByLabelText(/درصد تخفیف دستی/) as HTMLInputElement;
+    await user.type(manualInput, "15");
+    expect(manualInput.value).not.toBe("");
+
+    await user.click(screen.getByRole("button", { name: "پاک کردن" }));
+    expect(screen.queryByLabelText(/درصد تخفیف دستی/)).toBeNull();
+    unmount();
+
+    // Non-permitted cashier: per-line discount input is disabled and option drawer hides discount input
+    const nonPerm = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount={false}
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => {
+      expect(nonPerm.container.querySelector("#p19-normal-product")?.textContent).toContain("عینک آفتابی");
+    });
+    const normalDiscountInput = nonPerm.container.querySelector<HTMLInputElement>("#p19-normal-discount");
+    expect(normalDiscountInput?.disabled).toBe(true);
+    expect(nonPerm.container.querySelector("#p19-option-discount")).toBeNull();
   });
 });
