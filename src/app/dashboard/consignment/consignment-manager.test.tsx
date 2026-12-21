@@ -12,6 +12,7 @@
 //     mutating controls; settlement needs its own permission.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 import { ConsignmentManager, ContractDetail, ContractForm, parseWhole, percentToBp, type Contract } from "./consignment-manager";
 
 const STYLE_ID = "11111111-1111-4111-8111-111111111111";
@@ -116,6 +117,16 @@ describe("ConsignmentManager", () => {
     render(<ConsignmentManager canEdit={false} canSettle={false} />);
     await screen.findByRole("table", { name: "قراردادهای امانی" });
     expect(screen.queryByRole("button", { name: /قرارداد تازه/ })).toBeNull();
+  });
+
+  it("opens contract details in a left-edge SpecialDrawer with data-detail-tab drawer tabs", async () => {
+    render(<ConsignmentManager canEdit canSettle />);
+    const table = await screen.findByRole("table", { name: "قراردادهای امانی" });
+    fireEvent.click(within(table).getByRole("button", { name: "مشاهده جزئیات قرارداد C-1401" }));
+    const historyTab = await screen.findByRole("tab", { name: "گردش قرارداد" });
+    expect(historyTab.getAttribute("data-detail-tab")).toBe("history");
+    fireEvent.click(historyTab);
+    expect(await screen.findByRole("table", { name: "گردش قرارداد امانی" })).toBeTruthy();
   });
 });
 

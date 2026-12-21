@@ -120,4 +120,53 @@ describe("WorkspaceChromeSwitch", () => {
     expect(screen.getByText("V18 standard chrome")).toBeTruthy();
     expect(screen.queryByText("V20 products chrome")).toBeNull();
   });
+
+  it("shows the special V20 chrome across all 9 special-business routes and restores standard chrome outside", () => {
+    const specialRoutes = [
+      "/accounting/jewelry",
+      "/accounting/watch",
+      "/accounting/automotive",
+      "/accounting/cosmetics",
+      "/accounting/tailoring",
+      "/accounting/size-packs",
+      "/accounting/consignment",
+      "/accounting/production-orders",
+      "/accounting/client-costs",
+    ];
+    hoisted.pathname = specialRoutes[0];
+    const { rerender } = render(
+      <WorkspaceChromeSwitch
+        initialInventory={false}
+        inventory={<div>V20 inventory chrome</div>}
+        initialSpecial
+        special={<div>V20 special chrome</div>}
+        standard={<div>V18 standard chrome</div>}
+      />,
+    );
+    for (const nextPath of specialRoutes) {
+      hoisted.pathname = nextPath;
+      rerender(
+        <WorkspaceChromeSwitch
+          initialInventory={false}
+          inventory={<div>V20 inventory chrome</div>}
+          initialSpecial
+          special={<div>V20 special chrome</div>}
+          standard={<div>V18 standard chrome</div>}
+        />,
+      );
+      expect(screen.getByText("V20 special chrome")).toBeTruthy();
+      expect(screen.queryByText("V18 standard chrome")).toBeNull();
+    }
+    hoisted.pathname = "/accounting/overview";
+    rerender(
+      <WorkspaceChromeSwitch
+        initialInventory={false}
+        inventory={<div>V20 inventory chrome</div>}
+        initialSpecial
+        special={<div>V20 special chrome</div>}
+        standard={<div>V18 standard chrome</div>}
+      />,
+    );
+    expect(screen.getByText("V18 standard chrome")).toBeTruthy();
+  });
 });

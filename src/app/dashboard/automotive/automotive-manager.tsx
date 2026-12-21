@@ -16,7 +16,19 @@
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { api, ErrorBox, Field, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "../ui";
-import { IndustryManagerShell, type Runner, type ManagerTab } from "../industry-manager-shell";
+import { PlusIcon, CarIcon } from "lucide-react";
+import { toPersianDigits } from "@/lib/digits";
+import { cn } from "@/lib/utils";
+import { KnowledgeHelpButton } from "../knowledge-help";
+import {
+  SpecialCommandHeader,
+  SpecialErrorBanner,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
+import type { ManagerTab, Runner } from "../industry-manager-shell";
 import { EmptyState, KpiCard, KpiRow, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow, FilterToolbar, FilterToolbarSearch, SearchField } from "../filters";
@@ -226,7 +238,6 @@ export function AutomotiveManager({
   defaultVatPercent: number;
 }) {
   const [section, setSection] = useState<SectionKey>(initialSection === "acquire" && !canCreateVehicle ? "stock" : initialSection);
-  const [mobileOpen, setMobileOpen] = useState(initialSection !== "overview");
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [overview, setOverview] = useState<OverviewDto | null>(null);
@@ -380,17 +391,175 @@ export function AutomotiveManager({
     [canCreateVehicle, canViewLeads, canRecordCost],
   );
 
+  const totalStockCount = (overview?.summary.inStock ?? 0) + (overview?.summary.reserved ?? 0);
+  const inStockCount = overview?.summary.inStock ?? 0;
+  const reservedCount = overview?.summary.reserved ?? 0;
+  const slowDeadCount = (overview?.summary.slowCount ?? 0) + (overview?.summary.deadCount ?? 0);
+  const pctInStock = totalStockCount > 0 ? Math.round((inStockCount / totalStockCount) * 100) : 0;
+  const pctReserved = totalStockCount > 0 ? Math.round((reservedCount / totalStockCount) * 100) : 0;
+
   return (
-    <IndustryManagerShell
-      idPrefix="automotive"
-      navLabel="بخش‌های نمایشگاه"
-      tabs={visibleTabs}
-      activeTab={section}
-      onTabChange={setSection}
-      mobileOpen={mobileOpen}
-      onMobileOpenChange={setMobileOpen}
-      error={shellError}
-    >
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="خودرو و نمایشگاه اتومبیل"
+        subtitle="موجودی خودرو، خرید و بهای تمام‌شده، رزرو، فروش، معاوضه و هزینه‌های نمایشگاه."
+        syncPill={
+          <span>
+            موجود در نمایشگاه: <b className={specialStyles.num}>{toPersianDigits(inStockCount)} دستگاه</b>
+          </span>
+        }
+        actions={
+          <>
+            {canSellVehicle ? (
+              <button
+                type="button"
+                className={specialStyles.btn}
+                onClick={() => setSection("sales")}
+              >
+                <CarIcon size={14} aria-hidden="true" />
+                فروش خودرو
+              </button>
+            ) : null}
+            {canCreateVehicle ? (
+              <button
+                type="button"
+                className={cn(specialStyles.btn, specialStyles.btnPrimary)}
+                onClick={() => setSection("acquire")}
+              >
+                <PlusIcon size={14} aria-hidden="true" />
+                ثبت و خرید خودرو
+              </button>
+            ) : null}
+            <KnowledgeHelpButton section="automotive" />
+          </>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="success">
+              موجود: {toPersianDigits(inStockCount)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone="warn">
+              رزرو: {toPersianDigits(reservedCount)}
+            </SpecialStatusPill>
+            {slowDeadCount > 0 ? (
+              <SpecialStatusPill tone="danger">
+                کند/راکد: {toPersianDigits(slowDeadCount)}
+              </SpecialStatusPill>
+            ) : null}
+          </>
+        }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
+      />
+
+      <SpecialErrorBanner message={shellError} onDismiss={() => { setError(""); setWorkflowError(""); }} />
+
+      <SpecialHero
+        badges={[
+          { text: "نمایشگاه خودرو · مدیریت ناوگان و فروش", tone: "primary" },
+          { text: `فروش این ماه: ${toPersianDigits(soldThisMonth)} دستگاه`, tone: "neutral" },
+        ]}
+        title={canSeeCost ? "ارزش موجودی خودروهای فعال (بر اساس قیمت فروش)" : "موجودی فعال نمایشگاه"}
+        amount={
+          canSeeCost
+            ? overview
+              ? money(overview.summary.askingValueRial ?? overview.summary.stockValueRial ?? 0)
+              : "در حال بارگذاری…"
+            : overview
+              ? toPersianDigits(inStockCount)
+              : "در حال بارگذاری…"
+        }
+        unit={overview ? (canSeeCost ? unitLabel : "دستگاه موجود") : undefined}
+        meta={
+          canSeeCost ? (
+            <span>
+              بهای تمام‌شده کل:{" "}
+              <b className={specialStyles.num}>
+                {overview?.summary.stockValueRial == null
+                  ? "—"
+                  : `${money(overview.summary.stockValueRial)} ${unitLabel}`}
+              </b>
+            </span>
+          ) : (
+            <span>
+              میانگین سن موجودی: <b className={specialStyles.num}>{overview?.summary.averageAgeDays == null ? "—" : `${toPersianDigits(overview.summary.averageAgeDays)} روز`}</b>
+            </span>
+          )
+        }
+        stats={[
+          {
+            label: "خودروهای موجود",
+            value: `${toPersianDigits(inStockCount)} دستگاه`,
+            sub: `${toPersianDigits(reservedCount)} رزرو شده`,
+            onClick: () => setSection("stock"),
+          },
+          {
+            label: "فروش این ماه",
+            value: `${toPersianDigits(soldThisMonth)} دستگاه`,
+            sub: canSeeCost
+              ? overview?.summary.revenueThisMonthRial == null
+                ? "—"
+                : `درآمد ${money(overview.summary.revenueThisMonthRial)} ${unitLabel}`
+              : "عملکرد ماه جاری",
+            onClick: () => setSection("sales"),
+          },
+          canSeeCost
+            ? {
+                label: "حاشیهٔ بالقوه",
+                value:
+                  overview?.summary.potentialMarginRial == null ? (
+                    "—"
+                  ) : (
+                    <bdi dir="ltr">
+                      {money(overview.summary.potentialMarginRial)} {unitLabel}
+                    </bdi>
+                  ),
+                sub: `کند/راکد: ${toPersianDigits(slowDeadCount)}`,
+              }
+            : {
+                label: "خودروهای کند / راکد",
+                value: `${toPersianDigits(overview?.summary.slowCount ?? 0)} / ${toPersianDigits(overview?.summary.deadCount ?? 0)}`,
+                sub: "بیش از ۶۰ روز در انبار",
+              },
+        ]}
+        ledgerTitle="وضعیت موجودی نمایشگاه"
+        meters={[
+          {
+            label: "نسبت موجود به رزرو",
+            value: `${toPersianDigits(totalStockCount)} دستگاه`,
+            segments: [
+              { label: `موجود (${toPersianDigits(pctInStock)}٪)`, pct: pctInStock, tone: "ok", color: "#3ea654" },
+              { label: `رزرو (${toPersianDigits(pctReserved)}٪)`, pct: pctReserved, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+        ledgerList={[
+          { label: "میانگین سن موجودی", value: overview?.summary.averageAgeDays == null ? "—" : `${toPersianDigits(overview.summary.averageAgeDays)} روز` },
+          ...(canSeeCost
+            ? [
+                {
+                  label: "سود ناخالص این ماه",
+                  value:
+                    overview?.summary.grossProfitThisMonthRial == null ? (
+                      "—"
+                    ) : (
+                      <bdi dir="ltr">
+                        {money(overview.summary.grossProfitThisMonthRial)} {unitLabel}
+                      </bdi>
+                    ),
+                },
+              ]
+            : []),
+          { label: "کل فروش ثبت‌شده", value: toPersianDigits(overview?.summary.sold ?? 0) },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های نمایشگاه"
+        idPrefix="automotive"
+        activeKey={section}
+        onChange={setSection}
+        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
       {section === "overview" ? (
         <div role="tabpanel" id="automotive-panel-overview" aria-labelledby="automotive-tab-overview" className="space-y-4">
           {loading && !overview ? (
@@ -706,7 +875,7 @@ export function AutomotiveManager({
           onChanged={() => setReloadKey((key) => key + 1)}
        />
       ) : null}
-    </IndustryManagerShell>
+    </div>
   );
 }
 

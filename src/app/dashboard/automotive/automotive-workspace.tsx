@@ -2,8 +2,6 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
 import { requireIndustryForPage } from "@/lib/industry-guard";
-import { PageHeader, PageShell } from "@/app/dashboard/page-chrome";
-import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
 import { AutomotiveManager } from "@/app/dashboard/automotive/automotive-manager";
 import { PERMISSIONS } from "@/lib/permissions";
 import { getBusinessVatPercent } from "@/lib/vat-policy-service";
@@ -47,12 +45,6 @@ export async function AutomotiveWorkspace({ initialSection = "overview" }: { ini
   const defaultVatPercent = await getBusinessVatPercent(session.businessId);
 
   return (
-    <PageShell>
-      <PageHeader
-        title="خودرو و نمایشگاه اتومبیل"
-        description="موجودی خودرو، خرید و بهای تمام‌شده، هزینه‌های هر خودرو و شاخص‌های نمایشگاه."
-        actions={<KnowledgeHelpButton section="automotive" />}
-      />
       <AutomotiveManager
         initialSection={initialSection}
         canSeeCost={canSeeCost}
@@ -75,6 +67,5 @@ export async function AutomotiveWorkspace({ initialSection = "overview" }: { ini
         canManageMedia={canManageMedia}
         defaultVatPercent={defaultVatPercent}
       />
-    </PageShell>
   );
 }

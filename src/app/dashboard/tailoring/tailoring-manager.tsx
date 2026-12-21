@@ -32,13 +32,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+
 import { useMoney } from "@/components/money/money-context";
 import { toPersianDigits } from "@/lib/digits";
 import {
@@ -49,7 +43,14 @@ import {
 import { CustomerPicker, type PickerCustomer } from "../customer-picker";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow } from "../filters";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialDrawer,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -145,27 +146,127 @@ export function TailoringManager({ permissions }: { permissions: TailoringPermis
     ...(permissions.canRetention ? [{ key: "retention" as const, label: "نگهداری داده" }] : []),
   ], [permissions]);
   const [tab, setTab] = useState<ManagerTab>(tabs[0]?.key ?? "jobs");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [heroStats, setHeroStats] = useState<{ total: number; active: number; ready: number; overdue: number }>({
+    total: 0,
+    active: 0,
+    ready: 0,
+    overdue: 0,
+  });
 
   if (tabs.length === 0) {
     return <EmptyState title="دسترسی ندارید" icon={ScissorsIcon}>برای این بخش به دسترسی «خیاطی» یا «اندازه‌های بدن» نیاز است.</EmptyState>;
   }
 
+  const donePct = heroStats.total > 0 ? Math.round(((heroStats.total - heroStats.active) / heroStats.total) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="tailoring" navLabel="بخش‌های خیاطی و دوخت" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} /> : null}
-      {tab === "measurements" && permissions.canMeasure ? <CustomerMeasurements permissions={permissions} /> : null}
-      {tab === "retention" && permissions.canRetention ? <RetentionSection /> : null}
-    </IndustryManagerShell>
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="خیاطی و دوخت"
+        subtitle="تعمیر، اصلاح و دوخت سفارشی: پذیرش، برآورد، تأیید مشتری، پرو، کنترل کیفیت و تحویل. اندازه‌های بدن رمزنگاری‌شده و با گزارش دسترسی نگهداری می‌شوند."
+        syncPill={
+          permissions.canManage ? (
+            <span>
+              سفارش‌های در جریان: <b className={specialStyles.num}>{toPersianDigits(heroStats.active)}</b>
+            </span>
+          ) : (
+            <span>دسترسی اندازه‌گیری</span>
+          )
+        }
+        badges={
+          permissions.canManage ? (
+            <>
+              <SpecialStatusPill tone="success">
+                آمادهٔ تحویل: {toPersianDigits(heroStats.ready)}
+              </SpecialStatusPill>
+              {heroStats.overdue > 0 ? (
+                <SpecialStatusPill tone="danger">
+                  تأخیردار: {toPersianDigits(heroStats.overdue)}
+                </SpecialStatusPill>
+              ) : null}
+            </>
+          ) : null
+        }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "خیاطی و دوخت · گردش کار ۷ مرحله‌ای", tone: "primary" },
+          ...(permissions.canMeasure
+            ? [{ text: "اندازه‌های بدن رمزنگاری‌شده", tone: "neutral" as const }]
+            : []),
+        ]}
+        title={permissions.canManage ? "سفارش‌های خیاطی در جریان" : "میز اندازه‌گیری مشتری"}
+        amount={permissions.canManage ? toPersianDigits(heroStats.active) : toPersianDigits(tabs.length)}
+        unit={permissions.canManage ? "سفارش فعال" : "بخش مجاز"}
+        stats={[
+          {
+            label: "آمادهٔ تحویل",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.ready)} سفارش` : "—",
+            sub: "نیازمند پیوند فروش",
+            onClick: permissions.canManage ? () => setTab("jobs") : undefined,
+          },
+          {
+            label: "سفارش‌های تأخیردار",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.overdue)} مورد` : "—",
+            sub: "گذشته از تاریخ تحویل",
+          },
+          {
+            label: "کل سفارش‌های شعبه",
+            value: permissions.canManage ? `${toPersianDigits(heroStats.total)} سفارش` : "محدود به اندازه‌ها",
+            sub: permissions.canMeasure ? "دسترسی اندازه فعال" : "بدون دسترسی اندازه",
+          },
+        ]}
+        ledgerTitle="پیشرفت صف کارگاه"
+        meters={
+          permissions.canManage
+            ? [
+                {
+                  label: "نسبت تکمیل‌شده",
+                  value: `${toPersianDigits(donePct)}٪`,
+                  segments: [
+                    { label: `تحویل/بسته (${toPersianDigits(donePct)}٪)`, pct: donePct, tone: "ok", color: "#3ea654" },
+                    { label: `در جریان (${toPersianDigits(100 - donePct)}٪)`, pct: 100 - donePct, tone: "warn", color: "#f0b429" },
+                  ],
+                },
+              ]
+            : undefined
+        }
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های خیاطی و دوخت"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      <div key={reloadKey}>
+        {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} onSummaryChange={setHeroStats} /> : null}
+        {tab === "measurements" && permissions.canMeasure ? <CustomerMeasurements permissions={permissions} /> : null}
+        {tab === "retention" && permissions.canRetention ? <RetentionSection /> : null}
+      </div>
+    </div>
   );
 }
 
-function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
+function JobsBoard({
+  permissions,
+  onSummaryChange,
+}: {
+  permissions: TailoringPermissions;
+  onSummaryChange?: (summary: { total: number; active: number; ready: number; overdue: number }) => void;
+}) {
   const money = useMoney();
   const [jobs, setJobs] = useState<TailoringJob[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("active");
   const [search, setSearch] = useState("");
   const [openJobId, setOpenJobId] = useState<string | null>(null);
+  const [jobDetailTab, setJobDetailTab] = useState<"info" | "measurements" | "history">("info");
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
@@ -176,8 +277,16 @@ function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
       return;
     }
     setError("");
-    setJobs(res.data.jobs ?? []);
-  }, []);
+    const next = res.data.jobs ?? [];
+    setJobs(next);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    onSummaryChange?.({
+      total: next.length,
+      active: next.filter((j) => j.status !== "picked_up" && j.status !== "cancelled").length,
+      ready: next.filter((j) => j.status === "ready").length,
+      overdue: next.filter((j) => isOverdue(j, todayIso)).length,
+    });
+  }, [onSummaryChange]);
 
   useEffect(() => {
     void load();
@@ -254,7 +363,7 @@ function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
           </DataTableHead>
           <DataTableBody>
             {visible.map((job) => (
-              <DataTableRow key={job.id} onClick={() => setOpenJobId(job.id)} aria-label={`باز کردن سفارش ${job.partyName ?? ""}`}>
+              <DataTableRow key={job.id} onClick={() => { setJobDetailTab("info"); setOpenJobId(job.id); }} aria-label={`باز کردن سفارش ${job.partyName ?? ""}`}>
                 <Td>{job.partyName ?? "—"}</Td>
                 <Td>
                   <span className="block font-medium">{KIND_LABELS[job.kind]}</span>
@@ -276,30 +385,47 @@ function JobsBoard({ permissions }: { permissions: TailoringPermissions }) {
         </DataTable>
       )}
 
-      <Sheet open={creating} onOpenChange={setCreating}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>سفارش خیاطی جدید</SheetTitle>
-            <SheetDescription>مشتری، نوع کار و شرح آن را ثبت کنید. برآورد و تأیید مشتری در مرحلهٔ بعد ثبت می‌شود.</SheetDescription>
-          </SheetHeader>
-          {creating ? (
-            <CreateJobForm
-              permissions={permissions}
-              onCreated={(job) => {
-                setCreating(false);
-                void load();
-                setOpenJobId(job.id);
-              }}
-            />
-          ) : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="سفارش خیاطی جدید"
+        subtitle="مشتری، نوع کار و شرح آن را ثبت کنید. برآورد و تأیید مشتری در مرحلهٔ بعد ثبت می‌شود."
+      >
+        {creating ? (
+          <CreateJobForm
+            permissions={permissions}
+            onCreated={(job) => {
+              setCreating(false);
+              void load();
+              setJobDetailTab("info");
+              setOpenJobId(job.id);
+            }}
+          />
+        ) : null}
+      </SpecialDrawer>
 
-      <Sheet open={openJobId !== null} onOpenChange={(open) => { if (!open) setOpenJobId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-          {openJobId ? <JobDetail jobId={openJobId} permissions={permissions} onChanged={() => void load()} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={openJobId !== null}
+        onClose={() => setOpenJobId(null)}
+        title="جزئیات سفارش خیاطی"
+        subtitle="برآورد، مراحل پرو و کنترل کیفیت، پیوند فروش و تاریخچهٔ سفارش"
+        tabs={[
+          { key: "info", label: "جزئیات و مراحل" },
+          ...(permissions.canMeasure ? [{ key: "measurements" as const, label: "اندازه‌های بدن" }] : []),
+          { key: "history", label: "تاریخچهٔ سفارش" },
+        ]}
+        activeTab={jobDetailTab}
+        onTabChange={setJobDetailTab}
+      >
+        {openJobId ? (
+          <JobDetail
+            jobId={openJobId}
+            permissions={permissions}
+            activeTab={jobDetailTab}
+            onChanged={() => void load()}
+          />
+        ) : null}
+      </SpecialDrawer>
     </div>
   );
 }
@@ -401,7 +527,7 @@ interface OrderOption {
   opened_at: string;
 }
 
-function JobDetail({ jobId, permissions, onChanged }: { jobId: string; permissions: TailoringPermissions; onChanged: () => void }) {
+function JobDetail({ jobId, permissions, activeTab = "info", onChanged }: { jobId: string; permissions: TailoringPermissions; activeTab?: "info" | "measurements" | "history"; onChanged: () => void }) {
   const money = useMoney();
   const [job, setJob] = useState<TailoringJob | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
@@ -481,11 +607,7 @@ function JobDetail({ jobId, permissions, onChanged }: { jobId: string; permissio
 
   if (!job) {
     return (
-      <div className="space-y-3 p-4">
-        <SheetHeader className="p-0">
-          <SheetTitle>سفارش خیاطی</SheetTitle>
-          <SheetDescription>جزئیات سفارش</SheetDescription>
-        </SheetHeader>
+      <div className="space-y-3">
         {error ? <ErrorBox>{error}</ErrorBox> : <SectionCardSkeleton rows={3} label="در حال خواندن سفارش" />}
       </div>
     );
@@ -497,11 +619,11 @@ function JobDetail({ jobId, permissions, onChanged }: { jobId: string; permissio
   const pathIndex = PATH.indexOf(job.status);
 
   return (
-    <div className="space-y-4 px-4 pb-6">
-      <SheetHeader className="px-0">
-        <SheetTitle>{job.partyName ?? "مشتری"} — {KIND_LABELS[job.kind]}</SheetTitle>
-        <SheetDescription>{job.description}</SheetDescription>
-      </SheetHeader>
+    <div className="space-y-4">
+      <div>
+        <h4 className="text-base font-semibold text-foreground">{job.partyName ?? "مشتری"} — {KIND_LABELS[job.kind]}</h4>
+        <p className="mt-0.5 text-sm text-muted-foreground">{job.description}</p>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge tone={statusTone(job.status)}>{TAILORING_STATUS_LABELS[job.status]}</StatusBadge>
         {job.dueDate ? <span className="text-sm text-muted-foreground">موعد: {formatDate(job.dueDate)}</span> : null}
@@ -525,6 +647,8 @@ function JobDetail({ jobId, permissions, onChanged }: { jobId: string; permissio
       </p>
       <ErrorBox>{error}</ErrorBox>
 
+      {activeTab === "info" ? (
+        <div className="space-y-4">
       {!closed ? (
         <SectionCard title="مرحلهٔ بعد">
           <div className="space-y-3">
@@ -641,30 +765,36 @@ function JobDetail({ jobId, permissions, onChanged }: { jobId: string; permissio
         </SectionCard>
       ) : null}
 
-      {permissions.canMeasure ? (
+          {!permissions.canMeasure ? (
+            <InfoBox>اندازه‌های بدن فقط برای کاربران دارای دسترسی «اندازه‌های بدن» نمایش داده می‌شود.</InfoBox>
+          ) : null}
+        </div>
+      ) : null}
+
+      {activeTab === "measurements" && permissions.canMeasure ? (
         <MeasurementsPanel
           partyId={job.partyId}
           customerName={job.partyName ?? "مشتری"}
           canExport={permissions.canExport}
           canErase={permissions.canErase}
         />
-      ) : (
-        <InfoBox>اندازه‌های بدن فقط برای کاربران دارای دسترسی «اندازه‌های بدن» نمایش داده می‌شود.</InfoBox>
-      )}
+      ) : null}
 
-      <SectionCard title="تاریخچهٔ سفارش">
-        <ol className="space-y-2 text-sm">
-          {events.map((event) => (
-            <li key={event.id} className="border-s-2 border-border ps-3">
-              <span className="font-medium">
-                {event.fromStatus ? `${TAILORING_STATUS_LABELS[event.fromStatus]} ← ` : ""}{TAILORING_STATUS_LABELS[event.toStatus]}
-              </span>
-              <span className="block text-xs text-muted-foreground">{event.actorName} · {formatDate(event.at)}</span>
-              {event.note ? <span className="block text-xs">{event.note}</span> : null}
-            </li>
-          ))}
-        </ol>
-      </SectionCard>
+      {activeTab === "history" ? (
+        <SectionCard title="تاریخچهٔ سفارش">
+          <ol className="space-y-2 text-sm">
+            {events.map((event) => (
+              <li key={event.id} className="border-s-2 border-border ps-3">
+                <span className="font-medium">
+                  {event.fromStatus ? `${TAILORING_STATUS_LABELS[event.fromStatus]} ← ` : ""}{TAILORING_STATUS_LABELS[event.toStatus]}
+                </span>
+                <span className="block text-xs text-muted-foreground">{event.actorName} · {formatDate(event.at)}</span>
+                {event.note ? <span className="block text-xs">{event.note}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </SectionCard>
+      ) : null}
     </div>
   );
 }

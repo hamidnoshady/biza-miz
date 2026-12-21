@@ -5,6 +5,13 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AutomotiveManager } from "./automotive-manager";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
+vi.mock("../knowledge-help", () => ({
+  KnowledgeHelpButton: () => null,
+}));
+
 const readOnlyProps = {
   canSeeCost: false,
   canCreateVehicle: false,
@@ -69,7 +76,9 @@ function installApiStub() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     let data: unknown;
-    if (url.startsWith("/api/automotive/overview")) {
+    if (url === "/api/locations/active") {
+      data = { active: { id: "branch-1", name: "شعبهٔ مرکزی" }, locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], canSwitch: false };
+    } else if (url.startsWith("/api/automotive/overview")) {
       data = overview;
     } else if (url.startsWith("/api/automotive/vehicles?")) {
       data = { total: 0, vehicles: [], locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], activeLocationId: "branch-1" };
@@ -106,25 +115,23 @@ describe("automotive CRM manager permissions", () => {
     expect(await screen.findByLabelText("جست‌وجوی خودرو")).toBeTruthy();
   });
 
-  it("opens stock and acquisition deep links on mobile while keeping the overview as a menu", async () => {
+  it("selects stock, acquisition, and overview V20 tabs directly from initialSection and hides cost figures without vehicles.cost_view", async () => {
     installApiStub();
-    const scroll = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
-    const user = userEvent.setup();
     const { unmount, container } = render(<AutomotiveManager {...readOnlyProps} initialSection="stock" />);
-    const stock = container.querySelector("#automotive-panel-stock")!;
-    const content = stock.parentElement?.parentElement;
-    expect(content?.className).not.toContain("hidden md:block");
-    await user.click(screen.getByText("بازگشت").closest("button")!);
-    expect(content?.className).toContain("hidden md:block");
+    expect(container.querySelector("#automotive-panel-stock")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "موجودی خودرو" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText(/حاشیهٔ بالقوه/)).toBeNull();
     unmount();
+
     const acquireView = render(<AutomotiveManager {...readOnlyProps} canCreateVehicle initialSection="acquire" />);
-    const acquire = acquireView.container.querySelector("#automotive-panel-acquire")!;
-    expect(acquire.parentElement?.parentElement?.className).not.toContain("hidden md:block");
+    expect(acquireView.container.querySelector("#automotive-panel-acquire")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "ثبت و خرید خودرو" }).getAttribute("aria-selected")).toBe("true");
     acquireView.unmount();
-    const overviewView = render(<AutomotiveManager {...readOnlyProps} />);
-    const overviewPanel = overviewView.container.querySelector("#automotive-panel-overview")!;
-    expect(overviewPanel.parentElement?.parentElement?.className).toContain("hidden md:block");
+
+    const overviewView = render(<AutomotiveManager {...readOnlyProps} canSeeCost />);
+    expect(overviewView.container.querySelector("#automotive-panel-overview")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "نمای کلی" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getAllByText(/حاشیهٔ بالقوه/).length).toBeGreaterThan(0);
   });
 
   it("shows canonical CRM data read-only to a vehicle viewer without crm.manage", async () => {
@@ -221,5 +228,52 @@ describe("automotive CRM manager permissions", () => {
       tenders: [{ method: "bank", paymentMethodId: "pm-mellat" }],
     });
     expect((invoiceBodies[0] as { tenders: { amount?: number }[] }).tenders[0].amount).toBeUndefined();
+  });
+
+  it("never renders em-dash with currency unit while loading, wraps signed margin/profit in bdi, and resolves tab aria-labelledby IDs", async () => {
+    const signedOverview = {
+      onDate: "2026-10-10",
+      summary: {
+        inStock: 2,
+        reserved: 0,
+        sold: 1,
+        averageAgeDays: 14,
+        slowCount: 0,
+        deadCount: 0,
+        soldThisMonth: 1,
+        askingValueRial: 900_000_000,
+        stockValueRial: 950_000_000,
+        potentialMarginRial: -50_000_000,
+        revenueThisMonthRial: 400_000_000,
+        grossProfitThisMonthRial: -10_000_000,
+        averageMarginThisMonth: -2.5,
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/locations/active") {
+        return { ok: true, status: 200, json: async () => ({ active: { id: "branch-1", name: "شعبهٔ مرکزی" }, locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], canSwitch: false }) } as Response;
+      }
+      if (url.startsWith("/api/automotive/overview")) {
+        return { ok: true, status: 200, json: async () => signedOverview } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ total: 0, vehicles: [], locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], activeLocationId: "branch-1" }) } as Response;
+    }));
+
+    const { container } = render(<AutomotiveManager {...readOnlyProps} canSeeCost />);
+    // During initial render before overview resolves: never show "— تومان"
+    expect(container.textContent).not.toContain("— تومان");
+
+    // Tab aria-labelledby resolves to actual tab ID
+    const panel = container.querySelector("#automotive-panel-overview");
+    const labelledBy = panel?.getAttribute("aria-labelledby");
+    expect(labelledBy).toBe("automotive-tab-overview");
+    expect(container.querySelector(`#${labelledBy}`)).not.toBeNull();
+
+    // Once signed overview loads, both potentialMarginRial and grossProfitThisMonthRial are wrapped in <bdi dir="ltr">
+    await waitFor(() => {
+      const bdis = Array.from(container.querySelectorAll('bdi[dir="ltr"]'));
+      expect(bdis.length).toBeGreaterThanOrEqual(2);
+    });
   });
 });

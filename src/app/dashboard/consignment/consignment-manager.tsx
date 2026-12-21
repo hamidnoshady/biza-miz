@@ -16,13 +16,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { allowedActions, type ContractStatus, type ConsignmentTerms } from "@/lib/fashion-consignment";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialDrawer,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -90,29 +96,131 @@ export function percentToBp(raw: string): number | null {
 type Tab = "contracts" | "owners";
 
 export function ConsignmentManager({ canEdit, canSettle }: { canEdit: boolean; canSettle: boolean }) {
+  const money = useMoney();
   const tabs = useMemo(() => [
     { key: "contracts" as const, label: "قراردادها" },
     { key: "owners" as const, label: "امانت‌گذاران" },
   ], []);
   const [tab, setTab] = useState<Tab>("contracts");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [summary, setSummary] = useState({ total: 0, open: 0, onHand: 0, outstandingRial: 0, settledRial: 0 });
+  const totalPayable = summary.outstandingRial + summary.settledRial;
+  const settledPct = totalPayable > 0 ? Math.round((summary.settledRial / totalPayable) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="consignment" navLabel="بخش‌های کالای امانی" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "contracts" ? <ContractsSection canEdit={canEdit} canSettle={canSettle} /> : <OwnersSection canEdit={canEdit} />}
-    </IndustryManagerShell>
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="کالای امانی"
+        subtitle="کالای دیگران را با قرارداد بفروشید: فقط کارمزد فروشگاه درآمد (۴۷۰۰) است و سهم امانت‌گذار تا تسویه بدهی (۲۱۱۰) می‌ماند."
+        syncPill={
+          <span>
+            قراردادهای باز: <b className={specialStyles.num}>{fa(summary.open)}</b>
+          </span>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="success">
+              موجودی امانی: {fa(summary.onHand)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone={summary.outstandingRial > 0 ? "warn" : "neutral"}>
+              بدهی امانی: {money.format(summary.outstandingRial)}
+            </SpecialStatusPill>
+          </>
+        }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "پوشاک · قراردادهای امانی (حساب ۲۱۱۰ / ۴۷۰۰)", tone: "primary" },
+          { text: `${fa(summary.open)} قرارداد باز`, tone: "neutral" },
+        ]}
+        title="ماندهٔ بدهی تسویه‌نشده به امانت‌گذاران"
+        amount={money.formatText(String(summary.outstandingRial), { withUnit: false })}
+        unit={money.unitLabel}
+        meta={
+          <span>
+            تسویه‌شده تاکنون: <b className={specialStyles.num}>{money.format(summary.settledRial)}</b>
+          </span>
+        }
+        stats={[
+          {
+            label: "قراردادهای باز",
+            value: `${fa(summary.open)} قرارداد`,
+            sub: `از مجموع ${fa(summary.total)} قرارداد`,
+            onClick: () => setTab("contracts"),
+          },
+          {
+            label: "کالای امانی نزد فروشگاه",
+            value: `${fa(summary.onHand)} عدد`,
+            sub: "در قفسه و انبار",
+          },
+          {
+            label: "تسویه با امانت‌گذاران",
+            value: canSettle ? "دسترسی تسویه فعال" : "فقط مشاهده",
+            sub: "نقدی و بانکی",
+            onClick: () => setTab("owners"),
+          },
+        ]}
+        ledgerTitle="وضعیت تسویه حساب ۲۱۱۰"
+        meters={[
+          {
+            label: "نسبت تسویه‌شده",
+            value: `${fa(settledPct)}٪`,
+            segments: [
+              { label: `تسویه‌شده (${fa(settledPct)}٪)`, pct: settledPct, tone: "ok", color: "#3ea654" },
+              { label: `مانده بدهی (${fa(100 - settledPct)}٪)`, pct: 100 - settledPct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های کالای امانی"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      <div key={reloadKey}>
+        {tab === "contracts" ? (
+          <ContractsSection canEdit={canEdit} canSettle={canSettle} onSummaryChange={setSummary} />
+        ) : (
+          <OwnersSection canEdit={canEdit} />
+        )}
+      </div>
+    </div>
   );
 }
 
-function ContractsSection({ canEdit, canSettle }: { canEdit: boolean; canSettle: boolean }) {
+function ContractsSection({
+  canEdit,
+  canSettle,
+  onSummaryChange,
+}: {
+  canEdit: boolean;
+  canSettle: boolean;
+  onSummaryChange?: (s: { total: number; open: number; onHand: number; outstandingRial: number; settledRial: number }) => void;
+}) {
   const money = useMoney();
   const [contracts, setContracts] = useState<Contract[] | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<"info" | "settle" | "history">("info");
   const load = useCallback(async () => {
     const res = await api<{ contracts?: Contract[] } & ApiError>("/api/consignment-contracts");
     if (!res.ok) setError(failure(res.data));
-    setContracts(res.data.contracts ?? []);
-  }, []);
+    const list = res.data.contracts ?? [];
+    setContracts(list);
+    onSummaryChange?.({
+      total: list.length,
+      open: list.filter((c) => c.status === "open").length,
+      onHand: list.reduce((sum, c) => sum + c.onHand, 0),
+      outstandingRial: list.reduce((sum, c) => sum + Math.max(0, c.outstandingRial), 0),
+      settledRial: list.reduce((sum, c) => sum + Math.max(0, c.settledRial), 0),
+    });
+  }, [onSummaryChange]);
   useEffect(() => { void load(); }, [load]);
 
   return (
@@ -136,30 +244,43 @@ function ContractsSection({ canEdit, canSettle }: { canEdit: boolean; canSettle:
                 <Td>{fa(c.onHand)}</Td>
                 <Td>{money.format(c.outstandingRial)}</Td>
                 <Td><StatusBadge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</StatusBadge></Td>
-                <Td><Button size="sm" variant="outline" onClick={() => setOpenId(c.id)} aria-label={`مشاهده جزئیات قرارداد ${c.reference}`}>مشاهده</Button></Td>
+                <Td><Button size="sm" variant="outline" onClick={() => { setDetailTab("info"); setOpenId(c.id); }} aria-label={`مشاهده جزئیات قرارداد ${c.reference}`}>مشاهده</Button></Td>
               </DataTableRow>
             ))}
           </DataTableBody>
         </DataTable>
       )}
-      <Sheet open={creating} onOpenChange={setCreating}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader>
-            <SheetTitle>قرارداد امانی تازه</SheetTitle>
-            <SheetDescription>برای هر تنوع یکی از دو شرط را بگذارید: قیمت توافقی امانت‌گذار، یا درصد کارمزد فروشگاه.</SheetDescription>
-          </SheetHeader>
-          {creating ? <ContractForm onSaved={() => { setCreating(false); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
-      <Sheet open={openId !== null} onOpenChange={(open) => { if (!open) setOpenId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-4xl">
-          <SheetHeader>
-            <SheetTitle>جزئیات قرارداد امانی</SheetTitle>
-            <SheetDescription>دریافت و برگشت کالا فقط تعداد را جابه‌جا می‌کند؛ تسویه از صندوق یا بانک بدهی ۲۱۱۰ را کم می‌کند.</SheetDescription>
-          </SheetHeader>
-          {openId ? <ContractDetail id={openId} canEdit={canEdit} canSettle={canSettle} onChanged={() => void load()} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="قرارداد امانی تازه"
+        subtitle="برای هر تنوع یکی از دو شرط را بگذارید: قیمت توافقی امانت‌گذار، یا درصد کارمزد فروشگاه."
+      >
+        {creating ? <ContractForm onSaved={() => { setCreating(false); void load(); }} /> : null}
+      </SpecialDrawer>
+      <SpecialDrawer
+        open={openId !== null}
+        onClose={() => setOpenId(null)}
+        title="جزئیات قرارداد امانی"
+        subtitle="دریافت و برگشت کالا فقط تعداد را جابه‌جا می‌کند؛ تسویه از صندوق یا بانک بدهی ۲۱۱۰ را کم می‌کند."
+        tabs={[
+          { key: "info", label: "ردیف‌ها و انبار" },
+          { key: "settle", label: "تسویه" },
+          { key: "history", label: "گردش قرارداد" },
+        ]}
+        activeTab={detailTab}
+        onTabChange={setDetailTab}
+      >
+        {openId ? (
+          <ContractDetail
+            id={openId}
+            canEdit={canEdit}
+            canSettle={canSettle}
+            activeTab={detailTab}
+            onChanged={() => void load()}
+          />
+        ) : null}
+      </SpecialDrawer>
     </SectionCard>
   );
 }
@@ -329,7 +450,7 @@ export function ContractForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: string; canEdit: boolean; canSettle: boolean; onChanged: () => void }) {
+export function ContractDetail({ id, canEdit, canSettle, activeTab, onChanged }: { id: string; canEdit: boolean; canSettle: boolean; activeTab?: "info" | "settle" | "history"; onChanged: () => void }) {
   const money = useMoney();
   const [data, setData] = useState<{ contract: Contract; movements: Movement[] } | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -387,6 +508,9 @@ export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: stri
   }
 
   const canMove = canEdit && (allowed.has("receive") || allowed.has("return_to_owner"));
+  const showInfo = !activeTab || activeTab === "info";
+  const showSettle = !activeTab || activeTab === "settle";
+  const showHistory = !activeTab || activeTab === "history";
 
   return (
     <div className="space-y-5 px-4 pb-6">
@@ -398,6 +522,8 @@ export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: stri
       </dl>
       {contract.status === "expired" ? <InfoBox>مهلت قرارداد تمام شده است: فروش و دریافت تازه ممکن نیست؛ کالای مانده را برگردانید و تسویه کنید.</InfoBox> : null}
 
+      {showInfo ? (
+        <>
       <DataTable caption="ردیف‌های قرارداد">
         <DataTableHead>
           <Th>تنوع</Th><Th>شرط</Th><Th>دریافتی</Th><Th>فروش خالص</Th><Th>برگشت به امانت‌گذار</Th><Th>موجودی</Th><Th>سهم امانت‌گذار</Th><Th>کارمزد</Th>
@@ -439,7 +565,10 @@ export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: stri
         </div>
       ) : null}
 
-      {canSettle && contract.outstandingRial > 0 ? (
+        </>
+      ) : null}
+
+      {showSettle && canSettle && contract.outstandingRial > 0 ? (
         <section aria-labelledby="consignment-settle" className="space-y-2">
           <h3 id="consignment-settle" className="font-medium">تسویه با امانت‌گذار</h3>
           <div className="flex flex-wrap items-end gap-3">
@@ -456,8 +585,12 @@ export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: stri
           </div>
         </section>
       ) : null}
+      {activeTab === "settle" && (!canSettle || contract.outstandingRial <= 0) ? (
+        <InfoBox>{!canSettle ? "برای ثبت تسویه به دسترسی پرداخت نیاز است." : "ماندهٔ بدهی تسویه‌نشده‌ای برای این قرارداد وجود ندارد."}</InfoBox>
+      ) : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
 
+      {showHistory ? (
       <section aria-labelledby="consignment-history" className="space-y-2">
         <h3 id="consignment-history" className="font-medium">گردش قرارداد</h3>
         {movements.length === 0 ? <InfoBox>هنوز گردشی ثبت نشده است.</InfoBox> : (
@@ -478,6 +611,7 @@ export function ContractDetail({ id, canEdit, canSettle, onChanged }: { id: stri
           </DataTable>
         )}
       </section>
+      ) : null}
     </div>
   );
 }

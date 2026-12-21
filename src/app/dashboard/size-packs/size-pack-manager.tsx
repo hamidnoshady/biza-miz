@@ -15,13 +15,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { packAvailability, packTotals } from "@/lib/fashion-size-packs";
 import { sizePackErrorMessage } from "@/lib/fashion-size-pack-messages";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialDrawer,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
 
@@ -89,14 +95,97 @@ export function SizePackManager({ canEdit }: { canEdit: boolean }) {
     { key: "sales" as const, label: "فروش و برگشت بسته‌ها" },
   ], []);
   const [tab, setTab] = useState<Tab>("packs");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [summary, setSummary] = useState({ total: 0, active: 0, buildable: 0, shortages: 0 });
+  const buildablePct = summary.active > 0 ? Math.round(((summary.active - Math.min(summary.active, summary.shortages)) / summary.active) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="size-packs" navLabel="بخش‌های بستهٔ سایزی" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "packs" ? <PacksSection canEdit={canEdit} /> : <SalesSection />}
-    </IndustryManagerShell>
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="بسته‌های سایزی"
+        subtitle="فروش عمدهٔ ترکیبی از سایز و رنگ‌ها با یک بارکد؛ بسته موجودی جدا ندارد و فروش آن همان تنوع‌ها را از انبار کم می‌کند."
+        syncPill={
+          <span>
+            بسته‌های قابل فروش: <b className={specialStyles.num}>{fa(summary.buildable)} بسته</b>
+          </span>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="success">
+              بسته‌های فعال: {fa(summary.active)}
+            </SpecialStatusPill>
+            {summary.shortages > 0 ? (
+              <SpecialStatusPill tone="warn">
+                دارای کمبود: {fa(summary.shortages)}
+              </SpecialStatusPill>
+            ) : null}
+          </>
+        }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "پوشاک · بسته‌های سایزی و بارکد عمده", tone: "primary" },
+          { text: `${fa(summary.total)} بسته تعریف‌شده`, tone: "neutral" },
+        ]}
+        title="مجموع بسته‌های قابل فروش از موجودی فعلی"
+        amount={fa(summary.buildable)}
+        unit="بسته"
+        stats={[
+          {
+            label: "بسته‌های فعال",
+            value: `${fa(summary.active)} بسته`,
+            sub: "موجودی مشتق از تنوع‌ها",
+            onClick: () => setTab("packs"),
+          },
+          {
+            label: "هشدار کمبود تنوع",
+            value: `${fa(summary.shortages)} بسته`,
+            sub: "قابل فروش برابر صفر",
+            onClick: () => setTab("packs"),
+          },
+          {
+            label: "فروش و برگشت بسته‌ها",
+            value: "گزارش فروش",
+            sub: "برگشت جزئی و کامل",
+            onClick: () => setTab("sales"),
+          },
+        ]}
+        ledgerTitle="آمادگی بسته‌ها"
+        meters={[
+          {
+            label: "نسبت بسته‌های بدون کمبود",
+            value: `${fa(buildablePct)}٪`,
+            segments: [
+              { label: `آماده فروش (${fa(buildablePct)}٪)`, pct: buildablePct, tone: "ok", color: "#3ea654" },
+              { label: `کمبود تنوع (${fa(100 - buildablePct)}٪)`, pct: 100 - buildablePct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های بستهٔ سایزی"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      <div key={reloadKey}>
+        {tab === "packs" ? <PacksSection canEdit={canEdit} onSummaryChange={setSummary} /> : <SalesSection />}
+      </div>
+    </div>
   );
 }
 
-function PacksSection({ canEdit }: { canEdit: boolean }) {
+function PacksSection({
+  canEdit,
+  onSummaryChange,
+}: {
+  canEdit: boolean;
+  onSummaryChange?: (s: { total: number; active: number; buildable: number; shortages: number }) => void;
+}) {
   const money = useMoney();
   const [packs, setPacks] = useState<SizePack[] | null>(null);
   const [error, setError] = useState("");
@@ -104,8 +193,16 @@ function PacksSection({ canEdit }: { canEdit: boolean }) {
   const load = useCallback(async () => {
     const res = await api<{ packs?: SizePack[]; error?: string }>("/api/size-packs");
     if (!res.ok) setError(sizePackErrorMessage(res.data.error));
-    setPacks(res.data.packs ?? []);
-  }, []);
+    const list = res.data.packs ?? [];
+    setPacks(list);
+    const active = list.filter((p) => p.isActive);
+    onSummaryChange?.({
+      total: list.length,
+      active: active.length,
+      buildable: active.reduce((sum, p) => sum + Math.max(0, p.available), 0),
+      shortages: active.filter((p) => p.available === 0).length,
+    });
+  }, [onSummaryChange]);
   useEffect(() => { void load(); }, [load]);
 
   async function deactivate(pack: SizePack) {
@@ -158,15 +255,14 @@ function PacksSection({ canEdit }: { canEdit: boolean }) {
           </DataTableBody>
         </DataTable>
       )}
-      <Sheet open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader>
-            <SheetTitle>{editing === "new" ? "بستهٔ سایزی تازه" : "ویرایش بسته"}</SheetTitle>
-            <SheetDescription>فروش‌های قبلی همان ترکیب و قیمتی را نگه می‌دارند که فروخته شده‌اند.</SheetDescription>
-          </SheetHeader>
-          {editing ? <PackBuilder pack={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === "new" ? "بستهٔ سایزی تازه" : "ویرایش بسته"}
+        subtitle="فروش‌های قبلی همان ترکیب و قیمتی را نگه می‌دارند که فروخته شده‌اند."
+      >
+        {editing ? <PackBuilder pack={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
+      </SpecialDrawer>
     </SectionCard>
   );
 }

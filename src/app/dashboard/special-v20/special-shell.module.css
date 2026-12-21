@@ -1,0 +1,833 @@
+/*
+ * Products V20 — the full-bleed shell from
+ * `docs/design/bizamiz-products-new-v20.html`: full-height RTL sidebar (268px,
+ * 72px collapse rail, mobile off-canvas drawer), accounting topbar and the
+ * scrolling page column.
+ *
+ * Colours come from the V18/V19 tokens that ship with `.v18-root` (which is
+ * the shell root), so light/dark flips with the same values as the approved
+ * preview. Literal fallbacks match the preview's light palette so the shell
+ * still renders if the token stylesheet is not mounted.
+ */
+
+.shell {
+  --sidebar-width: 268px;
+  --sidebar-rail: 72px;
+  --topbar-height: 60px;
+  display: flex;
+  height: 100dvh;
+  width: 100%;
+  direction: rtl;
+  overflow: hidden;
+  background: var(--v18-bg, #ffffff);
+  color: var(--v18-text, #171717);
+}
+
+.shellCollapsed {
+  --sidebar-width: var(--sidebar-rail);
+}
+
+/* ------------------------------------------------------------------ sidebar */
+
+.sidebar {
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-width);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--v18-surface, #fafafa);
+  border-left: 1px solid var(--v18-border, #ebebeb);
+  transition: width 300ms cubic-bezier(0.4, 0, 0.2, 1),
+    min-width 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 50;
+  position: relative;
+}
+
+.sidebarTop {
+  padding: 12px;
+  border-bottom: 1px solid var(--v18-border, #ebebeb);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.brandline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.logo {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: var(--v18-radius, 6px);
+  background: var(--v18-dark, #171717);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 17px;
+  border: 1px solid var(--v18-border-strong, #d4d4d4);
+  position: relative;
+}
+
+:global(.dark) .logo {
+  background: #ededed;
+  color: #171717;
+  border-color: #ededed;
+}
+
+.logoDot {
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--v18-primary, #297a3a);
+  border: 2px solid var(--v18-surface, #fafafa);
+}
+
+.brandCopy {
+  flex: 1;
+  min-width: 0;
+}
+
+.brandName {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--v18-text, #171717);
+}
+
+.brandNote {
+  display: block;
+  font-size: 11px;
+  color: var(--v18-muted, #4d4d4d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iconBtn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: var(--v18-radius, 6px);
+  border: 1px solid var(--v18-border, #ebebeb);
+  background: var(--v18-elevated, #ffffff);
+  color: var(--v18-text, #171717);
+  display: grid;
+  place-items: center;
+  transition: background 120ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.iconBtn:hover {
+  background: var(--v18-hover, #f3f3f3);
+  border-color: var(--v18-border-strong, #d4d4d4);
+}
+
+.iconBtnGhost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.iconBtnGhost:hover {
+  background: var(--v18-hover, #f3f3f3);
+  border-color: var(--v18-border, #ebebeb);
+}
+
+.mobileCloseBtn {
+  display: none;
+}
+
+.sidebarContext {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--v18-border, #ebebeb);
+  border-radius: var(--v18-radius-lg, 8px);
+  background: var(--v18-elevated, #ffffff);
+  overflow: hidden;
+}
+
+.ctxRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  min-height: 40px;
+  text-align: right;
+  transition: background 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ctxRow + .ctxRow {
+  border-top: 1px solid var(--v18-border, #ebebeb);
+}
+
+.ctxRow:hover {
+  background: var(--v18-hover, #f3f3f3);
+}
+
+.ctxIco {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  border-radius: var(--v18-radius, 6px);
+  border: 1px solid var(--v18-primary-border, rgba(41, 122, 58, 0.24));
+  background: var(--v18-primary-soft, rgba(41, 122, 58, 0.08));
+  color: var(--v18-primary, #297a3a);
+  display: grid;
+  place-items: center;
+}
+
+.ctxIcoNeutral {
+  border-color: var(--v18-border, #ebebeb);
+  background: var(--v18-surface, #fafafa);
+  color: var(--v18-text, #171717);
+}
+
+.ctxCopy {
+  flex: 1;
+  min-width: 0;
+}
+
+.ctxCopy small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--v18-muted, #4d4d4d);
+  line-height: 1.25;
+}
+
+.ctxCopy strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v18-text, #171717);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloudDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--v18-primary, #297a3a);
+  flex-shrink: 0;
+}
+
+.sidebarFilter {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebarFilter > svg {
+  position: absolute;
+  right: 10px;
+  color: var(--v18-subtle, #666666);
+  pointer-events: none;
+}
+
+.sidebarFilter input {
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 28px;
+  border-radius: var(--v18-radius, 6px);
+  border: 1px solid var(--v18-border, #ebebeb);
+  background: var(--v18-elevated, #ffffff);
+  font-size: 12px;
+  color: var(--v18-text, #171717);
+}
+
+.sidebarFilter input::placeholder {
+  color: var(--v18-subtle, #666666);
+}
+
+.sidebarFilter input:hover {
+  border-color: var(--v18-border-strong, #d4d4d4);
+}
+
+.sidebarFilterClear {
+  position: absolute;
+  left: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--v18-radius-sm, 2px);
+  color: var(--v18-subtle, #666666);
+  display: grid;
+  place-items: center;
+}
+
+.sidebarFilterClear:hover {
+  background: var(--v18-hover, #f3f3f3);
+  color: var(--v18-text, #171717);
+}
+
+.sidebarNav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 12px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v18-border-strong, #d4d4d4) transparent;
+}
+
+.navSection {
+  margin-bottom: 8px;
+}
+
+.navSection + .navSection {
+  padding-top: 8px;
+  border-top: 1px solid var(--v18-border, #ebebeb);
+}
+
+.navSectionHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--v18-radius, 6px);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v18-subtle, #666666);
+  letter-spacing: -0.01em;
+  text-align: right;
+  transition: background 120ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.navSectionHead:hover {
+  background: var(--v18-hover, #f3f3f3);
+  color: var(--v18-text, #171717);
+}
+
+.navSectionMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.navCountBadge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--v18-elevated, #ffffff);
+  border: 1px solid var(--v18-border, #ebebeb);
+  color: var(--v18-muted, #4d4d4d);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.navSectionCollapsed .navCountBadge {
+  opacity: 1;
+}
+
+.navChev {
+  width: 13px;
+  height: 13px;
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.navSectionCollapsed .navChev {
+  transform: rotate(90deg);
+}
+
+.navGroupItems {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.navSectionCollapsed .navGroupItems {
+  grid-template-rows: 0fr;
+}
+
+.navGroupInner {
+  overflow: hidden;
+  padding-top: 2px;
+}
+
+.navBackWrap {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--v18-border, #ebebeb);
+}
+
+.sideBtn {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 1px 0;
+  border: 1px solid transparent;
+  border-radius: var(--v18-radius, 6px);
+  color: var(--v18-muted, #4d4d4d);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  transition: background 120ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sideBtn svg {
+  flex-shrink: 0;
+}
+
+.sideBtn:hover {
+  background: var(--v18-hover, #f3f3f3);
+  color: var(--v18-text, #171717);
+}
+
+.sideBtnActive,
+.sideBtnActive:hover {
+  background: var(--v18-elevated, #ffffff);
+  color: var(--v18-text, #171717);
+  font-weight: 600;
+  border-color: var(--v18-border, #ebebeb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.sideBtnActive svg {
+  color: var(--v18-primary, #297a3a);
+}
+
+.navTxt {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebarFooter {
+  padding: 12px;
+  border-top: 1px solid var(--v18-border, #ebebeb);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.shiftQuickWrap > div {
+  width: 100%;
+}
+
+.shiftQuickWrap button {
+  width: 100%;
+  min-height: 34px;
+  border-radius: var(--v18-radius, 6px);
+  font-size: 12.5px;
+  font-weight: 500;
+  justify-content: center;
+}
+
+.shiftQuickWrap button > span {
+  flex: initial;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profileWrap {
+  width: 100%;
+}
+
+.profileWrap :global(.v18-profile-btn) {
+  padding: 6px;
+  border-radius: var(--v18-radius, 6px);
+}
+
+.profileWrap :global(.v18-avatar) {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+}
+
+/* Collapsed 72px rail */
+
+.shellCollapsed .sidebarHidden,
+.shellCollapsed .ctxCopy,
+.shellCollapsed .cloudDot,
+.shellCollapsed .sidebarFilter {
+  display: none;
+}
+
+.shellCollapsed .sidebarTop {
+  padding: 12px 8px;
+  align-items: center;
+}
+
+.shellCollapsed .brandline {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shellCollapsed .sidebarNav {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.shellCollapsed .sidebarContext {
+  border: 0;
+  background: transparent;
+  gap: 8px;
+  width: 100%;
+}
+
+.shellCollapsed .ctxRow {
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--v18-border, #ebebeb);
+  border-radius: var(--v18-radius, 6px);
+  background: var(--v18-elevated, #ffffff);
+}
+
+.shellCollapsed .ctxRow + .ctxRow {
+  border-top: 1px solid var(--v18-border, #ebebeb);
+}
+
+.shellCollapsed .navSectionHead {
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.shellCollapsed .navSectionHead > span:first-child {
+  display: none;
+}
+
+.shellCollapsed .navSectionMeta {
+  gap: 0;
+}
+
+.shellCollapsed .navChev {
+  display: none;
+}
+
+.shellCollapsed .navCountBadge {
+  opacity: 1;
+}
+
+.shellCollapsed .sideBtn {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.shellCollapsed .navTxt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.shellCollapsed .sidebarFooter {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.shellCollapsed .shiftQuickWrap button > span {
+  display: none;
+}
+
+.shellCollapsed .profileWrap :global(.v18-profile-btn) {
+  justify-content: center;
+  padding: 6px;
+}
+
+.shellCollapsed .profileWrap :global(.v18-profile-copy),
+.shellCollapsed .profileWrap :global(.v18-ctx-chevron) {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- topbar */
+
+.appframe {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--v18-bg, #ffffff);
+}
+
+.topbar {
+  height: var(--topbar-height);
+  min-height: var(--topbar-height);
+  background: var(--v18-bg, #ffffff);
+  border-bottom: 1px solid var(--v18-border, #ebebeb);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 24px;
+  z-index: 40;
+  flex-shrink: 0;
+}
+
+.topStart,
+.topEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--v18-muted, #4d4d4d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.breadcrumbs .sep {
+  color: var(--v18-border-strong, #d4d4d4);
+  font-family: var(--v18-mono, ui-monospace, monospace);
+}
+
+.breadcrumbs b {
+  color: var(--v18-text, #171717);
+  font-weight: 600;
+}
+
+.headerSearch {
+  height: 34px;
+  width: min(290px, 28vw);
+  min-width: 170px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--v18-border, #ebebeb);
+  border-radius: var(--v18-radius, 6px);
+  background: var(--v18-surface, #fafafa);
+  color: var(--v18-muted, #4d4d4d);
+  font-size: 12.5px;
+  text-align: right;
+}
+
+.headerSearch:hover {
+  border-color: var(--v18-border-strong, #d4d4d4);
+  background: var(--v18-elevated, #ffffff);
+}
+
+.searchPlaceholder {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kbd {
+  font-family: var(--v18-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 6px;
+  border: 1px solid var(--v18-border, #ebebeb);
+  border-radius: var(--v18-radius-sm, 2px);
+  background: var(--v18-bg, #ffffff);
+  color: var(--v18-muted, #4d4d4d);
+  direction: ltr;
+  flex-shrink: 0;
+}
+
+.topEnd :global(.v18-icon-btn) {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+}
+
+.topEnd :global(.v18-notif-badge) {
+  top: -5px;
+  left: -6px;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--v18-dark, #171717);
+  color: #ffffff;
+  font-size: 10.5px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--v18-bg, #ffffff);
+}
+
+:global(.dark) .topEnd :global(.v18-notif-badge) {
+  background: var(--v18-primary, #3ea654);
+  color: #ffffff;
+}
+
+/* ------------------------------------------------------------------ main */
+
+.pageScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v18-border-strong, #d4d4d4) transparent;
+}
+
+.pageContent {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 2.8vw, 36px) 144px;
+}
+
+/* Sibling V19 catalogue views (/accounting/products) still wrap their body in
+ * .v18-page-content so /accounting/menu keeps its rhythm under DashboardMain.
+ * Inside ProductsV20Shell, .pageContent already provides the column width,
+ * horizontal padding and 144px AI-dock bottom clearance, so strip the nested
+ * frame padding to avoid double chrome. */
+.pageContent :global(.v18-page-content) {
+  max-width: none;
+  padding: 0;
+}
+
+.mobileShade {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(23, 23, 23, 0.45);
+  border: 0;
+}
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 769px) {
+  .shell {
+    --sidebar-width: 0px;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    left: auto;
+    width: min(300px, 86vw);
+    min-width: 0;
+    transform: translateX(102%);
+    transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--v18-shadow-overlay, 0 0 0 1px rgba(0, 0, 0, 0.1), 0 16px 40px rgba(0, 0, 0, 0.12));
+    z-index: 60;
+  }
+
+  .sidebarMobileOpen {
+    transform: translateX(0);
+  }
+
+  .mobileCloseBtn {
+    display: grid;
+  }
+
+  .appframe {
+    width: 100%;
+  }
+
+  .topbar {
+    padding: 0 16px;
+  }
+
+  .headerSearch {
+    width: 170px;
+    min-width: 0;
+  }
+
+  .searchPlaceholder,
+  .kbd {
+    display: none;
+  }
+
+  .pageContent {
+    padding: 16px 16px 160px;
+  }
+}
+
+@media (max-width: 768px) {
+  .crumbAncestor {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .iconBtn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .headerSearch {
+    height: 44px;
+  }
+
+  .sidebarFilter input {
+    height: 44px;
+  }
+
+  .sideBtn {
+    min-height: 44px;
+  }
+
+  .shiftQuickWrap button {
+    min-height: 44px;
+  }
+
+  .topEnd :global(.v18-icon-btn) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sideBtn,
+  .navGroupItems,
+  .navChev {
+    transition-duration: 0.001ms;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .headerSearch {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+}

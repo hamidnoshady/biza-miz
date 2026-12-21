@@ -22,13 +22,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import type { ProductionOrderStatus } from "@/lib/fashion-production";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow } from "../filters";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialDrawer,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -126,18 +132,94 @@ export function progressText(order: Pick<OrderSummary, "plannedQuantity" | "stag
 type Tab = "orders" | "boms" | "report";
 
 export function FashionProductionManager({ permissions }: { permissions: ProductionPermissions }) {
+  const money = useMoney();
   const tabs = useMemo(() => [
     { key: "orders" as const, label: "سفارش‌های تولید" },
     { key: "boms" as const, label: "فرمول ساخت (BOM)" },
     { key: "report" as const, label: "گزارش و تطبیق" },
   ], []);
   const [tab, setTab] = useState<Tab>("orders");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [summary, setSummary] = useState({ total: 0, open: 0, inProgress: 0, completed: 0, wipRial: 0 });
+  const donePct = summary.total > 0 ? Math.round((summary.completed / summary.total) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="production" navLabel="بخش‌های تولید" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "orders" ? <OrdersBoard permissions={permissions} /> : null}
-      {tab === "boms" ? <BomsSection canEdit={permissions.canAdjust} /> : null}
-      {tab === "report" ? <ReportSection /> : null}
-    </IndustryManagerShell>
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="تولید پوشاک"
+        subtitle="سفارش تولید از برش تا بسته‌بندی: رزرو و حوالهٔ مواد، پیشرفت مراحل، ضایعات و دوباره‌کاری، دستمزد و پیمانکار، و ورود محصول به انبار به بهای تمام‌شده."
+        syncPill={
+          <span>
+            سفارش‌های باز: <b className={specialStyles.num}>{fa(summary.open)}</b>
+          </span>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="warn">
+              در حال تولید: {fa(summary.inProgress)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone="success">
+              تکمیل‌شده: {fa(summary.completed)}
+            </SpecialStatusPill>
+          </>
+        }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "تولید پوشاک · گردش کار ۵ مرحله‌ای و کار در جریان (۱۳۱۰)", tone: "primary" },
+          { text: `${fa(summary.open)} سفارش باز`, tone: "neutral" },
+        ]}
+        title="جمع کار در جریان سفارش‌های تولید (WIP)"
+        amount={money.formatText(String(summary.wipRial), { withUnit: false })}
+        unit={money.unitLabel}
+        stats={[
+          {
+            label: "سفارش‌های در حال تولید",
+            value: `${fa(summary.inProgress)} سفارش`,
+            sub: `از ${fa(summary.open)} سفارش باز`,
+            onClick: () => setTab("orders"),
+          },
+          {
+            label: "فرمول ساخت (BOM)",
+            value: permissions.canAdjust ? "قابل ویرایش" : "فقط مشاهده",
+            sub: "مواد اولیه و هزینهٔ تبدیل",
+            onClick: () => setTab("boms"),
+          },
+          {
+            label: "تطبیق با دفتر کل ۱۳۱۰",
+            value: `${fa(summary.completed)} تکمیل‌شده`,
+            sub: permissions.canWriteOff ? "دسترسی حذف ضایعات فعال" : "مشاهده گزارش",
+            onClick: () => setTab("report"),
+          },
+        ]}
+        ledgerTitle="وضعیت سفارش‌های تولید"
+        meters={[
+          {
+            label: "نسبت سفارش‌های تکمیل‌شده",
+            value: `${fa(donePct)}٪`,
+            segments: [
+              { label: `تکمیل‌شده (${fa(donePct)}٪)`, pct: donePct, tone: "ok", color: "#3ea654" },
+              { label: `باز/در جریان (${fa(100 - donePct)}٪)`, pct: 100 - donePct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های تولید"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      <div key={reloadKey}>
+        {tab === "orders" ? <OrdersBoard permissions={permissions} onSummaryChange={setSummary} /> : null}
+        {tab === "boms" ? <BomsSection canEdit={permissions.canAdjust} /> : null}
+        {tab === "report" ? <ReportSection /> : null}
+      </div>
+    </div>
   );
 }
 
@@ -153,20 +235,35 @@ const FILTERS: { key: "open" | ProductionOrderStatus | "all"; label: string }[] 
   { key: "all", label: "همه" },
 ];
 
-function OrdersBoard({ permissions }: { permissions: ProductionPermissions }) {
+function OrdersBoard({
+  permissions,
+  onSummaryChange,
+}: {
+  permissions: ProductionPermissions;
+  onSummaryChange?: (s: { total: number; open: number; inProgress: number; completed: number; wipRial: number }) => void;
+}) {
   const money = useMoney();
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("open");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [orderTab, setOrderTab] = useState<"info" | "costs" | "history">("info");
 
   const load = useCallback(async () => {
     const res = await api<{ orders?: OrderSummary[]; error?: string }>("/api/production-orders");
     if (!res.ok) { setError(productionErrorMessage(res.data.error)); setOrders([]); return; }
     setError("");
-    setOrders(res.data.orders ?? []);
-  }, []);
+    const list = res.data.orders ?? [];
+    setOrders(list);
+    onSummaryChange?.({
+      total: list.length,
+      open: list.filter((o) => o.status !== "completed" && o.status !== "cancelled").length,
+      inProgress: list.filter((o) => o.status === "in_progress").length,
+      completed: list.filter((o) => o.status === "completed").length,
+      wipRial: list.reduce((sum, o) => sum + Math.max(0, o.costs?.wipRial ?? 0), 0),
+    });
+  }, [onSummaryChange]);
   useEffect(() => { void load(); }, [load]);
 
   const counts = useMemo(() => {
@@ -207,7 +304,7 @@ function OrdersBoard({ permissions }: { permissions: ProductionPermissions }) {
               </DataTableHead>
               <DataTableBody>
                 {visible.map((o) => (
-                  <DataTableRow key={o.id} onClick={() => setOpenId(o.id)} className="cursor-pointer">
+                  <DataTableRow key={o.id} onClick={() => { setOrderTab("info"); setOpenId(o.id); }} className="cursor-pointer">
                     <Td><button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => setOpenId(o.id)}>{o.reference}</button></Td>
                     <Td>{o.outputName}</Td>
                     <Td>{progressText(o)}{Number(o.scrappedQuantity) > 0 ? <span className="ms-1 text-xs text-muted-foreground">ضایعات {fa(o.scrappedQuantity)}</span> : null}</Td>
@@ -222,25 +319,30 @@ function OrdersBoard({ permissions }: { permissions: ProductionPermissions }) {
         </div>
       </SectionCard>
 
-      <Sheet open={creating} onOpenChange={setCreating}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>سفارش تولید تازه</SheetTitle>
-            <SheetDescription>مواد لازم از روی فرمول ساخت محاسبه و در سفارش ثابت می‌شود؛ تغییر بعدی فرمول روی این سفارش اثری ندارد.</SheetDescription>
-          </SheetHeader>
-          {creating ? <CreateOrderForm onCreated={(id) => { setCreating(false); setOpenId(id); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="سفارش تولید تازه"
+        subtitle="مواد لازم از روی فرمول ساخت محاسبه و در سفارش ثابت می‌شود؛ تغییر بعدی فرمول روی این سفارش اثری ندارد."
+      >
+        {creating ? <CreateOrderForm onCreated={(id) => { setCreating(false); setOrderTab("info"); setOpenId(id); void load(); }} /> : null}
+      </SpecialDrawer>
 
-      <Sheet open={openId !== null} onOpenChange={(open) => { if (!open) setOpenId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader>
-            <SheetTitle>سفارش تولید</SheetTitle>
-            <SheetDescription>هر مرحله با یک دکمه ثبت می‌شود؛ موجودی و سند حسابداری هم‌زمان و یکجا ثبت می‌شوند.</SheetDescription>
-          </SheetHeader>
-          {openId ? <OrderPanel orderId={openId} permissions={permissions} onChanged={load} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={openId !== null}
+        onClose={() => setOpenId(null)}
+        title="سفارش تولید"
+        subtitle="هر مرحله با یک دکمه ثبت می‌شود؛ موجودی و سند حسابداری هم‌زمان و یکجا ثبت می‌شوند."
+        tabs={[
+          { key: "info", label: "مواد و مراحل" },
+          { key: "costs", label: "پیمانکاران و تبدیل" },
+          { key: "history", label: "سابقه" },
+        ]}
+        activeTab={orderTab}
+        onTabChange={setOrderTab}
+      >
+        {openId ? <OrderPanel orderId={openId} permissions={permissions} activeTab={orderTab} onChanged={load} /> : null}
+      </SpecialDrawer>
     </div>
   );
 }
@@ -280,8 +382,16 @@ function CreateOrderForm({ onCreated }: { onCreated: (id: string) => void }) {
       {boms.length === 0 ? <InfoBox>هنوز فرمول ساختی ندارید؛ از زبانهٔ «فرمول ساخت» یکی بسازید.</InfoBox> : null}
       <div className="space-y-1.5">
         <Label>فرمول ساخت</Label>
-        <SearchableSelect ariaLabel="فرمول ساخت" value={bomId} onChange={setBomId}
-          options={boms.map((b) => ({ value: b.id, label: `${b.name} — ${b.outputName}` }))} />
+        <SearchableSelect
+          ariaLabel={(() => {
+            const sel = boms.find((b) => b.id === bomId);
+            return sel ? `فرمول ساخت: ${sel.name} — ${sel.outputName}` : "فرمول ساخت";
+          })()}
+          placeholder="فرمول ساخت…"
+          value={bomId}
+          onChange={setBomId}
+          options={boms.map((b) => ({ value: b.id, label: `${b.name} — ${b.outputName}` }))}
+        />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="po-planned">تعداد برنامه‌ریزی‌شده</Label>
@@ -301,7 +411,7 @@ function CreateOrderForm({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
-function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; permissions: ProductionPermissions; onChanged: () => void }) {
+function OrderPanel({ orderId, permissions, activeTab = "info", onChanged }: { orderId: string; permissions: ProductionPermissions; activeTab?: "info" | "costs" | "history"; onChanged: () => void }) {
   const money = useMoney();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [error, setError] = useState("");
@@ -370,6 +480,8 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </ul>
       ) : null}
 
+      {activeTab === "info" ? (
+        <>
       <section aria-labelledby="po-materials" className="space-y-2">
         <h3 id="po-materials" className="font-medium">مواد</h3>
         <DataTable caption="مواد سفارش">
@@ -399,34 +511,7 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </ol>
       </section>
 
-      <SubcontractsSection
-        subcontracts={detail.subcontracts ?? []}
-        suppliers={detail.suppliers ?? []}
-        stages={stages}
-        materials={materials}
-        orderStatus={order.status}
-        canAct={canAct}
-        canApprove={permissions.canWriteOff}
-        busy={busy}
-        onAct={act}
-        onError={setError}
-      />
 
-      {canAct && order.status !== "draft" ? (
-        <section aria-labelledby="po-cost" className="space-y-2">
-          <h3 id="po-cost" className="font-medium">هزینهٔ تبدیل</h3>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-56"><SearchableSelect ariaLabel="نوع هزینه" value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
-            <Input aria-label={`مبلغ (${money.unitLabel})`} placeholder={`مبلغ (${money.unitLabel})`} inputMode="numeric" className="max-w-40"
-              value={costAmount} onChange={(e) => setCostAmount(e.target.value)} />
-            <Button variant="outline" disabled={busy} onClick={async () => {
-              let amountRial: number;
-              try { amountRial = money.parse(costAmount); } catch { setError("مبلغ معتبر نیست."); return; }
-              if (await act({ action: "cost", kind: costKind, amountRial })) setCostAmount("");
-            }}>ثبت هزینه</Button>
-          </div>
-        </section>
-      ) : null}
 
       {canAct && order.status === "in_progress" ? (
         <section aria-labelledby="po-receive" className="space-y-2">
@@ -458,6 +543,43 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </section>
       ) : null}
 
+        </>
+      ) : null}
+
+      {activeTab === "costs" ? (
+        <div className="space-y-5">
+      <SubcontractsSection
+        subcontracts={detail.subcontracts ?? []}
+        suppliers={detail.suppliers ?? []}
+        stages={stages}
+        materials={materials}
+        orderStatus={order.status}
+        canAct={canAct}
+        canApprove={permissions.canWriteOff}
+        busy={busy}
+        onAct={act}
+        onError={setError}
+      />
+
+      {canAct && order.status !== "draft" ? (
+        <section aria-labelledby="po-cost" className="space-y-2">
+          <h3 id="po-cost" className="font-medium">هزینهٔ تبدیل</h3>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-56"><SearchableSelect ariaLabel={(() => { const label = COST_KIND_OPTIONS.find((o) => o.value === costKind)?.label; return label ? `نوع هزینه: ${label}` : "نوع هزینه"; })()} value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
+            <Input aria-label={`مبلغ (${money.unitLabel})`} placeholder={`مبلغ (${money.unitLabel})`} inputMode="numeric" className="max-w-40"
+              value={costAmount} onChange={(e) => setCostAmount(e.target.value)} />
+            <Button variant="outline" disabled={busy} onClick={async () => {
+              let amountRial: number;
+              try { amountRial = money.parse(costAmount); } catch { setError("مبلغ معتبر نیست."); return; }
+              if (await act({ action: "cost", kind: costKind, amountRial })) setCostAmount("");
+            }}>ثبت هزینه</Button>
+          </div>
+        </section>
+      ) : null}
+        </div>
+      ) : null}
+
+      {activeTab === "history" ? (
       <section aria-labelledby="po-trail" className="space-y-2">
         <h3 id="po-trail" className="font-medium">سابقه</h3>
         <ol className="space-y-1 text-sm">
@@ -470,6 +592,7 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
           ))}
         </ol>
       </section>
+      ) : null}
     </div>
   );
 }
@@ -506,7 +629,7 @@ function StageRow({ stage, previous, planned, stages, disabled, onAct }: {
           }}>ثبت</Button>
           {earlier.length > 0 ? (
             <>
-              <div className="min-w-36"><SearchableSelect ariaLabel={`برگشت از ${stage.label} به`} placeholder="دوباره‌کاری در…" value={reworkTo} onChange={setReworkTo}
+              <div className="min-w-36"><SearchableSelect ariaLabel={(() => { const label = earlier.find((e) => e.code === reworkTo)?.label; return label ? `برگشت از ${stage.label} به: ${label}` : `برگشت از ${stage.label} به — دوباره‌کاری`; })()} placeholder="دوباره‌کاری…" value={reworkTo} onChange={setReworkTo}
                 options={earlier.map((e) => ({ value: e.code, label: e.label }))} /></div>
               <Button size="sm" variant="outline" disabled={!reworkTo || !parseQuantity(completed)} onClick={async () => {
                 const quantity = parseQuantity(completed);
@@ -558,15 +681,14 @@ function BomsSection({ canEdit }: { canEdit: boolean }) {
           </DataTableBody>
         </DataTable>
       )}
-      <Sheet open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>{editing === "new" ? "فرمول ساخت تازه" : "ویرایش فرمول ساخت"}</SheetTitle>
-            <SheetDescription>سفارش‌های ثبت‌شده نسخهٔ خود را نگه می‌دارند.</SheetDescription>
-          </SheetHeader>
-          {editing ? <BomEditor bom={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === "new" ? "فرمول ساخت تازه" : "ویرایش فرمول ساخت"}
+        subtitle="سفارش‌های ثبت‌شده نسخهٔ خود را نگه می‌دارند."
+      >
+        {editing ? <BomEditor bom={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
+      </SpecialDrawer>
     </SectionCard>
   );
 }
@@ -617,14 +739,14 @@ export function BomEditor({ bom, onSaved }: { bom: Bom | null; onSaved: () => vo
       </div>
       <div className="space-y-1.5">
         <Label>محصول نهایی (تنوع سایز/رنگ)</Label>
-        <SearchableSelect ariaLabel="محصول نهایی" value={outputItemId} onChange={setOutputItemId} options={options} />
+        <SearchableSelect ariaLabel={(() => { const label = options.find((o) => o.value === outputItemId)?.label; return label ? `محصول نهایی: ${label}` : "محصول نهایی"; })()} placeholder="محصول نهایی…" value={outputItemId} onChange={setOutputItemId} options={options} />
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">مواد برای یک عدد</legend>
         {lines.map((line, index) => (
           <div key={index} className="flex flex-wrap items-end gap-2">
             <div className="min-w-56 flex-1">
-              <SearchableSelect ariaLabel={`ماده ${index + 1}`} value={line.materialItemId}
+              <SearchableSelect ariaLabel={(() => { const label = options.find((o) => o.value === line.materialItemId)?.label; return label ? `ماده ${index + 1}: ${label}` : `ماده ${index + 1}`; })()} placeholder={`ماده ${index + 1}…`} value={line.materialItemId}
                 onChange={(value) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, materialItemId: value } : l)))}
                 options={options.filter((o) => o.value !== outputItemId)} />
             </div>

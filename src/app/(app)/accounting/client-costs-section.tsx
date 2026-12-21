@@ -63,9 +63,16 @@ import {
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { EmptyState, LoadingSkeleton, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
+import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
+import {
+  SpecialCommandHeader,
+  SpecialDrawer,
+  SpecialHero,
+  SpecialStatusPill,
+  specialStyles,
+} from "@/app/dashboard/special-v20/special-primitives";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { CustomerSearchField } from "@/app/(app)/crm/customer-search";
@@ -427,10 +434,83 @@ export function ClientCostsSection({
 
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  if (costs === null && loadError === null) return <SectionCardSkeleton />;
+  const rows = costs ?? [];
+  const unrechargedRows = rows.filter((row) => row.posted && !row.recharged);
+  const unrechargedRial = unrechargedRows.reduce((sum, row) => sum + row.amountRial, 0);
+  const rechargedCount = rows.filter((row) => row.recharged).length;
+  const vendorPayableUnsettled = rows.filter((row) => row.settledBy === "payable" && !row.settled);
+  const rechargedPct = rows.length > 0 ? Math.round((rechargedCount / rows.length) * 100) : 0;
+  const activePolicyCode = policy?.policy.stored
+    ? policy.policy.presentation === "gross"
+      ? "ناخالص (۵۱۹۷)"
+      : "خالص (۱۲۷۰)"
+    : "پیش‌فرض موقت";
+
+  const isLoading = costs === null && loadError === null;
 
   return (
-    <div className="space-y-4">
+    <div className={`${specialStyles.workspace} space-y-4`}>
+      <SpecialCommandHeader
+        title="هزینه‌های کارفرما"
+        subtitle="پولی که آژانس از طرف کارفرما پرداخته: ثبت هزینه، بازدریافت آن با فاکتور، تسویه با تأمین‌کننده (۲۱۴۰) و سیاست خالص یا ناخالص."
+        syncPill={
+          <span>
+            سیاست ارائه: <b>{activePolicyCode}</b>
+          </span>
+        }
+        actions={<KnowledgeHelpButton section="client-costs" />}
+        badges={
+          <>
+            <SpecialStatusPill tone={unrechargedRows.length > 0 ? "warn" : "success"}>
+              بازدریافت‌نشده: {toPersianDigits(unrechargedRows.length)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone={vendorPayableUnsettled.length > 0 ? "danger" : "neutral"}>
+              بدهی تأمین‌کننده ۲۱۴۰: {toPersianDigits(vendorPayableUnsettled.length)}
+            </SpecialStatusPill>
+          </>
+        }
+        onBranchChange={() => setReloadKey((key) => key + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "آژانس تبلیغاتی · دفتر هزینه‌های قابل بازدریافت", tone: "primary" },
+          { text: `سیاست: ${activePolicyCode}`, tone: policy?.policy.stored ? "neutral" : "warn" },
+        ]}
+        title="جمع هزینه‌های ثبت‌شده در انتظار بازدریافت از کارفرما"
+        amount={isLoading ? "در حال بارگذاری…" : money.formatText(String(unrechargedRial), { withUnit: false })}
+        unit={isLoading ? undefined : money.unitLabel}
+        stats={[
+          {
+            label: "در انتظار فاکتور بازدریافت",
+            value: `${toPersianDigits(unrechargedRows.length)} ردیف`,
+            sub: canRecharge ? "آماده انتخاب و صدور فاکتور" : "فقط مشاهده",
+          },
+          {
+            label: "بازدریافت‌شده با فاکتور",
+            value: `${toPersianDigits(rechargedCount)} ردیف`,
+            sub: `از مجموع ${toPersianDigits(rows.length)} هزینه`,
+          },
+          {
+            label: "حساب پرداختنی تأمین‌کننده (۲۱۴۰)",
+            value: `${toPersianDigits(vendorPayableUnsettled.length)} مورد باز`,
+            sub: canSettle ? "قابل تسویه و برگشت کامل" : "فقط مشاهده",
+          },
+        ]}
+        ledgerTitle="نسبت بازدریافت هزینه‌ها"
+        meters={[
+          {
+            label: "پیشرفت بازدریافت از کارفرما",
+            value: `${toPersianDigits(rechargedPct)}٪`,
+            segments: [
+              { label: `بازدریافت‌شده (${toPersianDigits(rechargedPct)}٪)`, pct: rechargedPct, tone: "ok", color: "#3ea654" },
+              { label: `مانده بازدریافت (${toPersianDigits(100 - rechargedPct)}٪)`, pct: 100 - rechargedPct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+      {isLoading ? <SectionCardSkeleton /> : (
+        <>
       {loadError ? <ErrorBox>{loadError}</ErrorBox> : null}
       {policyError ? <ErrorBox>{policyError}</ErrorBox> : null}
 
@@ -487,7 +567,7 @@ export function ClientCostsSection({
       </SectionCard>
 
       <SectionCard
-        title="هزینه‌های کارفرما"
+        title="دفتر ثبت هزینه‌های کارفرما"
         description={
           totals.count > 0
             ? `${toPersianDigits(String(totals.count))} ردیف — پرداختی ${toPersianDigits(
@@ -643,14 +723,27 @@ export function ClientCostsSection({
 
       {canSettle ? <VendorPaymentControls costs={costs ?? []} onChanged={() => setReloadKey(key => key + 1)} /> : null}
 
-      {/* Act one: record a cost. */}
-      <Sheet open={recordOpen} onOpenChange={setRecordOpen}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>ثبت هزینهٔ کارفرما</SheetTitle>
-          </SheetHeader>
+        </>
+      )}
 
-          <div className="space-y-4 px-4 pb-4">
+      {/* Act one: record a cost. */}
+      <SpecialDrawer
+        open={recordOpen}
+        onClose={() => setRecordOpen(false)}
+        title="ثبت هزینهٔ کارفرما"
+        footer={
+          recordOpen ? (
+            <>
+              <SecondaryButton onClick={() => setRecordOpen(false)}>انصراف</SecondaryButton>
+              <PrimaryButton onClick={submitRecord} disabled={saving}>
+                {saving ? "در حال ثبت…" : "ثبت و صدور سند"}
+              </PrimaryButton>
+            </>
+          ) : undefined
+        }
+      >
+        {recordOpen ? (
+          <div className="space-y-4">
             {recordError ? <ErrorBox>{recordError}</ErrorBox> : null}
 
             <Field label="کارفرما" hint="هزینه به نام کدام مشتری است؛ یک فاکتور بازدریافت فقط یک کارفرما دارد.">
@@ -779,24 +872,27 @@ export function ClientCostsSection({
               />
             </Field>
           </div>
-
-          <SheetFooter>
-            <SecondaryButton onClick={() => setRecordOpen(false)}>انصراف</SecondaryButton>
-            <PrimaryButton onClick={submitRecord} disabled={saving}>
-              {saving ? "در حال ثبت…" : "ثبت و صدور سند"}
-            </PrimaryButton>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+        ) : null}
+      </SpecialDrawer>
 
       {/* Act three: choose the policy, in the API's own words. */}
-      <Sheet open={policyOpen} onOpenChange={setPolicyOpen}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>سیاست ارائهٔ درآمد</SheetTitle>
-          </SheetHeader>
-
-          <div className="space-y-4 px-4 pb-4">
+      <SpecialDrawer
+        open={policyOpen}
+        onClose={() => setPolicyOpen(false)}
+        title="سیاست ارائهٔ درآمد"
+        footer={
+          policyOpen ? (
+            <>
+              <SecondaryButton onClick={() => setPolicyOpen(false)}>انصراف</SecondaryButton>
+              <PrimaryButton onClick={submitPolicy} disabled={policySaving || !policyChoice}>
+                {policySaving ? "در حال ذخیره…" : "ذخیرهٔ سیاست"}
+              </PrimaryButton>
+            </>
+          ) : undefined
+        }
+      >
+        {policyOpen ? (
+          <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               این انتخاب تعیین می‌کند هزینه‌های بازدریافتی از کارفرما در کدام حساب بنشینند. از اندازهٔ
               مبلغ یا نام فروشنده نتیجه‌گیری نمی‌شود — فقط آنچه کسب‌وکار انتخاب می‌کند.
@@ -825,15 +921,8 @@ export function ClientCostsSection({
               پس از ذخیره، فقط هزینه‌هایی که از این لحظه ثبت می‌شوند این رفتار را می‌گیرند.
             </InfoBox>
           </div>
-
-          <SheetFooter>
-            <SecondaryButton onClick={() => setPolicyOpen(false)}>انصراف</SecondaryButton>
-            <PrimaryButton onClick={submitPolicy} disabled={policySaving || !policyChoice}>
-              {policySaving ? "در حال ذخیره…" : "ذخیرهٔ سیاست"}
-            </PrimaryButton>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+        ) : null}
+      </SpecialDrawer>
     </div>
   );
 }

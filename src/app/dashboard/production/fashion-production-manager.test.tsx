@@ -9,6 +9,7 @@
 //   - the WIP report says whether the subledger ties to GL 1310.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 import { FashionProductionManager, parseQuantity, progressText, type OrderDetail, type OrderSummary } from "./fashion-production-manager";
 
 const ORDER_ID = "33333333-3333-4333-8333-333333333333";
@@ -124,5 +125,19 @@ describe("fashion production screen (GH #1567 6B)", () => {
     expect(parseQuantity("0")).toBeNull();
     expect(parseQuantity("abc")).toBeNull();
     expect(progressText(summary())).toBe("۴ از ۱۰");
+  });
+
+  it("opens order details in SpecialDrawer with data-detail-tab tabs for costs and history", async () => {
+    render(<FashionProductionManager permissions={{ canAdjust: true, canWriteOff: true }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "PRD-1" }));
+    const historyTab = await screen.findByRole("tab", { name: "سابقه" });
+    expect(historyTab.getAttribute("data-detail-tab")).toBe("history");
+    fireEvent.click(historyTab);
+    expect(await screen.findByText("ایجاد سفارش")).toBeTruthy();
+
+    // Costs/subcontracts tab SearchableSelect triggers include visible text in aria-label (WCAG 2.5.3)
+    fireEvent.click(screen.getByRole("tab", { name: "پیمانکاران و تبدیل" }));
+    const costTrigger = await screen.findByRole("button", { name: /^نوع هزینه:/ });
+    expect(costTrigger.getAttribute("aria-label")).toContain(costTrigger.textContent?.trim() ?? "");
   });
 });

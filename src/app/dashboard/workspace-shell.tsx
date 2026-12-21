@@ -70,6 +70,8 @@ import {
   ProductsV20Shell,
   type ProductsShellNavGroup,
 } from "./products/v20/products-shell";
+import { isSpecialV20Pathname } from "@/lib/special-v20-shell";
+import { SpecialV20Shell } from "./special-v20/special-shell";
 import { WorkspaceChromeSwitch } from "./workspace-chrome-switch";
 import { HybridConnectivityNotice } from "./hybrid-connectivity-notice";
 import { getGrant } from "@/lib/platform-service";
@@ -318,6 +320,7 @@ export async function WorkspaceShell({
   // shows).
   const productsStudioEnabled = true;
   const productsStudioShell = isProductsStudioPathname(requestPathname) && productsStudioEnabled;
+  const specialV20Shell = isSpecialV20Pathname(requestPathname);
   const currencyDisplay = prefs?.currencyDisplay === "rial" ? "rial" : "toman";
   const permissions = member.permissions;
   const settingsTabs = visibleSettingsTabs(permissions, { role: member.role, features, industry });
@@ -549,6 +552,33 @@ export async function WorkspaceShell({
       </ProductsV20Shell>
     </TenantAssistantFrame>
   );
+  const specialV20Chrome = (
+    <TenantAssistantFrame
+      account={`${session.businessId}:${session.sub}`}
+      enabled={aiEnabled}
+      aiProps={aiChatProps}
+      hybridSite={hybridSite}
+      skin="v18"
+    >
+      <SpecialV20Shell
+        groups={productsStudioGroups}
+        account={`${session.businessId}:${session.sub}`}
+        fullName={session.fullName}
+        role={member.role}
+        canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+        isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+        cloudSync={bankCloudSync}
+        notificationBranch={session.locationId ?? null}
+        siteInbox={runtimeRole === "site"}
+        showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+        sidebarHidden={embedded}
+      >
+        {supportSessionBanner}
+        {guardedChildren}
+        {commandPalette}
+      </SpecialV20Shell>
+    </TenantAssistantFrame>
+  );
   const standardChrome = (
     <div className={v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>
       {/*
@@ -689,6 +719,8 @@ export async function WorkspaceShell({
           initialProductsStudio={productsStudioShell}
           productsStudio={productsStudioChrome}
           productsStudioEnabled={productsStudioEnabled}
+          initialSpecial={specialV20Shell}
+          special={specialV20Chrome}
           standard={standardChrome}
         />
         </NavigationPendingProvider>

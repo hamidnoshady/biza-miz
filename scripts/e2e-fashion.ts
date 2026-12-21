@@ -503,6 +503,9 @@ async function main() {
         const orderButton = page.getByRole("button", { name: fixture.orderRef, exact: true }).first();
         await orderButton.waitFor();
         await orderButton.click();
+        const orderDrawer = page.getByRole("dialog", { name: "سفارش تولید" });
+        await orderDrawer.waitFor({ state: "visible" });
+        await orderDrawer.getByRole("tab", { name: "پیمانکاران و تبدیل" }).click();
         const subcontracts = page.getByRole("region", { name: "پیمانکاران" }).or(page.locator('section[aria-labelledby="po-subcontracts"]')).first();
         await subcontracts.waitFor();
         check(`${v} 6.3 order detail lists the subcontractor`, (await subcontracts.getByText(fixture.supplierName).count()) > 0);

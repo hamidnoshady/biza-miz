@@ -9,6 +9,7 @@
 //   - the till cart line prices a pack like its per-variant lines.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 import { computeAccessorySalePrice } from "@/lib/accessories";
 import { sizePackErrorMessage } from "@/lib/fashion-size-pack-messages";
 import { sizePackCartLine } from "./size-pack-cart";
