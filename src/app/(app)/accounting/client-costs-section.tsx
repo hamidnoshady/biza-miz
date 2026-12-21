@@ -438,7 +438,7 @@ export function ClientCostsSection({
   const unrechargedRows = rows.filter((row) => row.posted && !row.recharged);
   const unrechargedRial = unrechargedRows.reduce((sum, row) => sum + row.amountRial, 0);
   const rechargedCount = rows.filter((row) => row.recharged).length;
-  const vendorPayableUnsettled = rows.filter((row) => row.settledBy === "vendor_payable" && !row.settled);
+  const vendorPayableUnsettled = rows.filter((row) => row.settledBy === "payable" && !row.settled);
   const rechargedPct = rows.length > 0 ? Math.round((rechargedCount / rows.length) * 100) : 0;
   const activePolicyCode = policy?.policy.stored
     ? policy.policy.presentation === "gross"

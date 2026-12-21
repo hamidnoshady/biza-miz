@@ -28,7 +28,7 @@ import {
   SpecialWorkspaceTabs,
   specialStyles,
 } from "../special-v20/special-primitives";
-import type { ManagerTab } from "../industry-manager-shell";
+import type { ManagerTab, Runner } from "../industry-manager-shell";
 import { EmptyState, KpiCard, KpiRow, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow, FilterToolbar, FilterToolbarSearch, SearchField } from "../filters";

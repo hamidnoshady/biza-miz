@@ -233,7 +233,7 @@ export function JewelryV20Workspace() {
 
   const loadCore = useCallback(async () => {
     const [itemsRes, pricesRes, consignorsRes] = await Promise.allSettled([
-      api<{ items: WeightItem[] }>("/api/jewelry/items"),
+      api<{ items: WeightItem[]; error?: string; message?: string }>("/api/jewelry/items"),
       api<{ prices: GoldPriceRow[] }>("/api/jewelry/prices"),
       api<{ consignors: Consignor[] }>("/api/jewelry/consignors"),
     ]);

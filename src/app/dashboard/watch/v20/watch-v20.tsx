@@ -389,7 +389,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const loadAll = useCallback(async () => {
     const [mRes, uRes, tRes, retRes, rsvRes, remRes] = await Promise.allSettled([
       api<{ items: WatchModel[] }>("/api/watch/items"),
-      api<{ units: SerialUnit[] }>("/api/watch/units"),
+      api<{ units: SerialUnit[]; error?: string; message?: string }>("/api/watch/units"),
       api<{ tickets: RepairTicket[] }>("/api/watch/repairs"),
       api<{ returns: SerialReturn[] }>("/api/watch/returns"),
       api<{ reservations: SerialReservation[] }>("/api/watch/reservations"),

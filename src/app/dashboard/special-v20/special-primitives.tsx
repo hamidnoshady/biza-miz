@@ -11,7 +11,7 @@ import {
   ShieldAlertIcon,
   XIcon,
 } from "lucide-react";
-import { formatJalali, todayJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/jalali";
 import { toPersianDigits } from "@/lib/digits";
 import { cn } from "@/lib/utils";
 import {
@@ -120,13 +120,7 @@ export function SpecialCommandHeader({
     }
   }
 
-  const todayFormatted = (() => {
-    try {
-      return formatJalali(new Date(), { withMonthName: true });
-    } catch {
-      return toPersianDigits(todayJalali());
-    }
-  })();
+  const todayFormatted = formatJalali(new Date(), { withMonthName: true });
 
   const branchOptions = branchState?.locations?.length
     ? branchState.locations
