@@ -2,9 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
 import { requireIndustryForPage } from "@/lib/industry-guard";
-import { PageHeader, PageShell } from "@/app/dashboard/page-chrome";
-import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
-import { JewelryManager } from "@/app/dashboard/jewelry/jewelry-manager";
+import { JewelryV20Workspace } from "@/app/dashboard/jewelry/v20/jewelry-v20";
 
 export default async function JewelryPage() {
   const session = await getSession();
@@ -13,14 +11,5 @@ export default async function JewelryPage() {
   if (!member?.isActive || !member.permissions.has("inventory.view")) redirect("/dashboard");
   await requireIndustryForPage(session.businessId, "jewelry");
 
-  return (
-    <PageShell>
-      <PageHeader
-        title="طلا و جواهر"
-        description="کالاهای وزنی، نرخ روز طلا، امانت‌گذاران و فروش قطعات طلا."
-        actions={<KnowledgeHelpButton section="jewelry" />}
-      />
-      <JewelryManager />
-    </PageShell>
-  );
+  return <JewelryV20Workspace />;
 }
