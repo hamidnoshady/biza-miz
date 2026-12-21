@@ -22,7 +22,13 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { allowedActions, type ContractStatus, type ConsignmentTerms } from "@/lib/fashion-consignment";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -90,19 +96,108 @@ export function percentToBp(raw: string): number | null {
 type Tab = "contracts" | "owners";
 
 export function ConsignmentManager({ canEdit, canSettle }: { canEdit: boolean; canSettle: boolean }) {
+  const money = useMoney();
   const tabs = useMemo(() => [
     { key: "contracts" as const, label: "قراردادها" },
     { key: "owners" as const, label: "امانت‌گذاران" },
   ], []);
   const [tab, setTab] = useState<Tab>("contracts");
+  const [summary, setSummary] = useState({ total: 0, open: 0, onHand: 0, outstandingRial: 0, settledRial: 0 });
+  const totalPayable = summary.outstandingRial + summary.settledRial;
+  const settledPct = totalPayable > 0 ? Math.round((summary.settledRial / totalPayable) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="consignment" navLabel="بخش‌های کالای امانی" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "contracts" ? <ContractsSection canEdit={canEdit} canSettle={canSettle} /> : <OwnersSection canEdit={canEdit} />}
-    </IndustryManagerShell>
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="کالای امانی"
+        subtitle="کالای دیگران را با قرارداد بفروشید: فقط کارمزد فروشگاه درآمد (۴۷۰۰) است و سهم امانت‌گذار تا تسویه بدهی (۲۱۱۰) می‌ماند."
+        syncPill={
+          <span>
+            قراردادهای باز: <b className={specialStyles.num}>{fa(summary.open)}</b>
+          </span>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="success">
+              موجودی امانی: {fa(summary.onHand)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone={summary.outstandingRial > 0 ? "warn" : "neutral"}>
+              بدهی امانی: {money.format(summary.outstandingRial)}
+            </SpecialStatusPill>
+          </>
+        }
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "پوشاک · قراردادهای امانی (حساب ۲۱۱۰ / ۴۷۰۰)", tone: "primary" },
+          { text: `${fa(summary.open)} قرارداد باز`, tone: "neutral" },
+        ]}
+        title="ماندهٔ بدهی تسویه‌نشده به امانت‌گذاران"
+        amount={money.formatText(String(summary.outstandingRial), { withUnit: false })}
+        unit={money.unitLabel}
+        meta={
+          <span>
+            تسویه‌شده تاکنون: <b className={specialStyles.num}>{money.format(summary.settledRial)}</b>
+          </span>
+        }
+        stats={[
+          {
+            label: "قراردادهای باز",
+            value: `${fa(summary.open)} قرارداد`,
+            sub: `از مجموع ${fa(summary.total)} قرارداد`,
+            onClick: () => setTab("contracts"),
+          },
+          {
+            label: "کالای امانی نزد فروشگاه",
+            value: `${fa(summary.onHand)} عدد`,
+            sub: "در قفسه و انبار",
+          },
+          {
+            label: "تسویه با امانت‌گذاران",
+            value: canSettle ? "دسترسی تسویه فعال" : "فقط مشاهده",
+            sub: "نقدی و بانکی",
+            onClick: () => setTab("owners"),
+          },
+        ]}
+        ledgerTitle="وضعیت تسویه حساب ۲۱۱۰"
+        meters={[
+          {
+            label: "نسبت تسویه‌شده",
+            value: `${fa(settledPct)}٪`,
+            segments: [
+              { label: `تسویه‌شده (${fa(settledPct)}٪)`, pct: settledPct, tone: "ok", color: "#3ea654" },
+              { label: `مانده بدهی (${fa(100 - settledPct)}٪)`, pct: 100 - settledPct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های کالای امانی"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      {tab === "contracts" ? (
+        <ContractsSection canEdit={canEdit} canSettle={canSettle} onSummaryChange={setSummary} />
+      ) : (
+        <OwnersSection canEdit={canEdit} />
+      )}
+    </div>
   );
 }
 
-function ContractsSection({ canEdit, canSettle }: { canEdit: boolean; canSettle: boolean }) {
+function ContractsSection({
+  canEdit,
+  canSettle,
+  onSummaryChange,
+}: {
+  canEdit: boolean;
+  canSettle: boolean;
+  onSummaryChange?: (s: { total: number; open: number; onHand: number; outstandingRial: number; settledRial: number }) => void;
+}) {
   const money = useMoney();
   const [contracts, setContracts] = useState<Contract[] | null>(null);
   const [error, setError] = useState("");
@@ -111,8 +206,16 @@ function ContractsSection({ canEdit, canSettle }: { canEdit: boolean; canSettle:
   const load = useCallback(async () => {
     const res = await api<{ contracts?: Contract[] } & ApiError>("/api/consignment-contracts");
     if (!res.ok) setError(failure(res.data));
-    setContracts(res.data.contracts ?? []);
-  }, []);
+    const list = res.data.contracts ?? [];
+    setContracts(list);
+    onSummaryChange?.({
+      total: list.length,
+      open: list.filter((c) => c.status === "open").length,
+      onHand: list.reduce((sum, c) => sum + c.onHand, 0),
+      outstandingRial: list.reduce((sum, c) => sum + Math.max(0, c.outstandingRial), 0),
+      settledRial: list.reduce((sum, c) => sum + Math.max(0, c.settledRial), 0),
+    });
+  }, [onSummaryChange]);
   useEffect(() => { void load(); }, [load]);
 
   return (

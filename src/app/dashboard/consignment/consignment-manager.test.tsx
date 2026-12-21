@@ -12,6 +12,7 @@
 //     mutating controls; settlement needs its own permission.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 import { ConsignmentManager, ContractDetail, ContractForm, parseWhole, percentToBp, type Contract } from "./consignment-manager";
 
 const STYLE_ID = "11111111-1111-4111-8111-111111111111";
