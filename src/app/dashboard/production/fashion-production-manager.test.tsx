@@ -134,5 +134,10 @@ describe("fashion production screen (GH #1567 6B)", () => {
     expect(historyTab.getAttribute("data-detail-tab")).toBe("history");
     fireEvent.click(historyTab);
     expect(await screen.findByText("ایجاد سفارش")).toBeTruthy();
+
+    // Costs/subcontracts tab SearchableSelect triggers include visible text in aria-label (WCAG 2.5.3)
+    fireEvent.click(screen.getByRole("tab", { name: "پیمانکاران و تبدیل" }));
+    const costTrigger = await screen.findByRole("button", { name: /^نوع هزینه:/ });
+    expect(costTrigger.getAttribute("aria-label")).toContain(costTrigger.textContent?.trim() ?? "");
   });
 });

@@ -382,8 +382,16 @@ function CreateOrderForm({ onCreated }: { onCreated: (id: string) => void }) {
       {boms.length === 0 ? <InfoBox>هنوز فرمول ساختی ندارید؛ از زبانهٔ «فرمول ساخت» یکی بسازید.</InfoBox> : null}
       <div className="space-y-1.5">
         <Label>فرمول ساخت</Label>
-        <SearchableSelect ariaLabel="فرمول ساخت" value={bomId} onChange={setBomId}
-          options={boms.map((b) => ({ value: b.id, label: `${b.name} — ${b.outputName}` }))} />
+        <SearchableSelect
+          ariaLabel={(() => {
+            const sel = boms.find((b) => b.id === bomId);
+            return sel ? `فرمول ساخت: ${sel.name} — ${sel.outputName}` : "فرمول ساخت";
+          })()}
+          placeholder="فرمول ساخت…"
+          value={bomId}
+          onChange={setBomId}
+          options={boms.map((b) => ({ value: b.id, label: `${b.name} — ${b.outputName}` }))}
+        />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="po-planned">تعداد برنامه‌ریزی‌شده</Label>
@@ -557,7 +565,7 @@ function OrderPanel({ orderId, permissions, activeTab = "info", onChanged }: { o
         <section aria-labelledby="po-cost" className="space-y-2">
           <h3 id="po-cost" className="font-medium">هزینهٔ تبدیل</h3>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-56"><SearchableSelect ariaLabel="نوع هزینه" value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
+            <div className="min-w-56"><SearchableSelect ariaLabel={(() => { const label = COST_KIND_OPTIONS.find((o) => o.value === costKind)?.label; return label ? `نوع هزینه: ${label}` : "نوع هزینه"; })()} value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
             <Input aria-label={`مبلغ (${money.unitLabel})`} placeholder={`مبلغ (${money.unitLabel})`} inputMode="numeric" className="max-w-40"
               value={costAmount} onChange={(e) => setCostAmount(e.target.value)} />
             <Button variant="outline" disabled={busy} onClick={async () => {
@@ -621,7 +629,7 @@ function StageRow({ stage, previous, planned, stages, disabled, onAct }: {
           }}>ثبت</Button>
           {earlier.length > 0 ? (
             <>
-              <div className="min-w-36"><SearchableSelect ariaLabel={`برگشت از ${stage.label} به`} placeholder="دوباره‌کاری در…" value={reworkTo} onChange={setReworkTo}
+              <div className="min-w-36"><SearchableSelect ariaLabel={(() => { const label = earlier.find((e) => e.code === reworkTo)?.label; return label ? `برگشت از ${stage.label} به: ${label}` : `برگشت از ${stage.label} به — دوباره‌کاری`; })()} placeholder="دوباره‌کاری…" value={reworkTo} onChange={setReworkTo}
                 options={earlier.map((e) => ({ value: e.code, label: e.label }))} /></div>
               <Button size="sm" variant="outline" disabled={!reworkTo || !parseQuantity(completed)} onClick={async () => {
                 const quantity = parseQuantity(completed);
@@ -731,14 +739,14 @@ export function BomEditor({ bom, onSaved }: { bom: Bom | null; onSaved: () => vo
       </div>
       <div className="space-y-1.5">
         <Label>محصول نهایی (تنوع سایز/رنگ)</Label>
-        <SearchableSelect ariaLabel="محصول نهایی" value={outputItemId} onChange={setOutputItemId} options={options} />
+        <SearchableSelect ariaLabel={(() => { const label = options.find((o) => o.value === outputItemId)?.label; return label ? `محصول نهایی: ${label}` : "محصول نهایی"; })()} placeholder="محصول نهایی…" value={outputItemId} onChange={setOutputItemId} options={options} />
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">مواد برای یک عدد</legend>
         {lines.map((line, index) => (
           <div key={index} className="flex flex-wrap items-end gap-2">
             <div className="min-w-56 flex-1">
-              <SearchableSelect ariaLabel={`ماده ${index + 1}`} value={line.materialItemId}
+              <SearchableSelect ariaLabel={(() => { const label = options.find((o) => o.value === line.materialItemId)?.label; return label ? `ماده ${index + 1}: ${label}` : `ماده ${index + 1}`; })()} placeholder={`ماده ${index + 1}…`} value={line.materialItemId}
                 onChange={(value) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, materialItemId: value } : l)))}
                 options={options.filter((o) => o.value !== outputItemId)} />
             </div>

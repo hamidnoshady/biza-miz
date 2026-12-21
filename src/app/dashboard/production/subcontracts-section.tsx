@@ -109,12 +109,28 @@ export function SubcontractsSection(props: Props) {
           ) : (
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-56 flex-1">
-                <SearchableSelect ariaLabel="پیمانکار" placeholder="پیمانکار…" value={supplierId} onChange={setSupplierId}
-                  options={suppliers.map((sp) => ({ value: sp.id, label: sp.name }))} />
+                <SearchableSelect
+                  ariaLabel={(() => {
+                    const name = suppliers.find((sp) => sp.id === supplierId)?.name;
+                    return name ? `پیمانکار: ${name}` : "پیمانکار";
+                  })()}
+                  placeholder="پیمانکار…"
+                  value={supplierId}
+                  onChange={setSupplierId}
+                  options={suppliers.map((sp) => ({ value: sp.id, label: sp.name }))}
+                />
               </div>
               <div className="min-w-36">
-                <SearchableSelect ariaLabel="مرحلهٔ سپرده‌شده" value={stage} onChange={setStage}
-                  options={stages.map((st) => ({ value: st.code, label: st.label }))} />
+                <SearchableSelect
+                  ariaLabel={(() => {
+                    const label = stages.find((st) => st.code === stage)?.label;
+                    return label ? `مرحلهٔ سپرده‌شده: ${label}` : "مرحلهٔ سپرده‌شده";
+                  })()}
+                  placeholder="مرحلهٔ سپرده‌شده…"
+                  value={stage}
+                  onChange={setStage}
+                  options={stages.map((st) => ({ value: st.code, label: st.label }))}
+                />
               </div>
               <Input aria-label={`اجرت هر عدد پذیرفته‌شده (${money.unitLabel})`} placeholder={`اجرت هر عدد (${money.unitLabel})`}
                 inputMode="numeric" className="max-w-44" value={rate} onChange={(e) => setRate(e.target.value)} />
@@ -227,8 +243,16 @@ function SubcontractCard({ subcontract: s, stages, materials, canAct, canApprove
             <Input aria-label={`تعداد قطعه برای ارسال به ${s.supplierName}`} placeholder="تعداد قطعه" inputMode="decimal" className="max-w-28"
               value={sendQty} onChange={(e) => setSendQty(e.target.value)} />
             <div className="min-w-44">
-              <SearchableSelect ariaLabel="مادهٔ ارسالی" placeholder="ماده (اختیاری)…" value={sendMaterial} onChange={setSendMaterial}
-                options={materials.map((m) => ({ value: m.materialItemId, label: m.name }))} />
+              <SearchableSelect
+                ariaLabel={(() => {
+                  const name = materials.find((m) => m.materialItemId === sendMaterial)?.name;
+                  return name ? `مادهٔ ارسالی: ${name}` : "مادهٔ ارسالی";
+                })()}
+                placeholder="مادهٔ ارسالی…"
+                value={sendMaterial}
+                onChange={setSendMaterial}
+                options={materials.map((m) => ({ value: m.materialItemId, label: m.name }))}
+              />
             </div>
             <Input aria-label="مقدار مادهٔ ارسالی" placeholder="مقدار ماده" inputMode="decimal" className="max-w-28"
               value={sendMaterialQty} onChange={(e) => setSendMaterialQty(e.target.value)} />
@@ -256,8 +280,16 @@ function SubcontractCard({ subcontract: s, stages, materials, canAct, canApprove
           <legend className="text-sm font-medium">برگشت مواد از پیمانکار</legend>
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-44">
-              <SearchableSelect ariaLabel="مادهٔ برگشتی" placeholder="ماده…" value={returnMaterial} onChange={setReturnMaterial}
-                options={custodyHeld.map((c) => ({ value: c.materialItemId, label: `${c.name} (${fa(c.heldQuantity)})` }))} />
+              <SearchableSelect
+                ariaLabel={(() => {
+                  const item = custodyHeld.find((c) => c.materialItemId === returnMaterial);
+                  return item ? `مادهٔ برگشتی: ${item.name} (${fa(item.heldQuantity)})` : "مادهٔ برگشتی";
+                })()}
+                placeholder="مادهٔ برگشتی…"
+                value={returnMaterial}
+                onChange={setReturnMaterial}
+                options={custodyHeld.map((c) => ({ value: c.materialItemId, label: `${c.name} (${fa(c.heldQuantity)})` }))}
+              />
             </div>
             <Input aria-label="مقدار برگشتی" placeholder="مقدار" inputMode="decimal" className="max-w-28" value={returnQty} onChange={(e) => setReturnQty(e.target.value)} />
             <Button size="sm" variant="outline" disabled={busy} onClick={returnMaterials}>برگشت به انبار</Button>
