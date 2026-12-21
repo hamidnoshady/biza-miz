@@ -126,4 +126,13 @@ describe("fashion production screen (GH #1567 6B)", () => {
     expect(parseQuantity("abc")).toBeNull();
     expect(progressText(summary())).toBe("۴ از ۱۰");
   });
+
+  it("opens order details in SpecialDrawer with data-detail-tab tabs for costs and history", async () => {
+    render(<FashionProductionManager permissions={{ canAdjust: true, canWriteOff: true }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "PRD-1" }));
+    const historyTab = await screen.findByRole("tab", { name: "سابقه" });
+    expect(historyTab.getAttribute("data-detail-tab")).toBe("history");
+    fireEvent.click(historyTab);
+    expect(await screen.findByText("ایجاد سفارش")).toBeTruthy();
+  });
 });

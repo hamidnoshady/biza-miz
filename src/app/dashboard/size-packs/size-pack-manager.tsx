@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { packAvailability, packTotals } from "@/lib/fashion-size-packs";
@@ -23,6 +22,7 @@ import { sizePackErrorMessage } from "@/lib/fashion-size-pack-messages";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import {
   SpecialCommandHeader,
+  SpecialDrawer,
   SpecialHero,
   SpecialStatusPill,
   SpecialWorkspaceTabs,
@@ -255,15 +255,14 @@ function PacksSection({
           </DataTableBody>
         </DataTable>
       )}
-      <Sheet open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader>
-            <SheetTitle>{editing === "new" ? "بستهٔ سایزی تازه" : "ویرایش بسته"}</SheetTitle>
-            <SheetDescription>فروش‌های قبلی همان ترکیب و قیمتی را نگه می‌دارند که فروخته شده‌اند.</SheetDescription>
-          </SheetHeader>
-          {editing ? <PackBuilder pack={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === "new" ? "بستهٔ سایزی تازه" : "ویرایش بسته"}
+        subtitle="فروش‌های قبلی همان ترکیب و قیمتی را نگه می‌دارند که فروخته شده‌اند."
+      >
+        {editing ? <PackBuilder pack={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
+      </SpecialDrawer>
     </SectionCard>
   );
 }

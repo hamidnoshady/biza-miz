@@ -118,6 +118,16 @@ describe("ConsignmentManager", () => {
     await screen.findByRole("table", { name: "قراردادهای امانی" });
     expect(screen.queryByRole("button", { name: /قرارداد تازه/ })).toBeNull();
   });
+
+  it("opens contract details in a left-edge SpecialDrawer with data-detail-tab drawer tabs", async () => {
+    render(<ConsignmentManager canEdit canSettle />);
+    const table = await screen.findByRole("table", { name: "قراردادهای امانی" });
+    fireEvent.click(within(table).getByRole("button", { name: "مشاهده جزئیات قرارداد C-1401" }));
+    const historyTab = await screen.findByRole("tab", { name: "گردش قرارداد" });
+    expect(historyTab.getAttribute("data-detail-tab")).toBe("history");
+    fireEvent.click(historyTab);
+    expect(await screen.findByRole("table", { name: "گردش قرارداد امانی" })).toBeTruthy();
+  });
 });
 
 describe("ContractForm", () => {

@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import type { ProductionOrderStatus } from "@/lib/fashion-production";
@@ -30,6 +29,7 @@ import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from ".
 import { FilterChip, FilterChipRow } from "../filters";
 import {
   SpecialCommandHeader,
+  SpecialDrawer,
   SpecialHero,
   SpecialStatusPill,
   SpecialWorkspaceTabs,
@@ -248,6 +248,7 @@ function OrdersBoard({
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("open");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [orderTab, setOrderTab] = useState<"info" | "costs" | "history">("info");
 
   const load = useCallback(async () => {
     const res = await api<{ orders?: OrderSummary[]; error?: string }>("/api/production-orders");
@@ -303,7 +304,7 @@ function OrdersBoard({
               </DataTableHead>
               <DataTableBody>
                 {visible.map((o) => (
-                  <DataTableRow key={o.id} onClick={() => setOpenId(o.id)} className="cursor-pointer">
+                  <DataTableRow key={o.id} onClick={() => { setOrderTab("info"); setOpenId(o.id); }} className="cursor-pointer">
                     <Td><button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => setOpenId(o.id)}>{o.reference}</button></Td>
                     <Td>{o.outputName}</Td>
                     <Td>{progressText(o)}{Number(o.scrappedQuantity) > 0 ? <span className="ms-1 text-xs text-muted-foreground">ضایعات {fa(o.scrappedQuantity)}</span> : null}</Td>
@@ -318,25 +319,30 @@ function OrdersBoard({
         </div>
       </SectionCard>
 
-      <Sheet open={creating} onOpenChange={setCreating}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>سفارش تولید تازه</SheetTitle>
-            <SheetDescription>مواد لازم از روی فرمول ساخت محاسبه و در سفارش ثابت می‌شود؛ تغییر بعدی فرمول روی این سفارش اثری ندارد.</SheetDescription>
-          </SheetHeader>
-          {creating ? <CreateOrderForm onCreated={(id) => { setCreating(false); setOpenId(id); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="سفارش تولید تازه"
+        subtitle="مواد لازم از روی فرمول ساخت محاسبه و در سفارش ثابت می‌شود؛ تغییر بعدی فرمول روی این سفارش اثری ندارد."
+      >
+        {creating ? <CreateOrderForm onCreated={(id) => { setCreating(false); setOrderTab("info"); setOpenId(id); void load(); }} /> : null}
+      </SpecialDrawer>
 
-      <Sheet open={openId !== null} onOpenChange={(open) => { if (!open) setOpenId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-          <SheetHeader>
-            <SheetTitle>سفارش تولید</SheetTitle>
-            <SheetDescription>هر مرحله با یک دکمه ثبت می‌شود؛ موجودی و سند حسابداری هم‌زمان و یکجا ثبت می‌شوند.</SheetDescription>
-          </SheetHeader>
-          {openId ? <OrderPanel orderId={openId} permissions={permissions} onChanged={load} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={openId !== null}
+        onClose={() => setOpenId(null)}
+        title="سفارش تولید"
+        subtitle="هر مرحله با یک دکمه ثبت می‌شود؛ موجودی و سند حسابداری هم‌زمان و یکجا ثبت می‌شوند."
+        tabs={[
+          { key: "info", label: "مواد و مراحل" },
+          { key: "costs", label: "پیمانکاران و تبدیل" },
+          { key: "history", label: "سابقه" },
+        ]}
+        activeTab={orderTab}
+        onTabChange={setOrderTab}
+      >
+        {openId ? <OrderPanel orderId={openId} permissions={permissions} activeTab={orderTab} onChanged={load} /> : null}
+      </SpecialDrawer>
     </div>
   );
 }
@@ -397,7 +403,7 @@ function CreateOrderForm({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
-function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; permissions: ProductionPermissions; onChanged: () => void }) {
+function OrderPanel({ orderId, permissions, activeTab = "info", onChanged }: { orderId: string; permissions: ProductionPermissions; activeTab?: "info" | "costs" | "history"; onChanged: () => void }) {
   const money = useMoney();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [error, setError] = useState("");
@@ -466,6 +472,8 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </ul>
       ) : null}
 
+      {activeTab === "info" ? (
+        <>
       <section aria-labelledby="po-materials" className="space-y-2">
         <h3 id="po-materials" className="font-medium">مواد</h3>
         <DataTable caption="مواد سفارش">
@@ -495,34 +503,7 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </ol>
       </section>
 
-      <SubcontractsSection
-        subcontracts={detail.subcontracts ?? []}
-        suppliers={detail.suppliers ?? []}
-        stages={stages}
-        materials={materials}
-        orderStatus={order.status}
-        canAct={canAct}
-        canApprove={permissions.canWriteOff}
-        busy={busy}
-        onAct={act}
-        onError={setError}
-      />
 
-      {canAct && order.status !== "draft" ? (
-        <section aria-labelledby="po-cost" className="space-y-2">
-          <h3 id="po-cost" className="font-medium">هزینهٔ تبدیل</h3>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-56"><SearchableSelect ariaLabel="نوع هزینه" value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
-            <Input aria-label={`مبلغ (${money.unitLabel})`} placeholder={`مبلغ (${money.unitLabel})`} inputMode="numeric" className="max-w-40"
-              value={costAmount} onChange={(e) => setCostAmount(e.target.value)} />
-            <Button variant="outline" disabled={busy} onClick={async () => {
-              let amountRial: number;
-              try { amountRial = money.parse(costAmount); } catch { setError("مبلغ معتبر نیست."); return; }
-              if (await act({ action: "cost", kind: costKind, amountRial })) setCostAmount("");
-            }}>ثبت هزینه</Button>
-          </div>
-        </section>
-      ) : null}
 
       {canAct && order.status === "in_progress" ? (
         <section aria-labelledby="po-receive" className="space-y-2">
@@ -554,6 +535,43 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
         </section>
       ) : null}
 
+        </>
+      ) : null}
+
+      {activeTab === "costs" ? (
+        <div className="space-y-5">
+      <SubcontractsSection
+        subcontracts={detail.subcontracts ?? []}
+        suppliers={detail.suppliers ?? []}
+        stages={stages}
+        materials={materials}
+        orderStatus={order.status}
+        canAct={canAct}
+        canApprove={permissions.canWriteOff}
+        busy={busy}
+        onAct={act}
+        onError={setError}
+      />
+
+      {canAct && order.status !== "draft" ? (
+        <section aria-labelledby="po-cost" className="space-y-2">
+          <h3 id="po-cost" className="font-medium">هزینهٔ تبدیل</h3>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-56"><SearchableSelect ariaLabel="نوع هزینه" value={costKind} onChange={setCostKind} options={COST_KIND_OPTIONS} /></div>
+            <Input aria-label={`مبلغ (${money.unitLabel})`} placeholder={`مبلغ (${money.unitLabel})`} inputMode="numeric" className="max-w-40"
+              value={costAmount} onChange={(e) => setCostAmount(e.target.value)} />
+            <Button variant="outline" disabled={busy} onClick={async () => {
+              let amountRial: number;
+              try { amountRial = money.parse(costAmount); } catch { setError("مبلغ معتبر نیست."); return; }
+              if (await act({ action: "cost", kind: costKind, amountRial })) setCostAmount("");
+            }}>ثبت هزینه</Button>
+          </div>
+        </section>
+      ) : null}
+        </div>
+      ) : null}
+
+      {activeTab === "history" ? (
       <section aria-labelledby="po-trail" className="space-y-2">
         <h3 id="po-trail" className="font-medium">سابقه</h3>
         <ol className="space-y-1 text-sm">
@@ -566,6 +584,7 @@ function OrderPanel({ orderId, permissions, onChanged }: { orderId: string; perm
           ))}
         </ol>
       </section>
+      ) : null}
     </div>
   );
 }
@@ -654,15 +673,14 @@ function BomsSection({ canEdit }: { canEdit: boolean }) {
           </DataTableBody>
         </DataTable>
       )}
-      <Sheet open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>{editing === "new" ? "فرمول ساخت تازه" : "ویرایش فرمول ساخت"}</SheetTitle>
-            <SheetDescription>سفارش‌های ثبت‌شده نسخهٔ خود را نگه می‌دارند.</SheetDescription>
-          </SheetHeader>
-          {editing ? <BomEditor bom={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
-        </SheetContent>
-      </Sheet>
+      <SpecialDrawer
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === "new" ? "فرمول ساخت تازه" : "ویرایش فرمول ساخت"}
+        subtitle="سفارش‌های ثبت‌شده نسخهٔ خود را نگه می‌دارند."
+      >
+        {editing ? <BomEditor bom={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void load(); }} /> : null}
+      </SpecialDrawer>
     </SectionCard>
   );
 }
