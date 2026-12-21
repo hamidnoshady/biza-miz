@@ -41,9 +41,14 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
   if (!access?.isActive || !access.permissions.has(requiredPermission)) redirect("/accounting/overview");
   const industry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
   const adapter = catalogueAdapterFor(industry);
-  // Use the adapter's API base for all industries; for specialist types
-  // (jewelry, watch, automotive) this points to their native endpoints.
-  const apiBase = adapter?.kind === "variants" ? productApiBaseFor(industry as ProductWorkspaceIndustry) : (adapter?.href ?? "/api/products/items");
+  // Always return a real API prefix, never a Next.js page route like
+  // `adapter.href` (`/accounting/jewelry`, `/accounting/watch`, `/accounting/automotive`).
+  const apiBase =
+    adapter?.kind === "variants"
+      ? productApiBaseFor(industry as ProductWorkspaceIndustry)
+      : industry === "jewelry" || industry === "watch" || industry === "automotive"
+        ? `/api/${industry}`
+        : "/api/products";
   const draftLocation = session.activeLocationId ?? session.locationId ?? "default-location";
   const location = await resolveActiveLocation(session);
   return {

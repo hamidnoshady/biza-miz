@@ -67,6 +67,7 @@ export function VariantPanel({
   onError,
   matrixOpen,
   onMatrixOpenChange,
+  supportsVariants = true,
 }: {
   form: FormState;
   activeDefinitions: AttributeDefinition[];
@@ -88,6 +89,7 @@ export function VariantPanel({
   onError: (message: string) => void;
   matrixOpen: boolean;
   onMatrixOpenChange: (open: boolean) => void;
+  supportsVariants?: boolean;
 }) {
   const [bulkPrice, setBulkPrice] = useState("");
   const [bulkBuy, setBulkBuy] = useState("");
@@ -733,11 +735,17 @@ export function VariantPanel({
           <div className={styles.vfootInfo}>
             {showEmptyDefinitions ? (
               <p className={styles.vfootItem}>
-                ویژگی فعالی تعریف نشده است. ابتدا در{" "}
-                <Link href={accountingProductsHref("attributes")} className={styles.link}>
-                  ویژگی محصول
-                </Link>{" "}
-                یک ویژگی مثل رنگ یا سایز بسازید.
+                {supportsVariants ? (
+                  <>
+                    ویژگی فعالی تعریف نشده است. ابتدا در{" "}
+                    <Link href={accountingProductsHref("attributes")} className={styles.link}>
+                      ویژگی محصول
+                    </Link>{" "}
+                    یک ویژگی مثل رنگ یا سایز بسازید.
+                  </>
+                ) : (
+                  "تنوع‌های ویژگی‌محور برای فضای کار کالاهای خرده‌فروشی تعریف شده‌اند و برای این نوع کسب‌وکار در دسترس نیستند؛ می‌توانید محصول ساده ثبت کنید."
+                )}
               </p>
             ) : (
               <>

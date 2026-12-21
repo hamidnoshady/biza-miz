@@ -42,7 +42,6 @@ function installFetch(
   onCreate?: (payload: Record<string, unknown>) => void,
   createdItemId?: string,
 ) {
-  const apiBase = "/api/accessories"; // matches the apiBase prop in tests
   fetchMock.mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
     if (url === "/api/products/attributes") return jsonResponse({ definitions });
@@ -61,7 +60,7 @@ function installFetch(
         defaultTaxPercent: null,
       });
     }
-    if (url === apiBase && init?.method === "POST") {
+    if (url === "/api/products/items" && init?.method === "POST") {
       onCreate?.(JSON.parse(String(init.body)) as Record<string, unknown>);
       return jsonResponse({ ok: true, message: "created", ...(createdItemId ? { item: { id: createdItemId } } : {}) });
     }
@@ -266,7 +265,7 @@ describe("ProductAddSection attribute drafts", () => {
           },
         });
       }
-      if (url === "/api/accessories" && init?.method === "POST") {
+      if (url === "/api/products/items" && init?.method === "POST") {
         submittedPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({ ok: true, message: "created" });
       }

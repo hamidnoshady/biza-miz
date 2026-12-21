@@ -42,6 +42,8 @@ import {
   type ProductFormSection,
   type ProductValidationIssue,
 } from "@/lib/product-input";
+import type { Industry } from "@/lib/industries";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 import type { AttributeDefinition } from "@/lib/product-attributes-service";
 import {
   snapshotAttributeDefinitions,
@@ -177,8 +179,11 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
   const definitionLoadAbort = useRef<AbortController | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [form, setForm] = useState<FormState>({ ...EMPTY_FORM });
+  const supportsVariantAttributes = isProductWorkspaceIndustry(industry as Industry);
   const [step, setStep] = useState<StepKey>("identity");
-  const [definitions, setDefinitions] = useState<AttributeDefinition[] | null>(null);
+  const [definitions, setDefinitions] = useState<AttributeDefinition[] | null>(() =>
+    supportsVariantAttributes ? null : [],
+  );
   const [loadError, setLoadError] = useState("");
   const [drafts, setDrafts] = useState<StoredDraft[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<DraftId | null>(null);
@@ -232,6 +237,17 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
   }, []);
 
   const loadDefinitions = useCallback(async () => {
+    // Branch attribute definitions belong to the six variant-workspace trades.
+    // Skipping the shared GET for specialists and service trades avoids 403
+    // `industry_mismatch` / `module_unavailable` responses surfacing as a false
+    // load error when the studio opens.
+    if (!supportsVariantAttributes) {
+      definitionLoadAbort.current?.abort();
+      definitionLoadAbort.current = null;
+      setLoadError("");
+      setDefinitions([]);
+      return true;
+    }
     const sequence = ++definitionLoadSequence.current;
     definitionLoadAbort.current?.abort();
     const controller = new AbortController();
@@ -252,6 +268,11 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
       });
       return true;
     }
+    if (result.data.error === "industry_mismatch" || result.data.error === "module_unavailable") {
+      setDefinitions((current) => current ?? []);
+      setLoadError("");
+      return false;
+    }
     setDefinitions((current) => current ?? []);
     setLoadError(
       result.data.error === "forbidden"
@@ -259,15 +280,16 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
         : "ویژگی‌های محصول بارگیری نشد. اطلاعات پیش‌نویس حفظ شده است؛ دوباره تلاش کنید.",
     );
     return false;
-  }, []);
+  }, [supportsVariantAttributes]);
 
   useEffect(() => {
+    if (!supportsVariantAttributes) return;
     void loadDefinitions();
     return () => {
       definitionLoadSequence.current += 1;
       definitionLoadAbort.current?.abort();
     };
-  }, [loadDefinitions]);
+  }, [loadDefinitions, supportsVariantAttributes]);
 
   const fieldErrors = useMemo(() => {
     const result = new Map<string, string>();
@@ -615,13 +637,20 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
     setError("");
     setNotice("");
     setIssues([]);
+    const createEndpoint = supportsVariantAttributes
+      ? "/api/products/items"
+      : apiBase.endsWith("/items") || apiBase.endsWith("/vehicles")
+        ? apiBase
+        : industry === "automotive"
+          ? `${apiBase}/vehicles`
+          : `${apiBase}/items`;
     const result = await api<{
       item?: { id: string };
       openingStockDocumentId?: string | null;
       error?: string;
       message?: string;
       issues?: ProductValidationIssue[];
-    }>(apiBase, {
+    }>(createEndpoint, {
       method: "POST",
       body: JSON.stringify(parsed.data),
     });
@@ -987,7 +1016,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
             ) : null}
           </section>
         ) : null}
-        {createdProductId ? (
+        {createdProductId && supportsVariantAttributes ? (
           <section className={styles.panel}>
             <div className={styles.panelBody}>
               <ProductPublicationPanel
@@ -1341,15 +1370,17 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                         ) : null}
                       </label>
                     </div>
-                    <RetailPriceAdvisor
-                      purchasePrice={form.purchasePrice}
-                      sellPrice={form.sellPrice}
-                      taxSalePercent={form.taxSalePercent}
-                      onApply={(price, recommendation) => {
-                        set("sellPrice", price);
-                        setAppliedRecommendation(recommendation);
-                      }}
-                    />
+                    {supportsVariantAttributes ? (
+                      <RetailPriceAdvisor
+                        purchasePrice={form.purchasePrice}
+                        sellPrice={form.sellPrice}
+                        taxSalePercent={form.taxSalePercent}
+                        onApply={(price, recommendation) => {
+                          set("sellPrice", price);
+                          setAppliedRecommendation(recommendation);
+                        }}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -1616,6 +1647,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                     onError={setError}
                     matrixOpen={matrixOpen}
                     onMatrixOpenChange={setMatrixOpen}
+                    supportsVariants={supportsVariantAttributes}
                   />
                 ) : null}
               </div>
