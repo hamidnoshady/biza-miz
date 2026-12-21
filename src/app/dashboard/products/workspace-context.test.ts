@@ -151,7 +151,28 @@ describe("variant workspace permission flags", () => {
       });
       const context = await requireProductWorkspace();
       expect(context.industry).toBe(industry);
+      expect(context.apiBase).toBe("/api/products");
       expect(context.canEdit).toBe(true);
+    },
+  );
+
+  it.each([
+    ["jewelry", "/api/jewelry"],
+    ["watch", "/api/watch"],
+    ["automotive", "/api/automotive"],
+  ] as const)(
+    "returns a real API prefix (never a page route) for specialist trade %s",
+    async (industry, expectedApiBase) => {
+      vi.mocked(getBusinessIndustry).mockResolvedValue(industry);
+      vi.mocked(memberAccessFor).mockResolvedValue({
+        role: "owner",
+        isActive: true,
+        permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust]),
+      });
+      const context = await requireProductWorkspace();
+      expect(context.industry).toBe(industry);
+      expect(context.apiBase).toBe(expectedApiBase);
+      expect(context.apiBase.startsWith("/accounting/")).toBe(false);
     },
   );
 

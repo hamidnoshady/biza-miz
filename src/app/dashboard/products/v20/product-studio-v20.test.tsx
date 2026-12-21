@@ -3,6 +3,8 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INDUSTRIES, type Industry } from "@/lib/industries";
+import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 import type { AttributeDefinition } from "@/lib/product-attributes-service";
 import { ProductAddSection } from "../product-add-section";
 import { aiSettingsStorageKey } from "./ai-settings";
@@ -29,7 +31,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-const apiBase = "/api/accessories";
 
 function installFetch(onCreate?: (payload: Record<string, unknown>) => void, onDescribe?: (payload: Record<string, unknown>) => void) {
   fetchMock.mockImplementation(async (input, init) => {
@@ -58,7 +59,7 @@ function installFetch(onCreate?: (payload: Record<string, unknown>) => void, onD
         costRial: 0,
       });
     }
-    if (url === apiBase && init?.method === "POST") {
+    if (url === "/api/products/items" && init?.method === "POST") {
       onCreate?.(JSON.parse(String(init.body)) as Record<string, unknown>);
       return jsonResponse({ ok: true, message: "created", item: { id: "item-1" } });
     }
@@ -210,5 +211,119 @@ describe("Products V20 studio", () => {
     await user.type(screen.getByLabelText("قیمت فروش برای همهٔ تنوع‌ها"), "500");
     await user.click(screen.getAllByRole("button", { name: "اعمال به همه" })[0]);
     expect((within(card).getByLabelText("قیمت فروش تنوع ۱") as HTMLInputElement).value).toBe("۵۰۰");
+  });
+
+  it("keeps real attribute fetch, error alert with retry, and forbidden copy for variant-workspace trades", async () => {
+    let attempts = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      if (url === "/api/products/attributes") {
+        attempts += 1;
+        if (attempts === 1) return jsonResponse({ error: "server_error" }, 500);
+        if (attempts === 2) return jsonResponse({ error: "forbidden" }, 403);
+        return jsonResponse({ definitions: [definition] });
+      }
+      return jsonResponse({ error: "unexpected_request", url }, 500);
+    });
+
+    const user = userEvent.setup();
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
+
+    expect(
+      await screen.findByText("ویژگی‌های محصول بارگیری نشد. اطلاعات پیش‌نویس حفظ شده است؛ دوباره تلاش کنید."),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "تلاش دوباره" }));
+    expect(await screen.findByText("برای ساخت تنوع، اجازهٔ مشاهدهٔ ویژگی‌های محصول لازم است.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "تلاش دوباره" }));
+    await waitFor(() => {
+      expect(screen.queryByText("برای ساخت تنوع، اجازهٔ مشاهدهٔ ویژگی‌های محصول لازم است.")).toBeNull();
+      expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
+    });
+    expect(attempts).toBe(3);
+  });
+
+  it.each(["industry_mismatch", "module_unavailable"] as const)(
+    "does not show the false load-error alert if /api/products/attributes responds 403 %s",
+    async (errorCode) => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+        if (url === "/api/products/attributes") return jsonResponse({ error: errorCode }, 403);
+        return jsonResponse({ error: "unexpected_request", url }, 500);
+      });
+
+      render(<ProductAddSection draftScope="business-1:branch-a" industry="accessories" apiBase="/api/accessories" />);
+
+      expect(await screen.findByRole("heading", { name: "افزودن محصول" })).toBeTruthy();
+      expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "تلاش دوباره" })).toBeNull();
+    },
+  );
+
+  it.each([
+    ["jewelry", "/api/jewelry"],
+    ["watch", "/api/watch"],
+    ["automotive", "/api/automotive"],
+    ["food_service", "/api/products"],
+    ["service_saas", "/api/products"],
+    ["architecture_construction", "/api/products"],
+    ["advertising_agency", "/api/products"],
+  ] as const)(
+    "renders %s cleanly without fetching variant-only endpoints or showing a load-error alert",
+    async (industry, base) => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+        return jsonResponse(
+          { error: industry === "jewelry" || industry === "watch" || industry === "automotive" ? "industry_mismatch" : "module_unavailable" },
+          403,
+        );
+      });
+
+      const user = userEvent.setup();
+      render(<ProductAddSection draftScope="business-1:branch-a" industry={industry} apiBase={base} />);
+
+      expect(await screen.findByRole("heading", { name: "افزودن محصول" })).toBeTruthy();
+      expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Step 02 (pricing) must not fire /api/settings/retail-pricing for non-variant trades.
+      await user.click(screen.getByRole("tab", { name: "قیمت‌گذاری" }));
+      expect(screen.getByRole("heading", { name: "قیمت و موجودی اولیه" })).toBeTruthy();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Step 07 (variants) explains calmly that attribute-based variants do not apply.
+      await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
+      expect(screen.getByText(/برای این نوع کسب‌وکار در دسترس نیستند/)).toBeTruthy();
+      expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
+    },
+  );
+
+  it.each(INDUSTRIES)("renders /accounting/products/new studio without load error for every industry (%s)", async (industry: Industry) => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      if (url === "/api/products/attributes") {
+        return isProductWorkspaceIndustry(industry)
+          ? jsonResponse({ definitions: [] })
+          : jsonResponse({ error: "industry_mismatch" }, 403);
+      }
+      return jsonResponse({ error: "unexpected_request", url }, 500);
+    });
+
+    const base = isProductWorkspaceIndustry(industry)
+      ? "/api/accessories"
+      : industry === "jewelry" || industry === "watch" || industry === "automotive"
+        ? `/api/${industry}`
+        : "/api/products";
+
+    render(<ProductAddSection draftScope="business-1:branch-a" industry={industry} apiBase={base} />);
+
+    expect(await screen.findByRole("heading", { name: "افزودن محصول" })).toBeTruthy();
+    expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
+    if (isProductWorkspaceIndustry(industry)) {
+      expect(fetchMock).toHaveBeenCalledWith("/api/products/attributes", expect.anything());
+    } else {
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
   });
 });

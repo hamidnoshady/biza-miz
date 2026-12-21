@@ -105,6 +105,7 @@ describe("V20 Products studio contract", () => {
 
   it("keeps real endpoints and draft isolation in the studio model", () => {
     expect(STUDIO).toContain("/api/products/attributes");
+    expect(STUDIO).toContain("/api/products/items");
     expect(STUDIO).toContain("apiBase");
     expect(STUDIO).toContain("arrivalDate: form.arrivalDate || null");
     expect(MODEL).toContain("products-add-drafts:v3");
