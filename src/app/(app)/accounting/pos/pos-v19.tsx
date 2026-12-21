@@ -1629,10 +1629,11 @@ export function PosV19({
   const today = formatJalali(new Date());
 
   return (
-    <div
-      className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}
-      data-cart-open={fullscreen && cartDrawerOpen ? "true" : undefined}
-    >
+    <div className="v18-surface-root">
+      <div
+        className={`v18-page-content ${styles.page} ${fullscreen ? styles.pageFullscreen : ""}`}
+        data-cart-open={fullscreen && cartDrawerOpen ? "true" : undefined}
+      >
       {fullscreen ? (
         <div className={styles.fullscreenBar}>
           <V18Button size="sm" icon={Minimize2Icon} onClick={() => setFullscreen(false)}>
@@ -2594,6 +2595,7 @@ export function PosV19({
           {toast.text}
         </div>
       ) : null}
+      </div>
     </div>
   );
 }

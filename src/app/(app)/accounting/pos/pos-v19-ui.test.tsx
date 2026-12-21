@@ -321,6 +321,7 @@ describe("POS V19 Slice 1 UI fixes", () => {
       </MoneyProvider>,
     );
 
+    expect(container.querySelector(".v18-surface-root")).not.toBeNull();
     await waitFor(() => {
       expect(container.querySelector("#p19-normal-product")?.textContent).toContain("عینک آفتابی");
     });
