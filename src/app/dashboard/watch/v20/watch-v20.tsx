@@ -120,6 +120,78 @@ const WARRANTY_STATE_LABELS: Record<string, string> = {
   none: "بدون گارانتی",
 };
 
+/** Mirrors PRE_OWNED_SOURCES in src/lib/watch-crm-service.ts */
+export const PRE_OWNED_SOURCE_OPTIONS = [
+  { value: "customer_tradein", label: "معاوضه/خرید از مشتری" },
+  { value: "direct_purchase", label: "خرید مستقیم" },
+  { value: "consignment", label: "امانی" },
+  { value: "other", label: "سایر" },
+] as const;
+
+export type PreOwnedSourceValue = (typeof PRE_OWNED_SOURCE_OPTIONS)[number]["value"];
+
+const PRE_OWNED_SOURCE_LABELS: Record<string, string> = Object.fromEntries(
+  PRE_OWNED_SOURCE_OPTIONS.map((o) => [o.value, o.label]),
+);
+
+const WATCH_MOVEMENT_LABELS: Record<string, string> = {
+  automatic: "اتوماتیک",
+  quartz: "کوارتز",
+  manual: "کوکی (دستی)",
+  smart: "هوشمند",
+};
+
+const WATCH_GENDER_LABELS: Record<string, string> = {
+  men: "مردانه",
+  women: "زنانه",
+  unisex: "یونیسکس",
+};
+
+interface SerialDetail {
+  serialNumber: string;
+  status: string;
+  unitCost: number | null;
+  warrantyMonths: number;
+  soldAt: string | null;
+  preOwned: boolean;
+  conditionGrade: string | null;
+  boxAndPapers: boolean;
+  model: {
+    name: string;
+    sku: string | null;
+    serviceIntervalMonths: number | null;
+    attributes: {
+      referenceNo: string | null;
+      movement: string | null;
+      caseMaterial: string | null;
+      caseDiameterMm: number | null;
+      waterResistanceM: number | null;
+      dialColor: string | null;
+      braceletMaterial: string | null;
+      gender: string | null;
+    } | null;
+  };
+  warranty: { startDate: string; endDate: string } | null;
+  owner: { name: string | null; phone: string | null; purchasedAt: string | null } | null;
+  preOwnedIntake: {
+    source: string;
+    partyName: string | null;
+    documentNo: string | null;
+    purchaseValueRial: number;
+    intakeDate: string;
+    authenticityVerified: boolean;
+    authenticityNotes: string | null;
+    serviceHistory: string | null;
+    productionYear: number | null;
+    accessories: string | null;
+    notes: string | null;
+    media: string[];
+  } | null;
+  repairs: { id: string; ticketNumber: number; status: string; itemDescription: string; createdAt: string }[];
+  activeReservation: { customerName: string | null; expiresAt: string | null; note: string | null } | null;
+  transfers: { fromLocationName: string | null; toLocationName: string | null; note: string | null; createdAt: string }[];
+}
+
 const NEXT_REPAIR_STATUSES: Record<RepairStatus, RepairStatus[]> = {
   received: ["in_progress", "cancelled"],
   in_progress: ["ready", "cancelled"],
@@ -334,16 +406,23 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const [unitCostInput, setUnitCostInput] = useState("");
   const [unitWarrantyMonths, setUnitWarrantyMonths] = useState("12");
 
-  // Unit detail edit / pre-owned / transfer
+  // Unit detail passport / edit / pre-owned / transfer
+  const [unitDetail, setUnitDetail] = useState<SerialDetail | null>(null);
+  const [unitDetailLoading, setUnitDetailLoading] = useState(false);
   const [editUnitCost, setEditUnitCost] = useState("");
   const [editUnitWarranty, setEditUnitWarranty] = useState("12");
   const [preGrade, setPreGrade] = useState("good");
   const [preBoxPapers, setPreBoxPapers] = useState(false);
-  const [preSource, setPreSource] = useState("customer_buyback");
+  const [preSource, setPreSource] = useState<PreOwnedSourceValue>("customer_tradein");
+  const [preParty, setPreParty] = useState<PickerCustomer | null>(null);
   const [preDocumentNo, setPreDocumentNo] = useState("");
   const [prePurchaseValue, setPrePurchaseValue] = useState("");
   const [preIntakeDate, setPreIntakeDate] = useState("");
   const [preAuthVerified, setPreAuthVerified] = useState(false);
+  const [preAuthNotes, setPreAuthNotes] = useState("");
+  const [preServiceHistory, setPreServiceHistory] = useState("");
+  const [preProductionYear, setPreProductionYear] = useState("");
+  const [preAccessories, setPreAccessories] = useState("");
   const [preNotes, setPreNotes] = useState("");
   const [destinations, setDestinations] = useState<{ id: string; name: string }[] | null>(null);
   const [transferToId, setTransferToId] = useState("");
@@ -476,17 +555,36 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     [drawer, reservations],
   );
 
+  const loadUnitDetail = useCallback(async (unitId: string) => {
+    setUnitDetailLoading(true);
+    const res = await api<{ detail: SerialDetail }>(`/api/watch/units/${unitId}/detail`);
+    setUnitDetailLoading(false);
+    if (res.ok && res.data.detail) setUnitDetail(res.data.detail);
+  }, []);
+
   function openUnitDetail(unit: SerialUnit) {
     setUnitDetailTab("info");
+    setUnitDetail(null);
     setEditUnitCost(unit.unitCost ? String(money.toInput(unit.unitCost)) : "");
     setEditUnitWarranty(String(unit.warrantyMonths));
     setPreGrade(unit.conditionGrade ?? "good");
     setPreBoxPapers(unit.boxAndPapers);
+    setPreSource("customer_tradein");
+    setPreParty(null);
+    setPreDocumentNo("");
+    setPrePurchaseValue("");
+    setPreIntakeDate("");
+    setPreAuthVerified(false);
+    setPreAuthNotes("");
+    setPreServiceHistory("");
+    setPreProductionYear("");
+    setPreAccessories("");
     setPreNotes("");
     setDestinations(null);
     setTransferToId("");
     setTransferNote("");
     setDrawer({ kind: "unit_detail", unitId: unit.id });
+    void loadUnitDetail(unit.id);
     if (unit.status === "in_stock") {
       api<{ destinations: { id: string; name: string }[] }>(`/api/watch/units/${unit.id}/transfer`).then(
         ({ ok, data }) => {
@@ -586,23 +684,29 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   async function submitPreOwned(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedUnit) return;
-    await runAction(() =>
+    const ok = await runAction(() =>
       api(`/api/watch/units/${selectedUnit.id}/pre-owned`, {
         method: "POST",
         body: JSON.stringify({
           conditionGrade: preGrade,
           boxAndPapers: preBoxPapers,
           source: preSource,
+          partyId: preParty?.id ?? null,
           documentNo: preDocumentNo.trim() || null,
           purchaseValueRial: prePurchaseValue
             ? money.fromInput(Math.max(0, Math.round(Number(prePurchaseValue))))
             : 0,
           intakeDate: preIntakeDate || null,
           authenticityVerified: preAuthVerified,
+          authenticityNotes: preAuthNotes.trim() || null,
+          serviceHistory: preServiceHistory.trim() || null,
+          productionYear: preProductionYear.trim() ? Number(preProductionYear) : null,
+          accessories: preAccessories.trim() || null,
           notes: preNotes.trim() || null,
         }),
       }),
     );
+    if (ok) void loadUnitDetail(selectedUnit.id);
   }
 
   async function submitTransfer(e: React.FormEvent) {
@@ -1444,12 +1548,189 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                 </div>
               </form>
             ) : null}
+
+            {unitDetailLoading && !unitDetail ? (
+              <SpecialTableSkeleton rows={3} label="در حال خواندن شناسنامهٔ سریال" />
+            ) : unitDetail ? (
+              <div className="space-y-3 text-xs leading-6 text-muted-foreground">
+                <section className={styles.lineCard}>
+                  <div className={styles.sectionTitle}>شناسنامه و مشخصات مدل</div>
+                  <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                    <div><dt className="inline font-medium">مدل: </dt><dd className="inline">{unitDetail.model.name}</dd></div>
+                    {unitDetail.model.sku ? (
+                      <div><dt className="inline font-medium">کد کالا: </dt><dd className="inline" dir="ltr">{unitDetail.model.sku}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.referenceNo ? (
+                      <div><dt className="inline font-medium">رفرنس: </dt><dd className="inline" dir="ltr">{unitDetail.model.attributes.referenceNo}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.movement ? (
+                      <div><dt className="inline font-medium">موتور: </dt><dd className="inline">{WATCH_MOVEMENT_LABELS[unitDetail.model.attributes.movement] ?? unitDetail.model.attributes.movement}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.caseMaterial ? (
+                      <div><dt className="inline font-medium">قاب: </dt><dd className="inline">{unitDetail.model.attributes.caseMaterial}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.caseDiameterMm != null ? (
+                      <div><dt className="inline font-medium">قطر قاب: </dt><dd className="inline">{toPersianDigits(String(unitDetail.model.attributes.caseDiameterMm))} میلی‌متر</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.waterResistanceM != null ? (
+                      <div><dt className="inline font-medium">مقاومت آب: </dt><dd className="inline">{toPersianDigits(String(unitDetail.model.attributes.waterResistanceM))} متر</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.dialColor ? (
+                      <div><dt className="inline font-medium">صفحه: </dt><dd className="inline">{unitDetail.model.attributes.dialColor}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.braceletMaterial ? (
+                      <div><dt className="inline font-medium">بند: </dt><dd className="inline">{unitDetail.model.attributes.braceletMaterial}</dd></div>
+                    ) : null}
+                    {unitDetail.model.attributes?.gender ? (
+                      <div><dt className="inline font-medium">دسته‌بندی: </dt><dd className="inline">{WATCH_GENDER_LABELS[unitDetail.model.attributes.gender] ?? unitDetail.model.attributes.gender}</dd></div>
+                    ) : null}
+                    {unitDetail.model.serviceIntervalMonths != null ? (
+                      <div><dt className="inline font-medium">فاصلهٔ سرویس: </dt><dd className="inline">{toPersianDigits(String(unitDetail.model.serviceIntervalMonths))} ماه</dd></div>
+                    ) : null}
+                  </dl>
+                </section>
+
+                {unitDetail.owner ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>مالک فعلی</div>
+                    <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                      <div><dt className="inline font-medium">نام: </dt><dd className="inline">{unitDetail.owner.name ?? "—"}</dd></div>
+                      {unitDetail.owner.phone ? (
+                        <div>
+                          <dt className="inline font-medium">تلفن: </dt>
+                          <dd className="inline">
+                            <a href={`tel:${unitDetail.owner.phone}`} dir="ltr" className="underline-offset-2 hover:underline">
+                              {toPersianDigits(unitDetail.owner.phone)}
+                            </a>
+                          </dd>
+                        </div>
+                      ) : null}
+                      {unitDetail.owner.purchasedAt ? (
+                        <div><dt className="inline font-medium">تاریخ خرید: </dt><dd className="inline">{formatJalali(unitDetail.owner.purchasedAt, { withMonthName: true })}</dd></div>
+                      ) : null}
+                    </dl>
+                  </section>
+                ) : null}
+
+                {unitDetail.warranty ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>پنجرهٔ گارانتی</div>
+                    <p className="mt-1">
+                      {formatJalali(unitDetail.warranty.startDate, { withMonthName: true })} تا{" "}
+                      {formatJalali(unitDetail.warranty.endDate, { withMonthName: true })}
+                    </p>
+                  </section>
+                ) : null}
+
+                {unitDetail.preOwnedIntake ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>سند دریافت دست‌دوم</div>
+                    <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                      <div>
+                        <dt className="inline font-medium">منبع: </dt>
+                        <dd className="inline">{PRE_OWNED_SOURCE_LABELS[unitDetail.preOwnedIntake.source] ?? unitDetail.preOwnedIntake.source}</dd>
+                      </div>
+                      {unitDetail.preOwnedIntake.partyName ? (
+                        <div><dt className="inline font-medium">طرف معامله: </dt><dd className="inline">{unitDetail.preOwnedIntake.partyName}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.documentNo ? (
+                        <div><dt className="inline font-medium">سند: </dt><dd className="inline" dir="ltr">{unitDetail.preOwnedIntake.documentNo}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.purchaseValueRial > 0 ? (
+                        <div><dt className="inline font-medium">ارزش خرید: </dt><dd className="inline">{money.format(unitDetail.preOwnedIntake.purchaseValueRial)}</dd></div>
+                      ) : null}
+                      <div>
+                        <dt className="inline font-medium">تاریخ دریافت: </dt>
+                        <dd className="inline">{formatJalali(unitDetail.preOwnedIntake.intakeDate, { withMonthName: true })}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-medium">اصالت: </dt>
+                        <dd className="inline">{unitDetail.preOwnedIntake.authenticityVerified ? "بررسی و تأیید شده" : "بررسی نشده"}</dd>
+                      </div>
+                      {unitDetail.preOwnedIntake.authenticityNotes ? (
+                        <div><dt className="inline font-medium">توضیح اصالت: </dt><dd className="inline">{unitDetail.preOwnedIntake.authenticityNotes}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.productionYear != null ? (
+                        <div><dt className="inline font-medium">سال ساخت: </dt><dd className="inline">{toPersianDigits(String(unitDetail.preOwnedIntake.productionYear))}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.accessories ? (
+                        <div><dt className="inline font-medium">متعلقات: </dt><dd className="inline">{unitDetail.preOwnedIntake.accessories}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.serviceHistory ? (
+                        <div><dt className="inline font-medium">سابقه سرویس: </dt><dd className="inline">{unitDetail.preOwnedIntake.serviceHistory}</dd></div>
+                      ) : null}
+                      {unitDetail.preOwnedIntake.notes ? (
+                        <div><dt className="inline font-medium">یادداشت: </dt><dd className="inline">{unitDetail.preOwnedIntake.notes}</dd></div>
+                      ) : null}
+                    </dl>
+                    {unitDetail.preOwnedIntake.media.length > 0 ? (
+                      <p className="mt-1">
+                        {unitDetail.preOwnedIntake.media.map((url, idx) => (
+                          <a key={url} href={url} target="_blank" rel="noreferrer" className="me-3 underline underline-offset-2">
+                            تصویر {toPersianDigits(String(idx + 1))}
+                          </a>
+                        ))}
+                      </p>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                {unitDetail.activeReservation ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>رزرو فعال</div>
+                    <p className="mt-1">
+                      برای {unitDetail.activeReservation.customerName ?? "—"}
+                      {unitDetail.activeReservation.expiresAt
+                        ? ` — تا ${formatJalali(unitDetail.activeReservation.expiresAt, { withMonthName: true })}`
+                        : ""}
+                      {unitDetail.activeReservation.note ? ` — ${unitDetail.activeReservation.note}` : ""}
+                    </p>
+                  </section>
+                ) : null}
+
+                {unitDetail.repairs.length > 0 ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>سابقهٔ تعمیرات</div>
+                    <ul className="mt-1 space-y-1">
+                      {unitDetail.repairs.map((t) => (
+                        <li key={t.id}>
+                          تیکت {toPersianDigits(String(t.ticketNumber))} — {t.itemDescription} —{" "}
+                          {REPAIR_STATUS_LABELS[t.status as RepairStatus] ?? t.status} —{" "}
+                          {formatJalali(t.createdAt, { withMonthName: true })}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+
+                {unitDetail.transfers.length > 0 ? (
+                  <section className={styles.lineCard}>
+                    <div className={styles.sectionTitle}>سابقهٔ انتقال شعبه</div>
+                    <ul className="mt-1 space-y-1">
+                      {unitDetail.transfers.map((tr, i) => (
+                        <li key={i}>
+                          {tr.fromLocationName ?? "—"} ← {tr.toLocationName ?? "—"} —{" "}
+                          {formatJalali(tr.createdAt, { withMonthName: true })}
+                          {tr.note ? ` (${tr.note})` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : null}
 
         {selectedUnit && unitDetailTab === "preowned" ? (
           <form onSubmit={submitPreOwned} className={styles.formGrid}>
-            <SpecialField label="وضعیت ظاهری">
+            <div className={styles.formSpan2}>
+              <SpecialInfoBanner>
+                سند کامل دریافت دست‌دوم: منبع، طرف معامله، سند، ارزش خرید، اصالت، سابقه سرویس و متعلقات ثبت
+                می‌شود. ارزش خرید جنبهٔ سندی دارد و ثبت حسابداری خرید هنگام ورود دستگاه انجام شده است.
+              </SpecialInfoBanner>
+            </div>
+            <SpecialField label="درجه وضعیت">
               <select className={styles.input} value={preGrade} onChange={(e) => setPreGrade(e.target.value)}>
                 {Object.entries(CONDITION_GRADE_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>{v}</option>
@@ -1457,13 +1738,34 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
               </select>
             </SpecialField>
             <SpecialField label="منبع دریافت">
-              <select className={styles.input} value={preSource} onChange={(e) => setPreSource(e.target.value)}>
-                <option value="customer_buyback">خرید از مشتری</option>
-                <option value="trade_in">معاوضه</option>
-                <option value="consignment">امانی</option>
+              <select
+                aria-label="منبع دریافت"
+                className={styles.input}
+                value={preSource}
+                onChange={(e) => setPreSource(e.target.value as PreOwnedSourceValue)}
+              >
+                {PRE_OWNED_SOURCE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </SpecialField>
-            <SpecialField label={`ارزش خرید (${money.unitLabel})`}>
+            <SpecialField label="طرف معامله (اختیاری)" spanFull>
+              <CustomerPicker
+                customer={preParty}
+                onChange={setPreParty}
+                disabled={busy}
+                idPrefix={`watch-v20-preowned-party-${selectedUnit.id}`}
+              />
+            </SpecialField>
+            <SpecialField label="شماره سند (اختیاری)">
+              <input
+                aria-label="شماره سند"
+                className={styles.input}
+                value={preDocumentNo}
+                onChange={(e) => setPreDocumentNo(e.target.value)}
+              />
+            </SpecialField>
+            <SpecialField label={`ارزش خرید (${money.unitLabel}، اختیاری)`}>
               <PersianNumberInput
                 className={styles.input}
                 dir="ltr"
@@ -1472,24 +1774,62 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                 onChange={(e) => setPrePurchaseValue(e.target.value)}
               />
             </SpecialField>
-            <SpecialField label="شماره سند">
-              <input className={styles.input} value={preDocumentNo} onChange={(e) => setPreDocumentNo(e.target.value)} />
-            </SpecialField>
-            <SpecialField label="تاریخ پذیرش (شمسی)" spanFull>
+            <SpecialField label="تاریخ دریافت (اختیاری؛ پیش‌فرض امروز)" spanFull>
               <JalaliDatePicker value={preIntakeDate} onChange={setPreIntakeDate} />
+            </SpecialField>
+            <SpecialField label="سال ساخت (اختیاری)">
+              <PersianNumberInput
+                aria-label="سال ساخت"
+                className={styles.input}
+                dir="ltr"
+                inputMode="numeric"
+                value={preProductionYear}
+                onChange={(e) => setPreProductionYear(e.target.value)}
+              />
+            </SpecialField>
+            <SpecialField label="متعلقات (اختیاری)">
+              <input
+                aria-label="متعلقات"
+                className={styles.input}
+                value={preAccessories}
+                onChange={(e) => setPreAccessories(e.target.value)}
+              />
+            </SpecialField>
+            <SpecialField label="سابقه سرویس (اختیاری)" spanFull>
+              <input
+                aria-label="سابقه سرویس"
+                className={styles.input}
+                value={preServiceHistory}
+                onChange={(e) => setPreServiceHistory(e.target.value)}
+              />
             </SpecialField>
             <div className={cn(styles.formSpan2, "flex flex-wrap gap-4 text-xs")}>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={preBoxPapers} onChange={(e) => setPreBoxPapers(e.target.checked)} />
-                همراه جعبه و برگه اصالت
+                همراه جعبه و مدارک
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={preAuthVerified} onChange={(e) => setPreAuthVerified(e.target.checked)} />
-                اصالت تأیید شده
+                اصالت بررسی و تأیید شد
               </label>
             </div>
-            <SpecialField label="یادداشت" spanFull>
-              <input className={styles.input} value={preNotes} onChange={(e) => setPreNotes(e.target.value)} />
+            {preAuthVerified ? (
+              <SpecialField label="توضیح بررسی اصالت (اختیاری)" spanFull>
+                <input
+                  aria-label="توضیح بررسی اصالت"
+                  className={styles.input}
+                  value={preAuthNotes}
+                  onChange={(e) => setPreAuthNotes(e.target.value)}
+                />
+              </SpecialField>
+            ) : null}
+            <SpecialField label="یادداشت (اختیاری)" spanFull>
+              <input
+                aria-label="یادداشت دست‌دوم"
+                className={styles.input}
+                value={preNotes}
+                onChange={(e) => setPreNotes(e.target.value)}
+              />
             </SpecialField>
             <div className={styles.formSpan2}>
               <button type="submit" className={cn(styles.btn, styles.btnPrimary)} disabled={busy}>

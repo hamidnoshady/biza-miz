@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
+import { PRE_OWNED_SOURCES } from "@/lib/watch-crm-service";
 import { WatchV20Workspace } from "./watch-v20";
 
 vi.mock("next/navigation", () => ({
@@ -38,6 +39,7 @@ beforeEach(() => {
         ok: true,
         status: 200,
         json: async () => ({
+          canSeeCost: true,
           units: [
             {
               id: "u-1",
@@ -54,12 +56,69 @@ beforeEach(() => {
               conditionGrade: null,
               boxAndPapers: false,
             },
+            {
+              id: "u-2",
+              itemId: "m-1",
+              itemName: "رولکس دیت‌جاست",
+              serialNumber: "RL-2002",
+              status: "in_stock",
+              unitCost: 800_000_000,
+              warrantyMonths: 12,
+              soldAt: null,
+              warrantyStart: null,
+              warrantyEnd: null,
+              preOwned: false,
+              conditionGrade: null,
+              boxAndPapers: false,
+            },
           ],
         }),
       };
     }
-    if (url === "/api/watch/units/u-1/transfer") {
+    if (url.endsWith("/transfer")) {
       return { ok: true, status: 200, json: async () => ({ destinations: [] }) };
+    }
+    if (url.endsWith("/detail")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          detail: {
+            serialNumber: "TS-9901",
+            status: "in_stock",
+            unitCost: 340_000_000,
+            warrantyMonths: 24,
+            soldAt: null,
+            preOwned: false,
+            conditionGrade: null,
+            boxAndPapers: false,
+            model: {
+              name: "تیسوت PRX",
+              sku: "T137",
+              serviceIntervalMonths: 36,
+              attributes: {
+                referenceNo: "T137.407.11",
+                movement: "automatic",
+                caseMaterial: "استیل",
+                caseDiameterMm: 40,
+                waterResistanceM: 100,
+                dialColor: "سرمه‌ای",
+                braceletMaterial: "استیل",
+                gender: "men",
+              },
+            },
+            warranty: null,
+            owner: null,
+            preOwnedIntake: null,
+            repairs: [],
+            activeReservation: null,
+            transfers: [],
+          },
+        }),
+      };
+    }
+    if (url.endsWith("/pre-owned")) {
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }
     if (url === "/api/watch/repairs") {
       return {
@@ -153,5 +212,59 @@ describe("WatchV20Workspace", () => {
     );
     await waitFor(() => expect(screen.getAllByText("تیسوت PRX").length).toBeGreaterThan(0));
     expect(screen.queryByRole("link", { name: /ورود از اکسل/ })).toBeNull();
+  });
+
+  it("loads serial passport /detail, submits allowed PRE_OWNED_SOURCES with full provenance, and resets pre* fields across units", async () => {
+    render(
+      <MoneyProvider unit="toman">
+        <WatchV20Workspace canImportExcel />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByText("تیسوت PRX").length).toBeGreaterThan(0));
+
+    // Open unit 1 -> verifies /api/watch/units/u-1/detail passport renders
+    fireEvent.click(screen.getAllByText("تیسوت PRX")[0]);
+    await waitFor(() => expect(screen.getByText("T137.407.11")).toBeTruthy());
+
+    // Switch to pre-owned tab, fill full provenance fields, and submit
+    fireEvent.click(screen.getByRole("tab", { name: "سند دست‌دوم" }));
+    const sourceSelect = screen.getByLabelText("منبع دریافت") as HTMLSelectElement;
+    expect(PRE_OWNED_SOURCES).toContain(sourceSelect.value);
+    fireEvent.change(sourceSelect, { target: { value: "direct_purchase" } });
+    fireEvent.change(screen.getByLabelText("شماره سند"), { target: { value: "DOC-795" } });
+    fireEvent.change(screen.getByLabelText("سال ساخت"), { target: { value: "2021" } });
+    fireEvent.change(screen.getByLabelText("متعلقات"), { target: { value: "بند اضافی" } });
+    fireEvent.change(screen.getByLabelText("سابقه سرویس"), { target: { value: "سرویس کامل ۱۴۰۳" } });
+    fireEvent.click(screen.getByLabelText("اصالت بررسی و تأیید شد"));
+    fireEvent.change(screen.getByLabelText("توضیح بررسی اصالت"), { target: { value: "تطابق سریال بدنه" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "ثبت سند دست‌دوم" }));
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]) === "/api/watch/units/u-1/pre-owned");
+      expect(call).toBeTruthy();
+      const payload = JSON.parse(String(call?.[1]?.body));
+      expect(PRE_OWNED_SOURCES).toContain(payload.source);
+      expect(payload).toMatchObject({
+        source: "direct_purchase",
+        documentNo: "DOC-795",
+        productionYear: 2021,
+        accessories: "بند اضافی",
+        serviceHistory: "سرویس کامل ۱۴۰۳",
+        authenticityVerified: true,
+        authenticityNotes: "تطابق سریال بدنه",
+        partyId: null,
+      });
+    });
+
+    // Open unit 2 -> stale pre* state must be reset
+    fireEvent.click(screen.getAllByText("رولکس دیت‌جاست")[0]);
+    fireEvent.click(screen.getByRole("tab", { name: "سند دست‌دوم" }));
+    expect((screen.getByLabelText("منبع دریافت") as HTMLSelectElement).value).toBe("customer_tradein");
+    expect((screen.getByLabelText("شماره سند") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("سال ساخت") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("متعلقات") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("سابقه سرویس") as HTMLInputElement).value).toBe("");
   });
 });
