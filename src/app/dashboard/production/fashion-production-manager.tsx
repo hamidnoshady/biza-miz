@@ -139,6 +139,7 @@ export function FashionProductionManager({ permissions }: { permissions: Product
     { key: "report" as const, label: "گزارش و تطبیق" },
   ], []);
   const [tab, setTab] = useState<Tab>("orders");
+  const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState({ total: 0, open: 0, inProgress: 0, completed: 0, wipRial: 0 });
   const donePct = summary.total > 0 ? Math.round((summary.completed / summary.total) * 100) : 0;
 
@@ -162,6 +163,7 @@ export function FashionProductionManager({ permissions }: { permissions: Product
             </SpecialStatusPill>
           </>
         }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
       />
 
       <SpecialHero
@@ -212,9 +214,11 @@ export function FashionProductionManager({ permissions }: { permissions: Product
         tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
       />
 
-      {tab === "orders" ? <OrdersBoard permissions={permissions} onSummaryChange={setSummary} /> : null}
-      {tab === "boms" ? <BomsSection canEdit={permissions.canAdjust} /> : null}
-      {tab === "report" ? <ReportSection /> : null}
+      <div key={reloadKey}>
+        {tab === "orders" ? <OrdersBoard permissions={permissions} onSummaryChange={setSummary} /> : null}
+        {tab === "boms" ? <BomsSection canEdit={permissions.canAdjust} /> : null}
+        {tab === "report" ? <ReportSection /> : null}
+      </div>
     </div>
   );
 }

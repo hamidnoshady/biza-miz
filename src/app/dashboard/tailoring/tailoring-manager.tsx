@@ -151,6 +151,7 @@ export function TailoringManager({ permissions }: { permissions: TailoringPermis
     ...(permissions.canRetention ? [{ key: "retention" as const, label: "نگهداری داده" }] : []),
   ], [permissions]);
   const [tab, setTab] = useState<ManagerTab>(tabs[0]?.key ?? "jobs");
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [heroStats, setHeroStats] = useState<{ total: number; active: number; ready: number; overdue: number }>({
     total: 0,
@@ -193,6 +194,7 @@ export function TailoringManager({ permissions }: { permissions: TailoringPermis
             </>
           ) : null
         }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
       />
 
       <SpecialHero
@@ -247,9 +249,11 @@ export function TailoringManager({ permissions }: { permissions: TailoringPermis
         tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
       />
 
-      {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} onSummaryChange={setHeroStats} /> : null}
-      {tab === "measurements" && permissions.canMeasure ? <CustomerMeasurements permissions={permissions} /> : null}
-      {tab === "retention" && permissions.canRetention ? <RetentionSection /> : null}
+      <div key={reloadKey}>
+        {tab === "jobs" && permissions.canManage ? <JobsBoard permissions={permissions} onSummaryChange={setHeroStats} /> : null}
+        {tab === "measurements" && permissions.canMeasure ? <CustomerMeasurements permissions={permissions} /> : null}
+        {tab === "retention" && permissions.canRetention ? <RetentionSection /> : null}
+      </div>
     </div>
   );
 }

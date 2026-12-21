@@ -102,6 +102,7 @@ export function ConsignmentManager({ canEdit, canSettle }: { canEdit: boolean; c
     { key: "owners" as const, label: "امانت‌گذاران" },
   ], []);
   const [tab, setTab] = useState<Tab>("contracts");
+  const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState({ total: 0, open: 0, onHand: 0, outstandingRial: 0, settledRial: 0 });
   const totalPayable = summary.outstandingRial + summary.settledRial;
   const settledPct = totalPayable > 0 ? Math.round((summary.settledRial / totalPayable) * 100) : 0;
@@ -126,6 +127,7 @@ export function ConsignmentManager({ canEdit, canSettle }: { canEdit: boolean; c
             </SpecialStatusPill>
           </>
         }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
       />
 
       <SpecialHero
@@ -180,11 +182,13 @@ export function ConsignmentManager({ canEdit, canSettle }: { canEdit: boolean; c
         tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
       />
 
-      {tab === "contracts" ? (
-        <ContractsSection canEdit={canEdit} canSettle={canSettle} onSummaryChange={setSummary} />
-      ) : (
-        <OwnersSection canEdit={canEdit} />
-      )}
+      <div key={reloadKey}>
+        {tab === "contracts" ? (
+          <ContractsSection canEdit={canEdit} canSettle={canSettle} onSummaryChange={setSummary} />
+        ) : (
+          <OwnersSection canEdit={canEdit} />
+        )}
+      </div>
     </div>
   );
 }

@@ -125,4 +125,36 @@ describe("tailoring desk (GH #1567 6A)", () => {
     expect(isOverdue({ dueDate: "2026-11-01", status: "fitting" }, "2026-11-25")).toBe(true);
     expect(isOverdue({ dueDate: "2026-11-01", status: "picked_up" }, "2026-11-25")).toBe(false);
   });
+
+  it("reloads jobs when the active branch changes via SpecialCommandHeader", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url === "/api/locations/active" && method === "GET") {
+        return new Response(JSON.stringify({
+          active: { id: "loc-1", name: "شعبه اول" },
+          locations: [{ id: "loc-1", name: "شعبه اول" }, { id: "loc-2", name: "شعبه دوم" }],
+          canSwitch: true,
+        }));
+      }
+      if (url === "/api/locations/active" && method === "POST") {
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      if (url.startsWith("/api/tailoring/jobs")) return new Response(JSON.stringify({ jobs: [currentJob] }));
+      return new Response(JSON.stringify({}), { status: 200 });
+    }));
+
+    render(<TailoringManager permissions={MANAGER_ONLY} />);
+    await screen.findByRole("row", { name: /باز کردن سفارش/u });
+    const beforeJobs = calls.filter((c) => c.url.startsWith("/api/tailoring/jobs")).length;
+
+    const branchSelect = (await screen.findByLabelText("انتخاب شعبهٔ جاری")) as HTMLSelectElement;
+    await waitFor(() => expect(branchSelect.disabled).toBe(false));
+    fireEvent.change(branchSelect, { target: { value: "loc-2" } });
+
+    await waitFor(() => {
+      expect(calls.filter((c) => c.url.startsWith("/api/tailoring/jobs")).length).toBeGreaterThan(beforeJobs);
+    });
+  });
 });

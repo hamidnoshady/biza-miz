@@ -95,6 +95,7 @@ export function SizePackManager({ canEdit }: { canEdit: boolean }) {
     { key: "sales" as const, label: "فروش و برگشت بسته‌ها" },
   ], []);
   const [tab, setTab] = useState<Tab>("packs");
+  const [reloadKey, setReloadKey] = useState(0);
   const [summary, setSummary] = useState({ total: 0, active: 0, buildable: 0, shortages: 0 });
   const buildablePct = summary.active > 0 ? Math.round(((summary.active - Math.min(summary.active, summary.shortages)) / summary.active) * 100) : 0;
 
@@ -120,6 +121,7 @@ export function SizePackManager({ canEdit }: { canEdit: boolean }) {
             ) : null}
           </>
         }
+        onBranchChange={() => setReloadKey((k) => k + 1)}
       />
 
       <SpecialHero
@@ -170,7 +172,9 @@ export function SizePackManager({ canEdit }: { canEdit: boolean }) {
         tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
       />
 
-      {tab === "packs" ? <PacksSection canEdit={canEdit} onSummaryChange={setSummary} /> : <SalesSection />}
+      <div key={reloadKey}>
+        {tab === "packs" ? <PacksSection canEdit={canEdit} onSummaryChange={setSummary} /> : <SalesSection />}
+      </div>
     </div>
   );
 }
