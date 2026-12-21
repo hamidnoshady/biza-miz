@@ -1377,6 +1377,10 @@
   font-weight: 700;
 }
 
+:global(.dark) .discountPills button.discountActive {
+  color: var(--v18-bg);
+}
+
 .dangerText {
   color: var(--v18-danger);
 }
@@ -1444,6 +1448,13 @@
   background: var(--v18-primary-hover);
   border-color: var(--v18-primary-hover);
   color: #fff;
+}
+
+:global(.dark) .payMethods button.payActive,
+:global(.dark) .payMethods button[aria-pressed="true"],
+:global(.dark) .payMethods button.payActive:hover:not(:disabled),
+:global(.dark) .payMethods button[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--v18-bg);
 }
 
 .pageFullscreen .payMethods button {

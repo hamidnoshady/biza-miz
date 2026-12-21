@@ -354,6 +354,7 @@ describe("sellSerializedUnit", () => {
         serialNumber: serial.serialNumber,
         status: "sold",
         unitCost: 30_000_000,
+        salePrice: null,
         warrantyMonths: 12,
         soldAt: "2026-08-12",
         warrantyStart: "2026-08-12",
