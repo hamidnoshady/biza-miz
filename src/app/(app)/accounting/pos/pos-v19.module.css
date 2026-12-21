@@ -1003,13 +1003,13 @@
   white-space: nowrap;
 }
 
-.orderTypeActive {
+.orderTypeSeg button.orderTypeActive {
   background: var(--v18-dark);
   color: #fff;
   font-weight: 600;
 }
 
-:global(.dark) .orderTypeActive {
+:global(.dark) .orderTypeSeg button.orderTypeActive {
   background: #ededed;
   color: #0a0a0a;
 }
@@ -1324,6 +1324,10 @@
   background: var(--v18-primary);
   color: #fff;
   font-weight: 700;
+}
+
+:global(.dark) .manualDiscountKind button.manualDiscountKindActive {
+  color: var(--v18-bg);
 }
 
 .manualDiscountInput {
