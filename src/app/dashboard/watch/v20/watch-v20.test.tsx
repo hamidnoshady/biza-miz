@@ -148,12 +148,34 @@ beforeEach(() => {
               closedAt: null,
               createdAt: "2026-12-20T10:00:00Z",
             },
+            {
+              id: "t-2",
+              ticketNumber: 102,
+              serialId: "u-2",
+              itemDescription: "تعمیر امگا",
+              reportedIssue: "تعویض شیشه",
+              status: "ready",
+              underWarranty: false,
+              nonCoveredReason: null,
+              laborCharge: 10_000_000,
+              vatPercent: 10,
+              estimatedTotalRial: 11_000_000,
+              estimatedLaborRial: 10_000_000,
+              estimatedPartsRial: 0,
+              estimatedDiscountRial: 0,
+              estimatedVatRial: 1_000_000,
+              estimateVersion: 2,
+              estimateApprovedVersion: 2,
+              estimateApprovedAt: "2026-12-20T11:00:00Z",
+              closedAt: null,
+              createdAt: "2026-12-20T10:30:00Z",
+            },
           ],
         }),
       };
     }
-    if (url === "/api/watch/repairs/t-1") {
-      return { ok: true, status: 200, json: async () => ({ parts: [] }) };
+    if (url.startsWith("/api/watch/repairs/t-")) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, parts: [] }) };
     }
     if (url === "/api/watch/returns") return { ok: true, status: 200, json: async () => ({ returns: [] }) };
     if (url === "/api/watch/reservations") return { ok: true, status: 200, json: async () => ({ reservations: [] }) };
@@ -266,5 +288,43 @@ describe("WatchV20Workspace", () => {
     expect((screen.getByLabelText("سال ساخت") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("متعلقات") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("سابقه سرویس") as HTMLInputElement).value).toBe("");
+  });
+
+  it("uses cash/bank/credit for repair close and renders estimate breakdown, approval guard, and print action", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(
+      <MoneyProvider unit="toman">
+        <WatchV20Workspace canImportExcel />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByText("تیسوت PRX").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("tab", { name: /تعمیرات/ }));
+    fireEvent.click(screen.getAllByText(/تعمیر امگا/)[0]);
+
+    const paySelect = (await screen.findByLabelText("روش پرداخت تسویه")) as HTMLSelectElement;
+    const optionValues = Array.from(paySelect.options).map((o) => o.value);
+    expect(optionValues).toEqual(["cash", "bank", "credit"]);
+    expect(optionValues).not.toContain("card");
+
+    // Check Estimate tab breakdown, approval disable guard, and print button
+    fireEvent.click(screen.getByRole("tab", { name: "برآورد مشتری" }));
+    expect(screen.getByText("تأیید مشتری ثبت شده است.")).toBeTruthy();
+    const approveBtn = screen.getByRole("button", { name: "ثبت تأیید مشتری" }) as HTMLButtonElement;
+    expect(approveBtn.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "چاپ برآورد" }));
+    expect(openSpy).toHaveBeenCalledWith("/api/watch/repairs/t-2/estimate/print", "_blank");
+
+    // Switch back to info tab and close with credit
+    fireEvent.click(screen.getByRole("tab", { name: "وضعیت و تسویه" }));
+    fireEvent.change(screen.getByLabelText("روش پرداخت تسویه"), { target: { value: "credit" } });
+    fireEvent.click(screen.getByRole("button", { name: "بستن و تحویل به مشتری" }));
+
+    await waitFor(() => {
+      const closeCall = fetchMock.mock.calls.find((c) => String(c[0]) === "/api/watch/repairs/t-2/close");
+      expect(closeCall).toBeTruthy();
+      expect(JSON.parse(String(closeCall?.[1]?.body))).toEqual({ paymentMethod: "credit" });
+    });
+    openSpy.mockRestore();
   });
 });

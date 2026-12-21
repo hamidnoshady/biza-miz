@@ -121,6 +121,15 @@ const WARRANTY_STATE_LABELS: Record<string, string> = {
 };
 
 /** Mirrors PRE_OWNED_SOURCES in src/lib/watch-crm-service.ts */
+/** Mirrors PAYMENT_METHODS in src/app/api/watch/repairs/[id]/close/route.ts */
+export const REPAIR_CLOSE_PAYMENT_OPTIONS = [
+  { value: "cash", label: "نقدی" },
+  { value: "bank", label: "کارت‌خوان / بانکی" },
+  { value: "credit", label: "نسیه" },
+] as const;
+
+export type RepairClosePaymentMethod = (typeof REPAIR_CLOSE_PAYMENT_OPTIONS)[number]["value"];
+
 export const PRE_OWNED_SOURCE_OPTIONS = [
   { value: "customer_tradein", label: "معاوضه/خرید از مشتری" },
   { value: "direct_purchase", label: "خرید مستقیم" },
@@ -448,7 +457,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const [estDiscount, setEstDiscount] = useState("");
   const [closeLabor, setCloseLabor] = useState("");
   const [closeVat, setCloseVat] = useState("");
-  const [closePayment, setClosePayment] = useState("cash");
+  const [closePayment, setClosePayment] = useState<RepairClosePaymentMethod>("cash");
   const [closeNonCovered, setCloseNonCovered] = useState("");
 
   // Return form & action state
@@ -610,6 +619,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     setEstDiscount(String(money.toInput(ticket.estimatedDiscountRial)));
     setCloseLabor(String(money.toInput(ticket.laborCharge)));
     setCloseVat(String(ticket.vatPercent));
+    setClosePayment("cash");
     setCloseNonCovered(ticket.nonCoveredReason ?? "");
     setDrawer({ kind: "repair_detail", ticketId: ticket.id });
     void loadRepairParts(ticket.id);
@@ -1940,10 +1950,15 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                   <PersianNumberInput className={styles.input} dir="ltr" inputMode="decimal" value={closeVat} onChange={(e) => setCloseVat(e.target.value)} />
                 </SpecialField>
                 <SpecialField label="روش پرداخت" spanFull>
-                  <select className={styles.input} value={closePayment} onChange={(e) => setClosePayment(e.target.value)}>
-                    <option value="cash">نقدی</option>
-                    <option value="card">کارت</option>
-                    <option value="bank">بانکی</option>
+                  <select
+                    aria-label="روش پرداخت تسویه"
+                    className={styles.input}
+                    value={closePayment}
+                    onChange={(e) => setClosePayment(e.target.value as RepairClosePaymentMethod)}
+                  >
+                    {REPAIR_CLOSE_PAYMENT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </SpecialField>
                 {selectedTicket.underWarranty ? (
@@ -2027,38 +2042,78 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
           </>
         ) : null}
 
-        {selectedTicket && repairDetailTab === "estimate" ? (
-          <form onSubmit={submitEstimate} className={styles.formGrid}>
-            <SpecialField label={`برآورد اجرت (${money.unitLabel})`}>
-              <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estLabor} onChange={(e) => setEstLabor(e.target.value)} />
-            </SpecialField>
-            <SpecialField label={`برآورد قطعات (${money.unitLabel})`}>
-              <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estParts} onChange={(e) => setEstParts(e.target.value)} />
-            </SpecialField>
-            <SpecialField label={`تخفیف (${money.unitLabel})`} spanFull>
-              <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estDiscount} onChange={(e) => setEstDiscount(e.target.value)} />
-            </SpecialField>
-            <div className={cn(styles.formSpan2, styles.actionRow)}>
-              <button type="submit" className={cn(styles.btn, styles.btnPrimary)} disabled={busy}>
-                ذخیره برآورد
-              </button>
-              {selectedTicket.estimatedTotalRial > 0 ? (
-                <button
-                  type="button"
-                  className={styles.btn}
-                  disabled={busy}
-                  onClick={() =>
-                    void runAction(() =>
-                      api(`/api/watch/repairs/${selectedTicket.id}/estimate`, { method: "POST" }),
-                    )
-                  }
-                >
-                  ثبت تأیید مشتری
-                </button>
+        {selectedTicket && repairDetailTab === "estimate" ? (() => {
+          const hasEstimate = selectedTicket.estimatedTotalRial > 0;
+          const estimateApproved =
+            Boolean(selectedTicket.estimateApprovedAt) &&
+            selectedTicket.estimateApprovedVersion === selectedTicket.estimateVersion;
+          return (
+            <div className="space-y-3">
+              <SpecialInfoBanner>
+                برآورد هزینه باید پیش از شروع کار (در حال تعمیر) به تأیید مشتری برسد. برآورد شامل مالیات با
+                نرخ همین تیکت است و هر تغییر مالی تأیید قبلی را باطل می‌کند.
+              </SpecialInfoBanner>
+
+              {hasEstimate ? (
+                <div className={styles.lineCard}>
+                  <p className="text-xs leading-6 text-foreground/85">
+                    اجرت {money.format(selectedTicket.estimatedLaborRial)} · قطعات{" "}
+                    {money.format(selectedTicket.estimatedPartsRial)}
+                    {selectedTicket.estimatedDiscountRial > 0 ? (
+                      <> · تخفیف <bdi dir="ltr">{money.format(selectedTicket.estimatedDiscountRial)}−</bdi></>
+                    ) : null}
+                    {" "}· مالیات {money.format(selectedTicket.estimatedVatRial)} · مبلغ قابل پرداخت{" "}
+                    <strong>{money.format(selectedTicket.estimatedTotalRial)}</strong>
+                  </p>
+                  <div className="mt-2">
+                    <SpecialStatusPill tone={estimateApproved ? "success" : "warn"}>
+                      {estimateApproved ? "تأیید مشتری ثبت شده است." : "هنوز تأیید نشده است."}
+                    </SpecialStatusPill>
+                  </div>
+                </div>
               ) : null}
+
+              <form onSubmit={submitEstimate} className={styles.formGrid}>
+                <SpecialField label={`برآورد اجرت (${money.unitLabel})`}>
+                  <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estLabor} onChange={(e) => setEstLabor(e.target.value)} />
+                </SpecialField>
+                <SpecialField label={`برآورد قطعات (${money.unitLabel})`}>
+                  <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estParts} onChange={(e) => setEstParts(e.target.value)} />
+                </SpecialField>
+                <SpecialField label={`تخفیف (${money.unitLabel})`} spanFull>
+                  <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={estDiscount} onChange={(e) => setEstDiscount(e.target.value)} />
+                </SpecialField>
+                <div className={cn(styles.formSpan2, styles.actionRow)}>
+                  <button type="submit" className={cn(styles.btn, styles.btnPrimary)} disabled={busy}>
+                    ذخیره برآورد
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    disabled={busy || !hasEstimate || estimateApproved}
+                    onClick={() =>
+                      void runAction(() =>
+                        api(`/api/watch/repairs/${selectedTicket.id}/estimate`, { method: "POST" }),
+                      )
+                    }
+                  >
+                    ثبت تأیید مشتری
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    disabled={busy || !hasEstimate}
+                    onClick={() => {
+                      window.open(`/api/watch/repairs/${selectedTicket.id}/estimate/print`, "_blank");
+                    }}
+                  >
+                    چاپ برآورد
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
-        ) : null}
+          );
+        })() : null}
       </SpecialDrawer>
 
       {/* Add Model Drawer */}
