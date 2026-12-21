@@ -63,6 +63,13 @@ import {
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { EmptyState, LoadingSkeleton, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
 import { DataTable, DataTableBody, DataTableHead } from "@/app/dashboard/data-table";
+import { KnowledgeHelpButton } from "@/app/dashboard/knowledge-help";
+import {
+  SpecialCommandHeader,
+  SpecialHero,
+  SpecialStatusPill,
+  specialStyles,
+} from "@/app/dashboard/special-v20/special-primitives";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -427,10 +434,81 @@ export function ClientCostsSection({
 
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
+  const rows = costs ?? [];
+  const unrechargedRows = rows.filter((row) => row.posted && !row.recharged);
+  const unrechargedRial = unrechargedRows.reduce((sum, row) => sum + row.amountRial, 0);
+  const rechargedCount = rows.filter((row) => row.recharged).length;
+  const vendorPayableUnsettled = rows.filter((row) => row.settledBy === "vendor_payable" && !row.settled);
+  const rechargedPct = rows.length > 0 ? Math.round((rechargedCount / rows.length) * 100) : 0;
+  const activePolicyCode = policy?.policy.stored
+    ? policy.policy.presentation === "gross"
+      ? "ناخالص (۵۱۹۷)"
+      : "خالص (۱۲۷۰)"
+    : "پیش‌فرض موقت";
+
   if (costs === null && loadError === null) return <SectionCardSkeleton />;
 
   return (
-    <div className="space-y-4">
+    <div className={`${specialStyles.workspace} space-y-4`}>
+      <SpecialCommandHeader
+        title="هزینه‌های کارفرما"
+        subtitle="پولی که آژانس از طرف کارفرما پرداخته: ثبت هزینه، بازدریافت آن با فاکتور، تسویه با تأمین‌کننده (۲۱۴۰) و سیاست خالص یا ناخالص."
+        syncPill={
+          <span>
+            سیاست ارائه: <b>{activePolicyCode}</b>
+          </span>
+        }
+        actions={<KnowledgeHelpButton section="client-costs" />}
+        badges={
+          <>
+            <SpecialStatusPill tone={unrechargedRows.length > 0 ? "warn" : "success"}>
+              بازدریافت‌نشده: {toPersianDigits(unrechargedRows.length)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone={vendorPayableUnsettled.length > 0 ? "danger" : "neutral"}>
+              بدهی تأمین‌کننده ۲۱۴۰: {toPersianDigits(vendorPayableUnsettled.length)}
+            </SpecialStatusPill>
+          </>
+        }
+        onBranchChange={() => setReloadKey((key) => key + 1)}
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "آژانس تبلیغاتی · دفتر هزینه‌های قابل بازدریافت", tone: "primary" },
+          { text: `سیاست: ${activePolicyCode}`, tone: policy?.policy.stored ? "neutral" : "warn" },
+        ]}
+        title="جمع هزینه‌های ثبت‌شده در انتظار بازدریافت از کارفرما"
+        amount={money.formatText(String(unrechargedRial), { withUnit: false })}
+        unit={money.unitLabel}
+        stats={[
+          {
+            label: "در انتظار فاکتور بازدریافت",
+            value: `${toPersianDigits(unrechargedRows.length)} ردیف`,
+            sub: canRecharge ? "آماده انتخاب و صدور فاکتور" : "فقط مشاهده",
+          },
+          {
+            label: "بازدریافت‌شده با فاکتور",
+            value: `${toPersianDigits(rechargedCount)} ردیف`,
+            sub: `از مجموع ${toPersianDigits(rows.length)} هزینه`,
+          },
+          {
+            label: "حساب پرداختنی تأمین‌کننده (۲۱۴۰)",
+            value: `${toPersianDigits(vendorPayableUnsettled.length)} مورد باز`,
+            sub: canSettle ? "قابل تسویه و برگشت کامل" : "فقط مشاهده",
+          },
+        ]}
+        ledgerTitle="نسبت بازدریافت هزینه‌ها"
+        meters={[
+          {
+            label: "پیشرفت بازدریافت از کارفرما",
+            value: `${toPersianDigits(rechargedPct)}٪`,
+            segments: [
+              { label: `بازدریافت‌شده (${toPersianDigits(rechargedPct)}٪)`, pct: rechargedPct, tone: "ok", color: "#3ea654" },
+              { label: `مانده بازدریافت (${toPersianDigits(100 - rechargedPct)}٪)`, pct: 100 - rechargedPct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
       {loadError ? <ErrorBox>{loadError}</ErrorBox> : null}
       {policyError ? <ErrorBox>{policyError}</ErrorBox> : null}
 
@@ -487,7 +565,7 @@ export function ClientCostsSection({
       </SectionCard>
 
       <SectionCard
-        title="هزینه‌های کارفرما"
+        title="دفتر ثبت هزینه‌های کارفرما"
         description={
           totals.count > 0
             ? `${toPersianDigits(String(totals.count))} ردیف — پرداختی ${toPersianDigits(
