@@ -28,7 +28,13 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import type { ProductionOrderStatus } from "@/lib/fashion-production";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow } from "../filters";
-import { IndustryManagerShell } from "../industry-manager-shell";
+import {
+  SpecialCommandHeader,
+  SpecialHero,
+  SpecialStatusPill,
+  SpecialWorkspaceTabs,
+  specialStyles,
+} from "../special-v20/special-primitives";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
@@ -126,18 +132,90 @@ export function progressText(order: Pick<OrderSummary, "plannedQuantity" | "stag
 type Tab = "orders" | "boms" | "report";
 
 export function FashionProductionManager({ permissions }: { permissions: ProductionPermissions }) {
+  const money = useMoney();
   const tabs = useMemo(() => [
     { key: "orders" as const, label: "سفارش‌های تولید" },
     { key: "boms" as const, label: "فرمول ساخت (BOM)" },
     { key: "report" as const, label: "گزارش و تطبیق" },
   ], []);
   const [tab, setTab] = useState<Tab>("orders");
+  const [summary, setSummary] = useState({ total: 0, open: 0, inProgress: 0, completed: 0, wipRial: 0 });
+  const donePct = summary.total > 0 ? Math.round((summary.completed / summary.total) * 100) : 0;
+
   return (
-    <IndustryManagerShell idPrefix="production" navLabel="بخش‌های تولید" tabs={tabs} activeTab={tab} onTabChange={setTab} error="">
-      {tab === "orders" ? <OrdersBoard permissions={permissions} /> : null}
+    <div className={specialStyles.workspace}>
+      <SpecialCommandHeader
+        title="تولید پوشاک"
+        subtitle="سفارش تولید از برش تا بسته‌بندی: رزرو و حوالهٔ مواد، پیشرفت مراحل، ضایعات و دوباره‌کاری، دستمزد و پیمانکار، و ورود محصول به انبار به بهای تمام‌شده."
+        syncPill={
+          <span>
+            سفارش‌های باز: <b className={specialStyles.num}>{fa(summary.open)}</b>
+          </span>
+        }
+        badges={
+          <>
+            <SpecialStatusPill tone="warn">
+              در حال تولید: {fa(summary.inProgress)}
+            </SpecialStatusPill>
+            <SpecialStatusPill tone="success">
+              تکمیل‌شده: {fa(summary.completed)}
+            </SpecialStatusPill>
+          </>
+        }
+      />
+
+      <SpecialHero
+        badges={[
+          { text: "تولید پوشاک · گردش کار ۵ مرحله‌ای و کار در جریان (۱۳۱۰)", tone: "primary" },
+          { text: `${fa(summary.open)} سفارش باز`, tone: "neutral" },
+        ]}
+        title="جمع کار در جریان سفارش‌های تولید (WIP)"
+        amount={money.formatText(String(summary.wipRial), { withUnit: false })}
+        unit={money.unitLabel}
+        stats={[
+          {
+            label: "سفارش‌های در حال تولید",
+            value: `${fa(summary.inProgress)} سفارش`,
+            sub: `از ${fa(summary.open)} سفارش باز`,
+            onClick: () => setTab("orders"),
+          },
+          {
+            label: "فرمول ساخت (BOM)",
+            value: permissions.canAdjust ? "قابل ویرایش" : "فقط مشاهده",
+            sub: "مواد اولیه و هزینهٔ تبدیل",
+            onClick: () => setTab("boms"),
+          },
+          {
+            label: "تطبیق با دفتر کل ۱۳۱۰",
+            value: `${fa(summary.completed)} تکمیل‌شده`,
+            sub: permissions.canWriteOff ? "دسترسی حذف ضایعات فعال" : "مشاهده گزارش",
+            onClick: () => setTab("report"),
+          },
+        ]}
+        ledgerTitle="وضعیت سفارش‌های تولید"
+        meters={[
+          {
+            label: "نسبت سفارش‌های تکمیل‌شده",
+            value: `${fa(donePct)}٪`,
+            segments: [
+              { label: `تکمیل‌شده (${fa(donePct)}٪)`, pct: donePct, tone: "ok", color: "#3ea654" },
+              { label: `باز/در جریان (${fa(100 - donePct)}٪)`, pct: 100 - donePct, tone: "warn", color: "#f0b429" },
+            ],
+          },
+        ]}
+      />
+
+      <SpecialWorkspaceTabs
+        ariaLabel="بخش‌های تولید"
+        activeKey={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+      />
+
+      {tab === "orders" ? <OrdersBoard permissions={permissions} onSummaryChange={setSummary} /> : null}
       {tab === "boms" ? <BomsSection canEdit={permissions.canAdjust} /> : null}
       {tab === "report" ? <ReportSection /> : null}
-    </IndustryManagerShell>
+    </div>
   );
 }
 
@@ -153,7 +231,13 @@ const FILTERS: { key: "open" | ProductionOrderStatus | "all"; label: string }[] 
   { key: "all", label: "همه" },
 ];
 
-function OrdersBoard({ permissions }: { permissions: ProductionPermissions }) {
+function OrdersBoard({
+  permissions,
+  onSummaryChange,
+}: {
+  permissions: ProductionPermissions;
+  onSummaryChange?: (s: { total: number; open: number; inProgress: number; completed: number; wipRial: number }) => void;
+}) {
   const money = useMoney();
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [error, setError] = useState("");
@@ -165,8 +249,16 @@ function OrdersBoard({ permissions }: { permissions: ProductionPermissions }) {
     const res = await api<{ orders?: OrderSummary[]; error?: string }>("/api/production-orders");
     if (!res.ok) { setError(productionErrorMessage(res.data.error)); setOrders([]); return; }
     setError("");
-    setOrders(res.data.orders ?? []);
-  }, []);
+    const list = res.data.orders ?? [];
+    setOrders(list);
+    onSummaryChange?.({
+      total: list.length,
+      open: list.filter((o) => o.status !== "completed" && o.status !== "cancelled").length,
+      inProgress: list.filter((o) => o.status === "in_progress").length,
+      completed: list.filter((o) => o.status === "completed").length,
+      wipRial: list.reduce((sum, o) => sum + Math.max(0, o.costs?.wipRial ?? 0), 0),
+    });
+  }, [onSummaryChange]);
   useEffect(() => { void load(); }, [load]);
 
   const counts = useMemo(() => {

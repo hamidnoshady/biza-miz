@@ -9,6 +9,7 @@
 //   - the WIP report says whether the subledger ties to GL 1310.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 import { FashionProductionManager, parseQuantity, progressText, type OrderDetail, type OrderSummary } from "./fashion-production-manager";
 
 const ORDER_ID = "33333333-3333-4333-8333-333333333333";
