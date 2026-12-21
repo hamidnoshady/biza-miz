@@ -80,14 +80,18 @@ function StatusLine({ notice, error }: { notice: string; error: string }) {
 export function BarcodesSection({
   items,
   busy,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   busy: boolean;
+  canAdjust?: boolean;
 }) {
   const [pending, setPending] = useState<PendingItem[] | null>(null);
+  const [pendingError, setPendingError] = useState("");
   const [itemId, setItemId] = useState("");
   const [manualCode, setManualCode] = useState("");
   const [barcodes, setBarcodes] = useState<BarcodeRow[]>([]);
+  const [barcodesError, setBarcodesError] = useState("");
   const [barcodesLoading, setBarcodesLoading] = useState(false);
   const [minted, setMinted] = useState<MintedCode[]>([]);
   const [saving, setSaving] = useState(false);
@@ -106,9 +110,19 @@ export function BarcodesSection({
   const anyBusy = busy || saving || minting || printingAll;
 
   const loadPending = useCallback(() => {
-    api<{ pending: PendingItem[] }>("/api/inventory/barcodes").then(({ ok, data }) => {
-      if (ok) setPending(data.pending);
-    });
+    setPendingError("");
+    api<{ pending: PendingItem[] }>("/api/inventory/barcodes")
+      .then(({ ok, data }) => {
+        if (ok) setPending(data.pending);
+        else {
+          setPending([]);
+          setPendingError("فهرست اقلام بدون بارکد بارگذاری نشد؛ دوباره تلاش کنید.");
+        }
+      })
+      .catch(() => {
+        setPending([]);
+        setPendingError("خطا در ارتباط؛ دوباره تلاش کنید.");
+      });
   }, []);
   useEffect(loadPending, [loadPending]);
 
@@ -119,17 +133,33 @@ export function BarcodesSection({
     const requestId = ++barcodesRequestId.current;
     if (!itemId) {
       setBarcodes([]);
+      setBarcodesError("");
       setBarcodesLoading(false);
       return;
     }
     setBarcodesLoading(true);
+    setBarcodesError("");
+    // Never show the previous item's codes while this item is loading or if
+    // its request fails.
+    setBarcodes([]);
     api<{ barcodes: BarcodeRow[] }>(
       `/api/inventory/barcodes?inventoryItemId=${encodeURIComponent(itemId)}`,
-    ).then(({ ok, data }) => {
-      if (requestId !== barcodesRequestId.current) return;
-      setBarcodesLoading(false);
-      if (ok) setBarcodes(data.barcodes);
-    });
+    )
+      .then(({ ok, data }) => {
+        if (requestId !== barcodesRequestId.current) return;
+        setBarcodesLoading(false);
+        if (ok) setBarcodes(data.barcodes);
+        else {
+          setBarcodes([]);
+          setBarcodesError("بارکدهای این قلم بارگذاری نشد؛ دوباره تلاش کنید.");
+        }
+      })
+      .catch(() => {
+        if (requestId !== barcodesRequestId.current) return;
+        setBarcodesLoading(false);
+        setBarcodes([]);
+        setBarcodesError("خطا در ارتباط؛ دوباره تلاش کنید.");
+      });
   }, [itemId]);
   useEffect(loadBarcodes, [loadBarcodes]);
 
@@ -140,7 +170,7 @@ export function BarcodesSection({
   }, [itemId]);
 
   async function assign(generate: boolean) {
-    if (!itemId || saving) return;
+    if (!itemId || saving || !canAdjust) return;
     setManageError("");
     setManageNotice("");
 
@@ -180,7 +210,7 @@ export function BarcodesSection({
   }
 
   async function mintAll() {
-    if (minting) return;
+    if (minting || !canAdjust) return;
     setPrepError("");
     setPrepNotice("");
     setMinting(true);
@@ -265,7 +295,14 @@ export function BarcodesSection({
         title="آماده‌سازی انبار برای شمارش"
         description="شمارش با بارکدخوان تنها برای اقلامی کار می‌کند که بارکد داشته باشند. اقلامی که هنوز بارکد ندارند در فهرست زیر می‌آیند؛ با یک دکمه برای همهٔ آن‌ها بارکد داخلی تولید کنید و سپس لیبل‌ها را چاپ و روی قفسه‌ها نصب کنید."
       >
-        {pending === null ? (
+        {pendingError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3" role="alert">
+            <p className="text-sm text-destructive">{pendingError}</p>
+            <V18Button type="button" size="sm" onClick={loadPending}>
+              تلاش دوباره
+            </V18Button>
+          </div>
+        ) : pending === null ? (
           <LoadingSkeleton rows={3} />
         ) : pending.length === 0 && minted.length === 0 ? (
           <p className="text-sm text-emerald-700 dark:text-emerald-300">
@@ -279,9 +316,7 @@ export function BarcodesSection({
                   <span className="text-sm">{toPersianDigits(pending.length)} قلم بدون بارکد</span>
                   <V18Button
                     type="button"
-                    disabled={anyBusy}
-                   
-                   
+                    disabled={anyBusy || !canAdjust}
                     onClick={() => void mintAll()}
                   >
                     {minting ? "در حال تولید…" : "تولید بارکد برای همه"}
@@ -363,7 +398,7 @@ export function BarcodesSection({
               // as «ثبت» instead of letting the key fall through unused.
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (!anyBusy && selected && manualCode.trim()) void assign(false);
+                if (!anyBusy && canAdjust && selected && manualCode.trim()) void assign(false);
               }
             }}
             placeholder="بارکد تأمین‌کننده (EAN-13 یا UPC)"
@@ -379,9 +414,7 @@ export function BarcodesSection({
           />
           <V18Button
             type="button"
-            disabled={anyBusy || !selected || !manualCode.trim()}
-           
-           
+            disabled={anyBusy || !canAdjust || !selected || !manualCode.trim()}
             onClick={() => void assign(false)}
           >
             {saving ? "در حال ثبت…" : "ثبت"}
@@ -389,9 +422,7 @@ export function BarcodesSection({
         </div>
         <V18Button
           type="button"
-          disabled={anyBusy || !selected}
-         
-         
+          disabled={anyBusy || !canAdjust || !selected}
           className="mt-2 w-full"
           onClick={() => void assign(true)}
         >
@@ -400,6 +431,13 @@ export function BarcodesSection({
 
         {selected && barcodesLoading ? (
           <LoadingSkeleton rows={2} compact className="mt-3" label="در حال بارگذاری بارکدهای قلم" />
+        ) : selected && barcodesError ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3" role="alert">
+            <p className="text-sm text-destructive">{barcodesError}</p>
+            <V18Button type="button" size="sm" onClick={loadBarcodes}>
+              تلاش دوباره
+            </V18Button>
+          </div>
         ) : selected && barcodes.length > 0 ? (
           <ul className="mt-3 divide-y divide-border rounded-lg border border-border">
             {barcodes.map((b) => (

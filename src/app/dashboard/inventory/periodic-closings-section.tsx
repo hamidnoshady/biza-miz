@@ -14,7 +14,7 @@ import { ClockIcon } from "lucide-react";
 import { formatQuantity } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
 import { formatJalali } from "@/lib/jalali";
-import { api, Field } from "../ui";
+import { api, ErrorBox, Field } from "../ui";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { JalaliDatePicker } from "../jalali-date-picker";
 import type { InventoryItem, Runner } from "./inventory-manager";
@@ -43,19 +43,32 @@ export function PeriodicClosingsSection({
   items,
   busy,
   run,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const money = useMoney();
   const [closings, setClosings] = useState<ClosingRow[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
 
   const loadClosings = useCallback(() => {
+    setLoadError("");
     void api<{ closings: ClosingRow[] }>("/api/inventory/periodic-closings")
-      .then(({ ok, data }) => setClosings(ok ? data.closings : []))
-      .catch(() => setClosings([]));
+      .then(({ ok, data }) => {
+        if (ok) setClosings(data.closings);
+        else {
+          setClosings([]);
+          setLoadError("دریافت دوره‌های بسته‌شده ناموفق بود؛ دوباره تلاش کنید.");
+        }
+      })
+      .catch(() => {
+        setClosings([]);
+        setLoadError("خطا در ارتباط؛ دوباره تلاش کنید.");
+      });
   }, []);
   useEffect(loadClosings, [loadClosings]);
 
@@ -71,13 +84,21 @@ export function PeriodicClosingsSection({
             variant="primary"
             icon={ClockIcon}
             onClick={() => setCreating(true)}
+            disabled={!canAdjust}
           >
             بستن دوره
           </V18Button>
         }
         flush
       >
-        {closings === null ? (
+        {loadError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3" role="alert">
+            <p className="text-sm text-destructive">{loadError}</p>
+            <V18Button size="sm" onClick={loadClosings}>
+              تلاش دوباره
+            </V18Button>
+          </div>
+        ) : closings === null ? (
           <div className="p-4">
             <LoadingSkeleton rows={3} label="در حال بارگذاری دوره‌ها" />
           </div>
@@ -115,6 +136,7 @@ export function PeriodicClosingsSection({
         items={items}
         busy={busy}
         run={run}
+        canAdjust={canAdjust}
         onDone={() => {
           setCreating(false);
           loadClosings();
@@ -130,6 +152,7 @@ function ClosingDrawer({
   items,
   busy,
   run,
+  canAdjust,
   onDone,
 }: {
   open: boolean;
@@ -137,11 +160,13 @@ function ClosingDrawer({
   items: InventoryItem[];
   busy: boolean;
   run: Runner;
+  canAdjust: boolean;
   onDone: () => void;
 }) {
   const [periodEnd, setPeriodEnd] = useState("");
   const [note, setNote] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
   const activeItems = items.filter((i) => i.is_active);
 
   useEffect(() => {
@@ -149,20 +174,28 @@ function ClosingDrawer({
     setPeriodEnd("");
     setNote("");
     setCounts({});
+    setError("");
   }, [open]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!periodEnd) return;
+    if (!canAdjust) return;
+    setError("");
+    if (!periodEnd) {
+      setError("تاریخ پایان دوره را انتخاب کنید.");
+      return;
+    }
     const lines = activeItems.map((item) => ({
       inventoryItemId: item.id,
       countedQty: (counts[item.id] ?? "").trim() || "0",
     }));
-    const ok = await run(() =>
-      api("/api/inventory/periodic-closings", {
-        method: "POST",
-        body: JSON.stringify({ periodEnd, note: note.trim() || undefined, lines }),
-      }),
+    const ok = await run(
+      () =>
+        api("/api/inventory/periodic-closings", {
+          method: "POST",
+          body: JSON.stringify({ periodEnd, note: note.trim() || undefined, lines }),
+        }),
+      setError,
     );
     if (ok) onDone();
   }
@@ -184,7 +217,7 @@ function ClosingDrawer({
             variant="primary"
             busy={busy}
             busyLabel="در حال ثبت…"
-            disabled={!periodEnd || activeItems.length === 0}
+            disabled={!canAdjust || !periodEnd || activeItems.length === 0}
           >
             ثبت بستن دوره
           </V18Button>
@@ -192,6 +225,7 @@ function ClosingDrawer({
       }
     >
       <form id="periodic-closing-form" onSubmit={submit} className="space-y-3">
+        <ErrorBox>{error}</ErrorBox>
         <Field label="تاریخ پایان دوره">
           <JalaliDatePicker value={periodEnd} onChange={setPeriodEnd} placeholder="انتخاب تاریخ" />
         </Field>

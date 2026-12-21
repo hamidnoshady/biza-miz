@@ -8,7 +8,7 @@
  * stock — a correction is a count or a document.
  */
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { BarcodeIcon, PlusIcon } from "lucide-react";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -47,7 +47,13 @@ export function ItemsSection({
   onOpenBarcodes?: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [editing, setEditing] = useState<InventoryItem | null>(null);
+  // Derive the edited row from the latest items prop, not a snapshot taken on
+  // click: after a toggle the drawer must see the new is_active.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = useMemo(
+    () => items.find((item) => item.id === editingId) ?? null,
+    [items, editingId],
+  );
   const [creating, setCreating] = useState(false);
   const deferredQuery = useDeferredValue(query);
   const visibleItems = useInventorySearch(items, deferredQuery);
@@ -114,7 +120,7 @@ export function ItemsSection({
               </DataTableHead>
               <DataTableBody>
                 {visibleItems.map((item) => (
-                  <DataTableRow key={item.id} onClick={() => setEditing(item)}>
+                  <DataTableRow key={item.id} onClick={() => setEditingId(item.id)}>
                     <Td>
                       <span className="cell-title font-medium text-foreground">
                         {item.name}
@@ -153,7 +159,7 @@ export function ItemsSection({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setEditing(item)}
+                  onClick={() => setEditingId(item.id)}
                   className="block w-full space-y-2 p-4 text-start"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -186,7 +192,7 @@ export function ItemsSection({
         canAdjust={canAdjust}
         onClose={() => {
           setCreating(false);
-          setEditing(null);
+          setEditingId(null);
         }}
         onOpenBarcodes={onOpenBarcodes}
       />
@@ -255,11 +261,13 @@ function ItemFormDrawer({
       purchaseUnitFactor: factor,
       ...(isEdit ? { imageMediaId } : {}),
     });
-    const ok = await run(() =>
-      api(isEdit ? `/api/inventory/items/${item!.id}` : "/api/inventory/items", {
-        method: isEdit ? "PATCH" : "POST",
-        body,
-      }),
+    const ok = await run(
+      () =>
+        api(isEdit ? `/api/inventory/items/${item!.id}` : "/api/inventory/items", {
+          method: isEdit ? "PATCH" : "POST",
+          body,
+        }),
+      setValidationError,
     );
     if (ok) onClose();
   }
@@ -346,14 +354,17 @@ function ItemFormDrawer({
                 size="sm"
                 type="button"
                 disabled={busy || !canAdjust}
-                onClick={() =>
-                  void run(() =>
-                    api(`/api/inventory/items/${item!.id}`, {
-                      method: "PATCH",
-                      body: JSON.stringify({ isActive: !item!.is_active }),
-                    }),
-                  )
-                }
+                onClick={() => {
+                  setValidationError("");
+                  void run(
+                    () =>
+                      api(`/api/inventory/items/${item!.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ isActive: !item!.is_active }),
+                      }),
+                    setValidationError,
+                  );
+                }}
               >
                 {item!.is_active ? "غیرفعال کردن" : "فعال کردن"}
               </V18Button>
@@ -374,8 +385,10 @@ function ItemFormDrawer({
                     )
                   )
                     return;
-                  void run(() =>
-                    api(`/api/inventory/items/${item!.id}`, { method: "DELETE" }),
+                  setValidationError("");
+                  void run(
+                    () => api(`/api/inventory/items/${item!.id}`, { method: "DELETE" }),
+                    setValidationError,
                   ).then((ok) => {
                     if (ok) onClose();
                   });

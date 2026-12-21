@@ -87,76 +87,89 @@ function message(code: string | undefined): string {
   return (code && OPENING_STOCK_MESSAGES[code]) || "عملیات انجام نشد؛ دوباره تلاش کنید.";
 }
 
-export function OpeningStockSection() {
+export function OpeningStockSection({ canAdjust = true }: { canAdjust?: boolean }) {
   const money = useMoney();
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
 
   const loadDocuments = useCallback(() => {
-    api<{ documents: DocumentSummary[]; error?: string }>("/api/inventory/opening-stock").then(({ ok, data }) => {
-      if (ok) setDocuments(data.documents);
-      else {
+    setError("");
+    api<{ documents: DocumentSummary[]; error?: string }>("/api/inventory/opening-stock")
+      .then(({ ok, data }) => {
+        if (ok) setDocuments(data.documents);
+        else {
+          setDocuments([]);
+          setError(message(data.error));
+        }
+      })
+      .catch(() => {
         setDocuments([]);
-        setError(message(data.error));
-      }
-    });
+        setError("خطا در ارتباط؛ دوباره تلاش کنید.");
+      });
   }, []);
   useEffect(loadDocuments, [loadDocuments]);
 
   const loadPreview = useCallback((id: string) => {
     setPreview(null);
+    setPreviewError("");
+    setActionError("");
     setCosts({});
-    api<Preview & { error?: string }>(`/api/inventory/opening-stock/${id}`).then(({ ok, data }) => {
-      if (ok) setPreview(data);
-      else setError(message(data.error));
-    });
+    api<Preview & { error?: string }>(`/api/inventory/opening-stock/${id}`)
+      .then(({ ok, data }) => {
+        if (ok) setPreview(data);
+        else setPreviewError(message(data.error));
+      })
+      .catch(() => setPreviewError("خطا در ارتباط؛ دوباره تلاش کنید."));
   }, []);
   useEffect(() => {
     if (selected) loadPreview(selected);
   }, [selected, loadPreview]);
 
   async function saveCosts() {
-    if (!preview) return;
+    if (!preview || !canAdjust) return;
     const lines = preview.lines
       .filter((line) => costs[line.itemId] !== undefined && costs[line.itemId] !== "")
       .map((line) => ({ itemId: line.itemId, quantity: line.quantity, unitCost: String(money.parse(costs[line.itemId])) }));
     if (lines.length === 0) return;
     setBusy(true);
-    setError("");
+    setActionError("");
     const { ok, data } = await api<{ error?: string }>(`/api/inventory/opening-stock/${preview.document.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lines }),
     });
     setBusy(false);
-    if (!ok) return setError(message(data.error));
+    if (!ok) return setActionError(message(data.error));
     loadPreview(preview.document.id);
   }
 
   async function removeLine(itemId: string) {
-    if (!preview) return;
+    if (!preview || !canAdjust) return;
     setBusy(true);
+    setActionError("");
     const { ok, data } = await api<{ error?: string }>(`/api/inventory/opening-stock/${preview.document.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ removeItemIds: [itemId] }),
     });
     setBusy(false);
-    if (!ok) return setError(message(data.error));
+    if (!ok) return setActionError(message(data.error));
     loadPreview(preview.document.id);
   }
 
   async function post() {
-    if (!preview) return;
+    if (!preview || !canAdjust) return;
     const total = money.formatText(preview.totalValue, { withUnit: true });
     if (!window.confirm(`موجودی افتتاحیه به ارزش ${total} ثبت شود؟ این سند پس از ثبت قابل ویرایش نیست.`)) return;
     setBusy(true);
-    setError("");
+    setActionError("");
     const { ok, data } = await api<{ error?: string; totalValue?: string }>(
       `/api/inventory/opening-stock/${preview.document.id}/post`,
       {
@@ -167,8 +180,9 @@ export function OpeningStockSection() {
     );
     setBusy(false);
     if (!ok) {
-      setError(message(data.error));
+      const msg = message(data.error);
       loadPreview(preview.document.id);
+      setActionError(msg);
       return;
     }
     setDone(`موجودی افتتاحیه ثبت شد: ${total}.`);
@@ -177,11 +191,12 @@ export function OpeningStockSection() {
   }
 
   async function cancel() {
-    if (!preview || !window.confirm("این پیش‌نویس لغو شود؟")) return;
+    if (!preview || !canAdjust || !window.confirm("این پیش‌نویس لغو شود؟")) return;
     setBusy(true);
+    setActionError("");
     const { ok, data } = await api<{ error?: string }>(`/api/inventory/opening-stock/${preview.document.id}`, { method: "DELETE" });
     setBusy(false);
-    if (!ok) return setError(message(data.error));
+    if (!ok) return setActionError(message(data.error));
     loadDocuments();
     loadPreview(preview.document.id);
   }
@@ -273,9 +288,21 @@ export function OpeningStockSection() {
         width="sm"
       >
         {!preview ? (
-          <LoadingSkeleton rows={5} />
+          previewError ? (
+            <div className="space-y-3">
+              <ErrorBox>{previewError}</ErrorBox>
+              {selected ? (
+                <V18Button type="button" size="sm" onClick={() => loadPreview(selected)}>
+                  تلاش دوباره
+                </V18Button>
+              ) : null}
+            </div>
+          ) : (
+            <LoadingSkeleton rows={5} />
+          )
         ) : (
           <>
+            <ErrorBox>{actionError}</ErrorBox>
             <DataTable caption="ردیف‌های سند موجودی افتتاحیه">
               <DataTableHead>
                 <tr>
@@ -284,7 +311,7 @@ export function OpeningStockSection() {
                   <Th>بهای واحد</Th>
                   <Th>ارزش</Th>
                   <Th>وضعیت</Th>
-                  {preview.document.status === "draft" ? <Th>عملیات</Th> : null}
+                  {preview.document.status === "draft" && canAdjust ? <Th>عملیات</Th> : null}
                 </tr>
               </DataTableHead>
               <DataTableBody>
@@ -296,7 +323,7 @@ export function OpeningStockSection() {
                     </Td>
                     <Td numeric>{formatQuantity(line.quantity)}</Td>
                     <Td numeric>
-                      {preview.document.status === "draft" ? (
+                      {preview.document.status === "draft" && canAdjust ? (
                         <PersianNumberInput
                           className="v18-input"
                           aria-label={`بهای واحد ${line.itemName ?? ""}`}
@@ -321,9 +348,9 @@ export function OpeningStockSection() {
                         </ul>
                       )}
                     </Td>
-                    {preview.document.status === "draft" ? (
+                    {preview.document.status === "draft" && canAdjust ? (
                       <Td>
-                        <V18Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => removeLine(line.itemId)}>
+                        <V18Button type="button" variant="ghost" size="sm" disabled={busy || !canAdjust} onClick={() => removeLine(line.itemId)}>
                           حذف ردیف
                         </V18Button>
                       </Td>
@@ -335,7 +362,12 @@ export function OpeningStockSection() {
             <p className="mt-3 text-sm">
               جمع: {formatQuantity(preview.totalQuantity)} واحد — {money.formatText(preview.totalValue, { withUnit: true })}
             </p>
-            {preview.document.status === "draft" ? (
+            {preview.document.status === "draft" && !canAdjust ? (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                دسترسی شما فقط مشاهده است؛ امکان ویرایش یا ثبت این پیش‌نویس وجود ندارد.
+              </p>
+            ) : null}
+            {preview.document.status === "draft" && canAdjust ? (
               <div className="mt-4 flex flex-wrap gap-2">
                 <V18Button type="button" disabled={busy || Object.keys(costs).length === 0} onClick={saveCosts}>
                   ذخیرهٔ بهای واحد

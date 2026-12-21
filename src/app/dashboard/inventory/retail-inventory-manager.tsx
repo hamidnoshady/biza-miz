@@ -18,6 +18,7 @@ import { LoadingSkeleton } from "../page-chrome";
 import { api, errorMessage, ErrorBox } from "../ui";
 import { useMoney } from "@/components/money/money-context";
 import { formatJalali } from "@/lib/jalali";
+import { PERMISSIONS } from "@/lib/permissions";
 import {
   StockCountSection,
   type CountableItem,
@@ -71,6 +72,12 @@ export function RetailInventoryManager({
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const warehouseParam = searchParams.get("warehouse");
+  // Retail mutations (documents, warehouses, opening stock, reversal) all
+  // require inventory.adjust on the server; keep their entry points in step.
+  const canAdjust =
+    role === "owner" ||
+    role === "admin" ||
+    Boolean(permissions?.includes(PERMISSIONS.inventoryAdjust));
   const [tab, setTab] = useInventoryWorkspaceTab<TabKey>(
     RETAIL_INVENTORY_TABS.find((item) => item.key === tabParam)?.key ?? "stock-levels",
   );
@@ -173,6 +180,7 @@ export function RetailInventoryManager({
               onClick={() => {
                 setTab("document-new");
               }}
+              disabled={!canAdjust}
             >
               ثبت رسید / حواله
             </V18Button>
@@ -222,7 +230,7 @@ export function RetailInventoryManager({
             ) : null}
             {tab === "warehouses" ? (
               <WarehouseListSection
-                onCreate={() => setCreateOpen(true)}
+                onCreate={canAdjust ? () => setCreateOpen(true) : undefined}
                 onOpenStock={(locationId) => {
                   setStockLocationId(locationId);
                   setTab("stock-levels");
@@ -231,13 +239,14 @@ export function RetailInventoryManager({
             ) : null}
             {tab === "document-new" ? (
               <DocumentFormSection
+                canAdjust={canAdjust}
                 onCreated={() => {
                   loadItems();
                   setTab("documents");
                 }}
               />
             ) : null}
-            {tab === "documents" ? <DocumentsSection /> : null}
+            {tab === "documents" ? <DocumentsSection readOnly={!canAdjust} /> : null}
             {tab === "items" ? <RetailItemsSection locationId={stockLocationId} /> : null}
             {tab === "counts" ? (
               countItems === null ? (
@@ -256,14 +265,14 @@ export function RetailInventoryManager({
               )
             ) : null}
             {tab === "purchases" ? <PurchasesSection role={role} permissions={permissions} /> : null}
-            {tab === "opening-stock" ? <OpeningStockSection /> : null}
+            {tab === "opening-stock" ? <OpeningStockSection canAdjust={canAdjust} /> : null}
             {tab === "returns" ? <ReturnsSection /> : null}
             {tab === "reports" ? <ReportsSection /> : null}
         </div>
       </div>
 
       <V18SlideOver
-        open={createOpen}
+        open={createOpen && canAdjust}
         onClose={() => setCreateOpen(false)}
         title="افزودن انبار"
         eyebrow="انبارها"

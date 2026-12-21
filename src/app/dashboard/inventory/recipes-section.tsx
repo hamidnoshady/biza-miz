@@ -4,7 +4,8 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { useMemo, useState } from "react";
 import { formatQuantity } from "@/lib/digits";
-import { api, Field } from "../ui";
+import { validateDecimalText, validateQuantityText } from "@/lib/numeric-validation";
+import { api, ErrorBox, Field } from "../ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type {
   InventoryItem,
@@ -25,6 +26,7 @@ export function RecipesSection({
   modifierRecipes,
   busy,
   run,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   menuItems: MenuItemRef[];
@@ -33,6 +35,7 @@ export function RecipesSection({
   modifierRecipes: ModifierRecipeLink[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const inventoryOptions = useMemo(() => {
     return [
@@ -56,6 +59,7 @@ export function RecipesSection({
         recipes={recipes}
         busy={busy}
         run={run}
+        canAdjust={canAdjust}
       />
       <ModifierRecipeCard
         items={items}
@@ -64,6 +68,7 @@ export function RecipesSection({
         modifierRecipes={modifierRecipes}
         busy={busy}
         run={run}
+        canAdjust={canAdjust}
       />
     </div>
   );
@@ -76,6 +81,7 @@ function MenuItemRecipeCard({
   recipes,
   busy,
   run,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   inventoryOptions: { value: string; label: string; searchString?: string }[];
@@ -83,11 +89,13 @@ function MenuItemRecipeCard({
   recipes: RecipeLink[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const [menuItemId, setMenuItemId] = useState("");
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [error, setError] = useState("");
 
   const lines = recipes.filter((r) => r.menu_item_id === menuItemId);
 
@@ -108,14 +116,25 @@ function MenuItemRecipeCard({
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    const qty = Number(quantity);
-    if (!menuItemId || !inventoryItemId || !quantity.trim() || !Number.isFinite(qty) || qty <= 0)
+    if (!canAdjust) return;
+    if (!menuItemId || !inventoryItemId) {
+      setError("آیتم منو و قلم انبار را انتخاب کنید.");
       return;
-    const ok = await run(() =>
-      api("/api/inventory/recipes", {
-        method: "POST",
-        body: JSON.stringify({ menuItemId, inventoryItemId, quantity: qty }),
-      }),
+    }
+    const qty = quantity.trim();
+    const validation = validateQuantityText(qty);
+    if (!validation.valid) {
+      setError(validation.message ?? "مقدار مصرف معتبر نیست.");
+      return;
+    }
+    setError("");
+    const ok = await run(
+      () =>
+        api("/api/inventory/recipes", {
+          method: "POST",
+          body: JSON.stringify({ menuItemId, inventoryItemId, quantity: qty }),
+        }),
+      setError,
     );
     if (ok) {
       setQuantity("");
@@ -130,7 +149,15 @@ function MenuItemRecipeCard({
       description="هر آیتم منو چه موادی مصرف می‌کند و به چه مقداری."
       actions={
         menuItemId ? (
-          <V18Button size="sm" variant="primary" disabled={busy} onClick={() => setFormOpen(true)}>
+          <V18Button
+            size="sm"
+            variant="primary"
+            disabled={busy || !canAdjust}
+            onClick={() => {
+              setError("");
+              setFormOpen(true);
+            }}
+          >
             افزودن ماده
           </V18Button>
         ) : undefined
@@ -166,8 +193,9 @@ function MenuItemRecipeCard({
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={busy}
+                      disabled={busy || !canAdjust}
                       onClick={() => {
+                        if (!canAdjust) return;
                         if (
                           !window.confirm(
                             `مادهٔ «${invItem?.name ?? ""}» از رسپی حذف شود؟`,
@@ -201,6 +229,7 @@ function MenuItemRecipeCard({
         width="sm"
       >
         <form onSubmit={add} className="grid min-w-0 gap-3">
+          <ErrorBox>{error}</ErrorBox>
           <Field label="قلم انبار">
             <SearchableSelect
               value={inventoryItemId}
@@ -219,7 +248,7 @@ function MenuItemRecipeCard({
               required
             />
           </Field>
-          <V18Button type="submit" variant="primary" disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="w-full">
+          <V18Button type="submit" variant="primary" disabled={busy || !canAdjust} busy={busy} busyLabel="در حال ثبت…" className="w-full">
             ثبت ماده
           </V18Button>
         </form>
@@ -235,6 +264,7 @@ function ModifierRecipeCard({
   modifierRecipes,
   busy,
   run,
+  canAdjust = true,
 }: {
   items: InventoryItem[];
   inventoryOptions: { value: string; label: string; searchString?: string }[];
@@ -242,11 +272,13 @@ function ModifierRecipeCard({
   modifierRecipes: ModifierRecipeLink[];
   busy: boolean;
   run: Runner;
+  canAdjust?: boolean;
 }) {
   const [modifierId, setModifierId] = useState("");
   const [inventoryItemId, setInventoryItemId] = useState("");
   const [delta, setDelta] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [error, setError] = useState("");
 
   const lines = modifierRecipes.filter((r) => r.modifier_id === modifierId);
 
@@ -269,18 +301,33 @@ function ModifierRecipeCard({
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    const qty = Number(delta);
-    if (!modifierId || !inventoryItemId || !delta.trim() || !Number.isFinite(qty) || qty === 0)
+    if (!canAdjust) return;
+    if (!modifierId || !inventoryItemId) {
+      setError("افزودنی و قلم انبار را انتخاب کنید.");
       return;
-    const ok = await run(() =>
-      api("/api/inventory/modifier-recipes", {
-        method: "POST",
-        body: JSON.stringify({
-          modifierId,
-          inventoryItemId,
-          quantityDelta: qty,
+    }
+    const qty = delta.trim();
+    const validation = validateDecimalText(qty, {
+      allowNegative: true,
+      allowZero: false,
+      maximumScale: 9,
+    });
+    if (!validation.valid) {
+      setError("مقدار تغییر مصرف باید عددی غیرصفر با حداکثر ۹ رقم اعشار باشد.");
+      return;
+    }
+    setError("");
+    const ok = await run(
+      () =>
+        api("/api/inventory/modifier-recipes", {
+          method: "POST",
+          body: JSON.stringify({
+            modifierId,
+            inventoryItemId,
+            quantityDelta: qty,
+          }),
         }),
-      }),
+      setError,
     );
     if (ok) {
       setDelta("");
@@ -295,7 +342,15 @@ function ModifierRecipeCard({
       description="عدد مثبت یعنی مصرف اضافه (مثلاً «شات اضافه»)، عدد منفی یعنی کاهش/جایگزینی مادهٔ پایه (مثلاً «شیر بادام» جایگزین شیر معمولی)."
       actions={
         modifierId ? (
-          <V18Button size="sm" variant="primary" disabled={busy} onClick={() => setFormOpen(true)}>
+          <V18Button
+            size="sm"
+            variant="primary"
+            disabled={busy || !canAdjust}
+            onClick={() => {
+              setError("");
+              setFormOpen(true);
+            }}
+          >
             افزودن اثر
           </V18Button>
         ) : undefined
@@ -336,8 +391,9 @@ function ModifierRecipeCard({
                       variant="ghost"
                       size="sm"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={busy}
+                      disabled={busy || !canAdjust}
                       onClick={() => {
+                        if (!canAdjust) return;
                         if (
                           !window.confirm(
                             `اثر «${invItem?.name ?? ""}» از افزودنی حذف شود؟`,
@@ -371,6 +427,7 @@ function ModifierRecipeCard({
         width="sm"
       >
         <form onSubmit={add} className="grid min-w-0 gap-3">
+          <ErrorBox>{error}</ErrorBox>
           <Field label="قلم انبار">
             <SearchableSelect
               value={inventoryItemId}
@@ -389,7 +446,7 @@ function ModifierRecipeCard({
               required
             />
           </Field>
-          <V18Button type="submit" variant="primary" disabled={busy} busy={busy} busyLabel="در حال ثبت…" className="w-full">
+          <V18Button type="submit" variant="primary" disabled={busy || !canAdjust} busy={busy} busyLabel="در حال ثبت…" className="w-full">
             ثبت اثر
           </V18Button>
         </form>
