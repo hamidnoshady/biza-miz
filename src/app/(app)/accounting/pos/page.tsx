@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { withTenant } from "@/lib/db";
 import { getBusinessIndustry, requireModuleForPage } from "@/lib/industry-guard";
 import { memberAccessFor } from "@/lib/member-access";
 import { canUsePos, PERMISSIONS } from "@/lib/permissions";
@@ -33,12 +34,28 @@ export default async function PosPage({
   if (!canUsePos(permissions)) redirect("/accounting");
 
   const { table } = await searchParams;
-  const industry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
-  const [defaultVatPercent, uiSettings, rawDiscountPresets] = await Promise.all([
-    getBusinessVatPercent(session.businessId),
-    readPosUiSettings(session.businessId, industry),
-    getSetting<unknown>(session.businessId, SETTING_KEYS.posDiscountPresets),
-  ]);
+  // Every DB read runs inside an explicit `withTenant` scope: `getSession()`
+  // uses AsyncLocalStorage.enterWith(), which can be lost when background work
+  // interleaves under RLS (see src/lib/auth.ts), silently returning null/defaults.
+  const tenantScope = { locationId: session.locationId, userId: session.sub };
+  const { industry, defaultVatPercent, uiSettings, rawDiscountPresets } = await withTenant(
+    session.businessId,
+    async () => {
+      const resolvedIndustry = (await getBusinessIndustry(session.businessId)) ?? "food_service";
+      const [vatPercent, posUi, rawPresets] = await Promise.all([
+        getBusinessVatPercent(session.businessId),
+        readPosUiSettings(session.businessId, resolvedIndustry),
+        getSetting<unknown>(session.businessId, SETTING_KEYS.posDiscountPresets),
+      ]);
+      return {
+        industry: resolvedIndustry,
+        defaultVatPercent: vatPercent,
+        uiSettings: posUi,
+        rawDiscountPresets: rawPresets,
+      };
+    },
+    tenantScope,
+  );
   const discountPresets = parsePosDiscountPresets(rawDiscountPresets);
   const profile = industryProfile(industry);
 
