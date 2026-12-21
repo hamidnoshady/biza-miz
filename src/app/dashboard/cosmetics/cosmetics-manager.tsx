@@ -11,6 +11,7 @@ import {
   SpecialCommandHeader,
   SpecialHero,
   SpecialStatusPill,
+  SpecialTableSkeleton,
   SpecialWorkspaceTabs,
   specialStyles as styles,
 } from "../special-v20/special-primitives";
@@ -157,10 +158,14 @@ export function CosmeticsManager() {
         ]}
       />
 
-      <div key={reloadKey}>
-        {tab === "batches" ? <BatchesSection /> : null}
-        {tab === "merchandising" ? <MerchandisingSection /> : null}
-      </div>
+      {summary === null ? (
+        <SpecialTableSkeleton rows={4} label="در حال بارگذاری اطلاعات آرایشی و بهداشتی" />
+      ) : (
+        <div key={reloadKey}>
+          {tab === "batches" ? <BatchesSection /> : null}
+          {tab === "merchandising" ? <MerchandisingSection /> : null}
+        </div>
+      )}
     </div>
   );
 }
