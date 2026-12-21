@@ -461,14 +461,23 @@ export function AutomotiveManager({
         title={canSeeCost ? "ارزش موجودی خودروهای فعال (بر اساس قیمت فروش)" : "موجودی فعال نمایشگاه"}
         amount={
           canSeeCost
-            ? money(overview?.summary.askingValueRial ?? overview?.summary.stockValueRial ?? 0)
-            : toPersianDigits(inStockCount)
+            ? overview
+              ? money(overview.summary.askingValueRial ?? overview.summary.stockValueRial ?? 0)
+              : "در حال بارگذاری…"
+            : overview
+              ? toPersianDigits(inStockCount)
+              : "در حال بارگذاری…"
         }
-        unit={canSeeCost ? unitLabel : "دستگاه موجود"}
+        unit={overview ? (canSeeCost ? unitLabel : "دستگاه موجود") : undefined}
         meta={
           canSeeCost ? (
             <span>
-              بهای تمام‌شده کل: <b className={specialStyles.num}>{money(overview?.summary.stockValueRial)} {unitLabel}</b>
+              بهای تمام‌شده کل:{" "}
+              <b className={specialStyles.num}>
+                {overview?.summary.stockValueRial == null
+                  ? "—"
+                  : `${money(overview.summary.stockValueRial)} ${unitLabel}`}
+              </b>
             </span>
           ) : (
             <span>
@@ -486,13 +495,24 @@ export function AutomotiveManager({
           {
             label: "فروش این ماه",
             value: `${toPersianDigits(soldThisMonth)} دستگاه`,
-            sub: canSeeCost ? `درآمد ${money(overview?.summary.revenueThisMonthRial)} ${unitLabel}` : "عملکرد ماه جاری",
+            sub: canSeeCost
+              ? overview?.summary.revenueThisMonthRial == null
+                ? "—"
+                : `درآمد ${money(overview.summary.revenueThisMonthRial)} ${unitLabel}`
+              : "عملکرد ماه جاری",
             onClick: () => setSection("sales"),
           },
           canSeeCost
             ? {
                 label: "حاشیهٔ بالقوه",
-                value: `${money(overview?.summary.potentialMarginRial)} ${unitLabel}`,
+                value:
+                  overview?.summary.potentialMarginRial == null ? (
+                    "—"
+                  ) : (
+                    <bdi dir="ltr">
+                      {money(overview.summary.potentialMarginRial)} {unitLabel}
+                    </bdi>
+                  ),
                 sub: `کند/راکد: ${toPersianDigits(slowDeadCount)}`,
               }
             : {
@@ -515,7 +535,19 @@ export function AutomotiveManager({
         ledgerList={[
           { label: "میانگین سن موجودی", value: overview?.summary.averageAgeDays == null ? "—" : `${toPersianDigits(overview.summary.averageAgeDays)} روز` },
           ...(canSeeCost
-            ? [{ label: "سود ناخالص این ماه", value: `${money(overview?.summary.grossProfitThisMonthRial)} ${unitLabel}` }]
+            ? [
+                {
+                  label: "سود ناخالص این ماه",
+                  value:
+                    overview?.summary.grossProfitThisMonthRial == null ? (
+                      "—"
+                    ) : (
+                      <bdi dir="ltr">
+                        {money(overview.summary.grossProfitThisMonthRial)} {unitLabel}
+                      </bdi>
+                    ),
+                },
+              ]
             : []),
           { label: "کل فروش ثبت‌شده", value: toPersianDigits(overview?.summary.sold ?? 0) },
         ]}
@@ -523,6 +555,7 @@ export function AutomotiveManager({
 
       <SpecialWorkspaceTabs
         ariaLabel="بخش‌های نمایشگاه"
+        idPrefix="automotive"
         activeKey={section}
         onChange={setSection}
         tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label }))}

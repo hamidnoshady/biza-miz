@@ -568,6 +568,7 @@ export function VehicleDetailDialog({
         tabs={drawerTabs}
         activeTab={selectedTab}
         onTabChange={setSelectedTab}
+        idPrefix="vehicle"
         footer={
           <SecondaryButton type="button" onClick={onClose}>بستن</SecondaryButton>
         }

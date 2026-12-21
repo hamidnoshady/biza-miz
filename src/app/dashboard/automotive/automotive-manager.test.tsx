@@ -229,4 +229,51 @@ describe("automotive CRM manager permissions", () => {
     });
     expect((invoiceBodies[0] as { tenders: { amount?: number }[] }).tenders[0].amount).toBeUndefined();
   });
+
+  it("never renders em-dash with currency unit while loading, wraps signed margin/profit in bdi, and resolves tab aria-labelledby IDs", async () => {
+    const signedOverview = {
+      onDate: "2026-10-10",
+      summary: {
+        inStock: 2,
+        reserved: 0,
+        sold: 1,
+        averageAgeDays: 14,
+        slowCount: 0,
+        deadCount: 0,
+        soldThisMonth: 1,
+        askingValueRial: 900_000_000,
+        stockValueRial: 950_000_000,
+        potentialMarginRial: -50_000_000,
+        revenueThisMonthRial: 400_000_000,
+        grossProfitThisMonthRial: -10_000_000,
+        averageMarginThisMonth: -2.5,
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/locations/active") {
+        return { ok: true, status: 200, json: async () => ({ active: { id: "branch-1", name: "شعبهٔ مرکزی" }, locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], canSwitch: false }) } as Response;
+      }
+      if (url.startsWith("/api/automotive/overview")) {
+        return { ok: true, status: 200, json: async () => signedOverview } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ total: 0, vehicles: [], locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }], activeLocationId: "branch-1" }) } as Response;
+    }));
+
+    const { container } = render(<AutomotiveManager {...readOnlyProps} canSeeCost />);
+    // During initial render before overview resolves: never show "— تومان"
+    expect(container.textContent).not.toContain("— تومان");
+
+    // Tab aria-labelledby resolves to actual tab ID
+    const panel = container.querySelector("#automotive-panel-overview");
+    const labelledBy = panel?.getAttribute("aria-labelledby");
+    expect(labelledBy).toBe("automotive-tab-overview");
+    expect(container.querySelector(`#${labelledBy}`)).not.toBeNull();
+
+    // Once signed overview loads, both potentialMarginRial and grossProfitThisMonthRial are wrapped in <bdi dir="ltr">
+    await waitFor(() => {
+      const bdis = Array.from(container.querySelectorAll('bdi[dir="ltr"]'));
+      expect(bdis.length).toBeGreaterThanOrEqual(2);
+    });
+  });
 });

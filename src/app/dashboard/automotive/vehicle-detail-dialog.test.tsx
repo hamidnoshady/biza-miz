@@ -187,4 +187,18 @@ describe("vehicle detail dialog", () => {
     expect(screen.queryByRole("button", { name: /انتخاب از کتابخانهٔ رسانه/ })).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/media"))).toBe(true);
   });
+
+  it("emits vehicle-tab-* IDs on SpecialDrawer tabs so vehicle-detail-tabpanel aria-labelledby resolves", async () => {
+    stubApi((url) => {
+      if (url === "/api/automotive/vehicles/vehicle-1") return ok({ vehicle: baseVehicle, costs: [], totalCostRial: 0, media: [] });
+      if (url === "/api/automotive/vehicles/vehicle-1/events") return ok({ events: [] });
+      return ok({ media: [] });
+    });
+    const { container } = render(<VehicleDetailDialog {...defaultProps} />);
+    await screen.findByText("مشخصات خودرو");
+    const panel = container.querySelector("#vehicle-detail-tabpanel");
+    const labelledBy = panel?.getAttribute("aria-labelledby");
+    expect(labelledBy).toBe("vehicle-tab-details");
+    expect(container.querySelector(`#${labelledBy}`)).not.toBeNull();
+  });
 });

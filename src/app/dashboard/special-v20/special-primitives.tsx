@@ -349,11 +349,13 @@ export function SpecialWorkspaceTabs<K extends string>({
   activeKey,
   onChange,
   ariaLabel,
+  idPrefix,
 }: {
   tabs: readonly WorkspaceTabDef<K>[];
   activeKey: K;
   onChange: (key: K) => void;
   ariaLabel: string;
+  idPrefix?: string;
 }) {
   return (
     <div className={styles.workspaceTabs} role="tablist" aria-label={ariaLabel}>
@@ -362,6 +364,7 @@ export function SpecialWorkspaceTabs<K extends string>({
         return (
           <button
             key={tab.key}
+            id={idPrefix ? `${idPrefix}-tab-${tab.key}` : undefined}
             type="button"
             role="tab"
             aria-selected={active}
@@ -736,6 +739,7 @@ export function SpecialDrawer<K extends string = string>({
   tabs,
   activeTab,
   onTabChange,
+  idPrefix,
   error,
   onDismissError,
   children,
@@ -748,6 +752,7 @@ export function SpecialDrawer<K extends string = string>({
   tabs?: readonly DrawerTabDef<K>[];
   activeTab?: K;
   onTabChange?: (key: K) => void;
+  idPrefix?: string;
   error?: string;
   onDismissError?: () => void;
   children: ReactNode;
@@ -823,6 +828,7 @@ export function SpecialDrawer<K extends string = string>({
               return (
                 <button
                   key={tab.key}
+                  id={idPrefix ? `${idPrefix}-tab-${tab.key}` : undefined}
                   type="button"
                   role="tab"
                   data-detail-tab={tab.key}
