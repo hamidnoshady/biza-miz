@@ -945,12 +945,12 @@ export function FinancialAccountsSection({
               </dl>
               {!isZeroBalance(card.reconciliationDifference) ? (
                 <ErrorBox>
-                  مغایرت با دفتر کل: {money.formatText(card.reconciliationDifference)} {money.unitLabel}
+                  مغایرت با دفتر کل: {money.formatText(card.reconciliationDifference)}
                 </ErrorBox>
               ) : (
                 <InfoBox>
                   صورت حساب با دفتر کل تطبیق دارد؛ ماندهٔ دفتر کل{" "}
-                  {money.formatText(card.ledgerBalance)} {money.unitLabel} است.
+                  {money.formatText(card.ledgerBalance)} است.
                 </InfoBox>
               )}
               {card.rows.length === 0 ? (
@@ -1030,7 +1030,7 @@ function cardColumns(
           ) : null}
           {row.transferAmount && row.transferAmount !== "0" ? (
             <div className="text-xs text-muted-foreground">
-              مبلغ انتقال / تسویه {money.formatText(row.transferAmount)} {money.unitLabel}
+              مبلغ انتقال / تسویه {money.formatText(row.transferAmount)}
             </div>
           ) : null}
         </div>

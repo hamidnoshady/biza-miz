@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MoneyProvider } from "@/components/money/money-context";
+import { PosV19 } from "./pos-v19";
+
+vi.mock("@/app/dashboard/payment-ways", () => ({
+  usePaymentMethods: () => ({
+    methods: [
+      { id: "pm-pos", name: "کارتخوان", settlement: "card", requiresReference: false, opensDrawer: false, isDefault: true },
+      { id: "pm-cash", name: "نقدی", settlement: "cash", requiresReference: false, opensDrawer: true, isDefault: false },
+    ],
+    loading: false,
+    reload: vi.fn(),
+  }),
+}));
+
+vi.mock("@/lib/printing/client", () => ({
+  printSaleReceipt: vi.fn(async () => ({ ok: true, skipped: true })),
+  kickDrawer: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/app/dashboard/use-business-info", () => ({
+  useBusinessInfo: () => ({ name: "فروشگاه نمونه", locationName: "شعبه مرکزی" }),
+}));
+
+const fetchMock = vi.fn<typeof fetch>();
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const DEFAULT_UI_SETTINGS = {
+  defaultMode: "normal" as const,
+  requireCustomer: false,
+  autoShowReceipt: false,
+};
+
+function installCatalogFetch(industry: "accessories" | "watch" | "food_service" = "accessories") {
+  fetchMock.mockImplementation(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+    if (url === "/api/accessories/items") {
+      return jsonResponse({
+        items: [
+          {
+            id: "item-1",
+            name: "عینک آفتابی",
+            sku: "GL-101",
+            barcode: "6260101",
+            categoryName: "عینک",
+            unitPrice: 4_540_000,
+            quantity: "3",
+            unit: "عدد",
+            variants: [],
+          },
+          {
+            id: "item-zero",
+            name: "بند بدون قیمت",
+            sku: "GL-102",
+            barcode: null,
+            categoryName: "عینک",
+            unitPrice: 0,
+            quantity: "5",
+            unit: "عدد",
+            variants: [],
+          },
+        ],
+      });
+    }
+    if (url === "/api/menu" && industry === "food_service") {
+      return jsonResponse({
+        categories: [{ id: "c-1", name: "قهوه", is_active: true, sort_order: 0 }],
+        items: [
+          {
+            id: "m-1",
+            category_id: "c-1",
+            name: "اسپرسو",
+            description: null,
+            sku: "101",
+            price: 850_000,
+            is_available: true,
+            is_active: true,
+            sort_order: 0,
+            image_media_id: null,
+            image_url: null,
+          },
+        ],
+        modifierGroups: [],
+        modifiers: [],
+        itemModifierGroups: [],
+      });
+    }
+    if (url === "/api/tables") return jsonResponse({ tables: [] });
+    if (url === "/api/couriers") return jsonResponse({ couriers: [] });
+    if (url === "/api/watch/units") {
+      return jsonResponse({
+        units: [
+          {
+            id: "u-1",
+            item_id: "w-1",
+            item_name: "ساعت تیسوت",
+            serial_number: "TST-5401",
+            status: "in_stock",
+            warranty_months: 24,
+            sale_price: 4_540_000,
+          },
+        ],
+      });
+    }
+    if (url.startsWith("/api/parties")) return jsonResponse({ parties: [] });
+    if (url === "/api/settings/pos-discounts") {
+      return jsonResponse({
+        presets: [
+          { id: "p0", kind: "percent", value: 0 },
+          { id: "p5", kind: "percent", value: 5 },
+          { id: "p10", kind: "percent", value: 10 },
+        ],
+      });
+    }
+    return jsonResponse({ ok: true });
+  });
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("POS V19 Slice 1 UI fixes", () => {
+  it("renders single currency unit (never double) in Toman and Rial, exposes aria-pressed payment selection, and steps quantity", async () => {
+    installCatalogFetch("accessories");
+    const user = userEvent.setup();
+
+    const { container, unmount } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    // Wait for catalog to load and normal product picker to be populated
+    const picker = await waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>("#p19-normal-product");
+      expect(btn).toBeTruthy();
+      expect(btn?.textContent).toContain("عینک آفتابی");
+      return btn!;
+    });
+    expect(picker.className).toContain("productPickerTrigger");
+
+    // Step quantity up from 1 to 2, clamped at available stock (3)
+    const incBtn = screen.getByRole("button", { name: "افزایش تعداد" });
+    await user.click(incBtn);
+    await user.click(incBtn);
+    expect(incBtn.hasAttribute("disabled")).toBe(true); // clamped to stock = 3
+
+    // Add to invoice and verify cart shows 3 items and single currency unit (never «تومان تومان»)
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+    expect(container.textContent).not.toContain("تومان تومان");
+    expect(container.textContent).not.toContain("ریال ریال");
+    expect(container.textContent).toContain("۱٬۳۶۲٬۰۰۰ تومان");
+
+    // Apply 10% discount and check discount row + payable total still have single unit
+    await user.click(screen.getByRole("button", { name: "۱۰٪" }));
+    expect(container.textContent).not.toContain("تومان تومان");
+    expect(container.textContent).toContain("۱۳۶٬۲۰۰ تومان");
+    expect(container.textContent).toContain("۱٬۲۲۵٬۸۰۰ تومان");
+
+    // Payment method selection sets aria-pressed accurately; disabled method stays disabled with tooltip
+    const posPayBtn = screen.getByRole("button", { name: "کارتخوان" });
+    const cashPayBtn = screen.getByRole("button", { name: "نقدی" });
+    const onlinePayBtn = screen.getByRole("button", { name: "آنلاین" });
+    expect(posPayBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(cashPayBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(onlinePayBtn.hasAttribute("disabled")).toBe(true);
+
+    await user.click(cashPayBtn);
+    expect(cashPayBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(posPayBtn.getAttribute("aria-pressed")).toBe("false");
+
+    unmount();
+
+    // Rial business renders single ریال unit, never ریال ریال
+    const rialRender = render(
+      <MoneyProvider unit="rial">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+    await waitFor(() => {
+      expect(rialRender.container.querySelector("#p19-normal-product")?.textContent).toContain("عینک آفتابی");
+    });
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+    expect(rialRender.container.textContent).not.toContain("ریال ریال");
+    expect(rialRender.container.textContent).toContain("۴٬۵۴۰٬۰۰۰ ریال");
+  });
+
+  it("distinguishes locked vs editable unit price and refuses selling at zero price", async () => {
+    installCatalogFetch("food_service");
+    const { container, unmount } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="food_service"
+          isCafe
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    const priceInput = await waitFor(() => {
+      const input = container.querySelector<HTMLInputElement>("#p19-normal-price");
+      expect(input?.readOnly).toBe(true);
+      return input!;
+    });
+    expect(priceInput.getAttribute("aria-describedby")).toBe("p19-normal-price-hint");
+    expect(screen.getByText(/قیمت منو ثابت است/)).toBeTruthy();
+
+    unmount();
+
+    // Retail zero-price product refuses sale with clear Persian error
+    installCatalogFetch("accessories");
+    const user = userEvent.setup();
+    const retail = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="accessories"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+    const retailPrice = await waitFor(() => {
+      const input = retail.container.querySelector<HTMLInputElement>("#p19-normal-price");
+      expect(input).toBeTruthy();
+      expect(input?.value).not.toBe("");
+      return input!;
+    });
+    expect(retailPrice.readOnly).toBe(false);
+    await user.clear(retailPrice);
+    await user.type(retailPrice, "0");
+    await user.click(screen.getByRole("button", { name: "افزودن به فاکتور" }));
+    expect(await screen.findByText("قیمت واحد باید بیشتر از صفر باشد.")).toBeTruthy();
+  });
+});

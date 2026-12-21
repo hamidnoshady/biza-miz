@@ -589,7 +589,142 @@
 }
 
 .formGrid4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 132px minmax(0, 1.15fr);
+  align-items: start;
+}
+
+.page .productPickerTrigger {
+  width: 100%;
+  min-height: 40px;
+  height: auto;
+  padding: 0 var(--v18-s3);
+  border: 1px solid var(--v18-border-strong);
+  border-radius: var(--v18-radius);
+  background: var(--v18-elevated);
+  color: var(--v18-text);
+  font: inherit;
+  font-size: 13px;
+  transition: border-color var(--v18-fast) var(--v18-ease),
+    box-shadow var(--v18-fast) var(--v18-ease);
+}
+
+.page .productPickerTrigger:hover:not(:disabled) {
+  border-color: var(--v18-primary);
+}
+
+.page .productPickerTrigger:focus-visible,
+.page .productPickerTrigger[data-state="open"] {
+  border-color: var(--v18-primary);
+  box-shadow: 0 0 0 2px var(--v18-primary-soft);
+}
+
+.productPickerPopover {
+  border: 1px solid var(--v18-border-strong);
+  border-radius: var(--v18-radius);
+  background: var(--v18-elevated);
+  color: var(--v18-text);
+  box-shadow: var(--v18-shadow-overlay);
+}
+
+.formStepper {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  min-height: 40px;
+  padding: 2px;
+  border: 1px solid var(--v18-border-strong);
+  border-radius: var(--v18-radius);
+  background: var(--v18-elevated);
+  transition: border-color var(--v18-fast) var(--v18-ease),
+    box-shadow var(--v18-fast) var(--v18-ease);
+}
+
+.formStepper:focus-within {
+  border-color: var(--v18-primary);
+  box-shadow: 0 0 0 2px var(--v18-primary-soft);
+}
+
+.formStepperBtn {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: calc(var(--v18-radius) - 2px);
+  background: transparent;
+  color: var(--v18-text);
+  transition: background var(--v18-fast) var(--v18-ease),
+    color var(--v18-fast) var(--v18-ease);
+}
+
+.formStepperBtn:hover:not(:disabled) {
+  background: var(--v18-hover);
+}
+
+.formStepperBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.formStepperInput {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--v18-text);
+  text-align: center;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.priceInputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.inputReadOnly {
+  background: var(--p19-surface);
+  border-style: dashed;
+  color: var(--v18-muted);
+  cursor: not-allowed;
+  padding-inline-end: 32px;
+}
+
+.priceLockIcon {
+  position: absolute;
+  inset-inline-end: 10px;
+  color: var(--v18-muted);
+  pointer-events: none;
+}
+
+.priceFieldHint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--v18-muted);
+}
+
+.priceFieldLink {
+  color: var(--v18-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.moneyAmount {
+  display: inline-block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .span2 {
@@ -1138,7 +1273,8 @@
   font-weight: 800;
 }
 
-.sumTotal bdi {
+.sumTotal bdi,
+.sumTotal .moneyAmount {
   color: var(--v18-primary);
 }
 
@@ -1158,11 +1294,11 @@
   font-size: 11px;
 }
 
-.discountActive {
-  border-color: var(--v18-primary-border);
-  background: var(--v18-primary-soft);
-  color: var(--v18-primary);
-  font-weight: 600;
+.discountPills button.discountActive {
+  border-color: var(--v18-primary);
+  background: var(--v18-primary);
+  color: #fff;
+  font-weight: 700;
 }
 
 .dangerText {
@@ -1181,35 +1317,69 @@
 .payMethods {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
+  gap: 6px;
 }
 
 .payMethods button {
-  min-height: 30px;
-  padding: 0 6px;
-  border: 1px solid var(--p19-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--v18-border-strong);
   border-radius: var(--p19-radius);
   background: var(--p19-surface);
-  color: var(--v18-muted);
+  color: var(--v18-text);
   font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
+  transition: border-color var(--v18-fast) var(--v18-ease),
+    background var(--v18-fast) var(--v18-ease),
+    color var(--v18-fast) var(--v18-ease),
+    box-shadow var(--v18-fast) var(--v18-ease);
 }
 
 .payMethods button:hover:not(:disabled) {
-  border-color: var(--v18-border-strong);
-  color: var(--v18-text);
+  border-color: var(--v18-primary);
+  background: var(--v18-hover);
 }
 
 .payMethods button:disabled {
-  opacity: 0.45;
+  opacity: 0.38;
+  border-style: dashed;
+  border-color: var(--p19-border);
+  background: transparent;
+  color: var(--v18-muted);
   cursor: not-allowed;
 }
 
-.payActive {
-  border-color: var(--v18-primary-border);
-  background: var(--v18-primary-soft);
-  color: var(--v18-primary);
-  font-weight: 600;
+.payMethods button.payActive,
+.payMethods button[aria-pressed="true"] {
+  border-color: var(--v18-primary);
+  background: var(--v18-primary);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--v18-primary-soft);
+}
+
+.payMethods button.payActive:hover:not(:disabled),
+.payMethods button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--v18-primary-hover);
+  border-color: var(--v18-primary-hover);
+  color: #fff;
+}
+
+.pageFullscreen .payMethods button {
+  min-height: 48px;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .payMethods button {
+    min-height: 44px;
+    font-size: 12.5px;
+  }
 }
 
 .referenceInput {
