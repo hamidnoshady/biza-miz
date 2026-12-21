@@ -31,7 +31,7 @@ import {
   smsSegmentsSql,
   type CampaignDemand,
 } from "./campaign-demand";
-import { applyReservedCreditTransfer, type CreditTransferRow } from "./provisioning-service";
+import { applyReservedCreditTransfer, createKavenegarManagementClientIfConfigured, type CreditTransferRow } from "./provisioning-service";
 import {
   alertForFundingBlock,
   alertForTransferState,
@@ -1105,7 +1105,7 @@ export async function readMasterBalanceRial(
  * same five accounts forever.
  */
 export async function runManagedFundingTick(input: {
-  client: KavenegarManagementClient;
+  client?: KavenegarManagementClient;
   /**
    * Overrides the provider read. `undefined` — the scheduled pass — asks the
    * provider; an explicit number is an operator's figure; an explicit `null`
@@ -1114,12 +1114,16 @@ export async function runManagedFundingTick(input: {
    */
   masterBalanceRial?: number | null;
   limit?: number;
-}): Promise<FundingTickResult> {
+} = {}): Promise<FundingTickResult> {
   // A platform that never opted in to customer management must not call that
   // API on a timer at all — the switch has to control the traffic, not just the
   // decisions.
   const policy = await getManagedChildPolicy();
   if (!policy.enabled || policy.fundingStrategy === "manual" || policy.fundingBufferMessages <= 0) {
+    return { planned: 0, funded: 0, failed: 0, deferred: 0, alerts: 0 };
+  }
+  const client = input.client ?? (await createKavenegarManagementClientIfConfigured({ policy }));
+  if (!client) {
     return { planned: 0, funded: 0, failed: 0, deferred: 0, alerts: 0 };
   }
   // The master's own credit, read once for the whole pass (plan §9 item 4).
@@ -1132,7 +1136,7 @@ export async function runManagedFundingTick(input: {
   const masterBalanceRial =
     input.masterBalanceRial !== undefined
       ? input.masterBalanceRial
-      : await readMasterBalanceRial(input.client);
+      : await readMasterBalanceRial(client);
 
   // Issue #902 §9 item 4, second half: keep the figure rather than spending it
   // and dropping it. Only a pass that actually asked the provider writes the
@@ -1167,7 +1171,7 @@ export async function runManagedFundingTick(input: {
     try {
       const execution = await fundManagedChild({
         businessId,
-        client: input.client,
+        client,
         masterBalanceRial,
       });
       if (!execution) {

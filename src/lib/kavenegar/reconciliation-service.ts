@@ -21,6 +21,7 @@ import { query, withoutTenantScope } from "../db";
 import type { KavenegarManagementClient } from "./rest";
 import type { ProvisionState } from "./provisioning";
 import { getManagedChildPolicy } from "./policy";
+import { createKavenegarManagementClientIfConfigured } from "./provisioning-service";
 import { alertForAccount, alertForReconciliation, raiseServiceAlert, resolveServiceAlert } from "./alert-service";
 
 export type ReconciliationState = "ok" | "drift" | "incomplete";
@@ -299,13 +300,15 @@ export interface ReconciliationSweepResult {
  * server logs.
  */
 export async function runManagedReconciliationSweep(input: {
-  client: KavenegarManagementClient;
+  client?: KavenegarManagementClient;
   now?: Date;
   limit?: number;
-}): Promise<ReconciliationSweepResult> {
+} = {}): Promise<ReconciliationSweepResult> {
   // Same rule as funding: no opt-in, no scheduled provider traffic.
   const policy = await getManagedChildPolicy();
   if (!policy.enabled) return { checked: 0, drifted: 0, incomplete: 0 };
+  const client = input.client ?? (await createKavenegarManagementClientIfConfigured({ policy }));
+  if (!client) return { checked: 0, drifted: 0, incomplete: 0 };
   const limit = Math.min(Math.max(1, input.limit ?? 25), 100);
   const businesses = await withoutTenantScope("platform", async () => {
     const { rows } = await query<{ business_id: string }>(
@@ -324,7 +327,7 @@ export async function runManagedReconciliationSweep(input: {
     try {
       const run = await reconcileManagedChild({
         businessId,
-        client: input.client,
+        client,
         now: input.now,
       });
       if (!run) continue;
