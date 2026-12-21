@@ -1057,7 +1057,7 @@ export function PosV19({
         name: description,
         quantity,
         unitPrice: priceValue,
-        discount: money.fromInput(Number(rial(normalDiscount))),
+        discount: canDiscount ? money.fromInput(Number(rial(normalDiscount))) : 0,
         vatPercent: defaultVatPercent,
         tags: ["خدمت"],
         note: normalNote.trim(),
@@ -1067,6 +1067,7 @@ export function PosV19({
       setServiceDescription("");
       setServicePrice("");
       setServiceQty("1");
+      setNormalDiscount("");
       setNormalNote("");
       return;
     }
@@ -1848,7 +1849,7 @@ export function PosV19({
                           <PersianNumberInput id="p19-service-price" className="v18-input" inputMode="numeric" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} />
                         </V18Field>
                         <V18Field label={`تخفیف ردیف (${money.unitLabel})`} htmlFor="p19-service-discount">
-                          <PersianNumberInput id="p19-service-discount" className="v18-input" inputMode="numeric" value={normalDiscount} onChange={(event) => setNormalDiscount(event.target.value)} />
+                          <PersianNumberInput id="p19-service-discount" className="v18-input" inputMode="numeric" value={canDiscount ? normalDiscount : ""} disabled={!canDiscount} onChange={(event) => { if (canDiscount) setNormalDiscount(event.target.value); }} />
                         </V18Field>
                       </div>
                       <V18Field label="توضیح ردیف (اختیاری)" htmlFor="p19-service-note">
@@ -2035,7 +2036,7 @@ export function PosV19({
                                   ? money.fromInput(Number(rial(normalPrice)))
                                   : normalProduct?.price ?? 0,
                               quantity: Math.max(1, Number(rial(isServiceTrade ? serviceQty : normalQty)) || 1),
-                              discount: money.fromInput(Number(rial(normalDiscount))),
+                              discount: canDiscount ? money.fromInput(Number(rial(normalDiscount))) : 0,
                               vatPercent: isServiceTrade
                                 ? defaultVatPercent
                                 : Number(rial(normalTax)) || normalProduct?.vatPercent || 0,

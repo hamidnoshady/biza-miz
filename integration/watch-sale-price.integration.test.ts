@@ -56,7 +56,8 @@ beforeAll(async () => {
   priceHistory = await import("../src/lib/price-history");
 
   const { rows: [biz] } = await db.query<{ id: string }>(
-    `INSERT INTO businesses (name, industry) VALUES ('گالری ساعت تست', 'watch') RETURNING id`,
+    `INSERT INTO businesses (name, slug, industry) VALUES ('گالری ساعت تست', $1, 'watch') RETURNING id`,
+    [`watch-price-${randomUUID().slice(0, 8)}`],
   );
   businessId = biz.id;
   const { rows: [loc] } = await db.query<{ id: string }>(
@@ -65,7 +66,8 @@ beforeAll(async () => {
   );
   locationId = loc.id;
   const { rows: [usr] } = await db.query<{ id: string }>(
-    `INSERT INTO users (phone, name, password_hash) VALUES ('09120001122', 'مدیر', 'hash') RETURNING id`,
+    `INSERT INTO users (business_id, role, full_name, pin_hash) VALUES ($1, 'owner', 'مدیر', 'x') RETURNING id`,
+    [businessId],
   );
   ownerId = usr.id;
 }, 120_000);

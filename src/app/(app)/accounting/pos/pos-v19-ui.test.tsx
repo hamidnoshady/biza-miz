@@ -13,6 +13,7 @@ vi.mock("@/app/dashboard/payment-ways", () => ({
       { id: "pm-cash", name: "نقدی", settlement: "cash", requiresReference: false, opensDrawer: true, isDefault: false },
     ],
     loading: false,
+    loaded: true,
     reload: vi.fn(),
   }),
 }));
@@ -473,5 +474,49 @@ describe("POS V19 Slice 1 UI fixes", () => {
     const normalDiscountInput = nonPerm.container.querySelector<HTMLInputElement>("#p19-normal-discount");
     expect(normalDiscountInput?.disabled).toBe(true);
     expect(nonPerm.container.querySelector("#p19-option-discount")).toBeNull();
+  });
+
+  it("disables #p19-service-discount on service trades when canDiscount is false and submits discount 0", async () => {
+    installCatalogFetch("accessories");
+    const user = userEvent.setup();
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="advertising_agency"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount={false}
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    const serviceDesc = await waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>("#p19-service-description");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const servicePrice = container.querySelector<HTMLInputElement>("#p19-service-price")!;
+    const serviceDiscount = container.querySelector<HTMLInputElement>("#p19-service-discount")!;
+    expect(serviceDiscount.disabled).toBe(true);
+    expect(serviceDiscount.value).toBe("");
+
+    await user.type(serviceDesc, "مشاوره طراحی");
+    await user.type(servicePrice, "500000");
+    await user.click(screen.getByRole("button", { name: "افزودن خدمت به فاکتور" }));
+
+    await user.click(screen.getByRole("button", { name: /ثبت و تسویه/ }));
+
+    await waitFor(() => {
+      const invoiceCall = fetchMock.mock.calls.find((c) => String(c[0]) === "/api/sales/invoices");
+      expect(invoiceCall).toBeTruthy();
+      const body = JSON.parse(String(invoiceCall?.[1]?.body));
+      expect(body.lines).toHaveLength(1);
+      expect(body.lines[0].discount).toBe(0);
+    });
   });
 });
