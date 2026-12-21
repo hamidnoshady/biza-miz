@@ -736,6 +736,8 @@ export function SpecialDrawer<K extends string = string>({
   tabs,
   activeTab,
   onTabChange,
+  error,
+  onDismissError,
   children,
   footer,
 }: {
@@ -746,6 +748,8 @@ export function SpecialDrawer<K extends string = string>({
   tabs?: readonly DrawerTabDef<K>[];
   activeTab?: K;
   onTabChange?: (key: K) => void;
+  error?: string;
+  onDismissError?: () => void;
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -833,7 +837,10 @@ export function SpecialDrawer<K extends string = string>({
           </div>
         ) : null}
 
-        <div className={styles.drawerBody}>{children}</div>
+        <div className={styles.drawerBody}>
+          {open && error ? <SpecialErrorBanner message={error} onDismiss={onDismissError} /> : null}
+          {children}
+        </div>
 
         {footer ? <div className={styles.drawerFoot}>{footer}</div> : null}
       </aside>

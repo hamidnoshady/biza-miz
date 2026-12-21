@@ -133,4 +133,29 @@ describe("JewelryV20Workspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: /امانت‌گذاران/ }));
     expect(screen.getAllByText("کارگاه مهرگان").length).toBeGreaterThan(0);
   });
+
+  it("surfaces drawer submission errors inside the open SpecialDrawer above the backdrop", async () => {
+    const prevImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/jewelry/prices" && init?.method === "POST") {
+        return { ok: false, status: 400, json: async () => ({ message: "نرخ طلا نامعتبر است" }) };
+      }
+      return prevImpl(input, init);
+    });
+
+    render(
+      <MoneyProvider unit="toman">
+        <JewelryV20Workspace />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByText("دستبند کارتیه").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("button", { name: /ثبت نرخ امروز/ }));
+    const dialog = screen.getByRole("dialog", { name: "ثبت نرخ امروز طلا" });
+    const priceInput = dialog.querySelector("input[inputmode='numeric']") as HTMLInputElement;
+    fireEvent.change(priceInput, { target: { value: "5000000" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+
+    await waitFor(() => expect(dialog.textContent).toContain("نرخ طلا نامعتبر است"));
+  });
 });

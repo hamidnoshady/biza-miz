@@ -384,6 +384,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const money = useMoney();
   const [models, setModels] = useState<WatchModel[] | null>(null);
   const [units, setUnits] = useState<SerialUnit[] | null>(null);
+  const [canSeeCost, setCanSeeCost] = useState(false);
   const [tickets, setTickets] = useState<RepairTicket[] | null>(null);
   const [returns, setReturns] = useState<SerialReturn[] | null>(null);
   const [reservations, setReservations] = useState<SerialReservation[] | null>(null);
@@ -477,7 +478,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
   const loadAll = useCallback(async () => {
     const [mRes, uRes, tRes, retRes, rsvRes, remRes] = await Promise.allSettled([
       api<{ items: WatchModel[] }>("/api/watch/items"),
-      api<{ units: SerialUnit[]; error?: string; message?: string }>("/api/watch/units"),
+      api<{ units: SerialUnit[]; canSeeCost?: boolean; error?: string; message?: string }>("/api/watch/units"),
       api<{ tickets: RepairTicket[] }>("/api/watch/repairs"),
       api<{ returns: SerialReturn[] }>("/api/watch/returns"),
       api<{ reservations: SerialReservation[] }>("/api/watch/reservations"),
@@ -486,7 +487,10 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
     if (mRes.status === "fulfilled" && mRes.value.ok) setModels(mRes.value.data.items);
     else if (mRes.status === "fulfilled") setModels([]);
 
-    if (uRes.status === "fulfilled" && uRes.value.ok) setUnits(uRes.value.data.units);
+    if (uRes.status === "fulfilled" && uRes.value.ok) {
+      setUnits(uRes.value.data.units);
+      setCanSeeCost(Boolean(uRes.value.data.canSeeCost));
+    }
     else if (uRes.status === "fulfilled") {
       setError(uRes.value.data.message || watchErrorMessage(uRes.value.data.error));
       setUnits([]);
@@ -684,7 +688,9 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       api(`/api/watch/units/${selectedUnit.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          unitCost: editUnitCost.trim() ? money.fromInput(Math.max(0, Math.round(Number(editUnitCost)))) : null,
+          ...(canSeeCost
+            ? { unitCost: editUnitCost.trim() ? money.fromInput(Math.max(0, Math.round(Number(editUnitCost)))) : null }
+            : {}),
           warrantyMonths: Number(editUnitWarranty || 0),
         }),
       }),
@@ -909,12 +915,16 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
         </div>
       ),
     },
-    {
-      key: "cost",
-      label: "بهای تمام‌شده",
-      numeric: true,
-      render: (u) => (u.unitCost ? money.format(u.unitCost) : "تعیین نشده"),
-    },
+    ...(canSeeCost
+      ? [
+          {
+            key: "cost",
+            label: "بهای تمام‌شده",
+            numeric: true,
+            render: (u: SerialUnit) => (u.unitCost ? money.format(u.unitCost) : "تعیین نشده"),
+          } satisfies SpecialColumn<SerialUnit>,
+        ]
+      : []),
     {
       key: "warranty",
       label: "گارانتی",
@@ -997,16 +1007,20 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
         }}
       />
 
-      <SpecialErrorBanner message={error} onDismiss={() => setError("")} />
+      <SpecialErrorBanner message={drawer.kind === "none" ? error : ""} onDismiss={() => setError("")} />
 
       <SpecialHero
         badges={[
           { text: "ساعت · ردیابی سریالی و گارانتی", tone: "primary" },
           { text: `${toPersianDigits(models?.length ?? 0)} مدل ثبت‌شده`, tone: "neutral" },
         ]}
-        title="ارزش بهای تمام‌شده دستگاه‌های موجود در انبار"
-        amount={money.formatText(String(metrics.stockCostTotal), { withUnit: false })}
-        unit={money.unitLabel}
+        title={canSeeCost ? "ارزش بهای تمام‌شده دستگاه‌های موجود در انبار" : "موجودی فعال دستگاه‌های ساعت"}
+        amount={
+          canSeeCost
+            ? money.formatText(String(metrics.stockCostTotal), { withUnit: false })
+            : toPersianDigits(metrics.inStockCount)
+        }
+        unit={canSeeCost ? money.unitLabel : "دستگاه موجود"}
         meta={
           <span>
             کل دستگاه‌های ثبت‌شده: <b className={styles.num}>{toPersianDigits(units?.length ?? 0)} سریال</b>
@@ -1049,7 +1063,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
         ]}
         ledgerList={[
           { label: "درآمد تعمیرات بسته‌شده", value: reports ? money.format(reports.repairs.totals.revenue) : "—" },
-          { label: "حاشیهٔ تعمیرات", value: reports ? money.format(reports.repairs.totals.margin) : "—" },
+          { label: "حاشیهٔ تعمیرات", value: reports ? <bdi dir="ltr">{money.format(reports.repairs.totals.margin)}</bdi> : "—" },
           { label: "مرجوعی‌های ثبت‌شده", value: toPersianDigits(returns?.length ?? 0) },
         ]}
       />
@@ -1488,10 +1502,12 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "unit_detail" && selectedUnit !== null}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={selectedUnit?.itemName ?? "جزئیات دستگاه"}
         subtitle={selectedUnit ? `سریال ${selectedUnit.serialNumber}` : undefined}
         tabs={[
-          { key: "info", label: "اطلاعات و بها" },
+          { key: "info", label: canSeeCost ? "اطلاعات و بها" : "اطلاعات دستگاه" },
           { key: "preowned", label: "سند دست‌دوم" },
           { key: "transfer", label: "انتقال شعبه" },
           { key: "history", label: "تاریخچه" },
@@ -1526,22 +1542,26 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                   ),
                 },
                 { label: "شماره سریال", value: <span className={styles.codeChip}>{selectedUnit.serialNumber}</span> },
-                { label: "بهای تمام‌شده", value: selectedUnit.unitCost ? money.format(selectedUnit.unitCost) : "تعیین نشده" },
+                ...(canSeeCost
+                  ? [{ label: "بهای تمام‌شده", value: selectedUnit.unitCost ? money.format(selectedUnit.unitCost) : "تعیین نشده" }]
+                  : []),
                 { label: "گارانتی", value: `${toPersianDigits(selectedUnit.warrantyMonths)} ماه` },
               ]}
             />
             {selectedUnit.status !== "sold" ? (
               <form onSubmit={submitEditUnit} className={styles.formGrid}>
-                <div className={cn(styles.sectionTitle, styles.formSpan2)}>ویرایش بها و گارانتی</div>
-                <SpecialField label={`بهای تمام‌شده (${money.unitLabel})`}>
-                  <PersianNumberInput
-                    className={styles.input}
-                    dir="ltr"
-                    inputMode="numeric"
-                    value={editUnitCost}
-                    onChange={(e) => setEditUnitCost(e.target.value)}
-                  />
-                </SpecialField>
+                <div className={cn(styles.sectionTitle, styles.formSpan2)}>{canSeeCost ? "ویرایش بها و گارانتی" : "ویرایش گارانتی"}</div>
+                {canSeeCost ? (
+                  <SpecialField label={`بهای تمام‌شده (${money.unitLabel})`}>
+                    <PersianNumberInput
+                      className={styles.input}
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={editUnitCost}
+                      onChange={(e) => setEditUnitCost(e.target.value)}
+                    />
+                  </SpecialField>
+                ) : null}
                 <SpecialField label="گارانتی (ماه)">
                   <PersianNumberInput
                     className={styles.input}
@@ -1646,7 +1666,7 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
                       {unitDetail.preOwnedIntake.documentNo ? (
                         <div><dt className="inline font-medium">سند: </dt><dd className="inline" dir="ltr">{unitDetail.preOwnedIntake.documentNo}</dd></div>
                       ) : null}
-                      {unitDetail.preOwnedIntake.purchaseValueRial > 0 ? (
+                      {canSeeCost && unitDetail.preOwnedIntake.purchaseValueRial > 0 ? (
                         <div><dt className="inline font-medium">ارزش خرید: </dt><dd className="inline">{money.format(unitDetail.preOwnedIntake.purchaseValueRial)}</dd></div>
                       ) : null}
                       <div>
@@ -1886,6 +1906,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "repair_detail" && selectedTicket !== null}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={selectedTicket ? `تیکت #${formatPersianNumber(selectedTicket.ticketNumber)}` : "جزئیات تعمیر"}
         subtitle={selectedTicket?.itemDescription}
         tabs={[
@@ -2120,6 +2142,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "add_model"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="افزودن مدل ساعت"
         footer={
           <>
@@ -2163,6 +2187,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "add_unit"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="ثبت دستگاه سریال‌دار"
         footer={
           <>
@@ -2183,9 +2209,11 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
           <SpecialField label="شماره سریال" spanFull>
             <input className={cn(styles.input, styles.mono)} dir="ltr" value={unitSerial} onChange={(e) => setUnitSerial(e.target.value)} required />
           </SpecialField>
-          <SpecialField label={`بهای تمام‌شده (${money.unitLabel})`}>
-            <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={unitCostInput} onChange={(e) => setUnitCostInput(e.target.value)} />
-          </SpecialField>
+          {canSeeCost ? (
+            <SpecialField label={`بهای تمام‌شده (${money.unitLabel})`}>
+              <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={unitCostInput} onChange={(e) => setUnitCostInput(e.target.value)} />
+            </SpecialField>
+          ) : null}
           <SpecialField label="گارانتی (ماه)">
             <PersianNumberInput className={styles.input} dir="ltr" inputMode="numeric" value={unitWarrantyMonths} onChange={(e) => setUnitWarrantyMonths(e.target.value)} />
           </SpecialField>
@@ -2196,6 +2224,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "add_repair"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="پذیرش تیکت تعمیر"
         footer={
           <>
@@ -2235,6 +2265,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "add_return"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="ثبت درخواست مرجوعی"
         footer={
           <>
@@ -2262,6 +2294,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "return_detail" && selectedReturn !== null}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={selectedReturn?.itemName ?? "جزئیات مرجوعی"}
         subtitle={selectedReturn ? `سریال ${selectedReturn.serialNumber}` : undefined}
         footer={<button type="button" className={styles.btn} onClick={() => setDrawer({ kind: "none" })}>بستن</button>}
@@ -2364,6 +2398,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "add_reservation"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="رزرو دستگاه برای مشتری"
         footer={
           <>
@@ -2397,6 +2433,8 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
       <SpecialDrawer
         open={drawer.kind === "reservation_detail" && selectedReservation !== null}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={selectedReservation?.itemName ?? "جزئیات رزرو"}
         subtitle={selectedReservation ? `سریال ${selectedReservation.serialNumber}` : undefined}
         footer={<button type="button" className={styles.btn} onClick={() => setDrawer({ kind: "none" })}>بستن</button>}

@@ -695,7 +695,7 @@ export function JewelryV20Workspace() {
         }}
       />
 
-      <SpecialErrorBanner message={error} onDismiss={() => setError("")} />
+      <SpecialErrorBanner message={drawer.kind === "none" ? error : ""} onDismiss={() => setError("")} />
 
       <SpecialHero
         badges={[
@@ -1052,6 +1052,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "item_detail" && selectedItem !== null}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={selectedItem?.name ?? "جزئیات قطعه"}
         subtitle={
           selectedItem
@@ -1285,6 +1287,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "add_item"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="افزودن کالای وزنی طلا"
         subtitle="ثبت قطعهٔ جدید با عیار، وزن خالص/ناخالص و بهای تمام‌شده هر گرم"
         footer={
@@ -1377,6 +1381,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "add_rate"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="ثبت نرخ امروز طلا"
         subtitle={`نرخ هر گرم طلا (${money.unitLabel}) برای هر عیار جداگانه ثبت می‌شود.`}
         footer={
@@ -1427,6 +1433,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "add_consignor"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="افزودن امانت‌گذار"
         footer={
           <>
@@ -1477,6 +1485,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "add_count"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title="ثبت شمارش فیزیکی"
         subtitle="وزن اندازه‌گیری‌شده با ترازو را ثبت کنید؛ وزن سیستمی همان لحظه ذخیره می‌شود."
         footer={
@@ -1534,6 +1544,8 @@ export function JewelryV20Workspace() {
       <SpecialDrawer
         open={drawer.kind === "payout"}
         onClose={() => setDrawer({ kind: "none" })}
+        error={error}
+        onDismissError={() => setError("")}
         title={drawer.kind === "payout" ? `تسویه با ${drawer.summary.name}` : "تسویه"}
         subtitle={
           drawer.kind === "payout"

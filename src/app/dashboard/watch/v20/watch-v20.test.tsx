@@ -327,4 +327,82 @@ describe("WatchV20Workspace", () => {
     });
     openSpy.mockRestore();
   });
+
+  it("redacts cost KPI/columns when canSeeCost is false, wraps hero repair margin in bdi, and shows errors inside open drawers", async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/locations/active") {
+        return { ok: true, status: 200, json: async () => ({ active: { id: "loc-1", name: "شعبه ولیعصر" }, locations: [{ id: "loc-1", name: "شعبه ولیعصر" }], canSwitch: false }) };
+      }
+      if (url === "/api/watch/items") {
+        if (init?.method === "POST") {
+          return { ok: false, status: 400, json: async () => ({ message: "نام مدل تکراری است" }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ items: [{ id: "m-1", name: "تیسوت PRX", sku: "T137" }] }) };
+      }
+      if (url === "/api/watch/units") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            canSeeCost: false,
+            units: [
+              {
+                id: "u-1",
+                itemId: "m-1",
+                itemName: "تیسوت PRX",
+                serialNumber: "TS-9901",
+                status: "in_stock",
+                unitCost: null,
+                warrantyMonths: 24,
+                soldAt: null,
+                warrantyStart: null,
+                warrantyEnd: null,
+                preOwned: false,
+                conditionGrade: null,
+                boxAndPapers: false,
+              },
+            ],
+          }),
+        };
+      }
+      if (url === "/api/watch/repairs") return { ok: true, status: 200, json: async () => ({ tickets: [] }) };
+      if (url === "/api/watch/returns") return { ok: true, status: 200, json: async () => ({ returns: [] }) };
+      if (url === "/api/watch/reservations") return { ok: true, status: 200, json: async () => ({ reservations: [] }) };
+      if (url === "/api/watch/reminders") return { ok: true, status: 200, json: async () => ({ reminders: [] }) };
+      if (url === "/api/watch/reports") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            warranty: { rows: [], counts: { active: 1, expiring: 0, expired: 0 } },
+            repairs: { rows: [], byStatus: {}, totals: { revenue: 1_000_000, partsCost: 2_000_000, margin: -1_000_000 } },
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <WatchV20Workspace canImportExcel={false} />
+      </MoneyProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByText("تیسوت PRX").length).toBeGreaterThan(0));
+    // Cost hero title is replaced by active stock count when canSeeCost=false
+    expect(screen.getByText("موجودی فعال دستگاه‌های ساعت")).toBeTruthy();
+    expect(screen.queryByText("ارزش بهای تمام‌شده دستگاه‌های موجود در انبار")).toBeNull();
+    // Hero repair margin is wrapped in <bdi dir="ltr">
+    const bdis = Array.from(container.querySelectorAll('bdi[dir="ltr"]'));
+    expect(bdis.some((el) => el.textContent?.includes("تومان"))).toBe(true);
+
+    // Open Add Model drawer, submit failing request, verify error renders INSIDE the open dialog
+    fireEvent.click(screen.getByRole("button", { name: /افزودن مدل/ }));
+    const dialog = screen.getByRole("dialog", { name: "افزودن مدل ساعت" });
+    const nameInput = dialog.querySelector("input[required]") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "مدل تکراری" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(dialog.textContent).toContain("نام مدل تکراری است"));
+  });
 });
