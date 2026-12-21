@@ -41,6 +41,16 @@ export function isProductWorkspaceIndustry(
 }
 
 /**
+ * Trades whose catalogue prices are managed by the shared price matrix
+ * (`/accounting/products/prices`, `/api/products/price-lists*`,
+ * `/api/products/price-history`): the six variant-workspace trades plus watch
+ * (whose model-level shelf sale prices live on `items.sale_price_rial`).
+ */
+export function isPriceMatrixIndustry(industry: Industry | null | undefined): boolean {
+  return isProductWorkspaceIndustry(industry) || industry === "watch";
+}
+
+/**
  * Catalogue entry-point adapters. The variant workspace is not a suitable
  * implementation for weighted pieces, serialised watches or physical cars.
  * These specialist adapters point to their existing managers and read guards;

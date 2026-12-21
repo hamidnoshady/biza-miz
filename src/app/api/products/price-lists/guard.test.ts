@@ -33,7 +33,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 
 vi.mock("@/lib/industry-guard", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/industry-guard")>();
-  return { ...actual, requireProductWorkspaceForApi: vi.fn() };
+  return { ...actual, requirePriceMatrixForApi: vi.fn() };
 });
 
 vi.mock("@/lib/setup-state", async (importOriginal) => {
@@ -108,7 +108,7 @@ const WRITERS: { name: string; call: Handler; body: unknown }[] = [
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(guard.requireProductWorkspaceForApi).mockResolvedValue(null);
+  vi.mocked(guard.requirePriceMatrixForApi).mockResolvedValue(null);
   vi.mocked(setup.resolveActiveLocation).mockResolvedValue({ id: "loc-1" } as never);
 });
 

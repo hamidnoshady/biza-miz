@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
-import { requireProductWorkspaceForApi } from "@/lib/industry-guard";
+import { requirePriceMatrixForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { isValidExpectedVersion } from "@/lib/price-list-conflicts";
 import { savePriceEntries, type EntryUpdate } from "@/lib/price-lists-service";
@@ -19,7 +19,7 @@ import { savePriceEntries, type EntryUpdate } from "@/lib/price-lists-service";
 export const PUT = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryAdjust);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   let body: { updates?: EntryUpdate[] };

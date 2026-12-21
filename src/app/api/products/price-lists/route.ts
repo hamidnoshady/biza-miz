@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
-import { requireProductWorkspaceForApi } from "@/lib/industry-guard";
+import { requirePriceMatrixForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import {
   createPriceList,
@@ -22,7 +22,7 @@ import {
 export const GET = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   const location = await resolveActiveLocation(session);
@@ -63,7 +63,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
 export const POST = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryAdjust);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   let body: { name?: string; currency?: string };

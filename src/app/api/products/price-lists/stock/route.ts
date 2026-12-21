@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
-import { requireProductWorkspaceForApi } from "@/lib/industry-guard";
+import { requirePriceMatrixForApi } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { isUuid } from "@/lib/uuid";
 import { isValidStockVersion, saveStockPrices } from "@/lib/price-lists-service";
@@ -14,7 +14,7 @@ import { isValidStockVersion, saveStockPrices } from "@/lib/price-lists-service"
 export const PUT = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryAdjust);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   let body: { updates?: { itemId: string; kind: "sale" | "purchase"; price: number | null; expectedVersion?: string | null }[] };
@@ -60,7 +60,7 @@ export const PUT = withTenantScope(async (request: NextRequest) => {
 export const GET = withTenantScope(async () => {
   const { session, error } = await requirePermission(PERMISSIONS.inventoryView);
   if (error) return error;
-  const industryError = await requireProductWorkspaceForApi(session);
+  const industryError = await requirePriceMatrixForApi(session);
   if (industryError) return industryError;
 
   const location = await resolveActiveLocation(session);
