@@ -659,6 +659,19 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
     ];
   }
 
+  // For generic trades, include the shared Products links that the shell would provide
+  const genericNavItems = [
+    { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
+    { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
+    { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
+    { label: "محصولات", href: ACCOUNTING_WORKSPACE_HREFS.products },
+    { label: "افزودن محصول", href: accountingProductsHref("new") },
+    { label: "لیست قیمت", href: accountingProductsHref("prices") },
+    { label: "ویژگی محصول", href: accountingProductsHref("attributes") },
+    { label: "بارکد و برچسب محصولات", href: accountingProductsHref("barcode-templates") },
+    { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
+  ];
+
   it("jewelry: shows طلا و جواهر in purchasing (replaces shared Products)", () => {
     const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
@@ -728,10 +741,9 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("food_service: still shows the shared Products link in purchasing", () => {
-    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems,
+      navItems: genericNavItems,
       industry: "food_service",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
@@ -741,10 +753,9 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("accessories: still shows the shared Products link in purchasing", () => {
-    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems,
+      navItems: genericNavItems,
       industry: "accessories",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
