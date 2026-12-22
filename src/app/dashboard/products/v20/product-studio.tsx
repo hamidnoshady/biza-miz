@@ -1633,7 +1633,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                 ) : null}
 
                 {step === "attributes" && isWatchSpecialist ? (
-                  <div className={styles.specialistGate} data-tour-id="product-new.simple-watch">
+                  <div className={styles.specialistGate}>
                     <div className={styles.specialistGateHead}>
                       <Layers3Icon size={18} aria-hidden="true" />
                       <strong>محصول ساده (بدون تنوع ویژگی‌محور)</strong>
