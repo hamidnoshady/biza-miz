@@ -96,10 +96,18 @@ export interface PosProduct {
   vatPercent: number;
 }
 
+export interface PosUnavailableProduct {
+  name: string;
+  sku: string | null;
+  reason: "out_of_stock" | "no_serial_unit";
+}
+
 export interface PosCatalog {
   products: PosProduct[];
   categories: string[];
   goldPricePerGram: number | null;
+  /** Known catalogue rows that cannot be sold right now, for clear empty states. */
+  unavailableProducts?: PosUnavailableProduct[];
 }
 
 const IMAGE_URL = (mediaId: string) => `/api/media/${mediaId}/file`;
@@ -215,6 +223,24 @@ interface SerialUnit {
   warrantyMonths: number;
   salePrice?: number | null;
   sale_price?: number | null;
+}
+
+interface WatchModelRow {
+  id: string;
+  name: string;
+  sku: string | null;
+  salePrice?: number | null;
+  salePriceRial?: number | null;
+}
+
+interface WatchStockRow {
+  id: string;
+  name: string;
+  sku: string | null;
+  tracking: string;
+  quantity: string;
+  unitPrice: number | null;
+  barcode?: string | null;
 }
 
 interface VehicleRow {
@@ -398,26 +424,95 @@ async function loadJewelryCatalog(vatPercent: number): Promise<PosCatalog> {
 }
 
 async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
-  const { ok, data } = await api<{ units?: SerialUnit[] }>("/api/watch/units");
-  const units = ok ? data.units ?? [] : [];
-  return {
-    products: units
-      .filter((unit) => unit.status === "in_stock")
-      .map((unit) => ({
+  const [unitsResult, modelsResult, stockResult] = await Promise.all([
+    api<{ units?: SerialUnit[] }>("/api/watch/units"),
+    api<{ items?: WatchModelRow[] }>("/api/watch/items"),
+    api<{ items?: WatchStockRow[] }>("/api/stock/items?forCounts=false"),
+  ]);
+  const units = unitsResult.ok ? unitsResult.data.units ?? [] : [];
+  const models = modelsResult.ok ? modelsResult.data.items ?? [] : [];
+  const stockRows = stockResult.ok ? stockResult.data.items ?? [] : [];
+  const modelById = new Map(models.map((model) => [model.id, model]));
+  const modelPrice = (itemId: string, fallback?: number | null): number => {
+    const model = modelById.get(itemId);
+    const price = Number(fallback ?? model?.salePrice ?? model?.salePriceRial ?? 0);
+    return Number.isFinite(price) && price > 0 ? Math.round(price) : 0;
+  };
+
+  const inStockUnits = units.filter((unit) => unit.status === "in_stock");
+  const serialProducts: PosProduct[] = inStockUnits.map((unit) => ({
+    ...productBase(),
+    key: unit.id,
+    id: unit.id,
+    name: unit.itemName,
+    sku: unit.serialNumber,
+    price: modelPrice(unit.itemId, unit.salePrice ?? unit.sale_price),
+    category: "ساعت",
+    kind: "watch",
+    hasOptions: true,
+    quantity: "1",
+    warrantyMonths: unit.warrantyMonths,
+    vatPercent: vatPercentSafe(vatPercent),
+  }));
+
+  const inStockByModel = new Map<string, number>();
+  for (const unit of inStockUnits) {
+    inStockByModel.set(unit.itemId, (inStockByModel.get(unit.itemId) ?? 0) + 1);
+  }
+
+  const ordinaryProducts: PosProduct[] = [];
+  const stockSellableIds = new Set<string>();
+  const unavailableProducts: PosUnavailableProduct[] = [];
+  if (stockResult.ok) {
+    for (const row of stockRows) {
+      // Weight pieces belong to the gold workflow. Ordinary stock (`tracking:
+      // none`) is finished goods the register can invoice directly. A serial
+      // model normally sells through /api/watch/units; if it instead carries
+      // recorded item_stock quantity with no registered in-stock serial unit
+      // (legacy/opening stock, exactly what the inventory list shows), offer
+      // that countable stock too so the register and inventory agree.
+      if (row.tracking !== "none" && row.tracking !== "serial") continue;
+      const inStockUnits = inStockByModel.get(row.id) ?? 0;
+      if (row.tracking === "serial" && inStockUnits > 0) continue;
+      const quantity = Number(row.quantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        if (row.tracking === "none") {
+          unavailableProducts.push({ name: row.name, sku: row.sku, reason: "out_of_stock" });
+        }
+        continue;
+      }
+      const legacySerialPrice = modelPrice(row.id, null) || modelPrice(row.id, row.unitPrice);
+      const price =
+        row.tracking === "serial" ? legacySerialPrice : modelPrice(row.id, row.unitPrice);
+      stockSellableIds.add(row.id);
+      ordinaryProducts.push({
         ...productBase(),
-        key: unit.id,
-        id: unit.id,
-        name: unit.itemName,
-        sku: unit.serialNumber,
-        price: Math.max(0, Number(unit.salePrice ?? unit.sale_price ?? 0) || 0),
+        key: row.id,
+        id: row.id,
+        name: row.name,
+        sku: row.sku,
+        barcode: row.barcode ?? null,
+        price,
         category: "ساعت",
-        kind: "watch",
-        hasOptions: true,
-        warrantyMonths: unit.warrantyMonths,
+        kind: "accessory",
+        hasOptions: price <= 0,
+        quantity: String(row.quantity),
         vatPercent: vatPercentSafe(vatPercent),
-      })),
+      });
+    }
+  }
+  if (modelsResult.ok && unitsResult.ok) {
+    for (const model of models) {
+      if ((inStockByModel.get(model.id) ?? 0) > 0 || stockSellableIds.has(model.id)) continue;
+      unavailableProducts.push({ name: model.name, sku: model.sku, reason: "no_serial_unit" });
+    }
+  }
+
+  return {
+    products: [...serialProducts, ...ordinaryProducts],
     categories: ["ساعت"],
     goldPricePerGram: null,
+    unavailableProducts,
   };
 }
 
@@ -496,6 +591,21 @@ async function loadVehicleCatalog(vatPercent: number): Promise<PosCatalog> {
     categories: Array.from(new Set(vehicles.map((vehicle) => vehicle.make).filter(Boolean))),
     goldPricePerGram: null,
   };
+}
+
+
+/** Find a known catalogue row matching the query that has no sellable stock/unit. */
+export function unavailableProductForQuery(
+  catalog: PosCatalog | null | undefined,
+  query: string,
+): PosUnavailableProduct | null {
+  const q = normalize(query);
+  if (!q || !catalog?.unavailableProducts?.length) return null;
+  return (
+    catalog.unavailableProducts.find((product) =>
+      normalize(`${product.name} ${product.sku ?? ""}`).includes(q),
+    ) ?? null
+  );
 }
 
 /** Filter used by the easy grid and the normal form's picker. */

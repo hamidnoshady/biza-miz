@@ -56,6 +56,13 @@ describe("unified POS V19", () => {
     expect(SCREEN).toContain("سفارش باز");
   });
 
+  it("keeps the product picker popover on the V18 token surface and bounded to the viewport", () => {
+    const CSS = read("./pos-v19.module.css");
+    expect(SCREEN).toContain("v18-popover ${styles.productPickerPopover}");
+    expect(CSS).toContain(".productPickerPopover.productPickerPopover");
+    expect(CSS).toContain("max-width: min(440px, calc(100vw - 24px))");
+  });
+
   it("shows a thumbnail only when the row really has one", () => {
     expect(SCREEN).toContain("const showImage = Boolean(src) && !imageFailed");
     expect(SCREEN).toContain("showImage ? (");

@@ -21,6 +21,7 @@ import { roundRial } from "./inventory-exact";
 import { planFungibleRestore, relieveFungibleStock } from "./item-stock-valuation";
 import { ITEM_SOURCE_SQL, type ItemSource } from "./item-source";
 import type { ProductPublishStatus } from "./product-content";
+import type { Industry } from "./industries";
 import {
   computeAccessorySalePrice,
   validateStockReceipt,
@@ -34,6 +35,7 @@ import type { SettlementMethod } from "./ledger";
 import { resolveLineTenders, type RetailTenderQueueEntry } from "./retail-tenders";
 // Side-effect import: registers the accessory.* posting rules with the engine.
 import "./accessories-posting-rules";
+import "./watch-posting-rules";
 
 export interface ItemStock {
   itemId: string;
@@ -204,6 +206,12 @@ export interface SellAccessoryInput {
   /** A retail invoice's shared tender queue (retail-tenders.ts) — mutually exclusive with `paymentMethod`. */
   tenders?: RetailTenderQueueEntry[];
   createdBy?: string | null;
+  /**
+   * The selling business's industry. Watch shops also stock ordinary
+   * (`tracking: none`) finished goods in this same model; their sale posts to
+   * the watch chart instead of the accessories one.
+   */
+  industry?: Industry;
 }
 
 export interface SellAccessoryResult {
@@ -285,10 +293,13 @@ export async function sellAccessoryUnits(
   // GH #1567 F4 — the merchandising tags this sale is reported under,
   // frozen now so re-tagging the style later never moves it.
   const merch = await readSaleMerchSnapshot(client, input.itemId);
+  const watchStock = input.industry === "watch";
+  const eventPrefix = watchStock ? "watch.stock_sale" : "accessory.sale";
+  const sourceType = watchStock ? "watch_stock_sale" : "accessory_sale";
   const { entryId: revenueEntryId } = await emitDomainEvent(client, {
     businessId: input.businessId,
     locationId: input.locationId,
-    eventType: "accessory.sale_revenue",
+    eventType: `${eventPrefix}_revenue`,
     payload: {
       itemId: input.itemId,
       quantity: input.quantity,
@@ -301,7 +312,7 @@ export async function sellAccessoryUnits(
       tenders: lineTenders,
       merch,
     },
-    sourceType: "accessory_sale",
+    sourceType,
     sourceId: input.itemId,
     postingSourceId,
     createdBy: input.createdBy ?? null,
@@ -310,9 +321,9 @@ export async function sellAccessoryUnits(
   const { entryId: cogsEntryId } = await emitDomainEvent(client, {
     businessId: input.businessId,
     locationId: input.locationId,
-    eventType: "accessory.sale_cogs",
+    eventType: `${eventPrefix}_cogs`,
     payload: { itemId: input.itemId, quantity: input.quantity, cost },
-    sourceType: "accessory_sale",
+    sourceType,
     sourceId: input.itemId,
     postingSourceId,
     createdBy: input.createdBy ?? null,

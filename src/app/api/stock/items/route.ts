@@ -43,12 +43,13 @@ export const GET = withTenantScope(async (request: NextRequest) => {
     id: string;
     name: string;
     sku: string | null;
+    barcode: string | null;
     tracking: string;
     quantity: string;
     unit_cost: string | null;
     unit_price: string | null;
   }>(
-    `SELECT i.id, i.name, i.sku, i.tracking::text AS tracking,
+    `SELECT i.id, i.name, i.sku, i.barcode, i.tracking::text AS tracking,
             COALESCE(s.quantity, 0)::text AS quantity,
             s.unit_cost::text, s.unit_price::text
        FROM items i
@@ -85,6 +86,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
       id: r.id,
       name: r.name,
       sku: r.sku,
+      barcode: r.barcode ?? null,
       tracking: r.tracking,
       quantity: r.quantity,
       unitCost: r.unit_cost == null ? null : Number(r.unit_cost),

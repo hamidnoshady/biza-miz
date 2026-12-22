@@ -618,12 +618,15 @@
   box-shadow: 0 0 0 2px var(--v18-primary-soft);
 }
 
-.productPickerPopover {
+.productPickerPopover.productPickerPopover {
+  width: max(260px, var(--radix-popover-trigger-width));
+  max-width: min(440px, calc(100vw - 24px));
   border: 1px solid var(--v18-border-strong);
   border-radius: var(--v18-radius);
   background: var(--v18-elevated);
   color: var(--v18-text);
   box-shadow: var(--v18-shadow-overlay);
+  overflow: hidden;
 }
 
 .formStepper {

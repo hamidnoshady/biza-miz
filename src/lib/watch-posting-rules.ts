@@ -99,6 +99,57 @@ registerPostingRule("watch.sale_cogs", async (event, client): Promise<PostingRes
   };
 });
 
+interface WatchStockSaleRevenuePayload {
+  itemId: string;
+  quantity: string;
+  net: RialText;
+  vat: RialText;
+  total: RialText;
+  tenders: RetailTender[];
+}
+
+registerPostingRule("watch.stock_sale_revenue", async (event, client): Promise<PostingResult | null> => {
+  const payload = event.payload as unknown as WatchStockSaleRevenuePayload;
+  const debits = groupTendersByCode(payload.tenders, (m) => PAYMENT_ACCOUNT_CODE[m]);
+  const accounts = await accountIdsByCode(client, event.businessId, [
+    ...debits.map((d) => d.code),
+    WELL_KNOWN_CODES.watchSalesRevenue,
+    WELL_KNOWN_CODES.vatPayable,
+  ]);
+  return {
+    lines: [
+      ...debits.map((d) => ({ accountId: accounts.get(d.code)!, debit: d.amount, credit: ZERO })),
+      { accountId: accounts.get(WELL_KNOWN_CODES.watchSalesRevenue)!, debit: ZERO, credit: payload.net },
+      { accountId: accounts.get(WELL_KNOWN_CODES.vatPayable)!, debit: ZERO, credit: payload.vat },
+    ],
+    memo: "فروش کالای انبار ساعت",
+    postingKind: "watch_stock_sale_revenue",
+  };
+});
+
+interface WatchStockSaleCogsPayload {
+  itemId: string;
+  quantity: string;
+  cost: RialText;
+}
+
+registerPostingRule("watch.stock_sale_cogs", async (event, client): Promise<PostingResult | null> => {
+  const payload = event.payload as unknown as WatchStockSaleCogsPayload;
+  if (rialBigInt(payload.cost) === 0n) return null;
+  const accounts = await accountIdsByCode(client, event.businessId, [
+    WELL_KNOWN_CODES.watchCogs,
+    WELL_KNOWN_CODES.watchInventory,
+  ]);
+  return {
+    lines: [
+      { accountId: accounts.get(WELL_KNOWN_CODES.watchCogs)!, debit: payload.cost, credit: ZERO },
+      { accountId: accounts.get(WELL_KNOWN_CODES.watchInventory)!, debit: ZERO, credit: payload.cost },
+    ],
+    memo: "بهای تمام‌شده کالای انبار ساعت فروخته‌شده",
+    postingKind: "watch_stock_sale_cogs",
+  };
+});
+
 interface RepairRevenuePayload {
   ticketId: string;
   net: RialText;

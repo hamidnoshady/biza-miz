@@ -96,6 +96,7 @@ import {
   filterProducts,
   goldQuote,
   loadPosCatalog,
+  unavailableProductForQuery,
   type PosCatalog,
   type PosOptionGroup,
   type PosProduct,
@@ -376,6 +377,7 @@ export function PosV19({
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
+  const [pickerQuery, setPickerQuery] = useState("");
   const [category, setCategory] = useState("همه");
 
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -471,6 +473,21 @@ export function PosV19({
     if (!catalog) return [];
     return filterProducts(catalog.products, { category, query: deferredSearch });
   }, [catalog, category, deferredSearch]);
+
+  const unavailableMatch = useMemo(
+    () => unavailableProductForQuery(catalog, deferredSearch),
+    [catalog, deferredSearch],
+  );
+  const unavailablePickerMatch = useMemo(
+    () => unavailableProductForQuery(catalog, pickerQuery),
+    [catalog, pickerQuery],
+  );
+  const unavailableEmptyText =
+    unavailablePickerMatch?.reason === "no_serial_unit"
+      ? "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید."
+      : unavailablePickerMatch?.reason === "out_of_stock"
+        ? "این کالا در انبار موجود نیست."
+        : "نتیجه‌ای یافت نشد.";
 
   const productOptions = useMemo(
     () =>
@@ -1769,11 +1786,30 @@ export function PosV19({
               ) : filtered.length === 0 ? (
                 <div className={styles.emptyPanel}>
                   <PackageIcon size={22} aria-hidden="true" />
-                  <strong>{isServiceTrade ? "این کسب‌وکار کالای انبارش ندارد" : "کالایی با این جستجو پیدا نشد"}</strong>
-                  <span>
+                  <strong>
                     {isServiceTrade
-                      ? "از حالت «عادی (فرم فاکتور)» صورتحساب خدمت را ثبت کنید."
-                      : "عبارت جستجو یا دسته‌بندی را تغییر دهید."}
+                      ? "این کسب‌وکار کالای انبارش ندارد"
+                      : unavailableMatch?.reason === "no_serial_unit"
+                        ? "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد"
+                        : unavailableMatch?.reason === "out_of_stock"
+                          ? "این کالا در انبار موجود نیست"
+                          : "کالایی با این جستجو پیدا نشد"}
+                  </strong>
+                  <span>
+                    {isServiceTrade ? (
+                      "از حالت «عادی (فرم فاکتور)» صورتحساب خدمت را ثبت کنید."
+                    ) : unavailableMatch ? (
+                      <>
+                        {unavailableMatch.reason === "no_serial_unit"
+                          ? "برای فروش، ابتدا دستگاه سریال‌دار مدل را در عملیات ساعت ثبت کنید."
+                          : "پس از ورود موجودی به انبار، این کالا در صندوق قابل فروش می‌شود."}{" "}
+                        <Link href="/accounting/watch" className={styles.priceFieldLink}>
+                          عملیات ساعت · ثبت دستگاه
+                        </Link>
+                      </>
+                    ) : (
+                      "عبارت جستجو یا دسته‌بندی را تغییر دهید."
+                    )}
                   </span>
                 </div>
               ) : (
@@ -1883,7 +1919,7 @@ export function PosV19({
                             <SearchableSelect
                               id="p19-normal-product"
                               className={styles.productPickerTrigger}
-                              contentClassName={styles.productPickerPopover}
+                              contentClassName={`v18-popover ${styles.productPickerPopover}`}
                               value={normalProductKey}
                               onChange={(value) => {
                                 setNormalProductKey(value);
@@ -1895,6 +1931,8 @@ export function PosV19({
                               options={productOptions}
                               placeholder="یک کالا انتخاب کنید…"
                               searchPlaceholder="نام، کد یا بارکد…"
+                              emptyText={unavailableEmptyText}
+                              onQueryChange={setPickerQuery}
                               ariaLabel={normalPickerAria}
                             />
                             </div>
