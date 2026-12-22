@@ -20,7 +20,7 @@ import type { Role } from "@/lib/auth";
 import type { Industry } from "@/lib/industries";
 import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
 import { flattenNav } from "@/lib/nav-tree";
-import { ACCOUNTING_WORKSPACE_HREFS } from "@/lib/app-routes";
+import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { AccountingAppNav } from "./accounting-app-nav";
 
 // A plain anchor is enough — the contract under test is the menu's markup and
@@ -237,7 +237,7 @@ describe("AccountingAppNav — the rest of the menu is unchanged", () => {
     expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("منوی حسابداری");
   });
 
-  it("forwards industry so specialist trades see their workspace once and never shared Products rows", () => {
+  it("forwards industry so specialist trades see their workspace once, omit /accounting/products, and keep specialist sub-routes", () => {
     const allFeatures = new Proxy({} as Record<string, boolean>, { get: () => true });
     const navItems = flattenNav(
       accessibleNavItemsFor("jewelry", { settingsTabs: [] }, "owner", new Set(roleBasePermissions("owner")), allFeatures),
@@ -248,5 +248,7 @@ describe("AccountingAppNav — the rest of the menu is unchanged", () => {
     const links = screen.getAllByRole("link").map((el) => el.getAttribute("href"));
     expect(links.filter((href) => href === "/accounting/jewelry")).toHaveLength(1);
     expect(links).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(links).toContain(accountingProductsHref("new"));
+    expect(links).toContain(accountingProductsHref("prices"));
   });
 });

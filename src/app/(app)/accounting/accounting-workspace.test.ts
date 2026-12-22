@@ -649,7 +649,9 @@ describe("which menu entry is the page you are on", () => {
 
 describe("specialist trades show their dedicated workspace under operations only, with no duplicate hrefs", () => {
   const ALL_FEATURES = new Proxy({} as Record<string, boolean>, { get: () => true });
-  const PRODUCT_HREFS = PRODUCT_WORKSPACE_SECTIONS.map((section) => section.href);
+  const PRODUCT_SUBROUTE_HREFS = PRODUCT_WORKSPACE_SECTIONS.map((section) => section.href).filter(
+    (href) => href !== ACCOUNTING_WORKSPACE_HREFS.products,
+  );
 
   function realNavFor(industry: Industry) {
     const permissions = new Set(roleBasePermissions("owner"));
@@ -661,14 +663,15 @@ describe("specialist trades show their dedicated workspace under operations only
     { industry: "jewelry" as const, href: "/accounting/jewelry", label: "طلا و جواهر" },
     { industry: "watch" as const, href: "/accounting/watch", label: "ساعت" },
     { industry: "automotive" as const, href: ACCOUNTING_WORKSPACE_HREFS.automotive, label: "خودرو و نمایشگاه اتومبیل" },
-  ])("$industry: suppresses shared Products links from purchasing and keeps $href under operations only", ({ industry, href, label }) => {
+  ])("$industry: suppresses only /accounting/products from purchasing, keeps specialist /accounting/products/* sub-routes, and shows $href under operations only", ({ industry, href, label }) => {
     const navItems = realNavFor(industry);
     const rawHrefs = navItems.map((item) => item.href);
-    // Sanity check: the real navigation builder includes the shared Products entries
-    // before accountingWorkspaceGroups filters them, so the negative assertions below
-    // cannot pass vacuously.
+    // Sanity check: the real navigation builder includes /accounting/products and
+    // specialist sub-routes before accountingWorkspaceGroups filters the root link.
     expect(rawHrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
     expect(rawHrefs).toContain(href);
+    const expectedSubroutes = PRODUCT_SUBROUTE_HREFS.filter((subHref) => rawHrefs.includes(subHref));
+    expect(expectedSubroutes.length).toBeGreaterThan(0);
 
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
@@ -678,19 +681,46 @@ describe("specialist trades show their dedicated workspace under operations only
 
     const allHrefs = groups.flatMap((group) => group.entries.map((entry) => entry.href));
     expect(new Set(allHrefs).size, "one href, one row — no duplicate sidebar links").toBe(allHrefs.length);
-
-    for (const productHref of PRODUCT_HREFS) {
-      expect(allHrefs, `shared Products href ${productHref} must be omitted for ${industry}`).not.toContain(productHref);
-    }
+    expect(allHrefs, "shared /accounting/products root must be omitted for specialist trades").not.toContain(
+      ACCOUNTING_WORKSPACE_HREFS.products,
+    );
 
     const purchasing = groups.find((group) => group.key === "purchasing");
-    const purchasingHrefs = purchasing?.entries.map((entry) => entry.href) ?? [];
+    expect(purchasing).toBeDefined();
+    const purchasingHrefs = purchasing!.entries.map((entry) => entry.href);
+    expect(purchasingHrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
     expect(purchasingHrefs).not.toContain(href);
+    for (const subHref of expectedSubroutes) {
+      expect(purchasingHrefs, `valid specialist sub-route ${subHref} must stay in purchasing`).toContain(subHref);
+    }
 
     const operations = groups.find((group) => group.key === "operations");
     expect(operations).toBeDefined();
     expect(operations!.entries.map((entry) => entry.href)).toContain(href);
     expect(operations!.entries.map((entry) => entry.label)).toContain(label);
+  });
+
+  it("watch: preserves /accounting/products/prices in purchasing when the shell grants it", () => {
+    const navItems = [
+      ...realNavFor("watch"),
+      { label: "لیست قیمت", href: accountingProductsHref("prices") },
+    ];
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems,
+      industry: "watch",
+    });
+
+    const allHrefs = groups.flatMap((group) => group.entries.map((entry) => entry.href));
+    expect(new Set(allHrefs).size).toBe(allHrefs.length);
+
+    const purchasingHrefs = groups.find((group) => group.key === "purchasing")?.entries.map((entry) => entry.href) ?? [];
+    expect(purchasingHrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(purchasingHrefs).not.toContain("/accounting/watch");
+    expect(purchasingHrefs).toContain(accountingProductsHref("prices"));
+    expect(groups.find((group) => group.key === "operations")?.entries.map((entry) => entry.href)).toContain(
+      "/accounting/watch",
+    );
   });
 
   it.each(["accessories", "cosmetics", "fashion_apparel"] as const)(

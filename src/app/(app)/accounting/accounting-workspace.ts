@@ -35,7 +35,7 @@ import { ACCOUNTING_HOME, accountingSectionHref, isAccountingSectionPathname } f
 import { accountingSectionsFor, type AccountingSectionDef } from "./accounting-nav";
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { partyDirectoryHref } from "@/lib/party-directory";
-import { PRODUCT_WORKSPACE_SECTIONS, catalogueAdapterFor } from "@/lib/product-workspace";
+import { catalogueAdapterFor } from "@/lib/product-workspace";
 import type { Industry } from "@/lib/industries";
 
 /** A nav entry as the composer needs it — the business nav's shape, narrowed. */
@@ -87,10 +87,6 @@ interface WorkspaceSlot {
  * «مرکز آموزش» and «پشتیبانی» stay out of a work menu without being filtered
  * by a rule that could accidentally catch something else.
  */
-const PRODUCT_WORKSPACE_HREFS: ReadonlySet<string> = new Set(
-  PRODUCT_WORKSPACE_SECTIONS.map((section) => section.href),
-);
-
 const WORKSPACE_GROUP_SLOTS: readonly { key: string; label: string; description?: string; slots: readonly WorkspaceSlot[] }[] = [
   {
     key: "sales",
@@ -204,10 +200,10 @@ export const LEDGER_WORKSPACE_GROUP_KEY = "ledger";
  * is absent from that list, so it is absent here — no second gate, and no way
  * for the two to disagree.
  *
- * `industry` is used to hide the shared Products workspace for specialist trades
- * (jewelry, watch, automotive) that have their own dedicated workspaces under
- * «عملیات». Without this, flattenNav produces both the specialist parent and its
- * shared-URL children, and the hardcoded purchasing slots match both.
+ * `industry` is used to hide the shared `/accounting/products` root entry from
+ * «خرید و انبار» for specialist trades (jewelry, watch, automotive) whose main
+ * catalogue workspace lives under «عملیات», while keeping their valid
+ * `/accounting/products/*` sub-routes (e.g. new, prices, attributes, reports).
  */
 export function accountingWorkspaceGroups({
   permissions,
@@ -262,14 +258,14 @@ export function accountingWorkspaceGroups({
 
   // 2. The business work areas, in the order a day runs: sell, buy, operate.
   // Specialist trades (jewelry, watch, automotive) already have their dedicated
-  // workspace link under «عملیات». Suppress the shared Products slots under
-  // «خرید و انبار» so each specialist workspace appears once (one href, one row)
-  // rather than duplicating or competing with the shared Products entries.
+  // workspace link under «عملیات». Suppress only the shared `/accounting/products`
+  // root slot under «خرید و انبار» while preserving valid specialist sub-routes
+  // (`/accounting/products/new`, `prices`, `attributes`, `barcode-templates`, `reports`).
   const isSpecialistTrade = Boolean(industry && catalogueAdapterFor(industry)?.kind === "specialist");
   for (const group of WORKSPACE_GROUP_SLOTS) {
     const slots =
       isSpecialistTrade && group.key === "purchasing"
-        ? group.slots.filter((slot) => !PRODUCT_WORKSPACE_HREFS.has(slot.href))
+        ? group.slots.filter((slot) => slot.href !== ACCOUNTING_WORKSPACE_HREFS.products)
         : group.slots;
     const entries = businessEntries(slots);
     if (entries.length === 0) continue;
