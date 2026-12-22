@@ -36,7 +36,7 @@ import { accountingSectionsFor, type AccountingSectionDef } from "./accounting-n
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { partyDirectoryHref } from "@/lib/party-directory";
 import { catalogueAdapterFor } from "@/lib/product-workspace";
-import { INDUSTRY_LABELS } from "@/lib/industries";
+import { INDUSTRY_LABELS, isIndustry } from "@/lib/industries";
 import type { Industry } from "@/lib/industries";
 
 /** A nav entry as the composer needs it — the business nav's shape, narrowed. */
@@ -261,7 +261,10 @@ export function accountingWorkspaceGroups({
   const adapter = industry ? catalogueAdapterFor(industry) : null;
   const isSpecialistTrade = adapter?.kind === "specialist";
   const specialistHref = adapter?.kind === "specialist" ? adapter.href : null;
-  const specialistLabel = industry ? INDUSTRY_LABELS[industry] : null;
+  // Use type guard to narrow industry for INDUSTRY_LABELS lookup
+  const specialistLabel = isSpecialistTrade && industry && isIndustry(industry)
+    ? INDUSTRY_LABELS[industry]
+    : null;
 
   for (const group of WORKSPACE_GROUP_SLOTS) {
     let slots = group.slots;
