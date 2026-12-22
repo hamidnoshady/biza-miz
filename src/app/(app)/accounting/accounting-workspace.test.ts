@@ -647,19 +647,22 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   // Jewelry, watch, and automotive have their own dedicated workspaces.
   // Instead of the shared Products link, they should see their own workspace
   // link (طلا و جواهر / ساعت / خودرو و نمایشگاه اتومبیل) in the "purchasing" group.
-  const specialistNavItems = [
-    { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
-    { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
-    { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
-    { label: "طلا و جواهر", href: "/accounting/jewelry", iconKey: "/accounting/jewelry" },
-    { label: "لیست قیمت", href: accountingProductsHref("prices") },
-    { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
-  ];
+  function makeSpecialistNavItems(specialistHref: string, specialistLabel: string) {
+    return [
+      { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
+      { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
+      { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
+      { label: specialistLabel, href: specialistHref, iconKey: specialistHref },
+      { label: "لیست قیمت", href: accountingProductsHref("prices") },
+      { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
+    ];
+  }
 
   it("jewelry: shows طلا و جواهر in purchasing (replaces shared Products)", () => {
+    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "jewelry",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
@@ -679,9 +682,10 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("jewelry: still shows the dedicated طلا و جواهر link in operations too", () => {
+    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "jewelry",
     });
     const operations = groups.find((group) => group.key === "operations");
@@ -691,9 +695,10 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("watch: shows ساعت in purchasing (replaces shared Products)", () => {
+    const navItems = makeSpecialistNavItems("/accounting/watch", "ساعت");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "watch",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
@@ -706,9 +711,10 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("automotive: shows خودرو و نمایشگاه اتومبیل in purchasing (replaces shared Products)", () => {
+    const navItems = makeSpecialistNavItems("/accounting/automotive", "خودرو و نمایشگاه اتومبیل");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "automotive",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
@@ -721,9 +727,10 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("food_service: still shows the shared Products link in purchasing", () => {
+    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "food_service",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
@@ -733,9 +740,10 @@ describe("specialist trades show their dedicated workspace in the purchasing gro
   });
 
   it("accessories: still shows the shared Products link in purchasing", () => {
+    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
-      navItems: specialistNavItems,
+      navItems,
       industry: "accessories",
     });
     const purchasing = groups.find((group) => group.key === "purchasing");
