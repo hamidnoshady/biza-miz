@@ -20,6 +20,11 @@ describe("add-product V20 responsive layout", () => {
     expect(css).toMatch(/@media \(min-width: 1080px\)\s*{\s*\.mobileSave\s*{\s*display: none;/);
   });
 
+  it("shows only the sticky mobile submit below 1080px, not a second submit in the panel footer", () => {
+    expect(studio).toContain("styles.footSubmit");
+    expect(css).toMatch(/@media \(max-width: 1079\.98px\)[\s\S]*?\.panelFoot \.footSubmit\s*{\s*display: none;/);
+  });
+
   it("stacks base grids and only adds columns at breakpoints", () => {
     expect(css).toMatch(/\.grid2\s*{\s*display: grid;\s*grid-template-columns: repeat\(2/);
     expect(css).toMatch(/@media \(max-width: 640px\)[\s\S]*?\.grid2,[\s\S]*?grid-template-columns: 1fr;/);

@@ -180,6 +180,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
   const toastTimer = useRef<number | null>(null);
   const [form, setForm] = useState<FormState>({ ...EMPTY_FORM });
   const supportsVariantAttributes = isProductWorkspaceIndustry(industry as Industry);
+  const isWatchSpecialist = industry === "watch";
   const [step, setStep] = useState<StepKey>("identity");
   const [definitions, setDefinitions] = useState<AttributeDefinition[] | null>(() =>
     supportsVariantAttributes ? null : [],
@@ -872,11 +873,17 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
             <div className={styles.commandTitleGroup}>
               <h1 className={styles.title}>افزودن محصول</h1>
               <span className={`${styles.pill} ${activeDraftId !== null ? styles.pillWarn : ""}`}>
-                {activeDraftId !== null ? "در حال ویرایش پیش‌نویس" : "محصول جدید"}
+                {activeDraftId !== null
+                  ? "در حال ویرایش پیش‌نویس"
+                  : isWatchSpecialist
+                    ? "محصول ساده"
+                    : "محصول جدید"}
               </span>
             </div>
             <p className={styles.commandSubtitle}>
-              ثبت محصول ساده یا خانوادهٔ چندتنوعی با قیمت، موجودی اولیه، واحد، سفارش، مالیات و بارکد — پیش‌نویس‌ها فقط روی همین دستگاه می‌مانند.
+              {isWatchSpecialist
+                ? "ثبت محصول ساده (بدون تنوع) با قیمت، موجودی اولیه، واحد، سفارش، مالیات و بارکد — مدل و دستگاه سریال‌دار ساعت در «عملیات ساعت» ثبت می‌شود. پیش‌نویس‌ها فقط روی همین دستگاه می‌مانند."
+                : "ثبت محصول ساده یا خانوادهٔ چندتنوعی با قیمت، موجودی اولیه، واحد، سفارش، مالیات و بارکد — پیش‌نویس‌ها فقط روی همین دستگاه می‌مانند."}
             </p>
           </div>
           <div className={styles.commandActions}>
@@ -1625,7 +1632,27 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                   </div>
                 ) : null}
 
-                {step === "attributes" ? (
+                {step === "attributes" && isWatchSpecialist ? (
+                  <div className={styles.specialistGate} data-tour-id="product-new.simple-watch">
+                    <div className={styles.specialistGateHead}>
+                      <Layers3Icon size={18} aria-hidden="true" />
+                      <strong>محصول ساده (بدون تنوع ویژگی‌محور)</strong>
+                    </div>
+                    <p>
+                      تنوع‌های ویژگی‌محور (رنگ، سایز یا ماتریس) برای این نوع کسب‌وکار در دسترس نیستند؛
+                      این فرم یک محصول ساده با قیمت و موجودی ثبت می‌کند. برای ثبت ساعت با مشخصات فنی،
+                      مدل و سریال دستگاه را در عملیات ساعت وارد کنید.
+                    </p>
+                    <div className={styles.specialistGateActions}>
+                      <Link href="/accounting/watch" className={`${styles.btn} ${styles.btnPrimary}`}>
+                        عملیات ساعت · افزودن مدل ساعت
+                      </Link>
+                      <span className={styles.specialistGateHint}>
+                        سپس در همان صفحه «ثبت دستگاه» را برای شمارهٔ سریال و گارانتی بزنید.
+                      </span>
+                    </div>
+                  </div>
+                ) : step === "attributes" ? (
                   <VariantPanel
                     form={form}
                     activeDefinitions={activeDefinitions}
@@ -1680,7 +1707,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                 ) : (
                   <button
                     type="submit"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    className={`${styles.btn} ${styles.btnPrimary} ${styles.footSubmit}`}
                     disabled={busy}
                   >
                     <CheckIcon size={15} aria-hidden="true" />

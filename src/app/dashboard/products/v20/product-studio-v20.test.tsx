@@ -299,6 +299,25 @@ describe("Products V20 studio", () => {
     },
   );
 
+  it("presents watch as a simple product and links to Watch Operations instead of disabled variant controls", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      return jsonResponse({ error: "unexpected_request", url }, 500);
+    });
+    const user = userEvent.setup();
+    render(<ProductAddSection draftScope="business-1:branch-a" industry="watch" apiBase="/api/watch" />);
+
+    expect(await screen.findByText("محصول ساده")).toBeTruthy();
+    expect(screen.getByText(/ثبت محصول ساده \(بدون تنوع\)/)).toBeTruthy();
+    await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
+
+    const link = screen.getByRole("link", { name: "عملیات ساعت · افزودن مدل ساعت" });
+    expect(link.getAttribute("href")).toBe("/accounting/watch");
+    expect(screen.getByText("محصول ساده (بدون تنوع ویژگی‌محور)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "افزودن تنوع" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "ساخت با ماتریس" })).toBeNull();
+  });
+
   it.each(INDUSTRIES)("renders /accounting/products/new studio without load error for every industry (%s)", async (industry: Industry) => {
     fetchMock.mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
