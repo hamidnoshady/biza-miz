@@ -15,6 +15,8 @@ export interface HeroWarehouse {
   item_count: string | number;
   stock_value_rial: string | number;
   low_stock_count: string | number;
+  /** Exclusive out-of-stock count from the warehouse list (same classifier as stock-levels). */
+  out_of_stock_count?: string | number | null;
 }
 
 export interface HeroLevelTotals {
@@ -71,13 +73,20 @@ export function aggregateHero(
     }),
     { value: 0, items: 0, low: 0 },
   );
+  const hasOutCounts = active.every(
+    (warehouse) =>
+      warehouse.out_of_stock_count !== undefined && warehouse.out_of_stock_count !== null,
+  );
+  const outCount = hasOutCounts
+    ? active.reduce((sum, warehouse) => sum + num(warehouse.out_of_stock_count), 0)
+    : null;
   return {
     valueRial: String(Math.round(totals.value)),
     itemCount: totals.items,
     warehouseCount: active.length,
     lowCount: totals.low,
-    outCount: null,
-    okCount: null,
+    outCount,
+    okCount: outCount === null ? null : Math.max(totals.items - totals.low - outCount, 0),
   };
 }
 
