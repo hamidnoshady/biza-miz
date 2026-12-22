@@ -99,7 +99,7 @@ function buildV18AppNav(
   shell: AppShellDef | null,
   permissions: ReadonlySet<Permission>,
   navItems: NavItem[],
-  industry?: string | null,
+  industry?: Industry | null,
 ): V18AppNav | null {
   if (!shell) return null;
 

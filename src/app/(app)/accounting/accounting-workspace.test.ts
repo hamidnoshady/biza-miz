@@ -8,6 +8,7 @@ import {
 } from "./accounting-nav";
 import { PERMISSIONS, roleBasePermissions } from "@/lib/permissions";
 import type { Role } from "@/lib/auth";
+import type { Industry } from "@/lib/industries";
 import {
   ACCOUNTING_HOME,
   ACCOUNTING_SECTION_KEYS,
@@ -82,7 +83,7 @@ function of(role: Role | "none"): ReadonlySet<string> {
   return new Set<string>(role === "none" ? [] : roleBasePermissions(role));
 }
 
-function groupsFor(role: Role | "none", navItems = BUSINESS_NAV, industry?: string | null) {
+function groupsFor(role: Role | "none", navItems = BUSINESS_NAV, industry?: Industry | null) {
   return accountingWorkspaceGroups({ permissions: of(role), navItems, industry });
 }
 

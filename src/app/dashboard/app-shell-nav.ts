@@ -25,6 +25,7 @@
 
 import type { AppKey } from "@/lib/apps";
 import type { AppShellDef } from "@/lib/app-shells";
+import type { Industry } from "@/lib/industries";
 import { AccountingAppNav } from "@/app/(app)/accounting/accounting-app-nav";
 import { CrmAppNav } from "@/app/(app)/crm/crm-app-nav";
 import { GrowthAppNav } from "@/app/(app)/growth/growth-app-nav";
@@ -56,7 +57,7 @@ export interface AppShellNavProps {
    */
   navItems?: readonly { label: string; href: string; iconKey?: string }[];
   /** The business's industry — used by Accounting to suppress duplicate Products links for specialist trades. */
-  industry?: string | null;
+  industry?: Industry | null;
   /** Closes the mobile drawer after a tap, the way the flat nav does. */
   onNavigate: () => void;
 }
