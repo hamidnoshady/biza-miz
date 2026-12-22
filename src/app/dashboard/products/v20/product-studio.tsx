@@ -861,7 +861,16 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
     );
   }
 
-  const currentStep = STEPS.find((entry) => entry.key === step) ?? STEPS[0];
+  const baseStep = STEPS.find((entry) => entry.key === step) ?? STEPS[0];
+  const currentStep =
+    step === "attributes" && isWatchSpecialist
+      ? {
+          ...baseStep,
+          title: "مشخصات محصول ساده",
+          description:
+            "برای این نوع کسب‌وکار، ویژگی‌های رنگ/سایز و ماتریس تنوع در دسترس نیستند؛ این گام فقط ثبت یک محصول ساده را کامل می‌کند و مدل یا دستگاه سریال‌دار ساعت در «عملیات ساعت» ثبت می‌شود.",
+        }
+      : baseStep;
   const currentStepIndex = STEPS.findIndex((entry) => entry.key === step);
   const previousStepKey = currentStepIndex > 0 ? STEPS[currentStepIndex - 1].key : null;
 

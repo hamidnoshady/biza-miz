@@ -75,6 +75,8 @@ interface SerialLookupRow {
   unit_cost: string | null;
   warranty_months: number;
   location_id: string;
+  is_active: boolean;
+  is_sellable: boolean;
 }
 
 function todayIso(): string {
@@ -90,14 +92,17 @@ export async function sellSerializedUnit(
   // and refuses, instead of both posting revenue for one watch (issue
   // #795 required coverage: concurrent sale of the same serial).
   const { rows } = await client.query<SerialLookupRow>(
-    `SELECT s.id, s.item_id, s.serial_number, s.status, s.unit_cost, s.warranty_months, i.location_id
+    `SELECT s.id, s.item_id, s.serial_number, s.status, s.unit_cost, s.warranty_months,
+            i.location_id, i.is_active, i.is_sellable
        FROM item_serials s JOIN items i ON i.id = s.item_id
       WHERE s.id = $1
       FOR UPDATE OF s`,
     [input.serialId],
   );
   const serial = rows[0];
-  if (!serial) throw new Error("سریال یافت نشد.");
+  if (!serial || serial.location_id !== input.locationId) throw new Error("سریال یافت نشد.");
+  if (!serial.is_active) throw new Error("این مدل ساعت غیرفعال است و قابل فروش نیست.");
+  if (!serial.is_sellable) throw new Error("این مدل ساعت فعلاً قابل فروش نیست.");
   if (serial.status !== "in_stock" && serial.status !== "reserved") {
     throw new Error("این دستگاه در انبار موجود نیست (در تعمیر یا فروخته‌شده است).");
   }

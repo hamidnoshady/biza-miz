@@ -2484,10 +2484,6 @@ textarea.input {
   .commandActions button {
     min-height: 44px;
   }
-  .topSubmit {
-    order: 1;
-    flex: 1 1 auto;
-  }
 }
 
 @media (max-width: 640px) {
@@ -2678,6 +2674,9 @@ textarea.input {
   line-height: 1.7;
 }
 @media (max-width: 1079.98px) {
+  .topSubmit {
+    display: none;
+  }
   .panelFoot .footSubmit {
     display: none;
   }

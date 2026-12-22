@@ -92,6 +92,34 @@ describe("GET /api/stock/items branch scoping", () => {
     expect(params).toEqual([LOCATION_A, BUSINESS_ID]);
   });
 
+  it("returns is_sellable so POS eligibility can exclude not-for-sale stock", async () => {
+    vi.mocked(db.query).mockResolvedValueOnce({
+      rows: [
+        {
+          id: "i-1",
+          name: "کالای غیرقابل فروش",
+          sku: "NO-SALE",
+          barcode: null,
+          tracking: "none",
+          is_sellable: false,
+          quantity: "4",
+          unit_cost: "100",
+          unit_price: "200",
+        },
+      ],
+    } as never);
+
+    const response = await GET(getRequest(`http://localhost/api/stock/items?forCounts=false&locationId=${LOCATION_A}`));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      items: [{ id: "i-1", sku: "NO-SALE", isSellable: false }],
+    });
+    const [sql] = vi.mocked(db.query).mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/i\.is_sellable/);
+    expect(sql).toMatch(/i\.is_active/);
+  });
+
   it("defaults to the active branch and authorizes that one", async () => {
     await GET(getRequest("http://localhost/api/stock/items"));
 

@@ -29,7 +29,7 @@ import type { PoolClient } from "pg";
 import { sellWeightedItem } from "./gold-sales-service";
 import { sellSerializedUnit } from "./watch-sales-service";
 import { attachVehicleSaleLine, sellVehicle } from "./automotive-sales-service";
-import { getStock, sellAccessoryUnits } from "./accessories-service";
+import { assertQuantitySaleEligible, getStock, sellAccessoryUnits } from "./accessories-service";
 import { sellCosmeticUnits } from "./cosmetics-service";
 import { recordOrderItemBatchAllocations, type BatchAllocation } from "./retail-batch-inventory";
 import { sellTradeGoodsUnits } from "./trade-goods-service";
@@ -469,6 +469,22 @@ export async function createRetailInvoice(
       }
       const replay = await readRetailInvoiceByOrderId(client, input.locationId, prior.id);
       if (replay) return replay;
+    }
+  }
+
+  // Quantity-sale eligibility is authoritative and checked before anything is
+  // written: no order number, order row, stock decrement or ledger posting may
+  // happen for an out-of-scope, inactive, not-for-sale or non-fungible item.
+  for (const line of input.lines) {
+    if (line.kind !== "accessory") continue;
+    try {
+      await assertQuantitySaleEligible(client, {
+        businessId: input.businessId,
+        locationId: input.locationId,
+        itemId: line.itemId,
+      });
+    } catch (err) {
+      throw new RetailInvoiceError(err instanceof Error ? err.message : "کالا قابل فروش نیست.");
     }
   }
 

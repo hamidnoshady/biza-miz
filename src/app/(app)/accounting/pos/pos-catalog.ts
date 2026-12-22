@@ -231,6 +231,8 @@ interface WatchModelRow {
   sku: string | null;
   salePrice?: number | null;
   salePriceRial?: number | null;
+  isActive?: boolean;
+  isSellable?: boolean;
 }
 
 interface WatchStockRow {
@@ -241,6 +243,8 @@ interface WatchStockRow {
   quantity: string;
   unitPrice: number | null;
   barcode?: string | null;
+  isActive?: boolean;
+  isSellable?: boolean;
 }
 
 interface VehicleRow {
@@ -440,50 +444,48 @@ async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
   };
 
   const inStockUnits = units.filter((unit) => unit.status === "in_stock");
-  const serialProducts: PosProduct[] = inStockUnits.map((unit) => ({
-    ...productBase(),
-    key: unit.id,
-    id: unit.id,
-    name: unit.itemName,
-    sku: unit.serialNumber,
-    price: modelPrice(unit.itemId, unit.salePrice ?? unit.sale_price),
-    category: "ساعت",
-    kind: "watch",
-    hasOptions: true,
-    quantity: "1",
-    warrantyMonths: unit.warrantyMonths,
-    vatPercent: vatPercentSafe(vatPercent),
-  }));
-
   const inStockByModel = new Map<string, number>();
   for (const unit of inStockUnits) {
     inStockByModel.set(unit.itemId, (inStockByModel.get(unit.itemId) ?? 0) + 1);
   }
+  const serialProducts: PosProduct[] = inStockUnits
+    .filter((unit) => {
+      const model = modelById.get(unit.itemId);
+      return !model || (model.isActive !== false && model.isSellable !== false);
+    })
+    .map((unit) => ({
+      ...productBase(),
+      key: unit.id,
+      id: unit.id,
+      name: unit.itemName,
+      sku: unit.serialNumber,
+      price: modelPrice(unit.itemId, unit.salePrice ?? unit.sale_price),
+      category: "ساعت",
+      kind: "watch",
+      hasOptions: true,
+      quantity: "1",
+      warrantyMonths: unit.warrantyMonths,
+      vatPercent: vatPercentSafe(vatPercent),
+    }));
 
   const ordinaryProducts: PosProduct[] = [];
   const stockSellableIds = new Set<string>();
   const unavailableProducts: PosUnavailableProduct[] = [];
   if (stockResult.ok) {
     for (const row of stockRows) {
-      // Weight pieces belong to the gold workflow. Ordinary stock (`tracking:
-      // none`) is finished goods the register can invoice directly. A serial
-      // model normally sells through /api/watch/units; if it instead carries
-      // recorded item_stock quantity with no registered in-stock serial unit
-      // (legacy/opening stock, exactly what the inventory list shows), offer
-      // that countable stock too so the register and inventory agree.
-      if (row.tracking !== "none" && row.tracking !== "serial") continue;
-      const inStockUnits = inStockByModel.get(row.id) ?? 0;
-      if (row.tracking === "serial" && inStockUnits > 0) continue;
+      // Only plain untracked finished goods can be sold by quantity here.
+      // Serialized watches use their unit/warranty path, weight pieces the
+      // gold workflow, and batch stock its lot allocation path; inactive or
+      // not-for-sale items never sell. The same rule is enforced server-side
+      // in assertQuantitySaleEligible before settlement.
+      if (row.tracking !== "none") continue;
+      if (row.isActive === false || row.isSellable === false) continue;
       const quantity = Number(row.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) {
-        if (row.tracking === "none") {
-          unavailableProducts.push({ name: row.name, sku: row.sku, reason: "out_of_stock" });
-        }
+        unavailableProducts.push({ name: row.name, sku: row.sku, reason: "out_of_stock" });
         continue;
       }
-      const legacySerialPrice = modelPrice(row.id, null) || modelPrice(row.id, row.unitPrice);
-      const price =
-        row.tracking === "serial" ? legacySerialPrice : modelPrice(row.id, row.unitPrice);
+      const price = modelPrice(row.id, row.unitPrice);
       stockSellableIds.add(row.id);
       ordinaryProducts.push({
         ...productBase(),

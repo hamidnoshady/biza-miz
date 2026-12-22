@@ -313,6 +313,9 @@ describe("Products V20 studio", () => {
 
     const link = screen.getByRole("link", { name: "عملیات ساعت · افزودن مدل ساعت" });
     expect(link.getAttribute("href")).toBe("/accounting/watch");
+    expect(screen.getByRole("heading", { level: 2, name: "مشخصات محصول ساده" })).toBeTruthy();
+    expect(screen.getByText(/ویژگی‌های رنگ\/سایز و ماتریس تنوع در دسترس نیستند/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "تنوع‌های محصول" })).toBeNull();
     expect(screen.getByText("محصول ساده (بدون تنوع ویژگی‌محور)")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "افزودن تنوع" })).toBeNull();
     expect(screen.queryByRole("button", { name: "ساخت با ماتریس" })).toBeNull();

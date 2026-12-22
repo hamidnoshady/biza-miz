@@ -45,9 +45,9 @@ beforeEach(() => {
     if (url === "/api/watch/items") {
       return response({
         items: [
-          { id: "model-1", name: "ساعت سریال‌دار", sku: "W-1", salePrice: 5_000_000 },
-          { id: "model-2", name: "مدل بدون دستگاه", sku: "W-2", salePrice: 7_000_000 },
-          { id: "model-3", name: "مدل با موجودی قدیمی", sku: "W-3", salePrice: 8_000_000 },
+          { id: "model-1", name: "ساعت سریال‌دار", sku: "W-1", salePrice: 5_000_000, isActive: true, isSellable: true },
+          { id: "model-2", name: "مدل بدون دستگاه", sku: "W-2", salePrice: 7_000_000, isActive: true, isSellable: true },
+          { id: "model-3", name: "مدل با موجودی قدیمی", sku: "W-3", salePrice: 8_000_000, isActive: true, isSellable: true },
         ],
       });
     }
@@ -59,6 +59,8 @@ beforeEach(() => {
             name: "0581093303100",
             sku: "MID-00005",
             tracking: "none",
+            isActive: true,
+            isSellable: true,
             quantity: "1",
             unitPrice: 123_000,
             barcode: "6260101",
@@ -68,8 +70,54 @@ beforeEach(() => {
             name: "کالای صفر",
             sku: "ZERO-1",
             tracking: "none",
+            isActive: true,
+            isSellable: true,
             quantity: "0",
             unitPrice: 90_000,
+            barcode: null,
+          },
+          {
+            id: "stock-unsellable",
+            name: "کالای غیرقابل فروش",
+            sku: "NO-SALE",
+            tracking: "none",
+            isActive: true,
+            isSellable: false,
+            quantity: "5",
+            unitPrice: 500_000,
+            barcode: null,
+          },
+          {
+            id: "stock-inactive",
+            name: "کالای غیرفعال",
+            sku: "INACTIVE-1",
+            tracking: "none",
+            isActive: false,
+            isSellable: true,
+            quantity: "5",
+            unitPrice: 500_000,
+            barcode: null,
+          },
+          {
+            id: "stock-weight",
+            name: "کالای وزنی",
+            sku: "WEIGHT-1",
+            tracking: "weight",
+            isActive: true,
+            isSellable: true,
+            quantity: "5",
+            unitPrice: 500_000,
+            barcode: null,
+          },
+          {
+            id: "stock-batch",
+            name: "کالای دسته‌ای",
+            sku: "BATCH-1",
+            tracking: "batch",
+            isActive: true,
+            isSellable: true,
+            quantity: "5",
+            unitPrice: 500_000,
             barcode: null,
           },
           {
@@ -77,6 +125,8 @@ beforeEach(() => {
             name: "مدل بدون دستگاه",
             sku: "W-2",
             tracking: "serial",
+            isActive: true,
+            isSellable: true,
             quantity: "0",
             unitPrice: null,
             barcode: null,
@@ -86,6 +136,8 @@ beforeEach(() => {
             name: "مدل با موجودی قدیمی",
             sku: "W-3",
             tracking: "serial",
+            isActive: true,
+            isSellable: true,
             quantity: "1",
             unitPrice: 100,
             barcode: null,
@@ -104,7 +156,6 @@ describe("watch POS catalogue eligibility", () => {
     expect(catalog.products.map((product) => product.name)).toEqual([
       "ساعت سریال‌دار",
       "0581093303100",
-      "مدل با موجودی قدیمی",
     ]);
     const serial = catalog.products.find((product) => product.sku === "SN-100");
     expect(serial?.kind).toBe("watch");
@@ -120,10 +171,20 @@ describe("watch POS catalogue eligibility", () => {
     expect(filterProducts(catalog.products, { category: "همه", query: "0581093303100" })).toHaveLength(1);
     expect(filterProducts(catalog.products, { category: "همه", query: "6260101" })).toHaveLength(1);
 
-    const legacySerial = filterProducts(catalog.products, { category: "همه", query: "W-3" })[0];
-    expect(legacySerial?.kind).toBe("accessory");
-    expect(legacySerial?.price).toBe(8_000_000);
-    expect(unavailableProductForQuery(catalog, "W-3")).toBeNull();
+    // Serial, weight and batch rows never enter the quantity-sale picker, even
+    // when an old item_stock quantity remains on the model row.
+    expect(filterProducts(catalog.products, { category: "همه", query: "W-3" })).toHaveLength(0);
+    expect(unavailableProductForQuery(catalog, "W-3")).toMatchObject({
+      name: "مدل با موجودی قدیمی",
+      reason: "no_serial_unit",
+    });
+    expect(filterProducts(catalog.products, { category: "همه", query: "WEIGHT-1" })).toHaveLength(0);
+    expect(filterProducts(catalog.products, { category: "همه", query: "BATCH-1" })).toHaveLength(0);
+    // Unsellable and inactive stock stays out of the till completely.
+    expect(filterProducts(catalog.products, { category: "همه", query: "NO-SALE" })).toHaveLength(0);
+    expect(filterProducts(catalog.products, { category: "همه", query: "INACTIVE-1" })).toHaveLength(0);
+    expect(unavailableProductForQuery(catalog, "NO-SALE")).toBeNull();
+    expect(unavailableProductForQuery(catalog, "INACTIVE-1")).toBeNull();
     // A sold serial is never offered, and a serial model row is not double-counted as ordinary stock.
     expect(filterProducts(catalog.products, { category: "همه", query: "SN-SOLD" })).toHaveLength(0);
     expect(catalog.products.some((product) => product.id === "model-2")).toBe(false);

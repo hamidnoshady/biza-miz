@@ -28,6 +28,11 @@ import {
   type AccessorySalePriceBreakdown,
 } from "./accessories";
 import { getItem } from "./items-service";
+import {
+  quantitySaleErrorMessage,
+  quantitySaleRejection,
+  type QuantitySaleItem,
+} from "./quantity-sale-eligibility";
 import { readSaleMerchSnapshot, type SaleMerchSnapshot } from "./sale-return-facts";
 import { emitDomainEvent } from "./posting-engine";
 import type { RialText } from "./inventory-exact";
@@ -192,6 +197,49 @@ export async function receiveStock(
   return mapStock(rows[0]);
 }
 
+interface QuantitySaleRow extends Record<string, unknown> {
+  id: string;
+  location_id: string;
+  kind: string;
+  tracking: string;
+  is_active: boolean;
+  is_sellable: boolean;
+}
+
+/**
+ * Reads the target item inside the caller's transaction, scoped to both the
+ * branch and the tenant, and refuses anything that is not plain sellable
+ * quantity stock. Called before stock locks or ledger writes by both the
+ * accessory settlement service and the retail-invoice preflight.
+ */
+export async function assertQuantitySaleEligible(
+  client: PoolClient,
+  input: { businessId: string; locationId: string; itemId: string },
+): Promise<QuantitySaleItem> {
+  const { rows } = await client.query<QuantitySaleRow>(
+    `SELECT i.id, i.location_id, i.kind::text AS kind, i.tracking::text AS tracking,
+            i.is_active, i.is_sellable
+       FROM items i
+       JOIN locations l ON l.id = i.location_id
+      WHERE i.id = $1 AND i.location_id = $2 AND l.business_id = $3`,
+    [input.itemId, input.locationId, input.businessId],
+  );
+  const row = rows[0];
+  const item: QuantitySaleItem | null = row
+    ? {
+        id: row.id,
+        locationId: row.location_id,
+        kind: row.kind,
+        tracking: row.tracking,
+        isActive: row.is_active,
+        isSellable: row.is_sellable,
+      }
+    : null;
+  const rejection = quantitySaleRejection(item, input.locationId);
+  if (rejection) throw new Error(quantitySaleErrorMessage(rejection));
+  return item!;
+}
+
 export interface SellAccessoryInput {
   businessId: string;
   locationId: string;
@@ -234,11 +282,11 @@ export async function sellAccessoryUnits(
   client: PoolClient,
   input: SellAccessoryInput,
 ): Promise<SellAccessoryResult> {
-  const item = await getItem(input.itemId);
-  if (!item) throw new Error("کالا یافت نشد.");
-  if (item.kind === "variant_parent") {
-    throw new Error("خانوادهٔ کالا فروختنی نیست؛ یکی از تنوع‌ها را انتخاب کنید.");
-  }
+  await assertQuantitySaleEligible(client, {
+    businessId: input.businessId,
+    locationId: input.locationId,
+    itemId: input.itemId,
+  });
 
   const { rows: stockRows } = await client.query<StockRow>(
     `SELECT * FROM item_stock WHERE item_id = $1 FOR UPDATE`,
