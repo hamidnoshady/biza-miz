@@ -704,6 +704,7 @@ function AppShellNavigation({
   permissions,
   pathname,
   navItems,
+  industry,
 }: {
   nav: (props: AppShellNavProps) => React.ReactElement;
   shell: AppShellDef;
@@ -712,6 +713,7 @@ function AppShellNavigation({
   pathname: string;
   /** The business nav, for an app menu that arranges business pages (Accounting). */
   navItems: NavItem[];
+  industry?: Industry | null;
 }) {
   const { setOpenMobile } = useSidebar();
   const search = useSearchParams();
@@ -725,6 +727,7 @@ function AppShellNavigation({
       // Flattened, so a child page (لیست قیمت under محصولات) can be adopted by
       // an app's menu as well as its parent.
       navItems={flattenNav(navItems)}
+      industry={industry}
       onNavigate={() => setOpenMobile(false)}
     />
   );
@@ -1111,6 +1114,7 @@ export function DashboardSidebar({
   fullName,
   brandTitle,
   brandSubtitle,
+  industry,
   workspaceSections,
   workspaceAvailable,
   deploymentProfile,
@@ -1296,6 +1300,7 @@ export function DashboardSidebar({
                 permissions={permissions}
                 pathname={pathname}
                 navItems={navItems}
+                industry={industry}
               />
             ) : null
           }

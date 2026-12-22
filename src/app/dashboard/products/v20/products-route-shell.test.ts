@@ -44,7 +44,7 @@ describe("products add page renders in the V20 studio shell", () => {
     expect(WORKSPACE_SHELL).toContain("<ProductsV20Shell");
     expect(WORKSPACE_SHELL).toContain("initialProductsStudio={productsStudioShell}");
     expect(WORKSPACE_SHELL).toContain("productsStudioEnabled={productsStudioEnabled}");
-    expect(WORKSPACE_SHELL).toContain("accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) })");
+    expect(WORKSPACE_SHELL).toContain("accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems), industry })");
     expect(SWITCH).toContain("isProductsStudioPathname");
     expect(SWITCH).toContain("productsStudioEnabled && isProductsStudioPathname(live)");
     expect(SHELL_CSS).toContain(".pageContent :global(.v18-page-content)");

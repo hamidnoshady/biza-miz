@@ -47,9 +47,10 @@ export function AccountingAppNav({
   pathname,
   search = "",
   navItems = [],
+  industry = null,
   onNavigate,
 }: AppShellNavProps) {
-  const groups = accountingWorkspaceGroups({ permissions: new Set(permissions), navItems });
+  const groups = accountingWorkspaceGroups({ permissions: new Set(permissions), navItems, industry });
 
   return (
     <SidebarContent className="px-3 py-4">

@@ -31,6 +31,7 @@ function groupsFor(
   return accountingWorkspaceGroups({
     permissions,
     navItems: navItems.filter((item): item is typeof item & { href: string } => Boolean(item.href)),
+    industry,
   });
 }
 
