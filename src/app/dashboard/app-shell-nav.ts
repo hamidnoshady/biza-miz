@@ -55,6 +55,8 @@ export interface AppShellNavProps {
    * appear in an app's menu.
    */
   navItems?: readonly { label: string; href: string; iconKey?: string }[];
+  /** The business's industry — used by Accounting to suppress duplicate Products links for specialist trades. */
+  industry?: string | null;
   /** Closes the mobile drawer after a tap, the way the flat nav does. */
   onNavigate: () => void;
 }

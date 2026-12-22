@@ -48,6 +48,7 @@ export async function AccountingStaffOverview({
   const groups = accountingOverviewShortcuts({
     permissions: member.permissions,
     navItems: flattenNav(navigation).map(({ label, href, iconKey }) => ({ label, href, iconKey })),
+    industry,
   });
   const admitted = resolveAccessibleAppLanding("accounting", navigation) !== null;
 

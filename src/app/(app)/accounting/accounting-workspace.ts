@@ -35,6 +35,9 @@ import { ACCOUNTING_HOME, accountingSectionHref, isAccountingSectionPathname } f
 import { accountingSectionsFor, type AccountingSectionDef } from "./accounting-nav";
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { partyDirectoryHref } from "@/lib/party-directory";
+import { catalogueAdapterFor } from "@/lib/product-workspace";
+import { INDUSTRY_LABELS } from "@/lib/industries";
+import type { Industry } from "@/lib/industries";
 
 /** A nav entry as the composer needs it — the business nav's shape, narrowed. */
 export interface WorkspaceNavEntry {
@@ -197,15 +200,23 @@ export const LEDGER_WORKSPACE_GROUP_KEY = "ledger";
  * the composer only *arranges* it. A slot whose page this member cannot reach
  * is absent from that list, so it is absent here — no second gate, and no way
  * for the two to disagree.
+ *
+ * `industry` is used to hide the shared Products workspace for specialist trades
+ * (jewelry, watch, automotive) that have their own dedicated workspaces under
+ * «عملیات». Without this, flattenNav produces both the specialist parent and its
+ * shared-URL children, and the hardcoded purchasing slots match both.
  */
 export function accountingWorkspaceGroups({
   permissions,
   navItems,
+  industry,
 }: {
   /** The member's effective permissions — the same set the routes enforce. */
   permissions: ReadonlySet<string>;
   /** The business nav, flattened (parents and children alike), already gated. */
   navItems: readonly { label: string; href: string; iconKey?: string }[];
+  /** The business's industry — used to suppress duplicate Products links for specialist trades. */
+  industry?: Industry | null;
 }): WorkspaceNavGroup[] {
   const allowed = accountingSectionsFor(permissions);
   const byKey = new Map<AccountingSectionKey, AccountingSectionDef>(
@@ -247,8 +258,32 @@ export function accountingWorkspaceGroups({
   }
 
   // 2. The business work areas, in the order a day runs: sell, buy, operate.
+  const adapter = industry ? catalogueAdapterFor(industry) : null;
+  const isSpecialistTrade = adapter?.kind === "specialist";
+  const specialistHref = adapter?.kind === "specialist" ? adapter.href : null;
+  const specialistLabel = industry ? INDUSTRY_LABELS[industry] : null;
+
   for (const group of WORKSPACE_GROUP_SLOTS) {
-    const entries = businessEntries(group.slots);
+    let slots = group.slots;
+    // For specialist trades (jewelry, watch, automotive), replace the shared Products
+    // workspace slots in the "purchasing" group with their own dedicated workspace link.
+    // This shows their specialist page (طلا و جواهر / ساعت / خودرو و نمایشگاه اتومبیل)
+    // in the same menu position where the shared Products link was.
+    if (isSpecialistTrade && group.key === "purchasing" && specialistHref && specialistLabel) {
+      const productsHrefs = new Set([
+        accountingProductsHref(),
+        accountingProductsHref("new"),
+        accountingProductsHref("prices"),
+        accountingProductsHref("attributes"),
+        accountingProductsHref("barcode-templates"),
+        accountingProductsHref("reports"),
+      ]);
+      // Filter out shared Products slots, then add the specialist's dedicated workspace
+      slots = slots
+        .filter((slot) => !productsHrefs.has(slot.href))
+        .concat([{ href: specialistHref, label: specialistLabel }]);
+    }
+    const entries = businessEntries(slots);
     if (entries.length === 0) continue;
     groups.push({ key: group.key, label: group.label, description: group.description, entries });
   }
@@ -433,6 +468,7 @@ export function workspaceEntryIsActive(
 export function accountingOverviewShortcuts(args: {
   permissions: ReadonlySet<string>;
   navItems: readonly { label: string; href: string; iconKey?: string }[];
+  industry?: Industry | null;
 }): WorkspaceNavGroup[] {
   return accountingWorkspaceGroups(args).filter((group) => group.key !== "home");
 }

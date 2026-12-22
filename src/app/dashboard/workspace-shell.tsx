@@ -99,6 +99,7 @@ function buildV18AppNav(
   shell: AppShellDef | null,
   permissions: ReadonlySet<Permission>,
   navItems: NavItem[],
+  industry?: string | null,
 ): V18AppNav | null {
   if (!shell) return null;
 
@@ -106,7 +107,7 @@ function buildV18AppNav(
     return {
       app: shell.app,
       label: shell.label,
-      groups: accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) }).map((group) => ({
+      groups: accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems), industry }).map((group) => ({
         key: group.key,
         label: group.label,
         entries: group.entries.map((entry) => ({
@@ -373,7 +374,7 @@ export async function WorkspaceShell({
       };
     });
   const productsStudioGroups: ProductsShellNavGroup[] = productsStudioEnabled
-    ? accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems) }).map((group) => ({
+    ? accountingWorkspaceGroups({ permissions, navItems: flattenNav(navItems), industry }).map((group) => ({
         key: group.key,
         label: group.label ?? "",
         entries: group.entries.map((entry) => ({
@@ -414,7 +415,7 @@ export async function WorkspaceShell({
   // cannot disagree about a section, a gate or a label. Only serializable
   // fields cross to the client component.
   const appShell = appShellForPathname(requestPathname);
-  const v18AppNav = v18 ? buildV18AppNav(appShell, permissions, navItems) : null;
+  const v18AppNav = v18 ? buildV18AppNav(appShell, permissions, navItems, industry) : null;
   // The topbar and the command palette search the same pages the rail shows,
   // in-app sections included. Query-specific aliases (`?view=suppliers`) are
   // left out: a breadcrumb matches a pathname, not a filter.

@@ -82,8 +82,8 @@ function of(role: Role | "none"): ReadonlySet<string> {
   return new Set<string>(role === "none" ? [] : roleBasePermissions(role));
 }
 
-function groupsFor(role: Role | "none", navItems = BUSINESS_NAV) {
-  return accountingWorkspaceGroups({ permissions: of(role), navItems });
+function groupsFor(role: Role | "none", navItems = BUSINESS_NAV, industry?: string | null) {
+  return accountingWorkspaceGroups({ permissions: of(role), navItems, industry });
 }
 
 describe("the Accounting workspace menu", () => {
@@ -640,5 +640,107 @@ describe("which menu entry is the page you are on", () => {
           : accountingSectionHref("ledger"),
       ]);
     }
+  });
+});
+
+describe("specialist trades show their dedicated workspace in the purchasing group", () => {
+  // Jewelry, watch, and automotive have their own dedicated workspaces.
+  // Instead of the shared Products link, they should see their own workspace
+  // link (طلا و جواهر / ساعت / خودرو و نمایشگاه اتومبیل) in the "purchasing" group.
+  const specialistNavItems = [
+    { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
+    { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
+    { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
+    { label: "طلا و جواهر", href: "/accounting/jewelry", iconKey: "/accounting/jewelry" },
+    { label: "لیست قیمت", href: accountingProductsHref("prices") },
+    { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
+  ];
+
+  it("jewelry: shows طلا و جواهر in purchasing (replaces shared Products)", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "jewelry",
+    });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing).toBeDefined();
+    const hrefs = purchasing!.entries.map((entry) => entry.href);
+    const labels = purchasing!.entries.map((entry) => entry.label);
+    // Shared Products links should NOT appear
+    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(hrefs).not.toContain(accountingProductsHref("new"));
+    expect(hrefs).not.toContain(accountingProductsHref("prices"));
+    expect(hrefs).not.toContain(accountingProductsHref("attributes"));
+    expect(hrefs).not.toContain(accountingProductsHref("barcode-templates"));
+    expect(hrefs).not.toContain(accountingProductsHref("reports"));
+    // Specialist's dedicated workspace SHOULD appear
+    expect(hrefs).toContain("/accounting/jewelry");
+    expect(labels).toContain("طلا و جواهر");
+  });
+
+  it("jewelry: still shows the dedicated طلا و جواهر link in operations too", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "jewelry",
+    });
+    const operations = groups.find((group) => group.key === "operations");
+    expect(operations).toBeDefined();
+    const hrefs = operations!.entries.map((entry) => entry.href);
+    expect(hrefs).toContain("/accounting/jewelry");
+  });
+
+  it("watch: shows ساعت in purchasing (replaces shared Products)", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "watch",
+    });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing).toBeDefined();
+    const hrefs = purchasing!.entries.map((entry) => entry.href);
+    const labels = purchasing!.entries.map((entry) => entry.label);
+    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(hrefs).toContain("/accounting/watch");
+    expect(labels).toContain("ساعت");
+  });
+
+  it("automotive: shows خودرو و نمایشگاه اتومبیل in purchasing (replaces shared Products)", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "automotive",
+    });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing).toBeDefined();
+    const hrefs = purchasing!.entries.map((entry) => entry.href);
+    const labels = purchasing!.entries.map((entry) => entry.label);
+    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(hrefs).toContain("/accounting/automotive");
+    expect(labels).toContain("خودرو و نمایشگاه اتومبیل");
+  });
+
+  it("food_service: still shows the shared Products link in purchasing", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "food_service",
+    });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing).toBeDefined();
+    const hrefs = purchasing!.entries.map((entry) => entry.href);
+    expect(hrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+  });
+
+  it("accessories: still shows the shared Products link in purchasing", () => {
+    const groups = accountingWorkspaceGroups({
+      permissions: of("owner"),
+      navItems: specialistNavItems,
+      industry: "accessories",
+    });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing).toBeDefined();
+    const hrefs = purchasing!.entries.map((entry) => entry.href);
+    expect(hrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
   });
 });
