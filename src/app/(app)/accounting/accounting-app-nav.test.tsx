@@ -17,6 +17,10 @@ import { Sidebar, SidebarProvider } from "@/components/ui/sidebar";
 import type { AppShellNavProps } from "@/app/dashboard/app-shell-nav";
 import { roleBasePermissions } from "@/lib/permissions";
 import type { Role } from "@/lib/auth";
+import type { Industry } from "@/lib/industries";
+import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
+import { flattenNav } from "@/lib/nav-tree";
+import { ACCOUNTING_WORKSPACE_HREFS } from "@/lib/app-routes";
 import { AccountingAppNav } from "./accounting-app-nav";
 
 // A plain anchor is enough — the contract under test is the menu's markup and
@@ -46,12 +50,14 @@ function renderNav({
   onNavigate = vi.fn(),
   collapsed = false,
   navItems = [],
+  industry = null,
 }: {
   role?: Role | "none";
   pathname?: string;
   onNavigate?: () => void;
   collapsed?: boolean;
   navItems?: readonly { label: string; href: string; iconKey?: string }[];
+  industry?: Industry | null;
 } = {}) {
   return render(
     <SidebarProvider open={!collapsed}>
@@ -63,6 +69,7 @@ function renderNav({
           pathname={pathname}
           search=""
           navItems={navItems}
+          industry={industry}
           onNavigate={onNavigate}
         />
       </Sidebar>
@@ -228,5 +235,18 @@ describe("AccountingAppNav — the rest of the menu is unchanged", () => {
       "/dashboard",
     );
     expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("منوی حسابداری");
+  });
+
+  it("forwards industry so specialist trades see their workspace once and never shared Products rows", () => {
+    const allFeatures = new Proxy({} as Record<string, boolean>, { get: () => true });
+    const navItems = flattenNav(
+      accessibleNavItemsFor("jewelry", { settingsTabs: [] }, "owner", new Set(roleBasePermissions("owner")), allFeatures),
+    );
+    expect(navItems.map((item) => item.href)).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+
+    renderNav({ navItems, industry: "jewelry" });
+    const links = screen.getAllByRole("link").map((el) => el.getAttribute("href"));
+    expect(links.filter((href) => href === "/accounting/jewelry")).toHaveLength(1);
+    expect(links).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
   });
 });

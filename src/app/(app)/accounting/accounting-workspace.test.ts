@@ -9,6 +9,9 @@ import {
 import { PERMISSIONS, roleBasePermissions } from "@/lib/permissions";
 import type { Role } from "@/lib/auth";
 import type { Industry } from "@/lib/industries";
+import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
+import { flattenNav } from "@/lib/nav-tree";
+import { PRODUCT_WORKSPACE_SECTIONS } from "@/lib/product-workspace";
 import {
   ACCOUNTING_HOME,
   ACCOUNTING_SECTION_KEYS,
@@ -644,123 +647,70 @@ describe("which menu entry is the page you are on", () => {
   });
 });
 
-describe("specialist trades show their dedicated workspace in the purchasing group", () => {
-  // Jewelry, watch, and automotive have their own dedicated workspaces.
-  // Instead of the shared Products link, they should see their own workspace
-  // link (طلا و جواهر / ساعت / خودرو و نمایشگاه اتومبیل) in the "purchasing" group.
-  function makeSpecialistNavItems(specialistHref: string, specialistLabel: string) {
-    return [
-      { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
-      { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
-      { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
-      { label: specialistLabel, href: specialistHref, iconKey: specialistHref },
-      { label: "لیست قیمت", href: accountingProductsHref("prices") },
-      { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
-    ];
+describe("specialist trades show their dedicated workspace under operations only, with no duplicate hrefs", () => {
+  const ALL_FEATURES = new Proxy({} as Record<string, boolean>, { get: () => true });
+  const PRODUCT_HREFS = PRODUCT_WORKSPACE_SECTIONS.map((section) => section.href);
+
+  function realNavFor(industry: Industry) {
+    const permissions = new Set(roleBasePermissions("owner"));
+    const tree = accessibleNavItemsFor(industry, { settingsTabs: [] }, "owner", permissions, ALL_FEATURES);
+    return flattenNav(tree);
   }
 
-  // For generic trades, include the shared Products links that the shell would provide
-  const genericNavItems = [
-    { label: "سفارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.orders },
-    { label: "صندوق (فروش)", href: ACCOUNTING_WORKSPACE_HREFS.pos },
-    { label: "انبار", href: ACCOUNTING_WORKSPACE_HREFS.inventory },
-    { label: "محصولات", href: ACCOUNTING_WORKSPACE_HREFS.products },
-    { label: "افزودن محصول", href: accountingProductsHref("new") },
-    { label: "لیست قیمت", href: accountingProductsHref("prices") },
-    { label: "ویژگی محصول", href: accountingProductsHref("attributes") },
-    { label: "بارکد و برچسب محصولات", href: accountingProductsHref("barcode-templates") },
-    { label: "گزارش‌ها", href: ACCOUNTING_WORKSPACE_HREFS.reports },
-  ];
+  it.each([
+    { industry: "jewelry" as const, href: "/accounting/jewelry", label: "طلا و جواهر" },
+    { industry: "watch" as const, href: "/accounting/watch", label: "ساعت" },
+    { industry: "automotive" as const, href: ACCOUNTING_WORKSPACE_HREFS.automotive, label: "خودرو و نمایشگاه اتومبیل" },
+  ])("$industry: suppresses shared Products links from purchasing and keeps $href under operations only", ({ industry, href, label }) => {
+    const navItems = realNavFor(industry);
+    const rawHrefs = navItems.map((item) => item.href);
+    // Sanity check: the real navigation builder includes the shared Products entries
+    // before accountingWorkspaceGroups filters them, so the negative assertions below
+    // cannot pass vacuously.
+    expect(rawHrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(rawHrefs).toContain(href);
 
-  it("jewelry: shows طلا و جواهر in purchasing (replaces shared Products)", () => {
-    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
     const groups = accountingWorkspaceGroups({
       permissions: of("owner"),
       navItems,
-      industry: "jewelry",
+      industry,
     });
+
+    const allHrefs = groups.flatMap((group) => group.entries.map((entry) => entry.href));
+    expect(new Set(allHrefs).size, "one href, one row — no duplicate sidebar links").toBe(allHrefs.length);
+
+    for (const productHref of PRODUCT_HREFS) {
+      expect(allHrefs, `shared Products href ${productHref} must be omitted for ${industry}`).not.toContain(productHref);
+    }
+
     const purchasing = groups.find((group) => group.key === "purchasing");
-    expect(purchasing).toBeDefined();
-    const hrefs = purchasing!.entries.map((entry) => entry.href);
-    const labels = purchasing!.entries.map((entry) => entry.label);
-    // Shared Products links should NOT appear
-    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
-    expect(hrefs).not.toContain(accountingProductsHref("new"));
-    expect(hrefs).not.toContain(accountingProductsHref("prices"));
-    expect(hrefs).not.toContain(accountingProductsHref("attributes"));
-    expect(hrefs).not.toContain(accountingProductsHref("barcode-templates"));
-    expect(hrefs).not.toContain(accountingProductsHref("reports"));
-    // Specialist's dedicated workspace SHOULD appear
-    expect(hrefs).toContain("/accounting/jewelry");
-    expect(labels).toContain("طلا و جواهر");
-  });
+    const purchasingHrefs = purchasing?.entries.map((entry) => entry.href) ?? [];
+    expect(purchasingHrefs).not.toContain(href);
 
-  it("jewelry: still shows the dedicated طلا و جواهر link in operations too", () => {
-    const navItems = makeSpecialistNavItems("/accounting/jewelry", "طلا و جواهر");
-    const groups = accountingWorkspaceGroups({
-      permissions: of("owner"),
-      navItems,
-      industry: "jewelry",
-    });
     const operations = groups.find((group) => group.key === "operations");
     expect(operations).toBeDefined();
-    const hrefs = operations!.entries.map((entry) => entry.href);
-    expect(hrefs).toContain("/accounting/jewelry");
+    expect(operations!.entries.map((entry) => entry.href)).toContain(href);
+    expect(operations!.entries.map((entry) => entry.label)).toContain(label);
   });
 
-  it("watch: shows ساعت in purchasing (replaces shared Products)", () => {
-    const navItems = makeSpecialistNavItems("/accounting/watch", "ساعت");
-    const groups = accountingWorkspaceGroups({
-      permissions: of("owner"),
-      navItems,
-      industry: "watch",
-    });
-    const purchasing = groups.find((group) => group.key === "purchasing");
-    expect(purchasing).toBeDefined();
-    const hrefs = purchasing!.entries.map((entry) => entry.href);
-    const labels = purchasing!.entries.map((entry) => entry.label);
-    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
-    expect(hrefs).toContain("/accounting/watch");
-    expect(labels).toContain("ساعت");
-  });
+  it.each(["accessories", "cosmetics", "fashion_apparel"] as const)(
+    "%s: keeps the shared Products entries under purchasing with unique hrefs",
+    (industry) => {
+      const navItems = realNavFor(industry);
+      const groups = accountingWorkspaceGroups({
+        permissions: of("owner"),
+        navItems,
+        industry,
+      });
 
-  it("automotive: shows خودرو و نمایشگاه اتومبیل in purchasing (replaces shared Products)", () => {
-    const navItems = makeSpecialistNavItems("/accounting/automotive", "خودرو و نمایشگاه اتومبیل");
-    const groups = accountingWorkspaceGroups({
-      permissions: of("owner"),
-      navItems,
-      industry: "automotive",
-    });
-    const purchasing = groups.find((group) => group.key === "purchasing");
-    expect(purchasing).toBeDefined();
-    const hrefs = purchasing!.entries.map((entry) => entry.href);
-    const labels = purchasing!.entries.map((entry) => entry.label);
-    expect(hrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
-    expect(hrefs).toContain("/accounting/automotive");
-    expect(labels).toContain("خودرو و نمایشگاه اتومبیل");
-  });
+      const allHrefs = groups.flatMap((group) => group.entries.map((entry) => entry.href));
+      expect(new Set(allHrefs).size).toBe(allHrefs.length);
 
-  it("food_service: still shows the shared Products link in purchasing", () => {
-    const groups = accountingWorkspaceGroups({
-      permissions: of("owner"),
-      navItems: genericNavItems,
-      industry: "food_service",
-    });
-    const purchasing = groups.find((group) => group.key === "purchasing");
-    expect(purchasing).toBeDefined();
-    const hrefs = purchasing!.entries.map((entry) => entry.href);
-    expect(hrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
-  });
-
-  it("accessories: still shows the shared Products link in purchasing", () => {
-    const groups = accountingWorkspaceGroups({
-      permissions: of("owner"),
-      navItems: genericNavItems,
-      industry: "accessories",
-    });
-    const purchasing = groups.find((group) => group.key === "purchasing");
-    expect(purchasing).toBeDefined();
-    const hrefs = purchasing!.entries.map((entry) => entry.href);
-    expect(hrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
-  });
+      const purchasing = groups.find((group) => group.key === "purchasing");
+      expect(purchasing).toBeDefined();
+      const purchasingHrefs = purchasing!.entries.map((entry) => entry.href);
+      expect(purchasingHrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+      expect(purchasingHrefs).toContain(accountingProductsHref("new"));
+    },
+  );
 });

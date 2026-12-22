@@ -35,8 +35,7 @@ import { ACCOUNTING_HOME, accountingSectionHref, isAccountingSectionPathname } f
 import { accountingSectionsFor, type AccountingSectionDef } from "./accounting-nav";
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { partyDirectoryHref } from "@/lib/party-directory";
-import { catalogueAdapterFor } from "@/lib/product-workspace";
-import { INDUSTRY_LABELS, isIndustry } from "@/lib/industries";
+import { PRODUCT_WORKSPACE_SECTIONS, catalogueAdapterFor } from "@/lib/product-workspace";
 import type { Industry } from "@/lib/industries";
 
 /** A nav entry as the composer needs it — the business nav's shape, narrowed. */
@@ -88,6 +87,10 @@ interface WorkspaceSlot {
  * «مرکز آموزش» and «پشتیبانی» stay out of a work menu without being filtered
  * by a rule that could accidentally catch something else.
  */
+const PRODUCT_WORKSPACE_HREFS: ReadonlySet<string> = new Set(
+  PRODUCT_WORKSPACE_SECTIONS.map((section) => section.href),
+);
+
 const WORKSPACE_GROUP_SLOTS: readonly { key: string; label: string; description?: string; slots: readonly WorkspaceSlot[] }[] = [
   {
     key: "sales",
@@ -258,34 +261,16 @@ export function accountingWorkspaceGroups({
   }
 
   // 2. The business work areas, in the order a day runs: sell, buy, operate.
-  const adapter = industry ? catalogueAdapterFor(industry) : null;
-  const isSpecialistTrade = adapter?.kind === "specialist";
-  const specialistHref = adapter?.kind === "specialist" ? adapter.href : null;
-  // Use type guard to narrow industry for INDUSTRY_LABELS lookup
-  const specialistLabel = isSpecialistTrade && industry && isIndustry(industry)
-    ? INDUSTRY_LABELS[industry]
-    : null;
-
+  // Specialist trades (jewelry, watch, automotive) already have their dedicated
+  // workspace link under «عملیات». Suppress the shared Products slots under
+  // «خرید و انبار» so each specialist workspace appears once (one href, one row)
+  // rather than duplicating or competing with the shared Products entries.
+  const isSpecialistTrade = Boolean(industry && catalogueAdapterFor(industry)?.kind === "specialist");
   for (const group of WORKSPACE_GROUP_SLOTS) {
-    let slots = group.slots;
-    // For specialist trades (jewelry, watch, automotive), replace the shared Products
-    // workspace slots in the "purchasing" group with their own dedicated workspace link.
-    // This shows their specialist page (طلا و جواهر / ساعت / خودرو و نمایشگاه اتومبیل)
-    // in the same menu position where the shared Products link was.
-    if (isSpecialistTrade && group.key === "purchasing" && specialistHref && specialistLabel) {
-      const productsHrefs = new Set([
-        accountingProductsHref(),
-        accountingProductsHref("new"),
-        accountingProductsHref("prices"),
-        accountingProductsHref("attributes"),
-        accountingProductsHref("barcode-templates"),
-        accountingProductsHref("reports"),
-      ]);
-      // Filter out shared Products slots, then add the specialist's dedicated workspace
-      slots = slots
-        .filter((slot) => !productsHrefs.has(slot.href))
-        .concat([{ href: specialistHref, label: specialistLabel }]);
-    }
+    const slots =
+      isSpecialistTrade && group.key === "purchasing"
+        ? group.slots.filter((slot) => !PRODUCT_WORKSPACE_HREFS.has(slot.href))
+        : group.slots;
     const entries = businessEntries(slots);
     if (entries.length === 0) continue;
     groups.push({ key: group.key, label: group.label, description: group.description, entries });
