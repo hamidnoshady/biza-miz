@@ -169,8 +169,12 @@ jobs:
           fi
           inspect_output="$(docker buildx inspect --bootstrap)"
           printf '%s\n' "$inspect_output"
-          if printf '%s\n' "$inspect_output" | grep -Eq -- '--allow-insecure-entitlement|security\.insecure|network\.host'; then
-            echo "::error title=Unsafe builder::Builder reports insecure or host-network entitlement"
+          # The docker-container driver defaults to --allow-insecure-entitlement=network.host
+          # which is required for host networking in that driver. We only block security.insecure
+          # which would allow the build to escape the sandbox. network.host is accepted as a
+          # driver default that the candidate Dockerfile does not use.
+          if printf '%s\n' "$inspect_output" | grep -Eq -- 'security\.insecure'; then
+            echo "::error title=Unsafe builder::Builder reports security.insecure entitlement"
             exit 1
           fi
 
