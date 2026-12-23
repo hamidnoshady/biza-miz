@@ -58,4 +58,25 @@ describe("SearchableSelect — active-option announcements", () => {
 
     expect(onChange).toHaveBeenCalledWith("silver");
   });
+
+  it("renders a rich empty state with a working action link", () => {
+    render(
+      <SearchableSelect
+        value=""
+        onChange={() => {}}
+        options={[]}
+        emptyText={
+          <>
+            دستگاهی ثبت نشده است.{" "}
+            <a href="/accounting/watch">عملیات ساعت · ثبت دستگاه</a>
+          </>
+        }
+      />,
+    );
+    open();
+
+    const link = screen.getByRole("link", { name: "عملیات ساعت · ثبت دستگاه" });
+    expect(link.getAttribute("href")).toBe("/accounting/watch");
+    expect(screen.getByText(/دستگاهی ثبت نشده است/)).toBeTruthy();
+  });
 });

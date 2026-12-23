@@ -170,6 +170,11 @@ describe("watch POS catalogue eligibility", () => {
 
     expect(filterProducts(catalog.products, { category: "همه", query: "0581093303100" })).toHaveLength(1);
     expect(filterProducts(catalog.products, { category: "همه", query: "6260101" })).toHaveLength(1);
+    // A serialised unit is findable by its model/inventory item code as well
+    // as by the physical device serial shown on the card.
+    const byModelCode = filterProducts(catalog.products, { category: "همه", query: "W-1" });
+    expect(byModelCode).toHaveLength(1);
+    expect(byModelCode[0]?.sku).toBe("SN-100");
 
     // Serial, weight and batch rows never enter the quantity-sale picker, even
     // when an old item_stock quantity remains on the model row.

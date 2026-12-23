@@ -143,8 +143,15 @@ export function RetailInventoryManager({
   }, [stockLocationId]);
   useEffect(loadItems, [loadItems]);
 
+  // The overview must describe the same branch as the stock-levels table and
+  // its filter cards. A selected warehouse scopes the whole hero (value,
+  // counts and composition); only the explicit "all warehouses" choice keeps
+  // the aggregate strip.
+  const scopedWarehouses = stockLocationId
+    ? warehouses.filter((warehouse) => warehouse.id === stockLocationId)
+    : warehouses;
   const hero = aggregateHero(
-    warehouses.map((warehouse) => ({
+    scopedWarehouses.map((warehouse) => ({
       id: warehouse.id,
       is_active: warehouse.is_active,
       item_count: warehouse.item_count,

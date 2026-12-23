@@ -293,7 +293,9 @@ describe("Products V20 studio", () => {
       expect(fetchMock).not.toHaveBeenCalled();
 
       // Step 07 (variants) explains calmly that attribute-based variants do not apply.
-      await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
+      await user.click(
+        screen.getByRole("tab", { name: industry === "watch" ? "مشخصات محصول ساده" : "تنوع‌ها" }),
+      );
       expect(screen.getByText(/برای این نوع کسب‌وکار در دسترس نیستند/)).toBeTruthy();
       expect(screen.queryByText(/ویژگی‌های محصول بارگیری نشد/)).toBeNull();
     },
@@ -305,12 +307,17 @@ describe("Products V20 studio", () => {
       return jsonResponse({ error: "unexpected_request", url }, 500);
     });
     const user = userEvent.setup();
-    render(<ProductAddSection draftScope="business-1:branch-a" industry="watch" apiBase="/api/watch" />);
+    const { container } = render(
+      <ProductAddSection draftScope="business-1:branch-a" industry="watch" apiBase="/api/watch" />,
+    );
 
     expect(await screen.findByText("محصول ساده")).toBeTruthy();
     expect(screen.getByText(/ثبت محصول ساده \(بدون تنوع\)/)).toBeTruthy();
-    await user.click(screen.getByRole("tab", { name: "تنوع‌ها" }));
+    expect(container.querySelectorAll('button[form="product-add-form"]')).toHaveLength(1);
+    await user.click(screen.getByRole("tab", { name: "مشخصات محصول ساده" }));
 
+    expect(screen.queryByRole("tab", { name: "تنوع‌ها" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "مشخصات محصول ساده" }).textContent).not.toContain("تنوع‌ها");
     const link = screen.getByRole("link", { name: "عملیات ساعت · افزودن مدل ساعت" });
     expect(link.getAttribute("href")).toBe("/accounting/watch");
     expect(screen.getByRole("heading", { level: 2, name: "مشخصات محصول ساده" })).toBeTruthy();
@@ -319,6 +326,10 @@ describe("Products V20 studio", () => {
     expect(screen.getByText("محصول ساده (بدون تنوع ویژگی‌محور)")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "افزودن تنوع" })).toBeNull();
     expect(screen.queryByRole("button", { name: "ساخت با ماتریس" })).toBeNull();
+    // The final step keeps its primary submit in the step footer only; the
+    // desktop header submit is removed so only one green action is visible.
+    expect(container.querySelectorAll('button[form="product-add-form"]')).toHaveLength(0);
+    expect(screen.getAllByRole("button", { name: "ثبت محصول" })).toHaveLength(2);
   });
 
   it.each(INDUSTRIES)("renders /accounting/products/new studio without load error for every industry (%s)", async (industry: Industry) => {

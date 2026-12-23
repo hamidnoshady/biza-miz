@@ -104,6 +104,7 @@ export function V18AiDock() {
     if (!key || handledLink.current === key) return;
     handledLink.current = key;
     if (ctx) {
+      setDenseMinimized(false);
       chat.setInput(ctx);
       setExpanded(true);
       window.requestAnimationFrame(() => dockInputRef.current?.focus());
@@ -112,6 +113,7 @@ export function V18AiDock() {
     if (conversation) {
       void chat.loadConversation(conversation).then((meta) => {
         if (meta) {
+          setDenseMinimized(false);
           setExpanded(true);
           setFull(true);
         }
@@ -121,10 +123,12 @@ export function V18AiDock() {
 
   useEffect(() => {
     const focusDock = () => {
+      setDenseMinimized(false);
       setExpanded(true);
       window.requestAnimationFrame(() => dockInputRef.current?.focus());
     };
     const openHistory = () => {
+      setDenseMinimized(false);
       setExpanded(true);
       setHistoryOpen(true);
     };
@@ -136,6 +140,7 @@ export function V18AiDock() {
       const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
       if (typeof text !== "string" || !text.trim() || !chat) return;
       chat.setRequestAppFocus(scope === "all" ? "all" : scope);
+      setDenseMinimized(false);
       void chat.sendMessage(text);
       setExpanded(true);
     };
@@ -312,6 +317,7 @@ export function V18AiDock() {
     if (!chat) return;
     void chat.loadConversation(id).then((meta) => {
       if (!meta) return;
+      setDenseMinimized(false);
       setHistoryOpen(false);
       setExpanded(true);
       setFull(true);
@@ -324,6 +330,7 @@ export function V18AiDock() {
     setHistoryOpen(false);
     setExpanded(false);
     setFull(false);
+    if (denseRoute && narrow) setDenseMinimized(true);
   }
 
   const historyPanel =
@@ -471,22 +478,10 @@ export function V18AiDock() {
   );
 
   if (denseRoute && narrow && denseMinimized && !full) {
-    return (
-      <button
-        type="button"
-        className="v18-ai-mini"
-        aria-label="بازکردن دستیار هوشمند"
-        title="بازکردن دستیار هوشمند"
-        onClick={() => {
-          setDenseMinimized(false);
-          setExpanded(true);
-          window.requestAnimationFrame(() => dockInputRef.current?.focus());
-        }}
-      >
-        <SparklesIcon size={16} aria-hidden="true" />
-        <span>دستیار</span>
-      </button>
-    );
+    // A floating trigger still sits on top of the chart/search/settlement
+    // surface at laptop width. Keep the engine mounted (for requests and the
+    // sidebar history action) but contribute no floating element to the page.
+    return null;
   }
 
   return (

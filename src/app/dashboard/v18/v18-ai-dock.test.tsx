@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DASHBOARD_FOCUS_EVENT, DASHBOARD_HISTORY_EVENT } from "@/lib/dashboard-events";
 import { V18AiDock } from "./v18-ai-dock";
 
 let pathname = "/dashboard";
@@ -54,20 +55,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("V18AiDock dense-screen minimization", () => {
-  it("starts minimized on dashboard/POS/history at laptop width and expands only on request", async () => {
+describe("V18AiDock dense-screen clearance", () => {
+  it("renders no floating trigger on dense laptop screens and opens from the shell focus event", async () => {
     const user = userEvent.setup();
     render(<V18AiDock />);
 
-    const trigger = await screen.findByRole("button", { name: "بازکردن دستیار هوشمند" });
-    expect(trigger.className).toContain("v18-ai-mini");
     expect(screen.queryByLabelText("پیام به دستیار")).toBeNull();
+    expect(screen.queryByRole("button", { name: "بازکردن دستیار هوشمند" })).toBeNull();
 
-    await user.click(trigger);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(DASHBOARD_FOCUS_EVENT));
+    });
     expect(await screen.findByLabelText("پیام به دستیار")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "جمع کردن کادر گفتگو" }));
-    expect(await screen.findByRole("button", { name: "بازکردن دستیار هوشمند" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText("پیام به دستیار")).toBeNull());
+  });
+
+  it("keeps the assistant reachable from the sidebar history action without a floating trigger", async () => {
+    pathname = "/accounting/orders/history";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => ({ conversations: [] }) })),
+    );
+    render(<V18AiDock />);
+
+    expect(screen.queryByLabelText("پیام به دستیار")).toBeNull();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(DASHBOARD_HISTORY_EVENT));
+    });
+    expect(await screen.findByLabelText("پیام به دستیار")).toBeTruthy();
   });
 
   it("keeps the full dock on non-dense screens", async () => {

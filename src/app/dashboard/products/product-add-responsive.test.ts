@@ -29,6 +29,17 @@ describe("add-product V20 responsive layout", () => {
     expect(mobileBlock).toMatch(/\.panelFoot \.footSubmit\s*{\s*display: none;/);
   });
 
+  it("keeps one desktop primary submit by removing the header copy on the final step", () => {
+    expect(studio).toMatch(/step !== "attributes" \? \(\s*<button[\s\S]*?styles\.topSubmit/);
+    expect(studio).toMatch(/styles\.footSubmit[\s\S]*?\{submitLabel\}/);
+  });
+
+  it("reserves the compact assistant band above the sticky mobile save footer", () => {
+    expect(css).toMatch(
+      /:global\(body:has\(\.v18-ai-dock\)\) \.mobileSave\s*\{\s*padding-bottom:\s*calc\(72px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    );
+  });
+
   it("stacks base grids and only adds columns at breakpoints", () => {
     expect(css).toMatch(/\.grid2\s*{\s*display: grid;\s*grid-template-columns: repeat\(2/);
     expect(css).toMatch(/@media \(max-width: 640px\)[\s\S]*?\.grid2,[\s\S]*?grid-template-columns: 1fr;/);
