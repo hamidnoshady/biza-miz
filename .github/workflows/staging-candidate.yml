@@ -1,0 +1,352 @@
+# Builds a staging-preview Docker archive for one exact, already-green PR head,
+# stores it on srv2 preview storage through a restricted upload-only SFTP key,
+# and statically verifies it. This workflow is manual-only, runs from the
+# trusted default-branch copy of the file, and never publishes to a registry,
+# moves a production tag, calls a deployment hook, or holds production or
+# deployment credentials.
+#
+# Isolation properties:
+#   - No GitHub Actions cache read or write (no --cache-from/--cache-to, no
+#     cache-binary); the build starts with --no-cache on an ephemeral runner.
+#   - Every action is pinned by full commit SHA; Buildx and BuildKit are pinned
+#     by version/digest; the runner is fixed to ubuntu-24.04.
+#   - The BuildKit builder receives safe flags only; the setup action's default
+#     context to security.insecure + network.host entitlements is overridden.
+#   - The preview archive is copied to srv2:/srv/openbot/preview-images and is
+#     no longer uploaded as a GitHub artifact. Only the dedicated unprivileged
+#     upload user can write there; SSH uses a pinned host key, StrictHostKeyChecking
+#     and a brief per-step private-key file removed on exit. The same secret is
+#     used read-only by verify to retrieve the archive for static checks.
+#
+# Required platform setup (see docs/deployment/staging-candidate.md):
+#   - Environment `staging-candidate` with required reviewers and deployment
+#     branches restricted to `main`; store no secrets in it.
+#   - Repository secret `SRV2_SSH_KEY` containing the dedicated upload key.
+#   - The normal CODEOWNERS review path for `.github/**`.
+#
+# Handoff is the `staging-candidate-manifest-<run_id>-<run_attempt>` artifact
+# from the final verify job; only that job can declare a candidate verified.
+
+name: staging-candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open same-repository PR number'
+        required: true
+        type: string
+      head_sha:
+        description: 'Exact full 40-character lowercase PR head SHA currently green'
+        required: true
+        type: string
+
+concurrency:
+  group: staging-candidate-${{ github.repository }}-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  STAGING_ARTIFACT_IMAGE: staging-candidate-image-${{ github.run_id }}-${{ github.run_attempt }}
+  STAGING_ARTIFACT_AUTH: staging-candidate-authorization-${{ github.run_id }}-${{ github.run_attempt }}
+  STAGING_ARTIFACT_MANIFEST: staging-candidate-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+  # Immutable toolchain pins shared by the build job and its verification step.
+  BUILDX_VERSION: v0.39.1
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+  BUILDKITD_FLAGS: --debug
+  SRV2_HOST: 188.121.109.2
+  SRV2_USER: bizamiz-preview-upload
+  SRV2_PREVIEW_DIR: /srv/openbot/preview-images
+  SRV2_HOST_KEY: "188.121.109.2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAT9hm5rY6sUREv4O7Q1anw9JPCaIDtHq8k7oSsGFuUb"
+
+jobs:
+  authorize:
+    name: authorize exact PR head and green CI
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify live PR head, trusted workflows, and required checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/staging_candidate_gate.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr-number "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" \
+            --expected-default-branch main \
+            --output authorization.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.STAGING_ARTIFACT_AUTH }}
+          path: authorization.json
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: build unprivileged candidate archive
+    needs: [authorize]
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: staging-candidate
+    permissions:
+      contents: read
+    steps:
+      - name: Reclaim runner-local Docker storage
+        run: |
+          set -euo pipefail
+          docker buildx prune --all --force
+          docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Assert exact authorized PR head is checked out cleanly
+        env:
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$HEAD_SHA" ]; then
+            echo "::error title=Head changed::Checked-out PR head $actual does not match authorized head $HEAD_SHA"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error title=Dirty checkout::Candidate checkout is not clean"
+            exit 1
+          fi
+
+      - name: Set up pinned Buildx and BuildKit with no shared cache
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver: docker-container
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          # Non-empty value replaces the action's default insecure/host-network
+          # entitlements; the builder is not allowed to request either.
+          buildkitd-flags: ${{ env.BUILDKITD_FLAGS }}
+          cache-binary: false
+          keep-state: false
+          cleanup: true
+          platforms: linux/amd64
+
+      - name: Prove pinned builder has no insecure entitlements
+        env:
+          EXPECTED_BUILDX_VERSION: ${{ env.BUILDX_VERSION }}
+        run: |
+          set -euo pipefail
+          version_output="$(docker buildx version)"
+          printf '%s\n' "$version_output"
+          if ! printf '%s\n' "$version_output" | grep -Eq '(^|[^0-9.])v0\.39\.1([^0-9.]|$)'; then
+            echo "::error title=Unexpected Buildx::Expected pinned ${EXPECTED_BUILDX_VERSION}"
+            exit 1
+          fi
+          inspect_output="$(docker buildx inspect --bootstrap)"
+          printf '%s\n' "$inspect_output"
+          if printf '%s\n' "$inspect_output" | grep -Eq -- '--allow-insecure-entitlement|security\.insecure|network\.host'; then
+            echo "::error title=Unsafe builder::Builder reports insecure or host-network entitlement"
+            exit 1
+          fi
+
+      - name: Build Docker archive without cache, publishing, or credentials
+        env:
+          HEAD_SHA: ${{ inputs.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          short="${HEAD_SHA:0:7}"
+          tag="bizamiz-staging-candidate:pr-${PR_NUMBER}-${HEAD_SHA}"
+          docker buildx build \
+            --no-cache \
+            --platform linux/amd64 \
+            --file Dockerfile \
+            --tag "$tag" \
+            --build-arg "GIT_SHA=$short" \
+            --build-arg "NODE_OPTIONS=--max-old-space-size=8192" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${HEAD_SHA}" \
+            --label "org.opencontainers.image.version=staging-candidate-pr-${PR_NUMBER}-${short}" \
+            --provenance=false \
+            --sbom=false \
+            --output "type=docker,dest=${GITHUB_WORKSPACE}/staging-candidate.docker.tar" \
+            .
+
+      - name: Copy Docker archive to restricted srv2 preview storage
+        env:
+          SRV2_SSH_KEY: ${{ secrets.SRV2_SSH_KEY }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SRV2_SSH_KEY:-}" ]; then
+            echo "::error title=Missing deploy key::Repository secret SRV2_SSH_KEY is not configured"
+            exit 1
+          fi
+          test -s staging-candidate.docker.tar
+          final="${SRV2_PREVIEW_DIR}/staging-candidate-pr-${PR_NUMBER}-${HEAD_SHA}.docker.tar"
+          partial="${final}.${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.partial"
+          work="$(mktemp -d "${RUNNER_TEMP}/srv2-preview-upload.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          umask 077
+          key="$work/id_ed25519"
+          known="$work/known_hosts"
+          rename_batch="$work/rename.sftp"
+          cleanup_batch="$work/cleanup.sftp"
+          printf '%s\n' "$SRV2_SSH_KEY" > "$key"
+          printf '%s\n' "$SRV2_HOST_KEY" > "$known"
+          chmod 0600 "$key" "$known"
+          ssh_opts=(
+            -i "$key"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$known"
+            -o ConnectTimeout=30
+          )
+          printf 'rm %s\n' "$partial" > "$cleanup_batch"
+          remote_cleanup() {
+            sftp "${ssh_opts[@]}" -b "$cleanup_batch" "${SRV2_USER}@${SRV2_HOST}" >/dev/null 2>&1 || true
+          }
+          if ! scp "${ssh_opts[@]}" staging-candidate.docker.tar \
+              "${SRV2_USER}@${SRV2_HOST}:${partial}"; then
+            remote_cleanup
+            exit 1
+          fi
+          printf 'rename %s %s\n' "$partial" "$final" > "$rename_batch"
+          if ! sftp "${ssh_opts[@]}" -b "$rename_batch" "${SRV2_USER}@${SRV2_HOST}"; then
+            remote_cleanup
+            exit 1
+          fi
+          echo "Stored candidate archive at srv2:${final}"
+
+  verify:
+    name: recheck live head and verify artifact
+    needs: [authorize, build]
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.STAGING_ARTIFACT_AUTH }}
+          path: authorization
+
+      - name: Fetch Docker archive from restricted srv2 preview storage
+        env:
+          SRV2_SSH_KEY: ${{ secrets.SRV2_SSH_KEY }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SRV2_SSH_KEY:-}" ]; then
+            echo "::error title=Missing deploy key::Repository secret SRV2_SSH_KEY is not configured"
+            exit 1
+          fi
+          remote="${SRV2_PREVIEW_DIR}/staging-candidate-pr-${PR_NUMBER}-${HEAD_SHA}.docker.tar"
+          work="$(mktemp -d "${RUNNER_TEMP}/srv2-preview-fetch.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          umask 077
+          key="$work/id_ed25519"
+          known="$work/known_hosts"
+          printf '%s\n' "$SRV2_SSH_KEY" > "$key"
+          printf '%s\n' "$SRV2_HOST_KEY" > "$known"
+          chmod 0600 "$key" "$known"
+          mkdir -p artifact
+          scp \
+            -i "$key" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$known" \
+            -o ConnectTimeout=30 \
+            "${SRV2_USER}@${SRV2_HOST}:${remote}" \
+            artifact/staging-candidate.docker.tar
+          test -s artifact/staging-candidate.docker.tar
+          echo "Fetched candidate archive from srv2:${remote}"
+
+      - name: Recheck live PR head and exact CI authorization
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/staging_candidate_gate.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr-number "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" \
+            --expected-default-branch main \
+            --expected-authorization authorization/authorization.json \
+            --output final-authorization.json
+
+      - name: Statically verify archive and write candidate manifest
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+          WORKFLOW_COMMIT: ${{ github.sha }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/staging_candidate_verify_artifact.py \
+            --archive artifact/staging-candidate.docker.tar \
+            --authorization final-authorization.json \
+            --repo "$REPO" \
+            --pr-number "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" \
+            --workflow-run-id "$WORKFLOW_RUN_ID" \
+            --workflow-run-attempt "$WORKFLOW_RUN_ATTEMPT" \
+            --workflow-commit "$WORKFLOW_COMMIT" \
+            --workflow-ref "$WORKFLOW_REF" \
+            --server-url "$SERVER_URL" \
+            --image-artifact "$STAGING_ARTIFACT_IMAGE" \
+            --authorization-artifact "$STAGING_ARTIFACT_AUTH" \
+            --manifest-artifact "$STAGING_ARTIFACT_MANIFEST" \
+            --output candidate-manifest.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.STAGING_ARTIFACT_MANIFEST }}
+          path: candidate-manifest.json
+          if-no-files-found: error
+          retention-days: 7
