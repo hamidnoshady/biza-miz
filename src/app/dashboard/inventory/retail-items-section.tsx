@@ -7,6 +7,7 @@
  * warehouse and at what cost/price", which is the inventory question.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import Link from "next/link";
 import { PackagePlusIcon } from "lucide-react";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -46,11 +47,14 @@ const TRACKING_LABELS: Record<string, string> = {
   weight: "وزنی",
 };
 
+export const RETAIL_ITEMS_PAGE_SIZE = 50;
+
 export function RetailItemsSection({ locationId }: { locationId: string }) {
   const money = useMoney();
   const [items, setItems] = useState<RetailItem[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
 
   const load = useCallback(() => {
     if (!locationId) {
@@ -86,6 +90,17 @@ export function RetailItemsSection({ locationId }: { locationId: string }) {
       ),
     );
   }, [items, query]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, locationId]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / RETAIL_ITEMS_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pagedItems = useMemo(() => {
+    const start = (currentPage - 1) * RETAIL_ITEMS_PAGE_SIZE;
+    return visible.slice(start, start + RETAIL_ITEMS_PAGE_SIZE);
+  }, [visible, currentPage]);
 
   return (
     <InventoryPanel
@@ -132,7 +147,7 @@ export function RetailItemsSection({ locationId }: { locationId: string }) {
             <Th numeric>قیمت فروش</Th>
           </DataTableHead>
           <DataTableBody>
-            {visible.map((item) => (
+            {pagedItems.map((item) => (
               <DataTableRow key={item.id}>
                 <Td>
                   <span className="font-medium text-foreground">{item.name}</span>
@@ -149,6 +164,32 @@ export function RetailItemsSection({ locationId }: { locationId: string }) {
           </DataTableBody>
         </DataTable>
       )}
+      {items !== null && pageCount > 1 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-3 text-xs">
+          <V18Button
+            type="button"
+            size="sm"
+            disabled={currentPage <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            صفحهٔ قبل
+          </V18Button>
+          <span className="tabular-nums text-muted-foreground">
+            صفحهٔ {toPersianDigits(String(currentPage))} از {toPersianDigits(String(pageCount))} · نمایش{" "}
+            {toPersianDigits(String((currentPage - 1) * RETAIL_ITEMS_PAGE_SIZE + 1))} تا{" "}
+            {toPersianDigits(String(Math.min(currentPage * RETAIL_ITEMS_PAGE_SIZE, visible.length)))} از{" "}
+            {toPersianDigits(String(visible.length))} کالا
+          </span>
+          <V18Button
+            type="button"
+            size="sm"
+            disabled={currentPage >= pageCount}
+            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+          >
+            صفحهٔ بعد
+          </V18Button>
+        </div>
+      ) : null}
     </InventoryPanel>
   );
 }

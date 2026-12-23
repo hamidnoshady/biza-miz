@@ -41,6 +41,8 @@ export interface Item {
   kind: ItemKind;
   tracking: ItemTracking;
   isActive: boolean;
+  /** Products workspace «این محصول فعلاً قابل فروش نیست» flag (migration 0140). */
+  isSellable: boolean;
   /** Phase 27 Wave 3 — the brand this item is sold under, for filters/reports and (Wave 7) commission scope. */
   brandId: string | null;
   /** Phase 27 Wave 10 — how often this model should be serviced (months); null = no service reminder. */
@@ -91,6 +93,7 @@ interface ItemRow extends Record<string, unknown> {
   kind: ItemKind;
   tracking: ItemTracking;
   is_active: boolean;
+  is_sellable: boolean;
   brand_id: string | null;
   service_interval_months: number | null;
   collection: string | null;
@@ -115,6 +118,7 @@ function mapItem(row: ItemRow): Item {
     kind: row.kind,
     tracking: row.tracking,
     isActive: row.is_active,
+    isSellable: row.is_sellable !== false,
     brandId: row.brand_id,
     serviceIntervalMonths: row.service_interval_months,
     collection: row.collection,

@@ -40,6 +40,7 @@ export const GET = withTenantScope(async () => {
     item_count: string;
     stock_value_rial: string;
     low_stock_count: string;
+    out_of_stock_count: string;
     last_movement_at: string | null;
   }>(
     `SELECT l.id, l.name, l.address, l.phone, l.is_active, l.created_at,
@@ -53,11 +54,19 @@ export const GET = withTenantScope(async () => {
            FROM item_stock s JOIN items i ON i.id = s.item_id
           WHERE i.location_id = l.id AND NOT i.is_active AND i.kind <> 'variant_parent')::text AS inactive_stock_value_rial,
         (SELECT count(*) FROM items i WHERE i.location_id = l.id AND NOT i.is_active AND i.kind <> 'variant_parent')::text AS inactive_item_count,
+        /* Exclusive categories, matching classifyStockLevel in retail-stock.ts:
+           low = positive stock at/below a positive reorder point; out = zero or less. */
         (SELECT count(*)
            FROM items i
            LEFT JOIN item_stock s ON s.item_id = i.id
           WHERE i.location_id = l.id AND i.is_active AND i.kind <> 'variant_parent'
+            AND COALESCE(s.quantity, 0) > 0
             AND ${stockNeedsAttentionSql("COALESCE(s.quantity, 0)", "COALESCE(s.reorder_point, 0)")})::text AS low_stock_count,
+        (SELECT count(*)
+           FROM items i
+           LEFT JOIN item_stock s ON s.item_id = i.id
+          WHERE i.location_id = l.id AND i.is_active AND i.kind <> 'variant_parent'
+            AND COALESCE(s.quantity, 0) <= 0)::text AS out_of_stock_count,
         (SELECT max(s.updated_at) FROM item_stock s JOIN items i ON i.id = s.item_id
           WHERE i.location_id = l.id AND i.is_active AND i.kind <> 'variant_parent') AS last_movement_at
        FROM locations l

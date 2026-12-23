@@ -85,6 +85,7 @@ interface HistoryResponse {
   pageSize: number;
   pageCount: number;
   totalCount: number;
+  periodTotalCount: number;
   statusCounts: Record<"all" | "open" | "held" | "completed" | "voided" | "refunded", number>;
   summary: {
     revenue: string;
@@ -454,7 +455,7 @@ export function OrdersHistoryV19({
       {error ? <p className={styles.errorBox}>{error}</p> : null}
       {notice ? <p className={styles.notice}>{notice}</p> : null}
 
-      <section className={styles.serviceBar} aria-label="خلاصهٔ عملکرد بازهٔ انتخاب‌شده">
+      <section className={styles.serviceBar} aria-label="خلاصهٔ کل بازهٔ انتخاب‌شده (مستقل از فیلتر وضعیت و جستجو)">
         <span className={`${styles.crosshair} ${styles.tr}`} aria-hidden="true">+</span>
         <span className={`${styles.crosshair} ${styles.tl}`} aria-hidden="true">+</span>
         <span className={`${styles.crosshair} ${styles.br}`} aria-hidden="true">+</span>
@@ -499,6 +500,9 @@ export function OrdersHistoryV19({
             <div className={styles.serviceSub}>میانگین سبد خرید تسویه‌شده</div>
           </div>
         </div>
+        <p className={styles.rangeNote}>
+          شاخص‌های این نوار مجموع بازه و شیفت را نشان می‌دهند و با فیلتر وضعیت تغییر نمی‌کنند؛ شمارندهٔ فهرست، سفارش‌های منطبق با همهٔ فیلترهای فعلی است.
+        </p>
       </section>
 
       <section className={styles.panel} aria-labelledby="history-table-title">
@@ -507,7 +511,12 @@ export function OrdersHistoryV19({
             <h2 id="history-table-title">فهرست سفارش‌ها و فاکتورهای ثبت‌شده</h2>
             <p>مرتب‌سازی بر اساس شماره، تاریخ، وضعیت یا مبلغ — برای جزئیات روی هر سطر کلیک کنید</p>
           </div>
-          <span className={styles.panelCount}>{toPersianDigits(result?.totalCount ?? 0)} سفارش</span>
+          <span className={styles.panelCount}>
+            {toPersianDigits(result?.totalCount ?? 0)} سفارش با فیلترهای فعلی
+            {result && result.periodTotalCount !== result.totalCount
+              ? ` · از ${toPersianDigits(result.periodTotalCount)} سفارش پیش از فیلتر وضعیت`
+              : ""}
+          </span>
         </div>
 
         <div className={styles.tableToolbar}>

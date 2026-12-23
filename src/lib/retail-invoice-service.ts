@@ -29,7 +29,7 @@ import type { PoolClient } from "pg";
 import { sellWeightedItem } from "./gold-sales-service";
 import { sellSerializedUnit } from "./watch-sales-service";
 import { attachVehicleSaleLine, sellVehicle } from "./automotive-sales-service";
-import { getStock, sellAccessoryUnits } from "./accessories-service";
+import { assertQuantitySaleEligible, getStock, sellAccessoryUnits } from "./accessories-service";
 import { sellCosmeticUnits } from "./cosmetics-service";
 import { recordOrderItemBatchAllocations, type BatchAllocation } from "./retail-batch-inventory";
 import { sellTradeGoodsUnits } from "./trade-goods-service";
@@ -44,6 +44,7 @@ import {
 import { emitDomainEvent } from "./posting-engine";
 import { randomUUID } from "node:crypto";
 import { isTradeGoodsIndustry } from "./trade-goods";
+import { isRetailLineKindAllowed } from "./retail-invoice-line-kinds";
 import { getItem } from "./items-service";
 import { accrueCommissionForLine } from "./commission-service";
 import { earnPoints } from "./loyalty-service";
@@ -383,54 +384,6 @@ export interface RetailInvoice {
   total: RialText;
 }
 
-/** Which line kinds an industry may put on an invoice — a shop sells what it stocks. */
-const LINE_KINDS_BY_INDUSTRY: Record<Industry, readonly RetailInvoiceLineInput["kind"][]> = {
-  // The service trades invoice described services (service-invoice.ts) — the
-  // one line kind with no catalogue row and no stock.
-  service_saas: ["service"],
-  food_service: [],
-  // Issue #799 — an AEC business writes statements for professional work, not
-  // invoices for stock lines: its only line kind is a described service. Project
-  // progress certificates (Wave 8) stay the workspace's commercial register;
-  // this is the ordinary صورتحساب the ledger bills a client with.
-  architecture_construction: ["service"],
-  // Issue #1128 — an agency writes صورتحساب for work: a campaign retainer, a
-  // creative package, a milestone on a video production, a media recharge. All
-  // four are described services, so the trade gets the same single line kind
-  // the other two service trades get, and the revenue account is picked from
-  // the agency's own four (`service-invoice.ts`): 4640 campaign management,
-  // 4650 creative and content, 4660 media, 4670 PR and events. Nothing here is
-  // a stocked line — which is also why the trade gets no `items` rows, and why
-  // a creative package can never be sold as anonymous stock.
-  advertising_agency: ["service"],
-  // Issue #839 — a dealership sells cars, but *not* through the generic
-  // stocked-line path: §3's identity ("one serialized unit = one car, one VIN")
-  // and §8 ("the line identifies the exact vehicle; no double sale; COGS frozen
-  // at the effective cost; the reservation closes with the sale") are
-  // invariants this line kind would have to carry, and the `stocked` kind
-  // decrements a quantity instead of naming a serial. Until the vehicle line
-  // kind lands with the sale path (§8, Wave 4 of the issue), the empty list is
-  // the honest fail-closed answer: the counter refuses a vehicle invoice
-  // («این نوع کالا در این کسب‌وکار قابل فروش نیست.») rather than selling a car
-  // as anonymous stock. Wave 4 replaces this with ["vehicle"] and that is the
-  // only edit this entry should ever need.
-  automotive: ["vehicle"],
-  jewelry: ["gold"],
-  watch: ["watch"],
-  accessories: ["accessory"],
-  cosmetics: ["cosmetic"],
-  wholesale: ["stocked"],
-  tools_fittings: ["stocked"],
-  haberdashery: ["stocked"],
-  // Issue #1567 — a fashion shop sells its stocked variants (one style's
-  // size/colour children) through the ordinary retail line, exactly like the
-  // other trade-goods trades: the line names the variant, decrements its
-  // `item_stock` quantity and posts through the trade's own registered
-  // `fashion_apparel.sale_revenue`/`sale_cogs` rules. No bespoke line kind —
-  // a garment has no serial number and no weight dimension.
-  fashion_apparel: ["stocked"],
-};
-
 export class RetailInvoiceError extends Error {}
 
 /**
@@ -478,9 +431,8 @@ export async function createRetailInvoice(
       throw new RetailInvoiceError("حداقل یک روش پرداخت لازم است.");
     }
   }
-  const allowed = LINE_KINDS_BY_INDUSTRY[input.industry];
   for (const line of input.lines) {
-    if (!allowed.includes(line.kind)) {
+    if (!isRetailLineKindAllowed(input.industry, line.kind)) {
       throw new RetailInvoiceError("این نوع کالا در این کسب‌وکار قابل فروش نیست.");
     }
   }
@@ -517,6 +469,22 @@ export async function createRetailInvoice(
       }
       const replay = await readRetailInvoiceByOrderId(client, input.locationId, prior.id);
       if (replay) return replay;
+    }
+  }
+
+  // Quantity-sale eligibility is authoritative and checked before anything is
+  // written: no order number, order row, stock decrement or ledger posting may
+  // happen for an out-of-scope, inactive, not-for-sale or non-fungible item.
+  for (const line of input.lines) {
+    if (line.kind !== "accessory") continue;
+    try {
+      await assertQuantitySaleEligible(client, {
+        businessId: input.businessId,
+        locationId: input.locationId,
+        itemId: line.itemId,
+      });
+    } catch (err) {
+      throw new RetailInvoiceError(err instanceof Error ? err.message : "کالا قابل فروش نیست.");
     }
   }
 
@@ -1405,6 +1373,7 @@ async function settleLine(
     : await sellAccessoryUnits(client, {
           businessId: input.businessId,
           locationId: input.locationId,
+          industry: input.industry,
           itemId: line.itemId,
           quantity: line.quantity,
           unitPrice: line.unitPrice,

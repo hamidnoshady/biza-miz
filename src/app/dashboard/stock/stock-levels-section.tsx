@@ -74,8 +74,11 @@ interface StockLevelsResponse {
   totals: StockTotals;
 }
 
-type StatusFilter = "all" | "low" | "out" | "ok";
+export type StatusFilter = "all" | "low" | "out" | "ok";
 type SortKey = "name" | "qty" | "status" | "unitCost" | "value";
+
+/** Render at most one page of rows so an 8,738-item catalogue never mounts at once. */
+export const STOCK_TABLE_PAGE_SIZE = 50;
 
 const STATUS_META: Record<
   "out" | "low" | "ok",
@@ -98,9 +101,13 @@ const STATUS_ORDER: Record<StockItem["level"], number> = { out: 0, low: 1, ok: 2
 export function StockLevelsSection({
   locationId: controlledLocationId,
   onLocationChange,
+  statusFilter: controlledStatus,
+  onStatusFilterChange,
 }: {
   locationId?: string | null;
   onLocationChange?: (locationId: string) => void;
+  statusFilter?: StatusFilter;
+  onStatusFilterChange?: (status: StatusFilter) => void;
 }) {
   const money = useMoney();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -110,10 +117,19 @@ export function StockLevelsSection({
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [internalStatus, setInternalStatus] = useState<StatusFilter>(controlledStatus ?? "all");
+  const statusFilter = controlledStatus ?? internalStatus;
+  const setStatusFilter = useCallback(
+    (next: StatusFilter) => {
+      setInternalStatus(next);
+      onStatusFilterChange?.(next);
+    },
+    [onStatusFilterChange],
+  );
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [valuationFilter, setValuationFilter] = useState<"all" | "valued" | "missing">("all");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "status", dir: 1 });
+  const [page, setPage] = useState(1);
 
   const loadWarehouses = useCallback(() => {
     api<{ warehouses: Warehouse[]; error?: string }>(
@@ -240,6 +256,17 @@ export function StockLevelsSection({
     });
   }, [normalizedItems, deferredSearch, statusFilter, sort]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch, statusFilter, categoryFilter, valuationFilter, sort.key, sort.dir, locationId]);
+
+  const pageCount = Math.max(1, Math.ceil(visibleItems.length / STOCK_TABLE_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pagedItems = useMemo(() => {
+    const start = (currentPage - 1) * STOCK_TABLE_PAGE_SIZE;
+    return visibleItems.slice(start, start + STOCK_TABLE_PAGE_SIZE);
+  }, [visibleItems, currentPage]);
+
   const selectedWarehouse = useMemo(
     () => warehouses.find((w) => w.id === locationId) ?? null,
     [warehouses, locationId],
@@ -321,11 +348,7 @@ export function StockLevelsSection({
               key={warehouse.id}
               label={warehouse.is_active ? warehouse.name : `${warehouse.name} (غیرفعال)`}
               value={money.format(Number(warehouse.stock_value_rial))}
-              hint={
-                Number(warehouse.low_stock_count) > 0
-                  ? `${toFa(warehouse.low_stock_count)} قلم کم‌موجودی · ${toFa(warehouse.item_count)} قلم`
-                  : `${toFa(warehouse.item_count)} قلم · بدون کمبود`
-              }
+              hint={`${toFa(warehouse.low_stock_count)} کم‌موجودی · ${toFa(warehouse.out_of_stock_count ?? "0")} ناموجود · ${toFa(warehouse.item_count)} قلم`}
               selected={warehouse.id === locationId}
               onClick={() => chooseWarehouse(warehouse.id)}
             />
@@ -450,7 +473,7 @@ export function StockLevelsSection({
             {sortHeader("value", "ارزش کل", true)}
           </DataTableHead>
           <DataTableBody>
-            {visibleItems.map((item) => (
+            {pagedItems.map((item) => (
               <DataTableRow key={item.id}>
                 <Td>
                   <span className="block font-medium text-foreground">{item.name}</span>
@@ -529,6 +552,32 @@ export function StockLevelsSection({
           ) : null}
         </DataTable>
       )}
+      {pageCount > 1 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-3 text-xs">
+          <V18Button
+            type="button"
+            size="sm"
+            disabled={currentPage <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            صفحهٔ قبل
+          </V18Button>
+          <span className="tabular-nums text-muted-foreground">
+            صفحهٔ {toFa(currentPage)} از {toFa(pageCount)} · نمایش{" "}
+            {toFa((currentPage - 1) * STOCK_TABLE_PAGE_SIZE + 1)} تا{" "}
+            {toFa(Math.min(currentPage * STOCK_TABLE_PAGE_SIZE, visibleItems.length))} از{" "}
+            {toFa(visibleItems.length)} کالا
+          </span>
+          <V18Button
+            type="button"
+            size="sm"
+            disabled={currentPage >= pageCount}
+            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+          >
+            صفحهٔ بعد
+          </V18Button>
+        </div>
+      ) : null}
     </InventoryPanel>
   );
 }

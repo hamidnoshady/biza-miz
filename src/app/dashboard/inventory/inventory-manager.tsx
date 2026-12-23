@@ -43,7 +43,7 @@ export function InventoryManager({
   helpAction?: ReactNode;
 }) {
   return model === "retail" ? (
-    <RetailInventoryManager role={role} permissions={permissions} />
+    <RetailInventoryManager role={role} permissions={permissions} industry={industry} />
   ) : (
     <FoodServiceInventoryManager
       role={role}

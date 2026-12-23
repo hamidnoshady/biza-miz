@@ -36,6 +36,7 @@ export interface Warehouse {
   inactive_stock_value_rial?: string | null;
   inactive_item_count?: string | null;
   low_stock_count: string;
+  out_of_stock_count?: string;
   last_movement_at: string | null;
 }
 
@@ -108,9 +109,9 @@ function WarehouseStats({ warehouse }: { warehouse: Warehouse }) {
         <p className="mt-1 truncate font-semibold tabular-nums text-foreground">{money.format(Number(warehouse.stock_value_rial))}</p>
       </div>
       <div className="min-w-0 rounded-lg bg-muted/60 px-2 py-2">
-        <p className="text-muted-foreground">کمبود</p>
+        <p className="text-muted-foreground">کم‌موجودی / ناموجود</p>
         <p className="mt-1 truncate font-semibold tabular-nums text-foreground">
-          {Number(warehouse.low_stock_count) > 0 ? `${toPersianDigits(warehouse.low_stock_count)} قلم` : "—"}
+          {toPersianDigits(warehouse.low_stock_count)} / {toPersianDigits(warehouse.out_of_stock_count ?? "0")}
         </p>
       </div>
     </div>
@@ -311,7 +312,7 @@ export function WarehouseListSection({
                   <Th className="sm:px-5">انبار</Th>
                   <Th numeric>اقلام</Th>
                   <Th numeric>ارزش موجودی</Th>
-                  <Th>کمبود</Th>
+                  <Th>کم‌موجودی / ناموجود</Th>
                   <Th>آخرین تغییر</Th>
                   <Th>وضعیت</Th>
                 </DataTableHead>
@@ -332,8 +333,20 @@ export function WarehouseListSection({
                       <Td numeric>{toPersianDigits(warehouse.item_count)}</Td>
                       <Td numeric>{money.format(Number(warehouse.stock_value_rial))}</Td>
                       <Td>
-                        {Number(warehouse.low_stock_count) > 0 ? (
-                          <StatusBadge tone="danger">{toPersianDigits(warehouse.low_stock_count)} قلم</StatusBadge>
+                        {Number(warehouse.low_stock_count) > 0 ||
+                        Number(warehouse.out_of_stock_count ?? 0) > 0 ? (
+                          <span className="flex flex-wrap items-center gap-1">
+                            {Number(warehouse.low_stock_count) > 0 ? (
+                              <StatusBadge tone="active">
+                                {toPersianDigits(warehouse.low_stock_count)} کم‌موجودی
+                              </StatusBadge>
+                            ) : null}
+                            {Number(warehouse.out_of_stock_count ?? 0) > 0 ? (
+                              <StatusBadge tone="danger">
+                                {toPersianDigits(warehouse.out_of_stock_count ?? "0")} ناموجود
+                              </StatusBadge>
+                            ) : null}
+                          </span>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}

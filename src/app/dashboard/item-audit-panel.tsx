@@ -27,6 +27,8 @@ const EVENT_LABELS: Record<string, string> = {
   "gold.consignment_sale_revenue": "فروش امانی",
   "watch.sale_revenue": "فروش (درآمد)",
   "watch.sale_cogs": "فروش (بهای تمام‌شده)",
+  "watch.stock_sale_revenue": "فروش کالای انبار (درآمد)",
+  "watch.stock_sale_cogs": "فروش کالای انبار (بهای تمام‌شده)",
   "watch.repair_revenue": "تعمیر (درآمد)",
   "watch.repair_cogs": "تعمیر (بهای قطعات)",
   "accessory.sale_revenue": "فروش (درآمد)",

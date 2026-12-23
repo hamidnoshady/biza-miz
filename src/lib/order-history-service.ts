@@ -40,7 +40,10 @@ export interface OrderHistoryResult {
   page: number;
   pageSize: number;
   pageCount: number;
+  /** Orders matching every active filter (status, search, type, payment, shift, range). */
   totalCount: number;
+  /** Orders in the date range/shift independent of the status/search filters. */
+  periodTotalCount: number;
   statusCounts: Record<"all" | "open" | "held" | "completed" | "voided" | "refunded", number>;
   summary: OrderHistorySummary;
   tables: { id: string; name: string }[];
@@ -163,11 +166,15 @@ export async function listOrderHistory(input: {
     built.params[2] = input.timeZone;
     return built;
   };
-  const filtered = buildParams(true);
-  filtered.params.push(filters.pageSize, pageOffset);
+  const filteredWhere = buildParams(true);
+  const filteredCountParams = [...filteredWhere.params];
+  const filtered = {
+    sql: filteredWhere.sql,
+    params: [...filteredWhere.params, filters.pageSize, pageOffset],
+  };
   const allStatuses = buildParams(false);
 
-  const [ordersResult, countResult, summaryResult, refundResult, tableResult, shiftResult] = await Promise.all([
+  const [ordersResult, countResult, filteredCountResult, summaryResult, refundResult, tableResult, shiftResult] = await Promise.all([
     query<DbOrderHistoryRow>(
       `SELECT o.id, o.order_number::text, o.type::text, o.status::text,
               o.table_id, dt.name AS table_name, o.customer_id,
@@ -213,6 +220,14 @@ export async function listOrderHistory(input: {
          LEFT JOIN parties c ON c.id=o.customer_id
         WHERE ${allStatuses.sql}`,
       allStatuses.params,
+    ),
+    query<{ total_count: string }>(
+      `SELECT count(*)::text AS total_count
+         FROM orders o
+         LEFT JOIN dining_tables dt ON dt.id=o.table_id
+         LEFT JOIN parties c ON c.id=o.customer_id
+        WHERE ${filteredWhere.sql}`,
+      filteredCountParams,
     ),
     query<{ revenue: string; settled_count: string; voided_total: string }>(
       `SELECT COALESCE(sum(o.total) FILTER (WHERE o.status='completed'), 0)::text AS revenue,
@@ -260,7 +275,8 @@ export async function listOrderHistory(input: {
   ]);
 
   const count = countResult.rows[0];
-  const totalCount = Number(count?.total_count ?? 0);
+  const periodTotalCount = Number(count?.total_count ?? 0);
+  const totalCount = Number(filteredCountResult.rows[0]?.total_count ?? 0);
   const revenue = BigInt(summaryResult.rows[0]?.revenue ?? "0");
   const settledCount = Number(summaryResult.rows[0]?.settled_count ?? 0);
   const voidedTotal = BigInt(summaryResult.rows[0]?.voided_total ?? "0");
@@ -287,8 +303,9 @@ export async function listOrderHistory(input: {
     pageSize: filters.pageSize,
     pageCount: Math.max(1, Math.ceil(totalCount / filters.pageSize)),
     totalCount,
+    periodTotalCount,
     statusCounts: {
-      all: totalCount,
+      all: periodTotalCount,
       open: Number(count?.open_count ?? 0),
       held: Number(count?.held_count ?? 0),
       completed: Number(count?.completed_count ?? 0),

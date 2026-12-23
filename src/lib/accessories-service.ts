@@ -21,12 +21,18 @@ import { roundRial } from "./inventory-exact";
 import { planFungibleRestore, relieveFungibleStock } from "./item-stock-valuation";
 import { ITEM_SOURCE_SQL, type ItemSource } from "./item-source";
 import type { ProductPublishStatus } from "./product-content";
+import type { Industry } from "./industries";
 import {
   computeAccessorySalePrice,
   validateStockReceipt,
   type AccessorySalePriceBreakdown,
 } from "./accessories";
 import { getItem } from "./items-service";
+import {
+  quantitySaleErrorMessage,
+  quantitySaleRejection,
+  type QuantitySaleItem,
+} from "./quantity-sale-eligibility";
 import { readSaleMerchSnapshot, type SaleMerchSnapshot } from "./sale-return-facts";
 import { emitDomainEvent } from "./posting-engine";
 import type { RialText } from "./inventory-exact";
@@ -34,6 +40,7 @@ import type { SettlementMethod } from "./ledger";
 import { resolveLineTenders, type RetailTenderQueueEntry } from "./retail-tenders";
 // Side-effect import: registers the accessory.* posting rules with the engine.
 import "./accessories-posting-rules";
+import "./watch-posting-rules";
 
 export interface ItemStock {
   itemId: string;
@@ -190,6 +197,49 @@ export async function receiveStock(
   return mapStock(rows[0]);
 }
 
+interface QuantitySaleRow extends Record<string, unknown> {
+  id: string;
+  location_id: string;
+  kind: string;
+  tracking: string;
+  is_active: boolean;
+  is_sellable: boolean;
+}
+
+/**
+ * Reads the target item inside the caller's transaction, scoped to both the
+ * branch and the tenant, and refuses anything that is not plain sellable
+ * quantity stock. Called before stock locks or ledger writes by both the
+ * accessory settlement service and the retail-invoice preflight.
+ */
+export async function assertQuantitySaleEligible(
+  client: PoolClient,
+  input: { businessId: string; locationId: string; itemId: string },
+): Promise<QuantitySaleItem> {
+  const { rows } = await client.query<QuantitySaleRow>(
+    `SELECT i.id, i.location_id, i.kind::text AS kind, i.tracking::text AS tracking,
+            i.is_active, i.is_sellable
+       FROM items i
+       JOIN locations l ON l.id = i.location_id
+      WHERE i.id = $1 AND i.location_id = $2 AND l.business_id = $3`,
+    [input.itemId, input.locationId, input.businessId],
+  );
+  const row = rows[0];
+  const item: QuantitySaleItem | null = row
+    ? {
+        id: row.id,
+        locationId: row.location_id,
+        kind: row.kind,
+        tracking: row.tracking,
+        isActive: row.is_active,
+        isSellable: row.is_sellable,
+      }
+    : null;
+  const rejection = quantitySaleRejection(item, input.locationId);
+  if (rejection) throw new Error(quantitySaleErrorMessage(rejection));
+  return item!;
+}
+
 export interface SellAccessoryInput {
   businessId: string;
   locationId: string;
@@ -204,6 +254,12 @@ export interface SellAccessoryInput {
   /** A retail invoice's shared tender queue (retail-tenders.ts) — mutually exclusive with `paymentMethod`. */
   tenders?: RetailTenderQueueEntry[];
   createdBy?: string | null;
+  /**
+   * The selling business's industry. Watch shops also stock ordinary
+   * (`tracking: none`) finished goods in this same model; their sale posts to
+   * the watch chart instead of the accessories one.
+   */
+  industry?: Industry;
 }
 
 export interface SellAccessoryResult {
@@ -226,11 +282,11 @@ export async function sellAccessoryUnits(
   client: PoolClient,
   input: SellAccessoryInput,
 ): Promise<SellAccessoryResult> {
-  const item = await getItem(input.itemId);
-  if (!item) throw new Error("کالا یافت نشد.");
-  if (item.kind === "variant_parent") {
-    throw new Error("خانوادهٔ کالا فروختنی نیست؛ یکی از تنوع‌ها را انتخاب کنید.");
-  }
+  await assertQuantitySaleEligible(client, {
+    businessId: input.businessId,
+    locationId: input.locationId,
+    itemId: input.itemId,
+  });
 
   const { rows: stockRows } = await client.query<StockRow>(
     `SELECT * FROM item_stock WHERE item_id = $1 FOR UPDATE`,
@@ -285,10 +341,13 @@ export async function sellAccessoryUnits(
   // GH #1567 F4 — the merchandising tags this sale is reported under,
   // frozen now so re-tagging the style later never moves it.
   const merch = await readSaleMerchSnapshot(client, input.itemId);
+  const watchStock = input.industry === "watch";
+  const eventPrefix = watchStock ? "watch.stock_sale" : "accessory.sale";
+  const sourceType = watchStock ? "watch_stock_sale" : "accessory_sale";
   const { entryId: revenueEntryId } = await emitDomainEvent(client, {
     businessId: input.businessId,
     locationId: input.locationId,
-    eventType: "accessory.sale_revenue",
+    eventType: `${eventPrefix}_revenue`,
     payload: {
       itemId: input.itemId,
       quantity: input.quantity,
@@ -301,7 +360,7 @@ export async function sellAccessoryUnits(
       tenders: lineTenders,
       merch,
     },
-    sourceType: "accessory_sale",
+    sourceType,
     sourceId: input.itemId,
     postingSourceId,
     createdBy: input.createdBy ?? null,
@@ -310,9 +369,9 @@ export async function sellAccessoryUnits(
   const { entryId: cogsEntryId } = await emitDomainEvent(client, {
     businessId: input.businessId,
     locationId: input.locationId,
-    eventType: "accessory.sale_cogs",
+    eventType: `${eventPrefix}_cogs`,
     payload: { itemId: input.itemId, quantity: input.quantity, cost },
-    sourceType: "accessory_sale",
+    sourceType,
     sourceId: input.itemId,
     postingSourceId,
     createdBy: input.createdBy ?? null,

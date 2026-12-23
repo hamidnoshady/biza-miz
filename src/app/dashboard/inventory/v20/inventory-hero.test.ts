@@ -30,6 +30,22 @@ describe("aggregateHero", () => {
     });
   });
 
+  it("uses exclusive out-of-stock counts from the warehouse list when present", () => {
+    const figures = aggregateHero(
+      [
+        warehouse({ low_stock_count: "0", out_of_stock_count: "3", item_count: "5" }),
+        warehouse({ id: "w2", low_stock_count: "1", out_of_stock_count: "0", item_count: "3" }),
+      ],
+      null,
+    );
+    expect(figures).toMatchObject({
+      itemCount: 8,
+      lowCount: 1,
+      outCount: 3,
+      okCount: 4,
+    });
+  });
+
   it("uses the stock-levels split when every active warehouse read succeeded", () => {
     const figures = aggregateHero(
       [warehouse(), warehouse({ id: "w2" })],

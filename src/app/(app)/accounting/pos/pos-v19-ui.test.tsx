@@ -114,6 +114,42 @@ function installCatalogFetch(industry: "accessories" | "watch" | "food_service" 
         ],
       });
     }
+    if (url === "/api/watch/items") {
+      return jsonResponse({
+        items: [
+          { id: "w-1", name: "ساعت تیسوت", sku: "W-1", salePrice: 4_540_000 },
+          { id: "w-missing", name: "مدل بدون دستگاه", sku: "W-2", salePrice: 9_000_000 },
+        ],
+      });
+    }
+    if (url === "/api/stock/items?forCounts=false") {
+      return jsonResponse({
+        items: [
+          {
+            id: "stock-mid",
+            name: "0581093303100",
+            sku: "MID-00005",
+            tracking: "none",
+            isActive: true,
+            isSellable: true,
+            quantity: "1",
+            unitPrice: 1_230_000,
+            barcode: "6260101",
+          },
+          {
+            id: "stock-zero",
+            name: "کالای صفر",
+            sku: "ZERO-1",
+            tracking: "none",
+            isActive: true,
+            isSellable: true,
+            quantity: "0",
+            unitPrice: 900_000,
+            barcode: null,
+          },
+        ],
+      });
+    }
     if (url.startsWith("/api/parties")) return jsonResponse({ parties: [] });
     if (url === "/api/settings/pos-discounts") {
       return jsonResponse({
@@ -416,6 +452,47 @@ describe("POS V19 Slice 1 UI fixes", () => {
     await user.click(screen.getByRole("button", { name: /افزودن به سبد/ }));
     expect(container.textContent).toContain("۴۵۴٬۰۰۰ تومان");
     expect(container.textContent).not.toContain("تومان تومان");
+  });
+
+  it("finds ordinary in-stock watch stock in the invoice picker and explains unavailable matches", async () => {
+    installCatalogFetch("watch");
+    const user = userEvent.setup();
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="watch"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={{ ...DEFAULT_UI_SETTINGS, defaultMode: "easy" }}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    const search = await screen.findByLabelText("جستجوی محصول");
+    await user.type(search, "MID-00005");
+    const ordinaryCard = await screen.findByRole("button", { name: /0581093303100/ });
+    expect(ordinaryCard.textContent).toContain("۱۲۳٬۰۰۰ تومان");
+    await user.click(ordinaryCard);
+    await waitFor(() => {
+      expect(screen.getAllByText("0581093303100").length).toBeGreaterThan(1);
+    });
+    expect(container.textContent).toContain("۱۲۳٬۰۰۰ تومان");
+
+    await user.clear(search);
+    await user.type(search, "ZERO-1");
+    expect(await screen.findByText("این کالا در انبار موجود نیست")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /عملیات ساعت · ثبت دستگاه/ }).getAttribute("href")).toBe(
+      "/accounting/watch",
+    );
+
+    await user.clear(search);
+    await user.type(search, "W-2");
+    expect(await screen.findByText("این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد")).toBeTruthy();
   });
 
   it("clears lifted manual discount input state on cart clear and blocks per-line discount inputs when canDiscount is false", async () => {

@@ -2484,10 +2484,6 @@ textarea.input {
   .commandActions button {
     min-height: 44px;
   }
-  .topSubmit {
-    order: 1;
-    flex: 1 1 auto;
-  }
 }
 
 @media (max-width: 640px) {
@@ -2636,5 +2632,57 @@ textarea.input {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Watch (and other specialist) trades create a simple product here; model and
+ * serialised device workflows live in their native workspace. */
+.specialistGate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--p-border);
+  border-radius: var(--p-radius-xl);
+  background: var(--p-surface);
+}
+.specialistGateHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--p-text);
+  font-size: 14px;
+}
+.specialistGateHead svg {
+  color: var(--p-primary);
+  flex-shrink: 0;
+}
+.specialistGate p {
+  color: var(--p-muted);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.specialistGateActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.specialistGateHint {
+  color: var(--p-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+@media (max-width: 1079.98px) {
+  .topSubmit {
+    display: none;
+  }
+  .panelFoot .footSubmit {
+    display: none;
+  }
+  .specialistGateActions > a {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
   }
 }

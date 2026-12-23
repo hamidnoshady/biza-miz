@@ -19,6 +19,7 @@ import { api, errorMessage, ErrorBox } from "../ui";
 import { useMoney } from "@/components/money/money-context";
 import { formatJalali } from "@/lib/jalali";
 import { PERMISSIONS } from "@/lib/permissions";
+import { INDUSTRY_LABELS, type Industry } from "@/lib/industries";
 import {
   StockCountSection,
   type CountableItem,
@@ -58,15 +59,18 @@ interface RetailWarehouse {
   item_count: string;
   stock_value_rial: string;
   low_stock_count: string;
+  out_of_stock_count?: string;
   last_movement_at: string | null;
 }
 
 export function RetailInventoryManager({
   role,
   permissions,
+  industry,
 }: {
   role?: string;
   permissions?: readonly string[];
+  industry?: Industry;
 }) {
   const money = useMoney();
   const searchParams = useSearchParams();
@@ -90,6 +94,7 @@ export function RetailInventoryManager({
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
+  const [stockStatus, setStockStatus] = useState<"all" | "low" | "out" | "ok">("all");
 
   useEffect(() => {
     setError("");
@@ -145,6 +150,7 @@ export function RetailInventoryManager({
       item_count: warehouse.item_count,
       stock_value_rial: warehouse.stock_value_rial,
       low_stock_count: warehouse.low_stock_count,
+      out_of_stock_count: warehouse.out_of_stock_count ?? null,
     })),
     null,
   );
@@ -153,11 +159,11 @@ export function RetailInventoryManager({
     itemCount: hero.itemCount,
     warehouseCount: hero.warehouseCount,
     lowCount: hero.lowCount,
-    outCount: null,
+    outCount: hero.outCount,
     wasteText: null,
     okPct: sharePercent(hero.okCount, hero.itemCount),
     lowPct: sharePercent(hero.lowCount, hero.itemCount),
-    outPct: null,
+    outPct: sharePercent(hero.outCount, hero.itemCount),
     asOf: businessDate ? formatJalali(businessDate) : null,
     systemLabel: "کالا",
     lastDocument: null,
@@ -206,13 +212,18 @@ export function RetailInventoryManager({
         }}
         systemLabel="موجودی کالا"
         unitLabel={`واحد: ${money.unitLabel}`}
-        industryLabel="صنف: فروشگاه"
+        industryLabel={`صنف: ${industry ? INDUSTRY_LABELS[industry] : "انبار"}`}
       />
 
       <InventoryHero
         figure={figure}
         unitLabel={money.unitLabel}
         onLow={() => {
+          setStockStatus("low");
+          setTab("stock-levels");
+        }}
+        onOut={() => {
+          setStockStatus("out");
           setTab("stock-levels");
         }}
       />
@@ -226,6 +237,8 @@ export function RetailInventoryManager({
               <StockLevelsSection
                 locationId={stockLocationId}
                 onLocationChange={setStockLocationId}
+                statusFilter={stockStatus}
+                onStatusFilterChange={setStockStatus}
               />
             ) : null}
             {tab === "warehouses" ? (

@@ -95,4 +95,32 @@ describe("order history query service", () => {
     });
     expect(db.query.mock.calls.map(([sql]) => String(sql)).some((sql) => sql.includes("JOIN users u ON u.id=s.employee_id"))).toBe(false);
   });
+  it("reports the filtered count separately from the period total while keeping range KPIs independent of status", async () => {
+    db.query.mockReset();
+    let call = 0;
+    db.query.mockImplementation(async () => {
+      call += 1;
+      if (call === 2) return rows([{ total_count: "5" }]); // period count + status counts
+      if (call === 3) return rows([{ total_count: "0" }]); // filtered count (refunded = 0)
+      return rows();
+    });
+
+    const result = await listOrderHistory({
+      businessId: BUSINESS_ID,
+      locationId: LOCATION_ID,
+      timeZone: "Asia/Tehran",
+      filters: filters("status=refunded"),
+      canReviewShifts: false,
+    });
+
+    expect(result.totalCount).toBe(0);
+    expect(result.periodTotalCount).toBe(5);
+    expect(result.pageCount).toBe(1);
+    expect(result.statusCounts.all).toBe(5);
+    // The filtered count query carries the status parameter, unlike the period total above it.
+    const filteredCountCall = db.query.mock.calls[2] as [string, unknown[]];
+    expect(filteredCountCall[0]).toContain("SELECT count(*)::text AS total_count");
+    expect(filteredCountCall[0]).toContain("o.status::text = $6::text");
+    expect(filteredCountCall[1]?.[5]).toBe("refunded");
+  });
 });

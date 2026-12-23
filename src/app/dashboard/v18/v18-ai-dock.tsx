@@ -40,6 +40,7 @@ import {
   DASHBOARD_HISTORY_EVENT,
 } from "@/lib/dashboard-events";
 import { V18Skeleton } from "./v18-skeleton";
+import { isDenseAssistantRoute } from "@/lib/assistant-dock";
 import {
   DASHBOARD_SCOPE_LABELS,
   isDashboardScope,
@@ -75,6 +76,9 @@ export function V18AiDock() {
   const handledLink = useRef<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [full, setFull] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [denseMinimized, setDenseMinimized] = useState(true);
+  const denseRoute = isDenseAssistantRoute(pathname);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<ConversationSummary[] | null>(null);
   const [historyError, setHistoryError] = useState("");
@@ -172,7 +176,16 @@ export function V18AiDock() {
 
   useEffect(() => {
     setScope(scopeForPath(pathname));
+    setDenseMinimized(true);
   }, [pathname]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1366px)");
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const node = transcriptRef.current;
@@ -223,6 +236,11 @@ export function V18AiDock() {
   }
 
   function setAiDockOpen(next: boolean) {
+    if (!next && denseRoute && narrow) {
+      setExpanded(false);
+      setDenseMinimized(true);
+      return;
+    }
     const dock = dockRef.current;
     if (!dock) {
       setExpanded(next);
@@ -451,6 +469,25 @@ export function V18AiDock() {
       </div>
     </>
   );
+
+  if (denseRoute && narrow && denseMinimized && !full) {
+    return (
+      <button
+        type="button"
+        className="v18-ai-mini"
+        aria-label="بازکردن دستیار هوشمند"
+        title="بازکردن دستیار هوشمند"
+        onClick={() => {
+          setDenseMinimized(false);
+          setExpanded(true);
+          window.requestAnimationFrame(() => dockInputRef.current?.focus());
+        }}
+      >
+        <SparklesIcon size={16} aria-hidden="true" />
+        <span>دستیار</span>
+      </button>
+    );
+  }
 
   return (
     <>
