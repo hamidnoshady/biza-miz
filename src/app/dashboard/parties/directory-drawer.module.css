@@ -1,0 +1,248 @@
+.drawer[data-slot="dialog-content"] {
+  --directory-safe-start: max(0px, calc(env(safe-area-inset-top, 0px) - var(--directory-vv-top, 0px)));
+  --directory-safe-end: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--directory-vv-bottom, 0px)));
+  --directory-safe-left: max(0px, calc(env(safe-area-inset-left, 0px) - var(--directory-vv-left, 0px)));
+  --directory-safe-right: max(0px, calc(env(safe-area-inset-right, 0px) - var(--directory-vv-right, 0px)));
+  --directory-pad: var(--v18-s5);
+  --directory-edge: 0px;
+  --directory-height: max(0px, calc(var(--directory-vv-height, 100dvh) - var(--directory-safe-start) - var(--directory-safe-end) - 2 * var(--directory-edge)));
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "title close" "body body" "secondary primary";
+  top: calc(var(--directory-vv-top, 0px) + var(--directory-safe-start) + var(--directory-edge));
+  left: calc(var(--directory-vv-left, 0px) + var(--directory-safe-left));
+  right: auto;
+  translate: none;
+  width: min(476px, calc(var(--directory-vv-width, 100vw) - var(--directory-safe-left) - var(--directory-safe-right)));
+  max-width: none;
+  height: var(--directory-height);
+  max-height: var(--directory-height);
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+  border-radius: 0 var(--v18-radius-lg) var(--v18-radius-lg) 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--v18-surface);
+  box-shadow: var(--v18-shadow-overlay);
+  font-family: var(--v18-font);
+}
+
+.drawer[data-slot="dialog-content"][data-state="open"] {
+  animation: directory-enter 180ms ease-out;
+}
+
+@keyframes directory-enter {
+  from { transform: translateX(-12px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* The modal has its own scroll clearance; the global dock is not a modal action. */
+body:has(.drawer[data-state="open"]) :global(.v18-ai-dock) {
+  visibility: hidden;
+}
+
+.heading {
+  grid-area: title;
+  min-width: 0;
+  align-self: center;
+  padding: var(--directory-pad);
+}
+
+.title,
+.description,
+.focusedLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.heading .title {
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.heading .description,
+.focusedLabel {
+  margin-top: var(--v18-s1);
+  font-size: .75rem;
+  color: var(--muted-foreground);
+}
+
+.focusedLabel {
+  display: none;
+}
+
+.close {
+  grid-area: close;
+  align-self: center;
+  margin: var(--directory-pad);
+}
+
+.body {
+  grid-area: body;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: var(--directory-pad);
+  padding: var(--directory-pad);
+  border-block: 1px solid var(--border);
+  background: var(--popover);
+}
+
+.primary,
+.secondary {
+  padding: var(--v18-s2) var(--directory-pad);
+}
+
+.primary {
+  grid-area: primary;
+  justify-self: end;
+}
+
+.secondary {
+  grid-area: secondary;
+  justify-self: start;
+}
+
+.drawer .close,
+.drawer :is(.secondary, .primary) > button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+}
+
+.drawer :is(.secondary, .primary) > button {
+  padding-inline: var(--v18-s3);
+}
+
+.drawer .primary > button {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--background);
+}
+
+.drawer .primary > button:hover { background: var(--v18-primary-hover); }
+
+.drawer :is([data-slot="button"], [role="checkbox"], [aria-pressed], input, select, textarea) {
+  border-radius: var(--v18-radius);
+}
+
+.drawer :is([aria-selected="true"], button[aria-pressed="true"], button[aria-checked="true"]:not([role="switch"])) {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow: none;
+}
+
+.drawer :is(button, [role="tabpanel"]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.drawer .tabs {
+  padding: var(--v18-s1);
+  border: 1px solid var(--border);
+  border-radius: var(--v18-radius);
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.tabs > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--v18-s1);
+}
+
+.drawer .tabs button {
+  min-height: 44px;
+  padding-inline: var(--v18-s1);
+  border-radius: var(--v18-radius);
+  font-size: .75rem;
+}
+
+.facts {
+  font-variant-numeric: tabular-nums;
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--v18-s1) var(--v18-s3);
+  padding-block: var(--v18-s2);
+  border-bottom: 1px solid var(--border);
+}
+
+.facts dt {
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.amount {
+  white-space: nowrap;
+}
+
+@media (max-width: 769px), (max-height: 480px) {
+  .drawer[data-slot="dialog-content"] {
+    --directory-pad: var(--v18-s3);
+    --directory-edge: var(--v18-s2);
+    height: fit-content;
+    max-height: var(--directory-height);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-radius: var(--v18-radius-lg);
+  }
+
+  .drawer .heading { padding-block: var(--v18-s2); }
+  .drawer .close { margin-block: var(--v18-s2); }
+  .drawer .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .drawer :is([data-slot="button"], [role="checkbox"], button[aria-pressed], input:not([type="checkbox"]):not([type="radio"]), select) {
+    min-height: 44px;
+  }
+
+  .drawer :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    font-size: 1rem;
+  }
+}
+
+/* Put Save/Edit in the heading row when the keyboard leaves only a short strip. */
+.drawer[data-compact="true"] {
+  --directory-pad: var(--v18-s2);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "title close primary" "body body body";
+}
+
+.drawer[data-compact="true"] .primary { padding: var(--directory-pad) 0; margin-inline-end: var(--directory-pad); }
+.drawer[data-compact="true"] .close { margin-inline-start: 0; }
+.drawer[data-compact="true"] .secondary { display: none; }
+.drawer[data-compact="true"] .description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.drawer[data-compact="true"] .focusedLabel { display: block; margin: 0; }
+.drawer[data-compact="true"] .title { font-size: .875rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer[data-slot="dialog-content"][data-state="open"] { animation: none; }
+}

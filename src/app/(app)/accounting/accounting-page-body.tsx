@@ -92,6 +92,15 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
     );
   }
 
+  const headerActions = (
+    <>
+      <KnowledgeHelpButton section="ledger" />
+      {features.ai_assistant ? (
+        <AskAssistant app="accounting" context={accountingAssistantContext(section)} />
+      ) : null}
+    </>
+  );
+
   return (
     <PageShell>
       {holooCompanion ? (
@@ -99,18 +108,7 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
           دفتر رسمی در هلو نگهداری می‌شود؛ این دفتر برای گزارش، پایش و تطبیق آینه می‌شود.
         </div>
       ) : null}
-      <PageHeader
-        title={heading.title}
-        description={heading.description}
-        actions={
-          <>
-            <KnowledgeHelpButton section="ledger" />
-            {features.ai_assistant ? (
-              <AskAssistant app="accounting" context={accountingAssistantContext(section)} />
-            ) : null}
-          </>
-        }
-      />
+      {section !== "directory" ? <PageHeader title={heading.title} description={heading.description} actions={headerActions} /> : null}
       <AccountingManager
         role={member?.role ?? session.role}
         section={section}
@@ -124,6 +122,7 @@ export async function AccountingPageBody({ section }: { section: AccountingSecti
          */
         permissions={member ? [...member.permissions] : []}
         currentUserId={session.sub}
+        directoryHeaderActions={section === "directory" ? headerActions : undefined}
       />
     </PageShell>
   );

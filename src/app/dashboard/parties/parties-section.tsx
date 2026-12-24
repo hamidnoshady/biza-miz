@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ExternalLinkIcon, PhoneCallIcon } from "lucide-react";
+import { ExternalLinkIcon, PhoneCallIcon, PlusIcon, RotateCwIcon } from "lucide-react";
 import { useNative } from "@/components/native/native-provider";
 import { syncNativeCallerIdCache } from "@/lib/native/capabilities-client";
 import type { NativeCrmCallEndedEvent } from "@/lib/native/bridge-contract";
@@ -57,7 +57,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge, TabBar, TabPanel } from "../page-chrome";
+import { EmptyState, LoadingSkeleton, PageHeader, SectionCard, StatusBadge, TabBar, TabPanel } from "../page-chrome";
 import {
   PARTY_DIRECTORY_VIEWS,
   partyDirectoryView,
@@ -68,6 +68,11 @@ import { ArStatementPanel } from "@/app/(app)/accounting/ar-statement-panel";
 import { ApStatementPanel } from "@/app/(app)/accounting/ap-statement-panel";
 import { crmCustomerHref } from "@/app/(app)/crm/crm-routes";
 import { PartyFormDialog } from "./party-form";
+import { DirectoryDrawer } from "./directory-drawer";
+import { SearchField } from "../filters";
+import { V18Button } from "../v18/v18-ui";
+import { DirectoryMetrics, DirectoryR3List } from "./accounting-directory-r3-list";
+import r3 from "./accounting-directory-r3.module.css";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 
 const PAGE_SIZE = 20;
@@ -135,6 +140,9 @@ export interface PartiesSectionProps {
    * way.
    */
   permissions?: readonly string[];
+  /** Opt-in from the canonical Accounting route; other consumers keep their presentation. */
+  presentation?: "accounting-directory";
+  headerActions?: ReactNode;
 }
 
 export function PartiesSection({
@@ -146,7 +154,10 @@ export function PartiesSection({
   view,
   onViewChange,
   permissions,
+  presentation,
+  headerActions,
 }: PartiesSectionProps) {
+  const accountingDirectory = presentation === "accounting-directory" && scope.key === "accounting";
   // The views are offered only where the scope can actually serve them: a
   // «تأمین‌کنندگان» tab inside a customers-only scope would be a filter that
   // returns nothing by construction.
@@ -225,6 +236,7 @@ export function PartiesSection({
   const [showCategories, setShowCategories] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState("");
+  const [listFailed, setListFailed] = useState(false);
   // Issue #909 item 4 — read fresh inside `load` without re-creating it:
   // whether a failure is the very first attempt for this page/query
   // (nothing to protect) or a refresh that must leave the rows already on
@@ -247,8 +259,8 @@ export function PartiesSection({
    */
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const busy = pendingKey !== null;
-  const [form, setForm] = useState<{ partyId?: string | null; initial?: PartyApiRecord | null } | null>(
-    editPartyId ? { partyId: editPartyId } : openNewOnMount ? {} : null,
+  const [form, setForm] = useState<{ partyId?: string | null; initial?: PartyListRow | null; readOnly?: boolean } | null>(
+    editPartyId ? { partyId: editPartyId, readOnly: accountingDirectory && !canManage } : openNewOnMount && (!accountingDirectory || canManage) ? {} : null,
   );
   const [statement, setStatement] = useState<{ id: string; name: string; kind: "ar" | "ap" } | null>(
     null,
@@ -260,6 +272,12 @@ export function PartiesSection({
    * the statement, and that is all a second app is allowed to do with a balance.
    */
   const [balances, setBalances] = useState<Record<string, number>>({});
+  const [balancesReady, setBalancesReady] = useState(false);
+  const directoryBalanceFor = useCallback((party: PartyListRow): number | undefined => {
+    // This source is A/R, not A/P or payroll. Do not infer supplier or employee balances.
+    if (!canSeeLedger || !balancesReady || !partyRoles(party.roles, party.role).includes("Customer")) return undefined;
+    return balances[party.id] ?? 0;
+  }, [balances, balancesReady, canSeeLedger]);
   /**
    * Party id → its one unambiguous `suppliers.id`, only when exactly one alias
    * exists in the business. A party with aliases in multiple branches is
@@ -413,6 +431,7 @@ export function PartiesSection({
         // search term.
         if (aborted) return;
         setSlowLoad(false);
+        setListFailed(!ok);
         if (ok) {
           setParties(data.parties ?? []);
           setTotal(Number(data.total ?? 0));
@@ -449,6 +468,7 @@ export function PartiesSection({
   }, [total, page]);
 
   useEffect(() => {
+    setBalancesReady(false);
     if (!canSeeLedger || !columns.includes("balance")) {
       setBalances({});
       return;
@@ -459,6 +479,7 @@ export function PartiesSection({
     }).then(({ ok, aborted, data }) => {
       if (aborted || !ok) return;
       setBalances(Object.fromEntries((data.customers ?? []).map((row) => [row.customerId, row.balance])));
+      setBalancesReady(Array.isArray(data.customers));
     });
     return () => controller.abort();
   }, [canSeeLedger, columns, refreshKey]);
@@ -547,7 +568,7 @@ export function PartiesSection({
    */
   async function toggleStatus(party: PartyListRow) {
     const archiving = party.status !== false;
-    await run(
+    return run(
       () =>
         api(`/api/parties/${encodeURIComponent(party.id)}`, {
           method: "PUT",
@@ -566,9 +587,9 @@ export function PartiesSection({
         `«${party.displayName}» حذف شود؟\n\nاگر این شخص سابقهٔ مالی داشته باشد، به‌جای حذف بایگانی می‌شود تا صورتحساب‌ها دست‌نخورده بمانند.`,
       )
     ) {
-      return;
+      return false;
     }
-    if (pendingKey !== null) return;
+    if (pendingKey !== null) return false;
     setError("");
     setInfo("");
     setPendingKey(party.id);
@@ -579,7 +600,7 @@ export function PartiesSection({
     setPendingKey(null);
     if (!ok) {
       setError(errorMessage(data.error));
-      return;
+      return false;
     }
     setInfo(
       data.result === "archived"
@@ -587,6 +608,7 @@ export function PartiesSection({
         : `«${party.displayName}» حذف شد.`,
     );
     setRefreshKey((key) => key + 1);
+    return true;
   }
 
   const totalPages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
@@ -718,12 +740,232 @@ export function PartiesSection({
     [scope, canSeeLedger, balances, money],
   );
 
+  const actions = (
+    <div className={accountingDirectory ? r3.actions : "flex flex-wrap gap-2"}>
+      {/*
+        A read-only scope (the sales picker) draws no management door:
+        the dialog already hides its editor behind `canManage`, but a
+        view that cannot write should not offer the panel that writes.
+      */}
+      {accountingDirectory ? (
+        <V18Button icon={RotateCwIcon} onClick={() => setRefreshKey((key) => key + 1)}>به‌روزرسانی</V18Button>
+      ) : null}
+      {accountingDirectory ? headerActions : null}
+      {isAndroidTwa && businessId && (parties?.length ?? 0) > 0 ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={callerIdSyncBusy}
+          onClick={() => void syncCallerIdContacts(parties ?? [], businessId, true)}
+        >
+          <PhoneCallIcon aria-hidden="true" className="size-4" />
+          {callerIdSyncBusy ? "در حال همگام‌سازی…" : "همگام‌سازی شناسایی تماس"}
+        </Button>
+      ) : null}
+      {!scope.readOnly ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => setShowCategories(true)}>
+          دسته‌ها
+        </Button>
+      ) : null}
+      {canManage && listedRoles.includes("Employee") ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-busy={assignCodesBusy || undefined}
+          disabled={assignCodesBusy}
+          onClick={() => void assignMissingStaffCodes()}
+        >
+          {assignCodesBusy ? "در حال تخصیص…" : "تخصیص کد به کارکنان بدون کد"}
+        </Button>
+      ) : null}
+      {canManage ? (
+        // Issue #972 — the one button a "register a customer/supplier"
+        // task tour points at. It is on the section, not on an app, so
+        // the same anchor serves the CRM directory, the store's
+        // suppliers and the ledger's party file.
+        accountingDirectory ? (
+          <V18Button variant="primary" className={r3.add} icon={PlusIcon} data-tour-id="parties.add" onClick={() => setForm({})}>
+            {addLabel}
+          </V18Button>
+        ) : <Button
+          type="button"
+          size="sm"
+          data-tour-id="parties.add"
+          onClick={() => setForm({})}
+        >
+          {addLabel}
+        </Button>
+      ) : null}
+    </div>
+  );
+  const tabs = views.length > 1 && onViewChange ? (
+    <div className={accountingDirectory ? r3.toolbar : "mb-4"}>
+      <TabBar
+        idPrefix="party-directory"
+        label="نمای فهرست اشخاص"
+        tabs={views.map((candidate) => ({
+          key: candidate.key,
+          label: candidate.label,
+          count: accountingDirectory && candidate.key === activeView.key && parties && !listFailed ? total : undefined,
+        }))}
+        active={activeView.key}
+        onChange={onViewChange}
+      />
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{activeView.description}</p>
+    </div>
+  ) : null;
+  const filters = (
+    <div className={accountingDirectory ? r3.filters : "mb-4 grid min-w-0 gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,auto)_auto] sm:items-center"}>
+      {accountingDirectory ? (
+        <SearchField
+          label="جستجوی اشخاص با نام یا تلفن"
+          placeholder="جستجو با نام یا تلفن…"
+          value={query}
+          onChange={setQuery}
+        />
+      ) : <input
+        type="search"
+        className={`${inputClass} w-full`}
+        // A placeholder is not an accessible name: it vanishes on the first
+        // keystroke and several screen readers never announce it.
+        aria-label="جستجوی اشخاص با نام یا تلفن"
+        placeholder="جستجو با نام یا تلفن…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />}
+      {filterCategories.length > 0 ? (
+        <select
+          className={`${inputClass} w-full min-w-0`}
+          aria-label="فیلتر دسته"
+          value={categoryId}
+          onChange={(event) => setCategoryId(event.target.value)}
+        >
+          <option value="">همهٔ دسته‌ها</option>
+          {filterCategories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="hidden sm:block" />
+      )}
+      {/*
+        Radix renders the checkbox as a <button>, and a <label> does not
+        label a button — so the text beside it was decorative and the
+        control announced as unnamed. An explicit id/aria-labelledby pair
+        is what makes the two one control for a screen reader, and keeps
+        the text clickable.
+      */}
+      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Checkbox
+          id="parties-include-inactive"
+          aria-labelledby="parties-include-inactive-label"
+          checked={includeInactive}
+          onCheckedChange={(checked) => setIncludeInactive(checked === true)}
+        />
+        <label
+          id="parties-include-inactive-label"
+          htmlFor="parties-include-inactive"
+          className="cursor-pointer select-none whitespace-nowrap"
+        >
+          نمایش بایگانی‌شده‌ها
+        </label>
+      </span>
+    </div>
+  );
+  const pager = totalPages > 1 ? (
+    <nav
+      aria-label="صفحه‌بندی فهرست اشخاص"
+      className={`mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground ${accountingDirectory ? r3.pager : ""}`}
+    >
+      <span aria-live="polite">
+        صفحهٔ {toPersianDigits(String(page))} از {toPersianDigits(String(totalPages))}
+        <span className="ms-2 hidden sm:inline">
+          ({toPersianDigits(String(total))} شخص)
+        </span>
+      </span>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setPage((current) => Math.max(current - 1, 1))}
+          disabled={page <= 1}
+        >
+          قبلی
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setPage((current) => Math.min(current + 1, totalPages))}
+          disabled={page >= totalPages}
+        >
+          بعدی
+        </Button>
+      </div>
+    </nav>
+  ) : null;
+  const profileParty = form?.readOnly && form.initial
+    ? parties?.find((party) => party.id === form.partyId) ?? form.initial
+    : null;
+  const profileBalance = profileParty ? directoryBalanceFor(profileParty) : undefined;
+
   return (
-    <div className="min-w-0 space-y-4">
+    <div className={accountingDirectory ? `v18-surface-root min-w-0 space-y-4 ${r3.directory}` : "min-w-0 space-y-4"}>
       <ErrorBox>{error}</ErrorBox>
       {info ? <InfoBox>{info}</InfoBox> : null}
 
-      <SectionCard
+      {accountingDirectory ? (
+        <>
+          <div className={r3.command}>
+            <PageHeader
+              title={scope.label}
+              description={canManage ? "پروندهٔ مشترک مشتریان، تأمین‌کنندگان و کارکنان" : "نمای خواندنی؛ ویرایش به دسترسی مدیریت اشخاص نیاز دارد."}
+              actions={actions}
+            />
+          </div>
+          <DirectoryMetrics rows={listFailed && !parties?.length ? null : parties} total={total} showBalance={canSeeLedger} balanceFor={directoryBalanceFor} />
+          <section className={r3.panel} aria-labelledby="directory-r3-list-heading">
+            <header className={r3.panelHeader}>
+              <h2 id="directory-r3-list-heading">فهرست اشخاص</h2>
+              <p className={r3.hint}>برای دیدن پرونده، نام شخص را انتخاب کنید.</p>
+              {canSeeLedger ? (
+                <details className={r3.hint}>
+                  <summary>راهنمای ماندهٔ حساب</summary>
+                  ماندهٔ دریافتنی مشتری بر پایهٔ دفتر است. عدد مثبت نشان‌دهندهٔ بدهی مشتری و عدد منفی نشان‌دهندهٔ بستانکاری اوست. خط تیره یعنی مانده در دسترس نیست یا این نقش حساب دریافتنی ندارد.
+                </details>
+              ) : null}
+            </header>
+            {tabs}
+            <DirectoryViewPanel tabbed={views.length > 1 && Boolean(onViewChange)} active={activeView.key}>
+              {filters}
+              {listFailed && parties?.length ? <p className={r3.hint} role="status">آخرین نتیجهٔ موفق نمایش داده می‌شود؛ فهرست را به‌روزرسانی کنید.</p> : null}
+              {!parties ? (
+                <LoadingSkeleton rows={3} label={slowLoad ? "بارگذاری فهرست اشخاص کمی طول کشیده…" : undefined} />
+              ) : parties.length > 0 ? (
+                <>
+                  <DirectoryR3List
+                    key={activeView.key}
+                    rows={parties}
+                    showBalance={canSeeLedger}
+                    balanceFor={directoryBalanceFor}
+                    formatMoney={money.format}
+                    vendor={activeView.key === "vendors"}
+                    onProfile={(party) => setForm({ partyId: party.id, initial: party, readOnly: true })}
+                  />
+                  {pager}
+                </>
+              ) : listFailed ? (
+                <EmptyState title="فهرست اشخاص دریافت نشد." action={<V18Button onClick={() => setRefreshKey((key) => key + 1)}>تلاش دوباره</V18Button>} />
+              ) : <EmptyState>{emptyLabel}</EmptyState>}
+            </DirectoryViewPanel>
+          </section>
+        </>
+      ) : <SectionCard
         title={
           <div>
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">{scope.description}</p>
@@ -737,131 +979,12 @@ export function PartiesSection({
               ? "روی هر ردیف بزنید تا پروندهٔ کاملش باز شود."
               : "در این بخش فقط خوانده می‌شود؛ برای ویرایش، دسترسی «مدیریت اشخاص» لازم است."
         }
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {/*
-              A read-only scope (the sales picker) draws no management door:
-              the dialog already hides its editor behind `canManage`, but a
-              view that cannot write should not offer the panel that writes.
-            */}
-            {isAndroidTwa && businessId && (parties?.length ?? 0) > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={callerIdSyncBusy}
-                onClick={() => void syncCallerIdContacts(parties ?? [], businessId, true)}
-              >
-                <PhoneCallIcon aria-hidden="true" className="size-4" />
-                {callerIdSyncBusy ? "در حال همگام‌سازی…" : "همگام‌سازی شناسایی تماس"}
-              </Button>
-            ) : null}
-            {!scope.readOnly ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => setShowCategories(true)}>
-                دسته‌ها
-              </Button>
-            ) : null}
-            {canManage && listedRoles.includes("Employee") ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-busy={assignCodesBusy || undefined}
-                disabled={assignCodesBusy}
-                onClick={() => void assignMissingStaffCodes()}
-              >
-                {assignCodesBusy ? "در حال تخصیص…" : "تخصیص کد به کارکنان بدون کد"}
-              </Button>
-            ) : null}
-            {canManage ? (
-              // Issue #972 — the one button a "register a customer/supplier"
-              // task tour points at. It is on the section, not on an app, so
-              // the same anchor serves the CRM directory, the store's
-              // suppliers and the ledger's party file.
-              <Button
-                type="button"
-                size="sm"
-                data-tour-id="parties.add"
-                onClick={() => setForm({})}
-              >
-                {addLabel}
-              </Button>
-            ) : null}
-          </div>
-        }
+        actions={actions}
       >
-        {views.length > 1 && onViewChange ? (
-          <div className="mb-4">
-            <TabBar
-              idPrefix="party-directory"
-              label="نمای فهرست اشخاص"
-              tabs={views.map((candidate) => ({ key: candidate.key, label: candidate.label }))}
-              active={activeView.key}
-              onChange={onViewChange}
-            />
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">{activeView.description}</p>
-          </div>
-        ) : null}
+        {tabs}
 
         <DirectoryViewPanel tabbed={views.length > 1 && Boolean(onViewChange)} active={activeView.key}>
-        {/*
-          The toolbar stacks on a phone and lays out in a row from `sm` up. It
-          is a grid rather than a wrapping flex row because the three controls
-          have very different natural widths: as a flex row the `<select>` grew
-          with its longest category name and pushed the archived toggle off a
-          360px screen.
-        */}
-        <div className="mb-4 grid min-w-0 gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,auto)_auto] sm:items-center">
-          <input
-            type="search"
-            className={`${inputClass} w-full`}
-            // A placeholder is not an accessible name: it vanishes on the first
-            // keystroke and several screen readers never announce it.
-            aria-label="جستجوی اشخاص با نام یا تلفن"
-            placeholder="جستجو با نام یا تلفن…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {filterCategories.length > 0 ? (
-            <select
-              className={`${inputClass} w-full min-w-0`}
-              aria-label="فیلتر دسته"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">همهٔ دسته‌ها</option>
-              {filterCategories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="hidden sm:block" />
-          )}
-          {/*
-            Radix renders the checkbox as a <button>, and a <label> does not
-            label a button — so the text beside it was decorative and the
-            control announced as unnamed. An explicit id/aria-labelledby pair
-            is what makes the two one control for a screen reader, and keeps
-            the text clickable.
-          */}
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Checkbox
-              id="parties-include-inactive"
-              aria-labelledby="parties-include-inactive-label"
-              checked={includeInactive}
-              onCheckedChange={(checked) => setIncludeInactive(checked === true)}
-            />
-            <label
-              id="parties-include-inactive-label"
-              htmlFor="parties-include-inactive"
-              className="cursor-pointer select-none whitespace-nowrap"
-            >
-              نمایش بایگانی‌شده‌ها
-            </label>
-          </span>
-        </div>
+        {filters}
 
         {!parties ? (
           <LoadingSkeleton rows={3} label={slowLoad ? "بارگذاری فهرست اشخاص کمی طول کشیده…" : undefined} />
@@ -973,50 +1096,37 @@ export function PartiesSection({
               ))}
             </ul>
 
-            {totalPages > 1 ? (
-              <nav
-                aria-label="صفحه‌بندی فهرست اشخاص"
-                className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
-              >
-                <span aria-live="polite">
-                  صفحهٔ {toPersianDigits(String(page))} از {toPersianDigits(String(totalPages))}
-                  <span className="ms-2 hidden sm:inline">
-                    ({toPersianDigits(String(total))} شخص)
-                  </span>
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((current) => Math.max(current - 1, 1))}
-                    disabled={page <= 1}
-                  >
-                    قبلی
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((current) => Math.min(current + 1, totalPages))}
-                    disabled={page >= totalPages}
-                  >
-                    بعدی
-                  </Button>
-                </div>
-              </nav>
-            ) : null}
+            {pager}
           </>
         )}
         </DirectoryViewPanel>
-      </SectionCard>
+      </SectionCard>}
 
       {form ? (
         <PartyFormDialog
-          scope={scope}
+          scope={accountingDirectory && !canSeeLedger ? { ...scope, accounting: "hidden" } : scope}
           partyId={form.partyId ?? null}
-          initial={form.initial ?? null}
+          initial={profileParty ?? form.initial ?? null}
           businessId={businessId}
+          presentation={accountingDirectory ? presentation : undefined}
+          readOnly={form.readOnly || (accountingDirectory && !canManage)}
+          canSeeLedger={canSeeLedger}
+          balanceText={profileBalance === undefined ? undefined : money.format(profileBalance)}
+          onEdit={canManage && profileParty ? () => setForm({ partyId: profileParty.id, initial: profileParty }) : undefined}
+          profileActions={canManage && profileParty ? (
+            <div className={r3.actions}>
+              <V18Button disabled={busy} onClick={() => void toggleStatus(profileParty).then((saved) => {
+                if (saved) setForm(null);
+              })}>
+                {profileParty.status === false ? "فعال‌سازی" : "بایگانی"}
+              </V18Button>
+              <V18Button variant="danger" disabled={busy} onClick={() => void remove(profileParty).then((removed) => {
+                if (removed) setForm(null);
+              })}>حذف</V18Button>
+              {pendingKey === profileParty.id ? <span role="status">در حال انجام…</span> : null}
+              {error ? <ErrorBox>{error}</ErrorBox> : null}
+            </div>
+          ) : undefined}
           // A new person opens with the current view's role ticked: «افزودن
           // شخص» from «تأمین‌کنندگان» should not start life as a customer.
           defaultRoles={activeView.defaultRoles}
@@ -1040,6 +1150,7 @@ export function PartiesSection({
           canManage={canManage}
           busy={busy}
           run={run}
+          drawer={accountingDirectory}
           onClose={() => setShowCategories(false)}
         />
       ) : null}
@@ -1358,11 +1469,13 @@ function PartyCategoriesDialog({
   canManage,
   busy,
   run,
+  drawer,
   onClose,
 }: {
   categories: CategoryRow[];
   canManage: boolean;
   busy: boolean;
+  drawer: boolean;
   run: (
     action: () => Promise<{ ok: boolean; data: { error?: string } }>,
     successInfo?: string,
@@ -1405,21 +1518,9 @@ function PartyCategoriesDialog({
     });
   }
 
-  return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 sm:max-w-md">
-        <DialogHeader className="pe-8">
-          <DialogTitle>دسته‌های اشخاص</DialogTitle>
-          {/*
-            Radix warns at runtime for a DialogContent with neither a
-            DialogDescription nor aria-describedby, and the explanation was a
-            bare <p> that assistive technology never tied to the dialog.
-          */}
-          <DialogDescription>
-            دسته‌ها برای همین فهرست‌اند: یک گروه می‌تواند فقط برای مشتریان باشد، فقط برای تأمین‌کنندگان، یا برای هر سه.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+  const description = "دسته‌ها برای همین فهرست‌اند: یک گروه می‌تواند فقط برای مشتریان باشد، فقط برای تأمین‌کنندگان، یا برای هر سه.";
+  const content = (
+    <>
         {canManage ? (
           // `mb-0` on the fields: <Field> carries mb-4, which in a three-column
           // row left the «افزودن» button floating 16px above the inputs'
@@ -1530,6 +1631,25 @@ function PartyCategoriesDialog({
             <li className="py-3 text-sm text-muted-foreground">دسته‌ای ساخته نشده است.</li>
           ) : null}
         </ul>
+    </>
+  );
+  if (drawer) {
+    return (
+      <DirectoryDrawer title="دسته‌های اشخاص" description={description} onClose={onClose}>
+        {content}
+      </DirectoryDrawer>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 sm:max-w-md">
+        <DialogHeader className="pe-8">
+          <DialogTitle>دسته‌های اشخاص</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+          {content}
         </div>
         <DialogFooter className="mt-4">
           <Button type="button" variant="outline" onClick={onClose}>

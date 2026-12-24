@@ -4,7 +4,7 @@ import { SectionCardSkeleton } from "@/app/dashboard/page-chrome";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FilterChip, FilterChipRow } from "@/app/dashboard/filters";
 import { api, ErrorBox, SecondaryButton } from "@/app/dashboard/ui";
@@ -199,6 +199,7 @@ export function AccountingManager({
   section,
   permissions,
   currentUserId,
+  directoryHeaderActions,
 }: {
   role: string;
   section: AccountingSectionKey;
@@ -224,6 +225,7 @@ export function AccountingManager({
    * member" was indistinguishable from "this member may".
    */
   currentUserId: string;
+  directoryHeaderActions?: ReactNode;
 }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
   const [error, setError] = useState("");
@@ -599,6 +601,8 @@ export function AccountingManager({
           {section === "directory" ? (
             <PartiesSection
               scope={partyScopeFor("accounting")}
+              presentation="accounting-directory"
+              headerActions={directoryHeaderActions}
               role={role}
               editPartyId={editPartyId}
               view={directoryView}
