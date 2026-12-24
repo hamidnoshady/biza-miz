@@ -627,6 +627,8 @@
   color: var(--v18-text);
   box-shadow: var(--v18-shadow-overlay);
   overflow: hidden;
+  max-height: 80px;
+  overflow-y: auto;
 }
 
 .formStepper {
