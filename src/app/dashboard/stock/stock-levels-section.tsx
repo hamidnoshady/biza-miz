@@ -7,21 +7,24 @@
  * running cost from `item_stock` (for a batch-tracked item, the 0078 rollup of
  * its batches), value = quantity × cost, and a low/out badge from the item's
  * reorder point. The warehouse cards above the table are the approved scope
- * strip; search and the counted status chips filter client-side; the footer
- * totals (units and value) come from the server.
+ * strip; rows are fetched one page at a time. Counts and footer totals are
+ * for the warehouse, category and valuation scope, not the current page.
  */
 import {
   useCallback,
   useEffect,
   useMemo,
   useState,
-  useDeferredValue,
 } from "react";
 import { RotateCwIcon } from "lucide-react";
 import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
-import { normalizePosSearchText } from "@/lib/pos-selection";
+import {
+  RETAIL_INVENTORY_PAGE_SIZE, RETAIL_INVENTORY_SEARCH_LIMIT, RETAIL_TRACKING_LABELS,
+  type RetailStockSort, type RetailStockStatus,
+} from "@/lib/retail-inventory-page";
+import type { PagedRetailStockLevels } from "@/lib/retail-stock-levels-service";
 import { useMoney } from "@/components/money/money-context";
 import { api, ErrorBox } from "../ui";
 import { LoadingSkeleton, StatusBadge } from "../page-chrome";
@@ -44,41 +47,11 @@ import {
   InventoryToolbar,
   toFa,
 } from "../inventory/v20/inventory-v20-ui";
+import { useRetailPage } from "../inventory/use-retail-page";
 
-interface StockItem {
-  id: string;
-  name: string;
-  sku: string | null;
-  tracking: string;
-  quantity: string;
-  unitCost: number | null;
-  reorderPoint: string;
-  valueRial: number;
-  valueRialText?: string;
-  category?: string | null;
-  hasMissingCost?: boolean;
-  level: "out" | "low" | "ok";
-}
-
-interface StockTotals {
-  count: number;
-  lowStockCount: number;
-  outOfStockCount?: number;
-  totalUnits: string;
-  totalValueRial: string;
-}
-
-interface StockLevelsResponse {
-  locationId: string;
-  items: StockItem[];
-  totals: StockTotals;
-}
-
-export type StatusFilter = "all" | "low" | "out" | "ok";
-type SortKey = "name" | "qty" | "status" | "unitCost" | "value";
-
-/** Render at most one page of rows so an 8,738-item catalogue never mounts at once. */
-export const STOCK_TABLE_PAGE_SIZE = 50;
+export type StatusFilter = RetailStockStatus;
+type SortKey = RetailStockSort;
+export const STOCK_TABLE_PAGE_SIZE = RETAIL_INVENTORY_PAGE_SIZE;
 
 const STATUS_META: Record<
   "out" | "low" | "ok",
@@ -88,15 +61,6 @@ const STATUS_META: Record<
   low: { label: "کم‌موجودی", tone: "active" },
   ok: { label: "کافی", tone: "neutral" },
 };
-
-const TRACKING_LABELS: Record<string, string> = {
-  none: "عادی",
-  batch: "بچ‌محور",
-  serial: "سریالی",
-  weight: "وزنی",
-};
-
-const STATUS_ORDER: Record<StockItem["level"], number> = { out: 0, low: 1, ok: 2 };
 
 export function StockLevelsSection({
   locationId: controlledLocationId,
@@ -111,12 +75,9 @@ export function StockLevelsSection({
 }) {
   const money = useMoney();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [locationId, setLocationId] = useState(controlledLocationId ?? "");
-  const [data, setData] = useState<StockLevelsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [selectedLocationId, setLocationId] = useState("");
+  const locationId = controlledLocationId || selectedLocationId;
   const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(search);
   const [internalStatus, setInternalStatus] = useState<StatusFilter>(controlledStatus ?? "all");
   const statusFilter = controlledStatus ?? internalStatus;
   const setStatusFilter = useCallback(
@@ -129,7 +90,6 @@ export function StockLevelsSection({
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [valuationFilter, setValuationFilter] = useState<"all" | "valued" | "missing">("all");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "status", dir: 1 });
-  const [page, setPage] = useState(1);
 
   const loadWarehouses = useCallback(() => {
     api<{ warehouses: Warehouse[]; error?: string }>(
@@ -144,12 +104,6 @@ export function StockLevelsSection({
   useEffect(() => {
     loadWarehouses();
   }, [loadWarehouses]);
-
-  useEffect(() => {
-    if (controlledLocationId) {
-      setLocationId(controlledLocationId);
-    }
-  }, [controlledLocationId]);
 
   // Default to the first active warehouse once the list lands.
   useEffect(() => {
@@ -167,105 +121,17 @@ export function StockLevelsSection({
     [onLocationChange],
   );
 
-  const loadStock = useCallback(() => {
-    if (!locationId) {
-      setData(null);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    const params = new URLSearchParams({ locationId });
-    if (categoryFilter) params.set("category", categoryFilter);
-    if (valuationFilter !== "all") params.set("valuation", valuationFilter);
-    api<StockLevelsResponse & { error?: string }>(
-      `/api/stock/stock-levels?${params.toString()}`,
-    ).then(({ ok, data }) => {
-      setLoading(false);
-      if (ok && data) {
-        setData(data);
-      } else {
-        setData(null);
-        setError(
-          warehouseErrorMessage(data?.error) ||
-            "خطا در دریافت موجودی انبار. دوباره تلاش کنید.",
-        );
-      }
-    });
-  }, [locationId, categoryFilter, valuationFilter]);
-
-  useEffect(() => {
-    loadStock();
-  }, [loadStock]);
-
-  const counts = useMemo(() => {
-    if (!data?.items) return { all: 0, low: 0, out: 0, ok: 0 };
-    let low = 0;
-    let out = 0;
-    let ok = 0;
-    for (const item of data.items) {
-      if (item.level === "low") low++;
-      else if (item.level === "out") out++;
-      else ok++;
-    }
-    return { all: data.items.length, low, out, ok };
-  }, [data]);
-
-  // ⚡ Bolt: Pre-compute the searchable string for each item to avoid
-  // running expensive string allocations and normalization on every keystroke.
-  const normalizedItems = useMemo(() => {
-    if (!data?.items) return [];
-    return data.items.map((item) => {
-      const searchable = [
-        item.name,
-        item.sku ?? "",
-        item.category ?? "",
-        TRACKING_LABELS[item.tracking] ?? item.tracking,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      return { item, searchableText: normalizePosSearchText(searchable) };
-    });
-  }, [data]);
-
-  // ⚡ Bolt: Use deferred search query to prevent UI blocking on slow text inputs.
-  // Re-uses pre-computed searchable text for fast `.includes()` checking.
-  const visibleItems = useMemo(() => {
-    const normalizedQuery = normalizePosSearchText(deferredSearch);
-    const filtered = normalizedItems
-      .filter(({ item, searchableText }) => {
-        if (statusFilter !== "all" && item.level !== statusFilter) return false;
-        if (!normalizedQuery) return true;
-        return searchableText.includes(normalizedQuery);
-      })
-      .map(({ item }) => item);
-
-    const direction = sort.dir;
-    return [...filtered].sort((a, b) => {
-      switch (sort.key) {
-        case "name":
-          return a.name.localeCompare(b.name, "fa") * direction;
-        case "qty":
-          return (Number(a.quantity) - Number(b.quantity)) * direction;
-        case "status":
-          return (STATUS_ORDER[a.level] - STATUS_ORDER[b.level]) * direction;
-        case "unitCost":
-          return ((a.unitCost ?? -1) - (b.unitCost ?? -1)) * direction;
-        case "value":
-          return (a.valueRial - b.valueRial) * direction;
-      }
-    });
-  }, [normalizedItems, deferredSearch, statusFilter, sort]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [deferredSearch, statusFilter, categoryFilter, valuationFilter, sort.key, sort.dir, locationId]);
-
-  const pageCount = Math.max(1, Math.ceil(visibleItems.length / STOCK_TABLE_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const pagedItems = useMemo(() => {
-    const start = (currentPage - 1) * STOCK_TABLE_PAGE_SIZE;
-    return visibleItems.slice(start, start + STOCK_TABLE_PAGE_SIZE);
-  }, [visibleItems, currentPage]);
+  const params = new URLSearchParams({
+    locationId, search: search.trim(), status: statusFilter,
+    sort: sort.key, direction: sort.dir === 1 ? "asc" : "desc",
+  });
+  if (categoryFilter) params.set("category", categoryFilter);
+  if (valuationFilter !== "all") params.set("valuation", valuationFilter);
+  const { data, loading, error, refresh, choosePage, currentPage, pageCount, totalCount } = useRetailPage<PagedRetailStockLevels>(
+    "/api/stock/stock-levels", params, "خطا در دریافت موجودی انبار. دوباره تلاش کنید.", warehouseErrorMessage,
+  );
+  const { count: all = 0, lowStockCount: low = 0, outOfStockCount: out = 0 } = data?.totals ?? {};
+  const counts = { all, low, out, ok: all - low - out };
 
   const selectedWarehouse = useMemo(
     () => warehouses.find((w) => w.id === locationId) ?? null,
@@ -312,7 +178,7 @@ export function StockLevelsSection({
         <V18Button
           size="sm"
           icon={RotateCwIcon}
-          onClick={loadStock}
+          onClick={refresh}
           busy={loading}
           busyLabel="در حال بارگذاری…"
           disabled={!locationId}
@@ -324,8 +190,8 @@ export function StockLevelsSection({
         data ? (
           <>
             <span>
-              {visibleItems.length !== data.items.length
-                ? `نمایش ${toPersianDigits(String(visibleItems.length))} از ${toPersianDigits(String(data.totals.count))} کالا`
+              {totalCount !== data.totals.count
+                ? `نمایش ${toPersianDigits(String(totalCount))} از ${toPersianDigits(String(data.totals.count))} کالا`
                 : `${toPersianDigits(String(data.totals.count))} کالا`}
               {counts.low > 0 ? ` · ${toPersianDigits(String(counts.low))} کم‌موجودی` : ""}
               {counts.out > 0 ? ` · ${toPersianDigits(String(counts.out))} ناموجود` : ""}
@@ -375,7 +241,7 @@ export function StockLevelsSection({
             </div>
             <InventorySearch
               value={search}
-              onChange={setSearch}
+              onChange={(value) => setSearch(value.slice(0, RETAIL_INVENTORY_SEARCH_LIMIT))}
               placeholder="جستجوی نام، کد یا ردیابی کالا…"
               label="جستجوی کالا"
             />
@@ -398,6 +264,7 @@ export function StockLevelsSection({
             <input
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
+              maxLength={RETAIL_INVENTORY_SEARCH_LIMIT}
               placeholder="فیلتر دسته…"
               className="w-36 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
               aria-label="فیلتر دسته"
@@ -436,11 +303,11 @@ export function StockLevelsSection({
             label={`در حال بارگذاری موجودی${selectedWarehouse?.name ? ` انبار ${selectedWarehouse.name}` : ""}`}
           />
         </div>
-      ) : data && data.items.length === 0 ? (
+      ) : !data ? null : data.totals.count === 0 && !categoryFilter && valuationFilter === "all" ? (
         <InventoryEmpty title="این انبار کالایی ندارد">
           از صفحهٔ مدیریت کالاهای صنف، کالا اضافه کنید.
         </InventoryEmpty>
-      ) : visibleItems.length === 0 ? (
+      ) : totalCount === 0 ? (
         <InventoryEmpty
           title="کالایی با این فیلترها پیدا نشد"
           action={
@@ -473,7 +340,7 @@ export function StockLevelsSection({
             {sortHeader("value", "ارزش کل", true)}
           </DataTableHead>
           <DataTableBody>
-            {pagedItems.map((item) => (
+            {data.items.map((item) => (
               <DataTableRow key={item.id}>
                 <Td>
                   <span className="block font-medium text-foreground">{item.name}</span>
@@ -487,7 +354,7 @@ export function StockLevelsSection({
                       </span>
                     ) : null}
                     {item.sku ? " · " : ""}
-                    {TRACKING_LABELS[item.tracking] ?? item.tracking}
+                    {RETAIL_TRACKING_LABELS[item.tracking] ?? item.tracking}
                     {item.category ? ` · ${item.category}` : ""}
                   </span>
                 </Td>
@@ -534,8 +401,8 @@ export function StockLevelsSection({
             <DataTableFoot className="text-xs sm:text-sm">
               <tr>
                 <Td muted className="font-semibold">
-                  {visibleItems.length !== data.items.length
-                    ? `نمایش ${toPersianDigits(String(visibleItems.length))} از ${toPersianDigits(String(data.totals.count))} کالا`
+                  {totalCount !== data.totals.count
+                    ? `نمایش ${toPersianDigits(String(totalCount))} از ${toPersianDigits(String(data.totals.count))} کالا`
                     : `${toPersianDigits(String(data.totals.count))} کالا`}
                 </Td>
                 <Td numeric nowrap className="font-semibold">
@@ -558,21 +425,21 @@ export function StockLevelsSection({
             type="button"
             size="sm"
             disabled={currentPage <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => choosePage(currentPage - 1)}
           >
             صفحهٔ قبل
           </V18Button>
           <span className="tabular-nums text-muted-foreground">
             صفحهٔ {toFa(currentPage)} از {toFa(pageCount)} · نمایش{" "}
             {toFa((currentPage - 1) * STOCK_TABLE_PAGE_SIZE + 1)} تا{" "}
-            {toFa(Math.min(currentPage * STOCK_TABLE_PAGE_SIZE, visibleItems.length))} از{" "}
-            {toFa(visibleItems.length)} کالا
+            {toFa(Math.min(currentPage * STOCK_TABLE_PAGE_SIZE, totalCount))} از{" "}
+            {toFa(totalCount)} کالا
           </span>
           <V18Button
             type="button"
             size="sm"
             disabled={currentPage >= pageCount}
-            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+            onClick={() => choosePage(currentPage + 1)}
           >
             صفحهٔ بعد
           </V18Button>

@@ -83,13 +83,17 @@ beforeEach(() => {
       } as never;
     }
     if (url.startsWith("/api/stock/stock-levels")) {
+      const params = new URL(url, "http://localhost").searchParams;
+      const page = Number(params.get("page"));
+      const matching = makeItems(120).filter((item) => item.sku.includes(params.get("search") ?? ""));
       return {
         ok: true,
         status: 200,
         aborted: false,
         data: {
           locationId: "loc-1",
-          items: makeItems(120),
+          pagination: { page, pageSize: STOCK_TABLE_PAGE_SIZE, pageCount: Math.ceil(matching.length / STOCK_TABLE_PAGE_SIZE), totalCount: matching.length },
+          items: matching.slice((page - 1) * STOCK_TABLE_PAGE_SIZE, page * STOCK_TABLE_PAGE_SIZE),
           totals: {
             count: 120,
             lowStockCount: 0,
@@ -117,12 +121,17 @@ describe("StockLevelsSection large catalogue", () => {
 
     expect(await screen.findByText("کالای 0")).toBeTruthy();
     expect(screen.queryByText("کالای 60")).toBeNull();
-    expect(screen.getByText(/۴ ناموجود/)).toBeTruthy();
+    expect(screen.getAllByText(/۴ ناموجود/).length).toBeGreaterThan(0);
     expect(screen.getByText(/صفحهٔ ۱ از ۳/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "صفحهٔ بعد" }));
     await waitFor(() => expect(screen.getByText("کالای 60")).toBeTruthy());
     expect(screen.queryByText("کالای 0")).toBeNull();
     expect(screen.getByText(/صفحهٔ ۲ از ۳/)).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(expect.stringContaining("&page=2"), expect.anything());
+    await user.type(screen.getByRole("searchbox", { name: "جستجوی کالا" }), "SKU-119");
+    expect(await screen.findByText("کالای 119")).toBeTruthy();
+    expect(screen.getAllByText(/۴ ناموجود/).length).toBeGreaterThan(0);
+    expect(request).toHaveBeenLastCalledWith(expect.stringMatching(/search=SKU-119.*&page=1$/), expect.anything());
   });
 });
