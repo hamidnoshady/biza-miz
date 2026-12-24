@@ -96,12 +96,23 @@ export function V18AiDock() {
     chat.ensureGreeting();
   }, [chat]);
 
+  // Reset before handling links so an explicit Ask Assistant navigation wins.
+  useEffect(() => {
+    setScope(scopeForPath(pathname));
+    setDenseMinimized(true);
+    handledLink.current = null;
+  }, [pathname]);
+
   useEffect(() => {
     if (!chat) return;
     const ctx = searchParams.get("ctx");
     const conversation = searchParams.get("conversation");
     const key = ctx ? `ctx:${ctx}` : conversation ? `conversation:${conversation}` : null;
-    if (!key || handledLink.current === key) return;
+    if (!key) {
+      handledLink.current = null;
+      return;
+    }
+    if (handledLink.current === key) return;
     handledLink.current = key;
     if (ctx) {
       setDenseMinimized(false);
@@ -119,7 +130,7 @@ export function V18AiDock() {
         }
       });
     }
-  }, [chat, searchParams]);
+  }, [chat, pathname, searchParams]);
 
   useEffect(() => {
     const focusDock = () => {
@@ -178,11 +189,6 @@ export function V18AiDock() {
     },
     [],
   );
-
-  useEffect(() => {
-    setScope(scopeForPath(pathname));
-    setDenseMinimized(true);
-  }, [pathname]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1366px)");
