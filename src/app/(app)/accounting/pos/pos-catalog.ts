@@ -132,6 +132,7 @@ function productBase(): Pick<
   | "attributes"
   | "batches"
   | "modifierGroups"
+  | "searchCodes"
   | "weight"
   | "warrantyMonths"
   | "stockNumber"

@@ -10,6 +10,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import Link from "next/link";
 import { SearchableSelect, type SelectOption } from "./searchable-select";
 
 afterEach(() => {
@@ -68,7 +69,7 @@ describe("SearchableSelect — active-option announcements", () => {
         emptyText={
           <>
             دستگاهی ثبت نشده است.{" "}
-            <a href="/accounting/watch">عملیات ساعت · ثبت دستگاه</a>
+            <Link href="/accounting/watch">عملیات ساعت · ثبت دستگاه</Link>
           </>
         }
       />,
