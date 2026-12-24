@@ -337,6 +337,7 @@ export async function listAgencyReimbursableCosts(
   businessId: string,
   filters: AgencyReimbursableCostFilters = {},
 ): Promise<AgencyReimbursableCost[]> {
+  await assertAgency(businessId);
   const where: string[] = ["c.business_id = $1"];
   const params: unknown[] = [businessId];
 
@@ -383,6 +384,7 @@ export async function loadAgencyReimbursableCost(
   businessId: string,
   id: string,
 ): Promise<AgencyReimbursableCost | null> {
+  await assertAgency(businessId);
   const { rows } = await query<CostRow>(
     `SELECT ${COST_COLUMNS}, ${COST_JOINED_COLUMNS}
        ${COST_JOINS}

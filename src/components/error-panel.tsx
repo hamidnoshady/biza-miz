@@ -30,6 +30,7 @@ import Link from "next/link";
 import { CircleAlertIcon, DownloadIcon } from "lucide-react";
 import { cardClass } from "@/app/dashboard/page-chrome";
 import { buildTechnicalReport, exportClientErrorLog, generateErrorId, recordClientError } from "@/lib/error-report";
+import { claimSpecialChunkReload, specialChunkRecoveryPath } from "@/lib/special-v20-chunk-recovery";
 
 export interface ErrorPanelProps {
   error: Error & { digest?: string };
@@ -66,6 +67,7 @@ export function ErrorPanel({
   as: Root = "div",
 }: ErrorPanelProps) {
   const [showDetails, setShowDetails] = useState(false);
+  const [retryFeedback, setRetryFeedback] = useState<{ error: Error; text: string } | null>(null);
   const errorId = useMemo(() => generateErrorId(error.message || "unknown", Date.now()), [error]);
   const report = useMemo(
     () =>
@@ -74,7 +76,7 @@ export function ErrorPanel({
         message: error.message,
         stack: error.stack,
         digest: error.digest,
-        url: typeof window !== "undefined" ? window.location.href : undefined,
+        url: typeof window !== "undefined" ? specialChunkRecoveryPath(window.location.pathname, error) ?? window.location.href : undefined,
         userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
         appVersion: process.env.NEXT_PUBLIC_APP_VERSION,
       }),
@@ -88,6 +90,34 @@ export function ErrorPanel({
     // nothing itself, so re-running this on every render would spam the log.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
+
+  function retry() {
+    const path = specialChunkRecoveryPath(window.location.pathname, error);
+    const decision = claimSpecialChunkReload(path, () => window.sessionStorage);
+    if (decision === "not-applicable") {
+      reset();
+      return;
+    }
+    try {
+      recordClientError({
+        errorId,
+        occurredAt: new Date().toISOString(),
+        report: `${report}\nChunk recovery: ${decision === "reload" ? "document reload attempted" : decision}`,
+      });
+    } catch {
+      // Access to browser storage itself can be denied on some clients.
+    }
+    if (decision === "reload") {
+      window.location.reload();
+    } else {
+      setRetryFeedback({
+        error,
+        text: decision === "cooldown"
+          ? "بارگیری کامل دوباره انجام شده است. یک دقیقه صبر کنید یا شناسهٔ خطا را برای پشتیبانی بفرستید."
+          : "بارگیری دوباره از این دکمه ممکن نیست. صفحه را از مرورگر تازه کنید یا شناسهٔ خطا را برای پشتیبانی بفرستید.",
+      });
+    }
+  }
 
   function downloadLogs() {
     const full = exportClientErrorLog() || report;
@@ -140,11 +170,14 @@ export function ErrorPanel({
         <div className="flex flex-col gap-2">
           <button
             type="button"
-            onClick={reset}
+            onClick={retry}
             className="w-full rounded-lg bg-primary py-2.5 font-semibold text-primary-foreground transition hover:bg-primary/85 outline-none focus-visible:ring focus-visible:ring-ring/50"
           >
             تلاش دوباره
           </button>
+          {retryFeedback?.error === error ? (
+            <p role="status" className="text-sm text-muted-foreground">{retryFeedback.text}</p>
+          ) : null}
           <button
             type="button"
             onClick={downloadLogs}

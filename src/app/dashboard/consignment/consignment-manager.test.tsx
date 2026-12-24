@@ -97,6 +97,8 @@ describe("ConsignmentManager", () => {
     render(<ConsignmentManager canEdit canSettle />);
     const table = await screen.findByRole("table", { name: "قراردادهای امانی" });
     const rows = within(table).getAllByRole("row");
+    expect(table.getAttribute("data-mobile-cards")).toBe("true");
+    expect(rows[1].querySelector('[data-label="جزئیات"] button')).not.toBeNull();
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("تولیدی نگار")).toBeTruthy();
     expect(within(rows[1]).getByText("باز")).toBeTruthy();

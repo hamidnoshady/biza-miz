@@ -554,31 +554,35 @@ export async function WorkspaceShell({
     </TenantAssistantFrame>
   );
   const specialV20Chrome = (
-    <TenantAssistantFrame
-      account={`${session.businessId}:${session.sub}`}
-      enabled={aiEnabled}
-      aiProps={aiChatProps}
-      hybridSite={hybridSite}
-      skin="v18"
-    >
-      <SpecialV20Shell
-        groups={productsStudioGroups}
+    // The shared dock is a sibling of SpecialV20Shell. It needs the V18
+    // tokens here, without adding a second viewport-height layout.
+    <div className="v18-surface-root">
+      <TenantAssistantFrame
         account={`${session.businessId}:${session.sub}`}
-        fullName={session.fullName}
-        role={member.role}
-        canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
-        isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
-        cloudSync={bankCloudSync}
-        notificationBranch={session.locationId ?? null}
-        siteInbox={runtimeRole === "site"}
-        showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
-        sidebarHidden={embedded}
+        enabled={aiEnabled}
+        aiProps={aiChatProps}
+        hybridSite={hybridSite}
+        skin="v18"
       >
-        {supportSessionBanner}
-        {guardedChildren}
-        {commandPalette}
-      </SpecialV20Shell>
-    </TenantAssistantFrame>
+        <SpecialV20Shell
+          groups={productsStudioGroups}
+          account={`${session.businessId}:${session.sub}`}
+          fullName={session.fullName}
+          role={member.role}
+          canRunShift={permissions.has(PERMISSIONS.shiftsSelf)}
+          isPinRole={(PIN_ROLES as readonly string[]).includes(member.role)}
+          cloudSync={bankCloudSync}
+          notificationBranch={session.locationId ?? null}
+          siteInbox={runtimeRole === "site"}
+          showBackupHealth={runtimeRole === "site" && permissions.has(PERMISSIONS.backupManage)}
+          sidebarHidden={embedded}
+        >
+          {supportSessionBanner}
+          {guardedChildren}
+          {commandPalette}
+        </SpecialV20Shell>
+      </TenantAssistantFrame>
+    </div>
   );
   const standardChrome = (
     <div className={v18 ? "v18-root" : "flex h-[100dvh] flex-col md:h-screen md:flex-row"}>

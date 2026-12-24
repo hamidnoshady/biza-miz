@@ -102,6 +102,8 @@ describe("SizePackManager", () => {
     render(<SizePackManager canEdit />);
     const table = await screen.findByRole("table", { name: "بسته‌های سایزی" });
     const rows = within(table).getAllByRole("row");
+    expect(table.getAttribute("data-mobile-cards")).toBe("true");
+    expect(rows[1].querySelector('[data-label="عملیات"] button')).not.toBeNull();
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("بستهٔ عمده مشکی")).toBeTruthy();
     expect(within(rows[1]).getByText("۵")).toBeTruthy();
