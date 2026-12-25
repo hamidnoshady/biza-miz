@@ -1,7 +1,7 @@
 name: Staging candidate 1715-1718
 
 # One reviewed tree only. Dispatch the approved workflow on main, never a PR ref.
-# The candidate branch must have completed the existing push checks first.
+# Require the exact candidate push test and exact-ref shippable verification.
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE: 14e3e01be034d4e762f934787f9798c4106d8cbe
-  TREE: fa9fc85fd6f43e5bf9295c27b20ed089309dd5ba
+  SOURCE: fa8e571bc31a89613a00a06374757569ae402128
+  TREE: 6468f235954e133e235a0392ff41ef29526ac21a
   IMAGE: ghcr.io/hamidnoshady/biza-miz
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
       archive_sha: ${{ steps.image.outputs.archive_sha }}
       image_id: ${{ steps.image.outputs.image_id }}
     steps:
-      - name: Require exact green push checks, not PR merge runs or individual heads
+      - name: Require exact green candidate checks, not PR merges or main dispatches
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEWED: ${{ inputs.reviewed_sha }}
@@ -45,20 +45,62 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)" == "$SOURCE" ]]
           for workflow in test verify-shippables build-desktop-installer; do
             runs="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs"
-            run=$(gh api "$runs?event=push&branch=$BRANCH&head_sha=$SOURCE&per_page=1" |
-              jq -er --arg sha "$SOURCE" --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" '
-                .workflow_runs[0] | select(.event == "push" and .head_sha == $sha and
-                  .head_branch == $branch and .head_repository.full_name == $repo and
-                  .status == "completed" and .conclusion == "success") | .id | numbers')
+            push=$(gh api "$runs?event=push&branch=$BRANCH&head_sha=$SOURCE&per_page=1")
+            manual='{"workflow_runs":[]}'
+            if [[ "$workflow" != test ]]; then
+              manual=$(gh api "$runs?event=workflow_dispatch&branch=$BRANCH&head_sha=$SOURCE&per_page=1")
+            fi
+            # Check the latest permitted run; never fall back after a failure.
+            selected=$(printf '%s\n' "$push" "$manual" |
+              jq -sec --arg sha "$SOURCE" --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+                [.[0].workflow_runs[:1][] | select(.event == "push")] +
+                [.[1].workflow_runs[:1][] | select(.event == "workflow_dispatch")] |
+                sort_by([.created_at, .id]) | last |
+                select(.head_sha == $sha and .head_branch == $branch and
+                  .head_repository.full_name == $repo and .repository.full_name == $repo and
+                  .status == "completed" and .conclusion == "success" and
+                  (.id | type) == "number" and (.run_attempt | type) == "number")') || {
+              echo "::error::No current green exact-ref run for $workflow"; exit 1;
+            }
+            run=$(jq -r '.id' <<< "$selected")
+            attempt=$(jq -r '.run_attempt' <<< "$selected")
+            event=$(jq -r '.event' <<< "$selected")
             case "$workflow" in
               test) required='all checks passed' ;;
               verify-shippables) required='production container' ;;
               build-desktop-installer) required='packaged Windows end-to-end' ;;
             esac
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
-              jq -e --arg required "$required" '.total_count == (.jobs | length) and
-                any(.jobs[]; .name == $required and .conclusion == "success") and
-                all(.jobs[]; .conclusion == "success" or .conclusion == "skipped")'
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt/jobs?per_page=100")
+            job=$(jq -er --arg required "$required" --arg sha "$SOURCE" --arg branch "$BRANCH" \
+              --argjson run "$run" --argjson attempt "$attempt" '
+                select(.total_count == (.jobs | length) and
+                  all(.jobs[]; .conclusion == "success" or .conclusion == "skipped")) |
+                [.jobs[] | select(.name == $required and .status == "completed" and .conclusion == "success" and
+                  .head_sha == $sha and .head_branch == $branch and .run_id == $run and .run_attempt == $attempt)] |
+                select(length == 1) | .[0].id | numbers' <<< "$jobs") || {
+              echo "::error::Missing successful $required job for $workflow"; exit 1;
+            }
+            if [[ "$workflow" == build-desktop-installer ]]; then
+              jq -e '[.jobs[] | select(.name == "commit and tag the desktop version") | .conclusion] == ["skipped"]' \
+                <<< "$jobs" >/dev/null
+              if [[ "$event" == workflow_dispatch ]]; then
+                # Run metadata does not expose source_ref. The first checkout's
+                # effective ref must be the literal SHA (explicit or defaulted).
+                jq -e --argjson job "$job" '.jobs[] | select(.id == $job) | .steps[1] |
+                  .number == 2 and .name == "Run actions/checkout@v7" and .conclusion == "success"' \
+                  <<< "$jobs" >/dev/null
+                if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" |
+                  awk -v sha="$SOURCE" '
+                    { sub(/\r$/, "") }
+                    /##\[group\]Run actions\/checkout@v7[[:space:]]*$/ && !seen { seen = active = 1; next }
+                    active && /##\[endgroup\]/ { active = 0; closed = 1 }
+                    active && /[[:space:]]path:[[:space:]]/ { other_checkout = 1 }
+                    active && /[[:space:]]ref:[[:space:]]/ { refs++; if ($NF == sha) matches++ }
+                    END { exit !(closed && !other_checkout && refs == 1 && matches == 1) }'; then
+                  echo "::error::Exact desktop checkout ref is missing or unverified"; exit 1
+                fi
+              fi
+            fi
             echo "Verified $workflow run $run" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
