@@ -15,19 +15,25 @@ concurrency:
   group: staging-candidate-1715-1718
   cancel-in-progress: false
 
+env:
+  SOURCE: 3f8b966315b83dcfb89b934283ebd836647ffc3e
+  TREE: a66a9467342105c3dde0591ceb8ea0066e944c95
+  IMAGE: ghcr.io/hamidnoshady/biza-miz
+
 jobs:
-  staging:
+  build:
     if: github.repository == 'hamidnoshady/biza-miz' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       actions: read
       contents: read
-      packages: write
     env:
-      SOURCE: 3f8b966315b83dcfb89b934283ebd836647ffc3e
       BRANCH: arena/staging-1715-1718
-      IMAGE: ghcr.io/hamidnoshady/biza-miz
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      archive_sha: ${{ steps.image.outputs.archive_sha }}
+      image_id: ${{ steps.image.outputs.image_id }}
     steps:
       - name: Require exact green push checks, not PR merge runs or individual heads
         env:
@@ -55,30 +61,94 @@ jobs:
                 all(.jobs[]; .conclusion == "success" or .conclusion == "skipped")'
             echo "Verified $workflow run $run" >> "$GITHUB_STEP_SUMMARY"
           done
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
-      - name: Build the reviewed candidate before registry login
+      - name: Build and save the reviewed Linux image without registry credentials
+        id: image
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$SOURCE" ]]
-          [[ "$(git rev-parse HEAD^{tree})" == a66a9467342105c3dde0591ceb8ea0066e944c95 ]]
-          docker buildx build --load --platform linux/amd64 --tag "$IMAGE:candidate-$SOURCE" \
+          [[ "$(git rev-parse HEAD^{tree})" == "$TREE" ]]
+          tag="$IMAGE:candidate-$SOURCE"
+          archive="$RUNNER_TEMP/candidate-image.tar"
+          docker buildx build --load --platform linux/amd64 --tag "$tag" \
+            --label "org.opencontainers.image.revision=$SOURCE" \
+            --label "io.bizamiz.stage.tree=$TREE" \
+            --label "io.bizamiz.stage.run=$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" \
             --build-arg "GIT_SHA=$SOURCE" --build-arg NODE_OPTIONS=--max-old-space-size=8192 .
-          docker image inspect "$IMAGE:candidate-$SOURCE" --format '{{json .Config.Env}}' |
-            jq -e --arg sha "$SOURCE" 'map(select(startswith("APP_IMAGE_SHA="))) == ["APP_IMAGE_SHA=" + $sha]'
+          image_id=$(docker image inspect "$tag" --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker save --output "$archive" "$tag"
+          archive_sha=$(sha256sum "$archive" | cut -d ' ' -f1)
+          printf 'image_id=%s\narchive_sha=%s\n' "$image_id" "$archive_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: staging-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    # Fresh hosted runner. No checkout, application processes or candidate scripts.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      packages: write
+    steps:
+      - name: Validate the build handoff fields
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # No token/repo/run inputs: the artifact ID is resolved in this run only.
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/candidate-handoff
+          digest-mismatch: error
+      - name: Verify the archive and image metadata without running the image
+        env:
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/candidate-handoff/candidate-image.tar"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum --check --status
+          docker load --input "$archive" >/dev/null
+          docker image inspect "$IMAGE:candidate-$SOURCE" |
+            jq -e --arg id "$IMAGE_ID" --arg sha "$SOURCE" --arg tree "$TREE" \
+              --arg run "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" '
+                length == 1 and (.[0] | .Id == $id and .Os == "linux" and .Architecture == "amd64" and
+                  .Config.Labels["org.opencontainers.image.revision"] == $sha and
+                  .Config.Labels["io.bizamiz.stage.tree"] == $tree and
+                  .Config.Labels["io.bizamiz.stage.run"] == $run and
+                  (.Config.Env | map(select(startswith("APP_IMAGE_SHA="))) == ["APP_IMAGE_SHA=" + $sha]))'
       - name: Publish only the staging tag and record the registry digest
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
         run: |
           set -euo pipefail
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset GH_TOKEN
-          trap 'docker logout ghcr.io' EXIT
           tag="$IMAGE:candidate-$SOURCE"
           docker push "$tag" | tee "$RUNNER_TEMP/push.log"
           digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect "$IMAGE@$digest" >/dev/null
-          echo "Staging only: $SOURCE | $tag | $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+            jq -e --arg id "$IMAGE_ID" '.config.digest == $id'
+          echo "Staging only: $SOURCE | $TREE | $tag | $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
