@@ -10,6 +10,16 @@ const worker = () => ({
   ),
 });
 
+function observeWarning() {
+  // A mocked import can still be resolving when dynamicImportSettled returns.
+  let signalWarning!: () => void;
+  const warned = new Promise<void>((resolve) => {
+    signalWarning = resolve;
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => signalWarning());
+  return { warn, warned };
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -34,10 +44,10 @@ describe("KitchenDispatchAgentLoader", () => {
 
   it("keeps the page mounted after a chunk failure and retries without navigation", async () => {
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { warn, warned } = observeWarning();
     vi.doMock("./kitchen-dispatch-agent", () => { throw new Error("Loading chunk 42561 failed"); });
     render(<><main>Directory</main><KitchenDispatchAgentLoader enabled /></>);
-    await act(async () => { await vi.dynamicImportSettled(); });
+    await warned;
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Kitchen dispatch"), expect.any(Error));
     const page = screen.getByRole("main");
     expect(screen.queryByTestId("dispatch-agent")).toBeNull();
@@ -45,20 +55,23 @@ describe("KitchenDispatchAgentLoader", () => {
     vi.doMock("./kitchen-dispatch-agent", worker);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
-      await vi.dynamicImportSettled();
     });
+    // Keep the retry deadline on the fake clock; only the render wait uses real time.
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getAllByTestId("dispatch-agent")).toHaveLength(1), { timeout: 5_000 });
     expect(screen.getByRole("main")).toBe(page);
-    expect(screen.getAllByTestId("dispatch-agent")).toHaveLength(1);
   });
 
   it("cancels a pending retry when permission is revoked", async () => {
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { warn, warned } = observeWarning();
     vi.doMock("./kitchen-dispatch-agent", () => { throw new Error("ChunkLoadError"); });
     const { rerender } = render(<KitchenDispatchAgentLoader enabled />);
-    await act(async () => { await vi.dynamicImportSettled(); });
+    await warned;
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
     rerender(<KitchenDispatchAgentLoader enabled={false} />);
+    expect(vi.getTimerCount()).toBe(0);
     const load = vi.fn(worker);
     vi.doMock("./kitchen-dispatch-agent", load);
     await act(async () => {
