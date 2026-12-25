@@ -39,6 +39,10 @@ describe("V10 global shell", () => {
     expect(DOCK).toContain("DASHBOARD_HISTORY_EVENT");
   });
 
+  it("does not start kitchen dispatch for retail members with print permission", () => {
+    expect(SHELL).toContain('KitchenDispatchAgentLoader enabled={hasModule(industry, "kitchen") && permissions.has(PERMISSIONS.printingExecute)}');
+  });
+
   it("dashboard cards drive the one global dock through events", () => {
     expect(HOME).toContain("AI_ASK_EVENT");
     expect(HOME).toContain("AI_SCOPE_EVENT");
