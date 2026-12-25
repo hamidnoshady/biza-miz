@@ -89,13 +89,14 @@ jobs:
                 jq -e --argjson job "$job" '.jobs[] | select(.id == $job) | .steps[1] |
                   .number == 2 and .name == "Run actions/checkout@v7" and .conclusion == "success"' \
                   <<< "$jobs" >/dev/null
-                if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" |
+                # Keep untrusted ANSI output inside the silent parser, never on the runner console.
+                if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences 2>/dev/null |
                   awk -v sha="$SOURCE" '
-                    { sub(/\r$/, "") }
+                    { gsub(/\033\[[0-9;]*m/, ""); sub(/\r$/, "") }
                     /##\[group\]Run actions\/checkout@v7[[:space:]]*$/ && !seen { seen = active = 1; next }
                     active && /##\[endgroup\]/ { active = 0; closed = 1 }
                     active && /[[:space:]]path:[[:space:]]/ { other_checkout = 1 }
-                    active && /[[:space:]]ref:[[:space:]]/ { refs++; if ($NF == sha) matches++ }
+                    active && match($0, /[[:space:]]ref:[[:space:]]/) { refs++; $0 = substr($0, RSTART + RLENGTH); sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if ($0 == sha) matches++ }
                     END { exit !(closed && !other_checkout && refs == 1 && matches == 1) }'; then
                   echo "::error::Exact desktop checkout ref is missing or unverified"; exit 1
                 fi
