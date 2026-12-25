@@ -454,6 +454,45 @@ describe("POS V19 Slice 1 UI fixes", () => {
     expect(container.textContent).not.toContain("تومان تومان");
   });
 
+  it("finds serialized watch models by model code and links the no-device picker state to Watch Operations", async () => {
+    installCatalogFetch("watch");
+    const user = userEvent.setup();
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="watch"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    const trigger = await waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>("#p19-normal-product");
+      expect(button?.textContent).toContain("ساعت تیسوت");
+      return button!;
+    });
+    await user.click(trigger);
+
+    const search = await screen.findByPlaceholderText("نام، کد یا بارکد…");
+    await user.type(search, "W-1");
+    expect(await screen.findByRole("option", { name: /ساعت تیسوت — TST-5401/ })).toBeTruthy();
+
+    await user.clear(search);
+    await user.type(search, "W-2");
+    expect(
+      await screen.findByText(/این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد/),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: "عملیات ساعت · ثبت دستگاه" });
+    expect(link.getAttribute("href")).toBe("/accounting/watch");
+  });
+
   it("finds ordinary in-stock watch stock in the invoice picker and explains unavailable matches", async () => {
     installCatalogFetch("watch");
     const user = userEvent.setup();
@@ -493,6 +532,47 @@ describe("POS V19 Slice 1 UI fixes", () => {
     await user.clear(search);
     await user.type(search, "W-2");
     expect(await screen.findByText("این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد")).toBeTruthy();
+  });
+
+  it("keeps normal watch searches and keyboard selection working across picker empty states", async () => {
+    installCatalogFetch("watch");
+    const user = userEvent.setup();
+    const { container } = render(
+      <MoneyProvider unit="toman">
+        <PosV19
+          industry="watch"
+          isCafe={false}
+          initialTableId={null}
+          uiSettings={DEFAULT_UI_SETTINGS}
+          defaultVatPercent={0}
+          canDiscount
+          canManageCustomers
+          canManageDelivery
+          goldDefaults={{ wage: 7, profit: 7 }}
+        />
+      </MoneyProvider>,
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>("#p19-normal-product")!;
+    await waitFor(() => expect(trigger.textContent).toContain("ساعت تیسوت"));
+    await user.click(trigger);
+    const search = await screen.findByPlaceholderText("نام، کد یا بارکد…");
+    for (const [query, message] of [
+      ["NOSUCH-999", "نتیجه‌ای یافت نشد."],
+      ["ZERO-1", "این کالا در انبار موجود نیست."],
+      ["W-2", "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید."],
+    ]) {
+      await user.clear(search);
+      await user.type(search, query);
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(screen.queryByRole("option")).toBeNull();
+    }
+    await user.clear(search);
+    await user.type(search, "MID-00005");
+    await screen.findByRole("option", { name: /0581093303100/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(trigger.textContent).toContain("0581093303100"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("clears lifted manual discount input state on cart clear and blocks per-line discount inputs when canDiscount is false", async () => {

@@ -25,6 +25,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
 import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import type { ProductionOrderStatus } from "@/lib/fashion-production";
+import { formatJalali } from "@/lib/jalali";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow } from "../filters";
 import {
@@ -309,7 +310,7 @@ function OrdersBoard({
                     <Td>{o.outputName}</Td>
                     <Td>{progressText(o)}{Number(o.scrappedQuantity) > 0 ? <span className="ms-1 text-xs text-muted-foreground">ضایعات {fa(o.scrappedQuantity)}</span> : null}</Td>
                     <Td><StatusBadge tone={STATUS_TONE[o.status]}>{STATUS_LABELS[o.status]}</StatusBadge></Td>
-                    <Td>{o.dueDate ? fa(o.dueDate) : "—"}</Td>
+                    <Td>{o.dueDate ? formatJalali(o.dueDate, { timeZone: "UTC" }) : "—"}</Td>
                     <Td>{money.formatText(String(o.costs.wipRial))}</Td>
                   </DataTableRow>
                 ))}

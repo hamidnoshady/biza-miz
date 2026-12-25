@@ -33,7 +33,8 @@ interface SearchableSelectProps {
   options: SelectOption[];
   placeholder?: string;
   searchPlaceholder?: string;
-  emptyText?: string;
+  /** A string or rich inline message (for example an empty-state action link). */
+  emptyText?: React.ReactNode;
   disabled?: boolean;
   /** Shows content-shaped option placeholders while server-backed results are pending. */
   loading?: boolean;

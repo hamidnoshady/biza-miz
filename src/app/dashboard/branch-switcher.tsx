@@ -76,6 +76,16 @@ const SITE_BRANCH_ERRORS: Record<string, string> = {
  */
 export const BRANCH_CHANGED_EVENT = "branch-switcher:changed";
 
+export function branchSwitchErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "shift_open_at_branch": return "شیفت شما در شعبهٔ فعلی باز است. برای تغییر شعبه، ابتدا شیفت را ببندید یا از مدیر بخواهید آن را ببندد.";
+    case "site_branch_mismatch": return "این دستگاه به یک شعبهٔ مشخص متصل است و عملیات محلی فقط در همان شعبه انجام می‌شود.";
+    case "site_branch_unresolved": return SITE_BRANCH_ERRORS.branch_unresolved;
+    case "forbidden": return "دسترسی به این شعبه برای شما مجاز نیست.";
+    default: return "تغییر شعبه انجام نشد. دوباره تلاش کنید.";
+  }
+}
+
 /**
  * The last answer, kept for the page's lifetime and keyed by the signed-in
  * account. The sidebar remounts whenever navigation crosses a layout
@@ -245,17 +255,7 @@ export function BranchSwitcher({
       return;
     }
     const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setSwitchError(
-      data.error === "shift_open_at_branch"
-        ? "شیفت شما در شعبهٔ فعلی باز است. برای تغییر شعبه، ابتدا شیفت را ببندید یا از مدیر بخواهید آن را ببندد."
-        : data.error === "site_branch_mismatch"
-          ? "این دستگاه به یک شعبهٔ مشخص متصل است و عملیات محلی فقط در همان شعبه انجام می‌شود."
-          : data.error === "site_branch_unresolved"
-            ? SITE_BRANCH_ERRORS.branch_unresolved
-            : data.error === "forbidden"
-              ? "دسترسی به این شعبه برای شما مجاز نیست."
-              : "تغییر شعبه انجام نشد. دوباره تلاش کنید.",
-    );
+    setSwitchError(branchSwitchErrorMessage(data.error));
   }
 
   // The colour is decoration; the branch name is the accessible answer, and it

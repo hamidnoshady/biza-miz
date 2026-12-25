@@ -87,7 +87,9 @@ export function RetailInventoryManager({
   );
   const [warehouses, setWarehouses] = useState<RetailWarehouse[]>([]);
   const [stockLocationId, setStockLocationId] = useState(warehouseParam ?? "");
-  const [countItems, setCountItems] = useState<CountableItem[] | null>(null);
+  const [countResult, setCountResult] = useState<{ locationId: string; items: CountableItem[] } | null>(null);
+  const [countRevision, setCountRevision] = useState(0);
+  const countItems = !stockLocationId ? [] : countResult?.locationId === stockLocationId ? countResult.items : null;
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [businessDate, setBusinessDate] = useState<string | null>(null);
@@ -121,30 +123,41 @@ export function RetailInventoryManager({
       .catch(() => undefined);
   }, []);
 
-  const loadItems = useCallback(() => {
-    if (!stockLocationId) {
-      setCountItems([]);
-      return;
-    }
+  // Only the physical count workflow needs the complete countable catalogue.
+  const loadItems = useCallback(() => setCountRevision((revision) => revision + 1), []);
+  useEffect(() => {
+    if (tab !== "counts") return;
+    if (!stockLocationId) return;
+    const controller = new AbortController();
     api<{ items: CountableItem[]; error?: string }>(
       `/api/stock/items?locationId=${encodeURIComponent(stockLocationId)}`,
+      { signal: controller.signal },
     )
       .then(({ ok, data }) => {
-        if (ok) setCountItems(data.items);
+        if (controller.signal.aborted) return;
+        if (ok) setCountResult({ locationId: stockLocationId, items: data.items });
         else {
-          setCountItems([]);
+          setCountResult({ locationId: stockLocationId, items: [] });
           setError(errorMessage(data.error));
         }
       })
       .catch(() => {
-        setCountItems([]);
+        if (controller.signal.aborted) return;
+        setCountResult({ locationId: stockLocationId, items: [] });
         setError("دریافت اقلام انبار ناموفق بود؛ دوباره تلاش کنید.");
       });
-  }, [stockLocationId]);
-  useEffect(loadItems, [loadItems]);
+    return () => controller.abort();
+  }, [stockLocationId, tab, countRevision]);
 
+  // The overview must describe the same branch as the stock-levels table and
+  // its filter cards. A selected warehouse scopes the whole hero (value,
+  // counts and composition); only the explicit "all warehouses" choice keeps
+  // the aggregate strip.
+  const scopedWarehouses = stockLocationId
+    ? warehouses.filter((warehouse) => warehouse.id === stockLocationId)
+    : warehouses;
   const hero = aggregateHero(
-    warehouses.map((warehouse) => ({
+    scopedWarehouses.map((warehouse) => ({
       id: warehouse.id,
       is_active: warehouse.is_active,
       item_count: warehouse.item_count,

@@ -76,6 +76,16 @@ afterEach(() => {
 });
 
 describe("fashion production screen (GH #1567 6B)", () => {
+  it.each([["2026-12-24", "۱۴۰۵/۱۰/۰۳"], ["2026-03-21", "۱۴۰۵/۰۱/۰۱"], [null, "—"]])(
+    "renders the stored calendar day %s as a Shamsi date (or a blank placeholder)",
+    async (dueDate, expected) => {
+      current = summary({ dueDate });
+      render(<FashionProductionManager permissions={{ canAdjust: false, canWriteOff: false }} />);
+      const order = await screen.findByRole("row", { name: /PRD-1/ });
+      expect(order.querySelector('[data-label="سررسید"]')?.textContent).toBe(expected);
+    },
+  );
+
   it("records a stage report with the order's version and an idempotency key", async () => {
     render(<FashionProductionManager permissions={{ canAdjust: true, canWriteOff: false }} />);
     fireEvent.click(await screen.findByRole("button", { name: "PRD-1" }));

@@ -22,7 +22,7 @@ import {
   Td,
   Th,
 } from "@/app/dashboard/data-table";
-import { BRANCH_CHANGED_EVENT } from "@/app/dashboard/branch-switcher";
+import { BRANCH_CHANGED_EVENT, branchSwitchErrorMessage } from "@/app/dashboard/branch-switcher";
 import { invalidateResourceIdentity } from "@/app/dashboard/resource-identity";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import styles from "./special-v20.module.css";
@@ -81,13 +81,16 @@ export function SpecialCommandHeader({
   const branchSelectId = useId();
   const [branchState, setBranchState] = useState<ActiveBranchPayload | null>(null);
   const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [branchError, setBranchError] = useState("");
+  const branchRequest = useRef(0);
 
   const loadBranch = useCallback(async () => {
+    const request = ++branchRequest.current;
     try {
       const res = await fetch("/api/locations/active", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as ActiveBranchPayload;
-      setBranchState(data);
+      if (request === branchRequest.current) setBranchState(data);
     } catch {
       // Non-fatal: command header still renders business date and title.
     }
@@ -101,23 +104,37 @@ export function SpecialCommandHeader({
   }, [loadBranch]);
 
   async function handleBranchSelect(locationId: string) {
-    if (!branchState?.canSwitch || locationId === branchState.active?.id) return;
+    if (switchingBranch || !branchState?.canSwitch || locationId === branchState.active?.id) return;
+    const nextBranch = branchState.locations.find((location) => location.id === locationId);
+    if (!nextBranch) return;
+    setBranchError("");
     setSwitchingBranch(true);
+    let res: Response;
     try {
-      const res = await fetch("/api/locations/active", {
+      res = await fetch("/api/auth/switch-location", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ locationId }),
       });
-      if (res.ok) {
-        window.dispatchEvent(new Event(BRANCH_CHANGED_EVENT));
-        invalidateResourceIdentity();
-        router.refresh();
-        onBranchChange?.();
-      }
+    } catch {
+      setBranchError("ارتباط با سرور برقرار نشد. اتصال را بررسی کنید و دوباره تلاش کنید.");
+      return;
     } finally {
       setSwitchingBranch(false);
     }
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setBranchError(branchSwitchErrorMessage(data?.error));
+      return;
+    }
+
+    // The server confirmed the switch. Revalidate via the shared event, but
+    // keep the confirmed branch visible even if the follow-up read fails.
+    setBranchState({ ...branchState, active: nextBranch });
+    window.dispatchEvent(new Event(BRANCH_CHANGED_EVENT));
+    invalidateResourceIdentity();
+    router.refresh();
+    onBranchChange?.();
   }
 
   const todayFormatted = formatJalali(new Date(), { withMonthName: true });
@@ -174,6 +191,7 @@ export function SpecialCommandHeader({
         {badges ? <div className={styles.badgesRow}>{badges}</div> : null}
       </div>
 
+      {branchError ? <p role="alert" className={styles.branchError}>{branchError}</p> : null}
       {subtitle ? <p className={styles.commandSubtitle}>{subtitle}</p> : null}
     </header>
   );

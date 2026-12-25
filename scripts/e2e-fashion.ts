@@ -26,6 +26,8 @@
  *   6. axe-core (WCAG 2.0/2.1 A + AA) reports no serious or critical
  *      violation inside <main> on each page at each width.
  *
+ * A separate local Watch fixture checks the invoice picker at 1265×715.
+ *
  * Exits non-zero on any failed expectation. Nothing is skipped or retried
  * into a pass; an unexpected error inside one page is recorded as a failure
  * and the remaining pages still run.
@@ -34,7 +36,7 @@
  *   VISUAL_CHROMIUM_PATH  browser executable (default: Playwright's Chromium)
  *   E2E_SCREENSHOT_DIR    write a full-page screenshot per page and width
  *   E2E_ONLY              comma list of pages (tailoring, production,
- *                         size-packs, consignment, pos, reports) for local
+ *                         size-packs, consignment, pos, pos-watch, reports) for local
  *                         debugging; CI runs them all
  *   E2E_STATE_FILE        reuse one seeded business and session across local
  *                         runs (written on the first run, read afterwards)
@@ -236,7 +238,7 @@ async function seed(): Promise<Fixture> {
     };
   } finally {
     await db.end();
-    await dbLib.getPool().end().catch(() => {});
+    await dbLib.closeDatabasePool().catch(() => {});
   }
 }
 
@@ -245,13 +247,10 @@ async function seed(): Promise<Fixture> {
  * ------------------------------------------------------------------ */
 
 /**
- * One real login through the manager door: password, then the owner's
- * mandatory second factor. Provisioning enrols the owner's phone for SMS OTP
- * (no SMS leaves a test run), so the second factor is completed with one of
- * the recovery codes provisioning issued — the documented fallback path.
- * The resulting session is reused by every viewport.
+ * One real login through the manager door: password, then a recovery code
+ * issued by provisioning for the owner's second factor.
  */
-async function login(context: BrowserContext, fixture: Fixture) {
+async function login(context: BrowserContext, fixture: Pick<Fixture, "email" | "password" | "recoveryCode">) {
   const page = await context.newPage();
   page.setDefaultTimeout(120_000);
   await page.goto(`${BASE_URL}/admin`, { waitUntil: "domcontentloaded", timeout: 180_000 });
@@ -437,7 +436,7 @@ async function section(page: Page, viewport: string, key: string, run: () => Pro
   }
 }
 
-async function main() {
+async function runFashion() {
   const stateFile = process.env.E2E_STATE_FILE;
   const saved = stateFile && existsSync(stateFile)
     ? (JSON.parse(readFileSync(stateFile, "utf8")) as { fixture: Fixture; storageState: StorageState })
@@ -616,6 +615,110 @@ async function main() {
     process.exit(1);
   }
   console.log("\nAll fashion acceptance expectations passed.");
+}
+
+async function runWatchPicker() {
+  const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  if (!DATABASE_URL || !loopback.has(new URL(BASE_URL).hostname) || !loopback.has(new URL(DATABASE_URL).hostname)) {
+    throw new Error("pos-watch requires a loopback app and disposable local Postgres.");
+  }
+
+  const { closeDatabasePool } = await import("../src/lib/db");
+  const { provisionBusiness } = await import("../src/lib/business-provisioning");
+  const { createItem, addSerial } = await import("../src/lib/items-service");
+  const tag = randomUUID().slice(0, 8);
+  const email = `watch-e2e-${tag}@example.com`;
+  const password = "correct-horse-e2e";
+  const serial = `STOCKED-${tag}`;
+  const seriallessSku = `NO-DEVICE-${tag}`;
+  let recoveryCode: string;
+  try {
+    const tenant = await provisionBusiness({
+      businessName: `ساعت‌فروشی آزمون ${tag}`,
+      ownerName: "مالک آزمون",
+      email,
+      password,
+      subdomain: `watche2e${tag}`,
+      industry: "watch",
+      deploymentMode: "local", // No SMS integration or delivery is needed for this fixture.
+      seedChartOfAccounts: true,
+      completeSetup: true,
+    });
+    const model = { locationId: tenant.locationId, tracking: "serial", salePriceRial: 45_400_000 } as const;
+    const stocked = await createItem({ ...model, name: "ساعت آزمون موجود" });
+    await addSerial(stocked.id, serial);
+    await createItem({ ...model, name: "ساعت آزمون بدون دستگاه", sku: seriallessSku });
+    const code = tenant.recoveryCodes?.[0];
+    if (!code) throw new Error("Watch fixture owner has no recovery code");
+    recoveryCode = code;
+  } finally {
+    await closeDatabasePool();
+  }
+
+  const browser = await chromium.launch({ headless: process.env.E2E_HEADED !== "1", executablePath: EXECUTABLE });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1265, height: 715 }, locale: "fa-IR" });
+    await login(context, { email, password, recoveryCode });
+    if (failures.length > 0) throw new Error("Watch fixture login failed");
+    const page = await context.newPage();
+    await open(page, "/accounting/pos");
+    const invoice = page.getByRole("button", { name: "عادی (فرم فاکتور)", exact: true });
+    await invoice.waitFor({ timeout: 45_000 });
+    if (await invoice.getAttribute("aria-pressed") !== "true") await invoice.click();
+    // Wait for the real invoice trigger, not another button named «انتخاب کالا».
+    // The selected stocked watch gives us the same price hint as the reported form.
+    const picker = page.locator("button#p19-normal-product");
+    const popover = page.getByRole("dialog").filter({ has: page.getByRole("listbox") });
+    const stockedOption = popover.getByRole("option", { name: new RegExp(serial, "i") });
+    await picker.waitFor({ timeout: 45_000 });
+    await settle(page);
+    await picker.click();
+    await stockedOption.click();
+    await popover.waitFor({ state: "hidden" });
+    await picker.click();
+    const search = popover.getByRole("combobox");
+    const checkGeometry = async (variant: string, emptyMessage?: string) => {
+      if (emptyMessage) await popover.getByText(emptyMessage, { exact: true }).waitFor();
+      const geometry = await popover.evaluate(async (panel, message) => {
+        // Let Popper place the panel after the filtered list changed height.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const popup = panel.getBoundingClientRect();
+        const overlaps = ['label[for="p19-normal-discount"]', "#p19-normal-discount"].filter((selector) => {
+          const field = document.querySelector(selector);
+          if (!field) throw new Error(`Missing discount control: ${selector}`);
+          const rect = field.getBoundingClientRect();
+          return popup.left < rect.right && popup.right > rect.left && popup.top < rect.bottom && popup.bottom > rect.top;
+        });
+        const list = panel.querySelector('[role="listbox"]');
+        const messageRect = [...(list?.children ?? [])].find((item) => item.textContent?.trim() === message)?.getBoundingClientRect();
+        const listRect = list?.getBoundingClientRect();
+        const messageVisible = !message || (messageRect && listRect &&
+          messageRect.top >= Math.max(popup.top, listRect.top, 0) &&
+          messageRect.bottom <= Math.min(popup.bottom, listRect.bottom, window.innerHeight));
+        return { overlaps, messageVisible: Boolean(messageVisible) };
+      }, emptyMessage);
+      check(`1265×715 Watch POS: ${variant} clears discount label and input`, geometry.overlaps.length === 0, geometry.overlaps.join(", "));
+      if (emptyMessage) check(`1265×715 Watch POS: ${variant} message is not clipped`, geometry.messageVisible);
+    };
+
+    await popover.getByRole("option", { name: new RegExp(serial, "i") }).waitFor();
+    await checkGeometry("results");
+    await search.fill(`NO-RESULT-${tag}`);
+    await checkGeometry("no results", "نتیجه‌ای یافت نشد.");
+    await search.fill(seriallessSku);
+    await checkGeometry("serial model without a device", "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید.");
+    await shot(page, "watch-pos-1265-serial-no-device");
+    await search.press("Escape");
+    await popover.waitFor({ state: "hidden" });
+    if (failures.length > 0) throw new Error(`${failures.length} Watch POS picker expectation(s) failed`);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function main() {
+  if (want("pos-watch")) await runWatchPicker();
+  if (Object.keys(PAGES).some(want)) await runFashion();
 }
 
 main().catch((error) => {

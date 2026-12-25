@@ -30,6 +30,7 @@ import {
 } from "../special-v20/special-primitives";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
+import responsive from "../special-v20/fashion-row-cards.module.css";
 
 export interface PackComponent {
   itemId: string; name: string; sku: string | null; attributes: string; quantity: number; unitPriceRial: number; onHand: string;
@@ -221,7 +222,7 @@ function PacksSection({
       {packs === null ? <SectionCardSkeleton /> : packs.length === 0 ? (
         <EmptyState title="بسته‌ای نیست" icon={PackageIcon}>برای فروش عمده، مثلاً «۱ اسمال، ۲ مدیوم، ۲ لارج»، یک بسته بسازید.</EmptyState>
       ) : (
-        <DataTable caption="بسته‌های سایزی">
+        <DataTable caption="بسته‌های سایزی" tableClassName={responsive.rows}>
           <DataTableHead><Th>نام</Th><Th>اجزا</Th><Th>تعداد قطعه</Th><Th>قیمت بسته</Th><Th>قابل فروش</Th><Th>وضعیت</Th>{canEdit ? <Th>عملیات</Th> : null}</DataTableHead>
           <DataTableBody>
             {packs.map((p) => (
@@ -234,7 +235,7 @@ function PacksSection({
                     ? <span className="block text-xs text-destructive">{sizePackErrorMessage("pack_contains_consigned", { items: p.consignedComponents })}</span>
                     : null}
                 </Td>
-                <Td><span className="block max-w-xs truncate text-xs">{p.components.map((c) => `${c.attributes || c.name} ×${fa(c.quantity)}`).join("، ")}</span></Td>
+                <Td><span className={`block max-w-xs truncate text-xs ${responsive.componentSummary}`}>{p.components.map((c) => `${c.attributes || c.name} ×${fa(c.quantity)}`).join("، ")}</span></Td>
                 <Td>{fa(p.pieces)}</Td>
                 <Td>{money.format(p.priceRial)}</Td>
                 <Td>
@@ -244,7 +245,7 @@ function PacksSection({
                 <Td><StatusBadge tone={p.isActive ? "positive" : "neutral"}>{p.isActive ? "فعال" : "غیرفعال"}</StatusBadge></Td>
                 {canEdit ? (
                   <Td>
-                    <div className="flex gap-2">
+                    <div className={responsive.actions}>
                       <Button size="sm" variant="outline" onClick={() => setEditing(p)}>ویرایش</Button>
                       {p.isActive ? <Button size="sm" variant="ghost" onClick={() => void deactivate(p)}>غیرفعال</Button> : null}
                     </div>
@@ -404,7 +405,7 @@ export function PackBuilder({ pack, onSaved }: { pack: SizePack | null; onSaved:
       <section aria-labelledby="pack-components" className="space-y-2">
         <h3 id="pack-components" className="font-medium">اجزای بسته</h3>
         {components.length === 0 ? <InfoBox>هنوز تنوعی اضافه نشده است.</InfoBox> : (
-          <DataTable caption="اجزای بسته">
+          <DataTable caption="اجزای بسته" tableClassName={responsive.rows}>
             <DataTableHead><Th>تنوع</Th><Th>تعداد</Th><Th>قیمت عمدهٔ هر عدد</Th><Th>جمع</Th><Th>موجودی</Th><Th>حذف</Th></DataTableHead>
             <DataTableBody>
               {components.map((c) => (
@@ -463,7 +464,7 @@ function SalesSection() {
       {sales === null ? <SectionCardSkeleton /> : sales.length === 0 ? (
         <EmptyState title="هنوز بسته‌ای فروخته نشده" icon={PackageIcon}>بسته را در صندوق با بارکد آن یا از فهرست بسته‌ها بفروشید.</EmptyState>
       ) : (
-        <DataTable caption="فروش بسته‌ها">
+        <DataTable caption="فروش بسته‌ها" tableClassName={responsive.rows}>
           <DataTableHead><Th>فاکتور</Th><Th>بسته</Th><Th>تعداد</Th><Th>مبلغ</Th><Th>برگشتی</Th><Th>وضعیت</Th></DataTableHead>
           <DataTableBody>
             {sales.map((s) => (
