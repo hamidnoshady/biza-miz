@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE: fa8e571bc31a89613a00a06374757569ae402128
-  TREE: 6468f235954e133e235a0392ff41ef29526ac21a
+  SOURCE: 63360834df8b7e54a8af5607e8918efee2e17456
+  TREE: 01ec18a34c431ac9b4353eb82b1ae2c4dc06e612
   IMAGE: ghcr.io/hamidnoshady/biza-miz
 
 jobs:
@@ -192,6 +192,23 @@ jobs:
           docker push "$tag" | tee "$RUNNER_TEMP/push.log"
           digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
-            jq -e --arg id "$IMAGE_ID" '.config.digest == $id'
+          manifest_ref="$IMAGE@$digest"
+          manifest=$(docker buildx imagetools inspect --raw "$manifest_ref")
+          # An image index can also contain attestations; require one runnable platform match.
+          if jq -e 'has("manifests")' <<< "$manifest" >/dev/null; then
+            child=$(jq -er '.manifests | arrays |
+              map(select(.platform.os == "linux" and .platform.architecture == "amd64")) |
+              select(length == 1) | .[0].digest | strings' <<< "$manifest") || {
+                echo "::error::Expected exactly one linux/amd64 manifest in the staging image index"; exit 1;
+              }
+            [[ "$child" =~ ^sha256:[0-9a-f]{64}$ ]]
+            manifest_ref="$IMAGE@$child"
+            manifest=$(docker buildx imagetools inspect --raw "$manifest_ref")
+          fi
+          jq -e --arg id "$IMAGE_ID" '.config.digest == $id' <<< "$manifest" >/dev/null
+          docker buildx imagetools inspect --format '{{json .Image}}' "$manifest_ref" |
+            jq -e --arg sha "$SOURCE" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" '
+              .os == "linux" and .architecture == "amd64" and
+              (.config.Labels | .["org.opencontainers.image.revision"] == $sha and
+                .["io.bizamiz.stage.tree"] == $tree and .["io.bizamiz.stage.run"] == $run)' >/dev/null
           echo "Staging only: $SOURCE | $TREE | $tag | $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
