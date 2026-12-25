@@ -81,7 +81,7 @@ export function DirectoryDrawer({
     function update() {
       const top = Math.max(0, visual?.offsetTop ?? 0);
       const left = Math.max(0, visual?.offsetLeft ?? 0);
-      const width = visual?.width ?? window.innerWidth;
+      const width = Math.max(0, Math.min(visual?.width ?? window.innerWidth, document.documentElement.clientWidth - left));
       const height = visual?.height ?? window.innerHeight;
       setViewport({
         top, left, width, height,
