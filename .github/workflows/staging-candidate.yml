@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE: 1dc80517bcce5eb15af41d58339464adc899e9a0
-  TREE: 4e7318b322f40c0bc8c2fda6b14139ee231cf94e
+  SOURCE: 14e3e01be034d4e762f934787f9798c4106d8cbe
+  TREE: fa9fc85fd6f43e5bf9295c27b20ed089309dd5ba
   IMAGE: ghcr.io/hamidnoshady/biza-miz
 
 jobs:
