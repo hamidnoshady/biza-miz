@@ -7,7 +7,7 @@ type RecoveryDecision = "not-applicable" | "reload" | "cooldown" | "storage-unav
 /** The scope includes the dashboard entry where staging saw the same failure. */
 export function specialChunkRecoveryPath(pathname: string, error: { name: string; message: string }) {
   const path = pathname.replace(/\/+$/, "");
-  if (path !== "/dashboard" && !isSpecialV20Pathname(path)) return null;
+  if (path !== "/dashboard" && path !== "/accounting/cheques" && !isSpecialV20Pathname(path)) return null;
   return error.name === "ChunkLoadError" || /\bLoading chunk [\w-]+ failed\b/i.test(error.message) ? path : null;
 }
 
