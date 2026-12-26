@@ -31,6 +31,7 @@
   --v18-primary-soft: rgba(41, 122, 58, 0.08);
   --v18-primary-border: rgba(41, 122, 58, 0.24);
   --v18-on-primary: #ffffff;
+  --v18-on-dark: #ffffff;
 
   --v18-bg: #ffffff;
   --v18-surface: #fafafa;
@@ -127,7 +128,10 @@
   --v18-primary-hover: #4dbb64;
   --v18-primary-soft: rgba(62, 166, 84, 0.14);
   --v18-primary-border: rgba(62, 166, 84, 0.34);
-  --v18-on-primary: #ffffff;
+  /* #3ea654 paired with #0a0a0a text is 6.40:1; white text on it is only
+     3.09:1, so every primary surface in dark mode must use this ink. */
+  --v18-on-primary: #0a0a0a;
+  --v18-on-dark: #ffffff;
 
   --v18-bg: #0a0a0a;
   --v18-surface: #111111;
@@ -1603,7 +1607,7 @@
 .v18-hero-btn.is-primary {
   background: var(--v18-primary);
   border-color: var(--v18-primary);
-  color: #ffffff;
+  color: var(--v18-on-primary);
 }
 
 .v18-hero-btn.is-primary:hover {
@@ -2774,7 +2778,7 @@
 .v18-btn.is-danger {
   background: var(--v18-danger);
   border-color: var(--v18-danger);
-  color: #ffffff;
+  color: var(--v18-on-primary);
 }
 
 .v18-btn.is-danger:hover {
@@ -4269,4 +4273,249 @@ html[data-pos-fullscreen="1"] .v18-ai-dock,
 html[data-pos-fullscreen="1"] .v18-ai-full,
 html[data-pos-fullscreen="1"] .v18-mobile-shade {
   display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform console (V18/V19/V20)                                      */
+/*                                                                     */
+/* Scoped helpers for the super-admin platform shell and its AI      */
+/* console, which render inside `.v18-surface-root`. They restate no  */
+/* colour of their own: every value is a `--v18-*` token, selected    */
+/* states pair `--v18-primary` with `--v18-on-primary` (dark mode:    */
+/* #3ea654 on #0a0a0a), and interactive rows keep a 44px touch       */
+/* target. No important-flag hacks; hairlines are `--v18-border`.       */
+/* ------------------------------------------------------------------ */
+
+.platform-muted {
+  color: var(--v18-muted);
+}
+
+.platform-warn-text {
+  color: var(--v18-warn);
+}
+
+.platform-danger-text {
+  color: var(--v18-danger);
+}
+
+.platform-success-text {
+  color: var(--v18-primary);
+}
+
+.platform-row-card {
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius-lg);
+  background: var(--v18-elevated);
+  padding: var(--v18-s3);
+  min-width: 0;
+}
+
+.platform-box {
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius);
+  background: var(--v18-surface);
+  padding: var(--v18-s2) var(--v18-s3);
+  min-width: 0;
+}
+
+.platform-pre {
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius);
+  background: var(--v18-surface);
+  padding: var(--v18-s2);
+  overflow: auto;
+  max-width: 100%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.platform-check-row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--v18-s2);
+  cursor: pointer;
+}
+
+.platform-option-row {
+  min-height: 44px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--v18-s2);
+  padding: var(--v18-s2);
+  border-radius: var(--v18-radius);
+  cursor: pointer;
+}
+
+.platform-option-row:hover {
+  background: var(--v18-hover);
+}
+
+.platform-check {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  accent-color: var(--v18-primary);
+  cursor: pointer;
+}
+
+.platform-touch {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.platform-fab {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: var(--v18-radius-pill);
+  display: grid;
+  place-items: center;
+  background: var(--v18-primary);
+  border: 1px solid var(--v18-primary);
+  color: var(--v18-on-primary);
+  box-shadow: var(--v18-shadow-elevated);
+}
+
+.platform-fab:hover {
+  background: var(--v18-primary-hover);
+}
+
+.platform-resize-handle {
+  background: transparent;
+}
+
+.platform-resize-handle:hover {
+  background: var(--v18-primary-soft);
+}
+
+.platform-resize-handle:focus-visible {
+  background: var(--v18-primary-soft);
+  outline: 2px solid var(--v18-primary);
+  outline-offset: -2px;
+}
+
+.platform-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--v18-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.platform-summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--v18-s2);
+  cursor: pointer;
+}
+
+.platform-nav-link {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--v18-s3);
+  border: 1px solid transparent;
+  border-radius: var(--v18-radius);
+  color: var(--v18-muted);
+  font-size: 13.5px;
+  transition: background var(--v18-fast) var(--v18-ease),
+    color var(--v18-fast) var(--v18-ease),
+    border-color var(--v18-fast) var(--v18-ease);
+}
+
+.platform-nav-link:hover {
+  background: var(--v18-hover);
+  color: var(--v18-text);
+}
+
+.platform-nav-link[aria-current="page"] {
+  background: var(--v18-primary);
+  border-color: var(--v18-primary);
+  color: var(--v18-on-primary);
+  font-weight: 600;
+}
+
+.platform-subnav {
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius-lg);
+  background: var(--v18-surface);
+  box-shadow: var(--v18-shadow-card);
+  scrollbar-width: thin;
+}
+
+.platform-subnav a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--v18-s3);
+  border-radius: var(--v18-radius);
+  color: var(--v18-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--v18-fast) var(--v18-ease),
+    color var(--v18-fast) var(--v18-ease);
+}
+
+.platform-subnav a:hover {
+  color: var(--v18-text);
+  background: var(--v18-hover);
+}
+
+.platform-subnav a[aria-current="page"] {
+  background: var(--v18-primary);
+  color: var(--v18-on-primary);
+  font-weight: 600;
+}
+
+.v19-command-bottom .platform-subnav {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.platform-table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 100%;
+}
+
+.platform-table th,
+.platform-table td {
+  border-bottom: 1px solid var(--v18-border);
+  padding: var(--v18-s3) var(--v18-s2);
+  vertical-align: top;
+  text-align: right;
+}
+
+.platform-table th {
+  color: var(--v18-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.platform-textarea {
+  height: auto;
+  padding-top: var(--v18-s2);
+  padding-bottom: var(--v18-s2);
+  line-height: 1.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .platform-nav-link,
+  .platform-subnav a,
+  .platform-fab,
+  .platform-option-row {
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+  }
 }
