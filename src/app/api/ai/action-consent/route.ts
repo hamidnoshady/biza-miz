@@ -3,7 +3,13 @@ import { requirePermission, withTenantScope } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { query, withTenantTransaction } from "@/lib/db";
 import { aiActionPermission } from "@/lib/ai-capabilities";
-import { canGrantAiSessionConsent } from "@/lib/ai-session-consent-shared";
+import { canGrantAiSessionConsent, AI_CONSENT_UUID as UUID } from "@/lib/ai-session-consent-shared";
+import {
+  grantStandingConsent, hasStandingConsent, listStandingConsent, revokeStandingConsent,
+  standingConsentScope, standingConsentTarget, permitsStandingConsent,
+} from "@/lib/ai-standing-consent";
+import { workspaceOwner, handleWorkspaceError } from "@/app/api/workspace/guard";
+import { getWorkspaceTask, requireTaskWork } from "@/lib/workspace";
 import { aiConsentSessionKey as sessionKey, hasAiSessionConsent } from "@/lib/ai-session-consent";
 
 function canUseAction(actionType: unknown, permissions: ReadonlySet<string>): actionType is "task.status" {
@@ -12,7 +18,12 @@ function canUseAction(actionType: unknown, permissions: ReadonlySet<string>): ac
   return !!required && permissions.has(required);
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function expiry(value: unknown): string | null | false {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return false;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && time > Date.now() + 5_000 ? new Date(time).toISOString() : false;
+}
 
 /** Resolve the target from a *current* audited proposal, never from a caller
  * selected featureId, taskId, URL or stale credential. */
@@ -39,9 +50,20 @@ async function auditedTaskScope(
 export const GET = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
+  if (request.nextUrl.searchParams.get("standing") === "true") {
+    if (guard.session.imp) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    const grants = await listStandingConsent({ businessId: guard.session.businessId, actorUserId: guard.session.sub });
+    return NextResponse.json({ grants });
+  }
   const actionType = request.nextUrl.searchParams.get("actionType");
   const auditId = request.nextUrl.searchParams.get("auditId") ?? "";
   const sessionId = sessionKey(guard.session);
+  if (canUseAction(actionType, guard.membership.permissions) && UUID.test(auditId)) {
+    const scope = await standingConsentScope(guard.session, guard.membership);
+    if (scope && await hasStandingConsent(scope, auditId, actionType, guard.membership.permissions)) {
+      return NextResponse.json({ allowed: true, approval: "standing" });
+    }
+  }
   if (!sessionId || !canUseAction(actionType, guard.membership.permissions)) {
     return NextResponse.json({ allowed: false });
   }
@@ -57,10 +79,38 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
   const sessionId = sessionKey(guard.session);
-  if (!sessionId) return NextResponse.json({ error: "session_consent_unavailable" }, { status: 403 });
-  const body = (await request.json().catch(() => null)) as { auditId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { auditId?: unknown; standing?: unknown; expiresAt?: unknown } | null;
   const auditId = typeof body?.auditId === "string" ? body.auditId.trim() : "";
   if (!UUID.test(auditId)) return NextResponse.json({ error: "invalid_audit_id" }, { status: 400 });
+  if (body?.standing === true) {
+    const expiresAt = expiry(body.expiresAt);
+    if (expiresAt === false) return NextResponse.json({ error: "invalid_expiry" }, { status: 400 });
+    const scope = await standingConsentScope(guard.session, guard.membership);
+    const target = scope && await standingConsentTarget(scope, auditId);
+    const denied = () => NextResponse.json({ error: "consent_not_permitted" }, { status: 403 });
+    if (!scope || !target || !permitsStandingConsent(target.action_type, target.proposal_payload, guard.membership.permissions)) return denied();
+    // Same live mutation gate and project role as the destination PATCH.
+    const access = await workspaceOwner(PERMISSIONS.workspaceManage, request);
+    if (access.error) return access.error;
+    try {
+      const task = await getWorkspaceTask(scope.businessId, String(target.proposal_payload.taskId));
+      if (!task) return denied();
+      await requireTaskWork(access.owner, task, false);
+    } catch (error) {
+      return handleWorkspaceError(error);
+    }
+    let id: string | null;
+    try {
+      id = await grantStandingConsent(scope, auditId, guard.membership.permissions, expiresAt);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === "23514") {
+        return NextResponse.json({ error: "invalid_expiry" }, { status: 400 });
+      }
+      throw error;
+    }
+    return id ? NextResponse.json({ allowed: true, id, approval: "standing" }) : denied();
+  }
+  if (!sessionId) return NextResponse.json({ error: "session_consent_unavailable" }, { status: 403 });
   const target = await auditedTaskScope(guard.session.businessId, guard.session.sub, auditId);
   if (!target || !canUseAction(target.actionType, guard.membership.permissions)) {
     return NextResponse.json({ error: "consent_not_permitted" }, { status: 403 });
@@ -94,7 +144,15 @@ export const DELETE = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
   const sessionId = sessionKey(guard.session);
-  const body = (await request.json().catch(() => null)) as { actionType?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { actionType?: unknown; id?: unknown } | null;
+  if (body?.id !== undefined) {
+    if (guard.session.imp) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    if (typeof body.id !== "string" || !UUID.test(body.id)) {
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+    await revokeStandingConsent({ businessId: guard.session.businessId, actorUserId: guard.session.sub }, body.id);
+    return NextResponse.json({ revoked: true });
+  }
   if (!sessionId || !canGrantAiSessionConsent(body?.actionType)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }

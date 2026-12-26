@@ -116,6 +116,8 @@ vi.mock("@/lib/ai-wallet-billing", () => ({
   })),
 }));
 
+vi.mock("@/lib/ai-plans", () => ({ persistAiPlan: vi.fn() }));
+
 vi.mock("@/lib/ai-conversations", () => ({
   getOrCreateConversation: vi.fn(async () => ({ id: "conv-1" })),
   appendMessage: vi.fn(async () => "msg-1"),
@@ -221,6 +223,42 @@ describe("POST /api/ai/chat streaming error handling", () => {
     const text = await readStreamText(res);
     expect(text).toContain("event: done");
     expect(text).toContain("پاسخ دستیار هوش مصنوعی");
+  });
+
+  it.each([true, false])("emits only a fully persisted plan with no single-action fallback (write succeeds: %s)", async (succeeds) => {
+    const { persistAiPlan } = await import("@/lib/ai-plans");
+    const { appendMessage } = await import("@/lib/ai-conversations");
+    vi.mocked(appendMessage).mockClear();
+    const steps = [1, 2].map((id) => ({
+      id, proposedAction: { type: "task.status" as const, title: "تغییر وضعیت", summary: "بستن کار", payload: { taskId: `task-${id}`, status: "done" } },
+      requiresIndividualApproval: false, riskTier: "standard" as const,
+    }));
+    const proposedPlan = { title: "طرح کاری", steps };
+    vi.mocked(runAgentTurn).mockResolvedValueOnce({
+      content: "بررسی طرح", proposedAction: null, proposedPlan, inputRequest: null,
+      usage: { inputTokens: 10, outputTokens: 2 }, costUsd: null, toolCalls: [],
+    });
+    if (succeeds) vi.mocked(persistAiPlan).mockResolvedValueOnce({
+      ...proposedPlan, steps: steps.map((step) => ({ ...step, auditId: `audit-${step.id}`, payloadHash: `hash-${step.id}` })),
+    });
+    else vi.mocked(persistAiPlan).mockRejectedValueOnce(new Error("audit_write_failure"));
+    const text = await readStreamText(await POST(new NextRequest("http://localhost:3000/api/ai/chat", {
+      method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "طرح کارها" }] }),
+    })));
+    expect(vi.mocked(runAgentTurn)).toHaveBeenLastCalledWith(expect.objectContaining({ allowPlans: true }));
+    expect(vi.mocked(persistAiPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ plan: proposedPlan, conversationId: "conv-1" }));
+    expect(text).toContain('"proposedAction":null');
+    if (succeeds) {
+      expect(text).toContain('"proposedPlan":');
+      expect(text).toContain('"auditId":"audit-1"');
+      expect(text).toContain('"payloadHash":"hash-2"');
+      // The assistant message was already written in the transaction.
+      expect(appendMessage).toHaveBeenCalledTimes(1);
+    } else {
+      expect(text).not.toContain('"proposedPlan":');
+      expect(text).not.toContain("audit_write_failure");
+      expect(text).toContain("ذخیرهٔ طرح تأیید نشد");
+    }
   });
 
   it("passes the page hint and trusted app state to the selector, never as a grant", async () => {

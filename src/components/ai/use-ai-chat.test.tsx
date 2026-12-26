@@ -100,6 +100,68 @@ describe("issue #1546 Phase 2 — the page is a routing hint", () => {
   });
 });
 
+const TASK_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+describe("ordered plan messages", () => {
+  it("keeps multi-action cards on stream completion and reload without single-proposal consent lookup", async () => {
+    const proposedPlan = { title: "بررسی تغییرات", steps: [1, 2].map((id) => ({
+      id, auditId: `audit-${id}`, payloadHash: String(id).repeat(64),
+      proposedAction: { type: "task.status", title: "تغییر وضعیت", summary: "بستن کار", payload: { taskId: `task-${id}`, status: "done" } },
+    })) };
+    const request = vi.fn().mockResolvedValueOnce(chatResponse([{ ...DONE, data: { ...DONE.data, proposedAction: null, proposedPlan } }]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ messages: [{ id: "turn", role: "assistant", content: "طرح", proposedPlan }] }) });
+    vi.stubGlobal("fetch", request);
+    const { result } = setup();
+    await act(async () => { await result.current.sendMessage("بررسی کن"); });
+    expect(result.current.messages.at(-1)?.proposedPlan).toEqual(proposedPlan);
+    expect(result.current.messages.at(-1)?.proposal).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.loadConversation("conv-1"); });
+    expect(result.current.messages[0]?.proposedPlan).toEqual(proposedPlan);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("standing consent from the proposal card", () => {
+  it("grants standing only through the server and applies using that approval", async () => {
+    const calls: { url: string; method: string; body?: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+      calls.push({ url, method: init.method ?? "GET", body });
+      if (url === "/api/ai/action-consent" && init.method === "POST") {
+        return { ok: true, json: async () => ({ allowed: true, id: "g1", approval: "standing" }) } as unknown as Response;
+      }
+      if (url === "/api/ai/proposals/apply") {
+        return { ok: true, status: 200, json: async () => ({ endpoint: "/api/workspace/tasks/t1" }) } as unknown as Response;
+      }
+      return chatResponse([]);
+    }));
+    const { result } = setup();
+    const message = {
+      id: "m1", role: "assistant" as const, content: "پیشنهاد", auditId: "audit-1",
+      proposal: { type: "task.status" as const, title: "تغییر وضعیت", summary: "", payload: { taskId: TASK_ID, status: "done" } },
+    };
+    await act(async () => { await result.current.allowStandingProposal(message); });
+    expect(calls).toEqual([
+      { url: "/api/ai/action-consent", method: "POST", body: { auditId: "audit-1", standing: true } },
+      { url: "/api/ai/proposals/apply", method: "POST", body: { auditId: "audit-1", approval: "standing" } },
+    ]);
+  });
+
+  it("does not POST for a payload outside the standing allowlist", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = setup();
+    await act(async () => {
+      await result.current.allowStandingProposal({
+        id: "m2", role: "assistant", content: "", auditId: "audit-2",
+        proposal: { type: "task.status", title: "", summary: "", payload: { taskId: TASK_ID, status: "done", assigneeUserId: "u2" } },
+      });
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("§19 — an incomplete reply is marked, never passed off as complete", () => {
   it("marks a stream that ended without its terminal event as incomplete", async () => {
     // A stream that delivers text and then simply ends. No `done`, no `error` —

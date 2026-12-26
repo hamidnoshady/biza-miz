@@ -38,6 +38,19 @@ import {
 
 export const MAX_AUTOMATION_NAME = 120;
 export const MAX_AUTOMATION_CONDITIONS = 10;
+export const MAX_AUTOMATION_CONDITION_VALUES = 20;
+export const MAX_AUTOMATION_COOLDOWN_MINUTES = 1_440;
+export const DEFAULT_AUTOMATION_EVENT_COOLDOWN_MINUTES = 5;
+
+export function automationCooldownMinutes(value: unknown, triggerKind: unknown): number | null {
+  if (value === undefined) {
+    return triggerKind === "event" ? DEFAULT_AUTOMATION_EVENT_COOLDOWN_MINUTES : 0;
+  }
+  const min = triggerKind === "event" ? 1 : 0;
+  const max = triggerKind === "manual" ? 0 : MAX_AUTOMATION_COOLDOWN_MINUTES;
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
+    ? value : null;
+}
 
 // The trigger vocabulary is shared with the coworker on purpose (see the
 // migration): one tick can drive both later without a schema change.
@@ -63,7 +76,13 @@ export const AUTOMATION_FIELDS = [
   "receivableTotalRial", // total outstanding A/R (getArAging totals.total)
   "payableTotalRial", // total outstanding A/P (getApAging totals.total)
   "stockValuationRial", // current inventory valuation total
-  "weekday", // 0..6 (Saturday..Friday, the business-clock convention)
+  "lowStockSkuCount", // active inventory items at or below reorder level
+  "receivableAgedCustomerCount", // A/R aging: named customers with a 31+ day bucket
+  "payableAgedSupplierCount", // A/P aging: named suppliers with a 31+ day bucket
+  "openOrderCount", // open and held orders
+  "unansweredInquiryCount", // unresolved CRM threads awaiting a delivered reply
+  "failedWebsiteSyncCount", // failed and dead-letter website outbox rows
+  "weekday", // 0..6, the business-clock weekday convention
   "hour", // 0..23, the business-clock hour at fire time
 ] as const;
 export type AutomationField = (typeof AUTOMATION_FIELDS)[number];
@@ -72,18 +91,25 @@ export const AUTOMATION_FIELD_LABELS: Record<AutomationField, string> = {
   receivableTotalRial: "مجموع مطالبات از مشتریان",
   payableTotalRial: "مجموع بدهی به تأمین‌کنندگان",
   stockValuationRial: "ارزش کل موجودی انبار",
+  lowStockSkuCount: "تعداد کالاها در آستانهٔ سفارش یا کمتر",
+  receivableAgedCustomerCount: "تعداد مشتریان با مطالبات بیش از ۳۰ روز",
+  payableAgedSupplierCount: "تعداد تأمین‌کنندگان با بدهی بیش از ۳۰ روز",
+  openOrderCount: "تعداد سفارش‌های باز و نگه‌داشته‌شده",
+  unansweredInquiryCount: "تعداد گفت‌وگوهای بی‌پاسخ",
+  failedWebsiteSyncCount: "تعداد همگام‌سازی‌های ناموفق وب‌سایت",
   weekday: "روز هفته",
   hour: "ساعت",
 };
 
-export const AUTOMATION_OPERATORS = ["gte", "lte", "eq"] as const;
+export const AUTOMATION_OPERATORS = ["gte", "lte", "eq", "gt", "lt", "neq", "in", "between"] as const;
 export type AutomationOperator = (typeof AUTOMATION_OPERATORS)[number];
 
-export interface AutomationCondition {
-  field: AutomationField;
-  op: AutomationOperator;
-  value: number;
-}
+type ScalarOperator = Exclude<AutomationOperator, "in" | "between">;
+export type AutomationCondition = { field: AutomationField } & (
+  | { op: ScalarOperator; value: number }
+  | { op: "in"; value: number[] }
+  | { op: "between"; value: [number, number] }
+);
 
 /** `all` is AND, `any` is OR; an empty document always matches. */
 export interface AutomationConditionDoc {
@@ -91,9 +117,24 @@ export interface AutomationConditionDoc {
   any?: AutomationCondition[];
 }
 
-/** The facts a run supplies to the evaluator. Every field is required so a
- * missing fact reads as a bug, not a silently-skipped condition. */
-export type AutomationFacts = Record<AutomationField, number>;
+/** Only facts referenced by the document need to be read. */
+export type AutomationFacts = Partial<Record<AutomationField, number>>;
+
+export function automationConditionFields(doc: AutomationConditionDoc): Set<AutomationField> {
+  return new Set([...(doc.all ?? []), ...(doc.any ?? [])].map(({ field }) => field));
+}
+
+// A rule can probe a fact even when its output only exposes a boolean. Keep
+// tenant-wide data rules on the owner's side of the cross-branch boundary.
+export function isAutomationBusinessFact(field: AutomationField): boolean {
+  return field !== "weekday" && field !== "hour";
+}
+
+export interface AutomationConditionEvaluation {
+  condition: AutomationCondition;
+  actual: number | null;
+  matched: boolean;
+}
 
 export function isAutomationField(value: unknown): value is AutomationField {
   return typeof value === "string" && (AUTOMATION_FIELDS as readonly string[]).includes(value);
@@ -103,8 +144,8 @@ export function isAutomationOperator(value: unknown): value is AutomationOperato
   return typeof value === "string" && (AUTOMATION_OPERATORS as readonly string[]).includes(value);
 }
 
-function evalOne(condition: AutomationCondition, facts: AutomationFacts): boolean {
-  const actual = facts[condition.field];
+function evalOne(condition: AutomationCondition, actual: number | null): boolean {
+  if (actual === null) return false;
   switch (condition.op) {
     case "gte":
       return actual >= condition.value;
@@ -112,6 +153,16 @@ function evalOne(condition: AutomationCondition, facts: AutomationFacts): boolea
       return actual <= condition.value;
     case "eq":
       return actual === condition.value;
+    case "gt":
+      return actual > condition.value;
+    case "lt":
+      return actual < condition.value;
+    case "neq":
+      return actual !== condition.value;
+    case "in":
+      return condition.value.includes(actual);
+    case "between":
+      return actual >= condition.value[0] && actual <= condition.value[1];
   }
 }
 
@@ -120,13 +171,23 @@ function evalOne(condition: AutomationCondition, facts: AutomationFacts): boolea
  * (the automation fires whenever its trigger does). `all` must all hold; `any`
  * needs at least one; a document with both needs all-of AND any-of.
  */
+export function explainAutomationConditions(doc: AutomationConditionDoc, facts: AutomationFacts) {
+  function explain(condition: AutomationCondition): AutomationConditionEvaluation {
+    const fact = facts[condition.field];
+    const actual = typeof fact === "number" && Number.isSafeInteger(fact) ? fact : null;
+    return { condition, actual, matched: evalOne(condition, actual) };
+  }
+  const all = (doc.all ?? []).map(explain);
+  const any = (doc.any ?? []).map(explain);
+  // A condition whose fact was not read is never matched. OR still passes
+  // when another branch holds, exactly as it did before selective reads.
+  const conditionsMet = all.every((c) => c.matched) &&
+    (any.length === 0 || any.some((c) => c.matched));
+  return { all, any, conditionsMet };
+}
+
 export function evaluateConditions(doc: AutomationConditionDoc, facts: AutomationFacts): boolean {
-  const all = doc.all ?? [];
-  const any = doc.any ?? [];
-  if (all.length === 0 && any.length === 0) return true;
-  const allHold = all.every((c) => evalOne(c, facts));
-  const anyHold = any.length === 0 ? true : any.some((c) => evalOne(c, facts));
-  return allHold && anyHold;
+  return explainAutomationConditions(doc, facts).conditionsMet;
 }
 
 // ---------------------------------------------------------------------------
@@ -142,6 +203,7 @@ export interface AutomationInput {
   scheduleHour?: unknown;
   scheduleWeekday?: unknown;
   conditions?: unknown;
+  cooldownMinutes?: unknown;
   actionType?: unknown;
   actionPayload?: unknown;
   approvalMode?: unknown;
@@ -157,6 +219,7 @@ export interface NormalizedAutomation {
   scheduleHour: number | null;
   scheduleWeekday: number | null;
   conditions: AutomationConditionDoc;
+  cooldownMinutes: number;
   actionType: ActionType;
   actionPayload: Record<string, unknown>;
   approvalMode: AutomationApprovalMode;
@@ -175,31 +238,75 @@ export function selectableAutomationActions(): ActionType[] {
   );
 }
 
-function normalizeConditionList(raw: unknown, errors: string[], side: string): AutomationCondition[] {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw)) {
-    errors.push(`conditions_${side}_invalid`);
-    return [];
-  }
+function isConditionObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeConditionList(raw: unknown[], errors: string[]): AutomationCondition[] {
   const out: AutomationCondition[] = [];
-  for (const entry of raw) {
-    const obj = (entry ?? {}) as Record<string, unknown>;
-    if (!isAutomationField(obj.field)) {
-      errors.push(`unknown_field:${String(obj.field)}`);
+  for (const obj of raw) {
+    if (!isConditionObject(obj) || Object.keys(obj).length !== 3) {
+      errors.push("conditions_invalid");
       continue;
     }
-    if (!isAutomationOperator(obj.op)) {
-      errors.push(`unknown_operator:${String(obj.op)}`);
+    const { field, op, value } = obj;
+    if (!isAutomationField(field)) {
+      errors.push(`unknown_field:${String(field)}`);
       continue;
     }
-    const value = Number(obj.value);
-    if (!Number.isFinite(value)) {
-      errors.push(`invalid_condition_value:${obj.field}`);
+    if (!isAutomationOperator(op)) {
+      errors.push(`unknown_operator:${String(op)}`);
       continue;
     }
-    out.push({ field: obj.field, op: obj.op, value: Math.trunc(value) });
+    const max = field === "weekday" ? 6 : field === "hour" ? 23 : Number.MAX_SAFE_INTEGER;
+    // Rial facts historically allowed negative valuation; counts and clock values cannot be negative.
+    const min = field.endsWith("Rial") ? -Number.MAX_SAFE_INTEGER : 0;
+    function valid(v: unknown): v is number {
+      return typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+    }
+    if (op === "between") {
+      if (Array.isArray(value) && value.length === 2 && valid(value[0]) && valid(value[1]) && value[0] <= value[1]) {
+        out.push({ field, op, value: [value[0], value[1]] });
+        continue;
+      }
+    } else if (op === "in") {
+      if (Array.isArray(value) && value.length > 0 && value.length <= MAX_AUTOMATION_CONDITION_VALUES &&
+          Array.from(value).every(valid)) {
+        out.push({ field, op, value: [...new Set<number>(value)] });
+        continue;
+      }
+    } else if (valid(value)) {
+      out.push({ field, op, value });
+      continue;
+    }
+    errors.push(`invalid_condition_value:${field}`);
   }
   return out;
+}
+
+/** Fixed depth: one all/any document, flat conditions and scalar operands or lists. */
+export function validateAutomationConditions(raw: unknown):
+  | { ok: true; conditions: AutomationConditionDoc }
+  | { ok: false; errors: string[] } {
+  const doc = raw === undefined ? {} : raw;
+  if (!isConditionObject(doc) || Object.keys(doc).some((key) => key !== "all" && key !== "any")) {
+    return { ok: false, errors: ["conditions_invalid"] };
+  }
+  const all = doc.all === undefined ? [] : doc.all;
+  const any = doc.any === undefined ? [] : doc.any;
+  if (!Array.isArray(all)) return { ok: false, errors: ["conditions_all_invalid"] };
+  if (!Array.isArray(any)) return { ok: false, errors: ["conditions_any_invalid"] };
+  if (all.length + any.length > MAX_AUTOMATION_CONDITIONS) {
+    return { ok: false, errors: ["too_many_conditions"] };
+  }
+  const errors: string[] = [];
+  const allConditions = normalizeConditionList(all, errors);
+  const anyConditions = normalizeConditionList(any, errors);
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, conditions: {
+    ...(allConditions.length ? { all: allConditions } : {}),
+    ...(anyConditions.length ? { any: anyConditions } : {}),
+  } };
 }
 
 export function validateAutomation(input: AutomationInput): AutomationValidation {
@@ -244,13 +351,10 @@ export function validateAutomation(input: AutomationInput): AutomationValidation
     typeof input.projectId === "string" && input.projectId.trim() ? input.projectId.trim() : null;
 
   // Conditions
-  const conditionsRaw = (input.conditions ?? {}) as Record<string, unknown>;
-  const all = normalizeConditionList(conditionsRaw.all, errors, "all");
-  const any = normalizeConditionList(conditionsRaw.any, errors, "any");
-  if (all.length + any.length > MAX_AUTOMATION_CONDITIONS) errors.push("too_many_conditions");
-  const conditions: AutomationConditionDoc = {};
-  if (all.length > 0) conditions.all = all;
-  if (any.length > 0) conditions.any = any;
+  const validated = validateAutomationConditions(input.conditions);
+  if (!validated.ok) errors.push(...validated.errors);
+  const cooldownMinutes = automationCooldownMinutes(input.cooldownMinutes, triggerKind);
+  if (cooldownMinutes === null) errors.push("invalid_cooldown");
 
   // Action
   const actionType = input.actionType;
@@ -266,7 +370,7 @@ export function validateAutomation(input: AutomationInput): AutomationValidation
   const approvalMode: AutomationApprovalMode = input.approvalMode === "auto" ? "auto" : "ask";
   const enabled = input.enabled === undefined ? true : input.enabled === true;
 
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0 || !validated.ok || cooldownMinutes === null) return { ok: false, errors };
   return {
     ok: true,
     value: {
@@ -277,7 +381,8 @@ export function validateAutomation(input: AutomationInput): AutomationValidation
       eventKind,
       scheduleHour,
       scheduleWeekday,
-      conditions,
+      conditions: validated.conditions,
+      cooldownMinutes,
       actionType: actionType as ActionType,
       actionPayload,
       approvalMode,
@@ -293,6 +398,12 @@ const AUTOMATION_ERROR_MESSAGES: Record<string, string> = {
   invalid_event_kind: "رویداد کاری انتخاب‌شده معتبر نیست.",
   invalid_schedule_hour: "ساعت زمان‌بندی معتبر نیست.",
   invalid_schedule_weekday: "روز هفتهٔ زمان‌بندی معتبر نیست.",
+  conditions_invalid: "ساختار شرط‌ها معتبر نیست.",
+  fact_access_required: "ساخت شرط روی داده‌های مالی یا سراسری کسب‌وکار فقط با نقش مالک مجاز است.",
+  location_not_found: "شعبهٔ انتخاب‌شده در این کسب‌وکار فعال نیست.",
+  automation_changed: "این قاعده تغییر کرده یا دیگر فعال نیست؛ دوباره بارگذاری کنید.",
+  invalid_cooldown: "فاصلهٔ اجرا باید بین صفر و ۱۴۴۰ دقیقه و برای رویداد دست‌کم یک دقیقه باشد.",
+  cooldown_active: "فاصلهٔ لازم از اجرای قبلی هنوز نگذشته است.",
   too_many_conditions: "تعداد شرط‌ها بیش از حد مجاز است.",
   conditions_all_invalid: "ساختار شرط‌ها معتبر نیست.",
   conditions_any_invalid: "ساختار شرط‌ها معتبر نیست.",

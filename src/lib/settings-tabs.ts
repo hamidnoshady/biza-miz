@@ -31,6 +31,7 @@ export const SETTINGS_TAB_KEYS = [
   "shifts",
   "audit-log",
   "security-center",
+  "ai-consents",
   "backup",
   "logs",
   "data-transfer",
@@ -271,6 +272,12 @@ export const SETTINGS_TABS: SettingsTab[] = [
     description:
       "نشست‌های فعال، تلاش‌های ورود ناموفق و کارمندان قفل‌شده، با امکان پایان‌دادن به نشست یا رفع قفل",
     requiredAnyPermission: [PERMISSIONS.teamManage],
+  },
+  {
+    key: "ai-consents",
+    label: "اجازه‌های دستیار",
+    description: "مشاهده و لغو اجازه‌های ماندگار دستیار هوشمند",
+    requiredAnyPermission: [PERMISSIONS.aiUse],
   },
   {
     key: "backup",

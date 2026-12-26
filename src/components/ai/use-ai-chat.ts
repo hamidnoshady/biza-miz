@@ -25,12 +25,13 @@ import {
   type AiRuntimeMode,
 } from "@/lib/ai-runtime-modes-shared";
 import { applyProposalRequest } from "./apply-proposal";
-import { canGrantAiSessionConsent } from "@/lib/ai-session-consent-shared";
+import { canGrantAiSessionConsent, canGrantStandingConsent } from "@/lib/ai-session-consent-shared";
 import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 import { AI_GUIDED_TOUR_EVENT } from "@/lib/ai-guided-tour-events";
 import { parseReceiptImageDataUrl } from "@/lib/ai-receipt";
 import { parseGenUiBlocks, type GenUiBlock } from "@/lib/ai-genui";
 import type { AiToolProgressEvent } from "@/lib/ai-tool-progress";
+import type { ProposedPlan } from "@/lib/ai-plan-shared";
 
 export type AssistantMode = "wizard" | "dashboard" | "floor";
 export type AiAppFocus = "all" | "accounting" | "growth" | "crm" | "website" | "workspace";
@@ -84,6 +85,7 @@ export interface AiChatMessage {
    */
   status?: AiMessageStatus;
   proposal?: ProposedAction | null;
+  proposedPlan?: ProposedPlan | null;
   /** Issue #1140 §A4 — validated report blocks; drawn by `GenUiBlocks`, never persisted. */
   genUi?: GenUiBlock[];
   /** Phase E — a structured input request the assistant raised this turn. */
@@ -172,6 +174,7 @@ interface ConversationMessagePayload {
   role: "user" | "assistant";
   content: string;
   proposal: ProposedAction | null;
+  proposedPlan?: ProposedPlan | null;
   inputRequest?: { id: string; spec: InputRequestSpec; status: string } | null;
   auditId?: string | null;
   /** GH #1567 F7 — the approval hash of the payload this card shows (gated actions only). */
@@ -437,6 +440,7 @@ export function useAiChat({
           // turn; only the live stream marks its own states.
           status: (message.role === "assistant" ? "complete" : undefined) as AiMessageStatus | undefined,
           proposal: canPropose ? message.proposal : null,
+          proposedPlan: canPropose ? message.proposedPlan ?? null : null,
           auditId: message.auditId ?? null,
           payloadHash: message.payloadHash ?? null,
           proposalStatus: message.proposalStatus ?? (message.proposal ? "proposed" : null),
@@ -584,6 +588,7 @@ export function useAiChat({
             ? ((payload.proposedAction as ProposedAction | null | undefined) ??
               null)
             : null,
+          proposedPlan: canPropose ? (payload.proposedPlan as ProposedPlan | undefined) ?? null : null,
           inputRequest: parseInputRequestPayload(payload.inputRequest),
           // Re-validated here: the browser draws only what the allowlist parse keeps.
           genUi: mode === "dashboard" ? parseGenUiBlocks(payload.genUi) : [],
@@ -595,21 +600,26 @@ export function useAiChat({
           status: "complete",
           toolProgress: null,
         }));
-        // A prior explicit session grant may execute ONLY the narrowly approved
-        // action family, using the same audited/idempotent apply API as a click.
+        // Consent lookup is advisory. Apply rechecks the exact approval kind;
+        // never fall back to a manual approval without a click.
         const proposed = payload.proposedAction as ProposedAction | null;
         const auditId = typeof payload.auditId === "string" ? payload.auditId : null;
-        if (canPropose && proposed && auditId && canGrantAiSessionConsent(proposed.type)) {
+        if (canPropose && proposed && auditId && (canGrantAiSessionConsent(proposed.type) || canGrantStandingConsent(proposed.type, proposed.payload))) {
           void fetch(`/api/ai/action-consent?actionType=${encodeURIComponent(proposed.type)}&auditId=${encodeURIComponent(auditId)}`, {
             credentials: "same-origin", cache: "no-store",
           }).then(async (response) => response.ok ? response.json() : null)
-            .then((consent: { allowed?: boolean } | null) => {
-              if (!consent?.allowed || generationRef.current !== generation) return;
+            .then((consent: { allowed?: boolean; approval?: unknown } | null) => {
+              if (consent?.allowed !== true || generationRef.current !== generation) return;
+              // The original session response carried only `allowed`.
+              const approval = consent.approval === undefined ? "session" : consent.approval;
+              if (approval === "standing") {
+                if (!canGrantStandingConsent(proposed.type, proposed.payload)) return;
+              } else if (approval !== "session" || !canGrantAiSessionConsent(proposed.type)) return;
               void applyProposal({
                 id: replyId, role: "assistant", content: typeof payload.content === "string" ? payload.content : "",
                 proposal: proposed, auditId, proposalStatus: "proposed", status: "complete",
                 payloadHash: typeof payload.payloadHash === "string" ? payload.payloadHash : null,
-              }, "session");
+              }, approval);
             }).catch(() => {});
         }
         if (typeof payload.conversationId === "string")
@@ -811,6 +821,34 @@ export function useAiChat({
     }
   }
 
+  async function allowStandingProposal(message: AiChatMessage) {
+    const { auditId, proposal, applied, proposalStatus } = message;
+    if (!canPropose || !auditId || !proposal || applied ||
+      (proposalStatus && proposalStatus !== "proposed") ||
+      !canGrantStandingConsent(proposal.type, proposal.payload)) return;
+
+    const generation = generationRef.current;
+    setApplyingId(message.id);
+    try {
+      const response = await fetch("/api/ai/action-consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auditId, standing: true }),
+      });
+      const consent = await response.json().catch(() => null) as { allowed?: unknown; approval?: unknown; id?: unknown } | null;
+      if (!response.ok || consent?.allowed !== true || consent.approval !== "standing" || typeof consent.id !== "string") {
+        throw new Error("standing_grant_failed");
+      }
+      if (generationRef.current !== generation) return;
+      toast.success("اجازهٔ ماندگار ثبت شد. می‌توانید آن را در تنظیمات لغو کنید.");
+      await applyProposal(message, "standing");
+    } catch {
+      toast.error("اجازهٔ ماندگار ثبت نشد. برای اجرای این پیشنهاد می‌توانید فقط این بار تأیید کنید.");
+    } finally {
+      setApplyingId((current) => current === message.id ? null : current);
+    }
+  }
+
   async function revokeSessionProposal(message: AiChatMessage) {
     const actionType = message.proposal?.type;
     if (!canGrantAiSessionConsent(actionType)) return;
@@ -824,7 +862,7 @@ export function useAiChat({
     } catch { toast.error("لغو اجازهٔ نشست انجام نشد؛ دوباره تلاش کنید."); }
   }
 
-  async function applyProposal(message: AiChatMessage, approval?: "session") {
+  async function applyProposal(message: AiChatMessage, approval?: "session" | "standing") {
     if (!canPropose) return;
     const proposal = message.proposal;
     if (!proposal) return;
@@ -983,6 +1021,7 @@ export function useAiChat({
     askAgain,
     applyProposal,
     allowSessionProposal,
+    allowStandingProposal,
     revokeSessionProposal,
     dismissProposal,
     submitInputRequest,

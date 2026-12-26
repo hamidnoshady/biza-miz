@@ -385,6 +385,7 @@ export function AiChatHub({
     cancelGeneration,
     applyProposal,
     allowSessionProposal,
+    allowStandingProposal,
     revokeSessionProposal,
     dismissProposal,
     submitInputRequest,
@@ -906,11 +907,13 @@ export function AiChatHub({
                     key={message.id}
                     message={message}
                     busy={busy && index === messages.length - 1}
+                    planBusy={busy}
                     canPropose={canPropose}
                     applyingId={applyingId}
                     formatCost={(rial) => money.format(rial)}
                     applyProposal={applyProposal}
                     allowSessionProposal={allowSessionProposal}
+                    allowStandingProposal={allowStandingProposal}
                     revokeSessionProposal={revokeSessionProposal}
                     dismissProposal={dismissProposal}
                     submitInputRequest={submitInputRequest}

@@ -243,8 +243,7 @@ import {
   createAutomation,
   updateAutomation,
   deleteAutomation,
-  getAutomation,
-  runAutomationNow,
+  runAutomationForMember,
 } from "./ai-automations-service";
 import {
   createCoworkerJob,
@@ -4148,14 +4147,14 @@ const reservationDelete: AutopilotExecutor = async (ctx) => {
 };
 
 // ── Issue #883 package 2, batch AX — kitchen & floor queues ────────────────
-/** The author's membership role — the value session.role carries on a route. */
-async function authorMembershipRole(ctx: AutopilotExecutorContext): Promise<string> {
-  if (!ctx.authorizedByUserId) return "Owner";
-  const { rows } = await query<{ role: string }>(
-    `SELECT m.role FROM memberships m WHERE m.user_id = $1 AND m.business_id = $2 ORDER BY m.created_at LIMIT 1`,
-    [ctx.authorizedByUserId, ctx.businessId],
+/** The author's live membership role (memberships live in `users`) — the value session.role carries on a route. */
+async function authorMembershipRole(ctx: AutopilotExecutorContext): Promise<string | null> {
+  if (!ctx.authorizedByUserId) return null;
+  const { rows } = await query<{ role: string; is_active: boolean }>(
+    `SELECT role, is_active FROM users WHERE business_id = $1 AND id = $2`,
+    [ctx.businessId, ctx.authorizedByUserId],
   );
-  return rows[0]?.role ?? "Owner";
+  return rows[0]?.is_active ? rows[0].role : null;
 }
 const floorSectionCreate: AutopilotExecutor = async (ctx) => {
   const name = str(ctx.payload.name)?.trim();
@@ -4237,6 +4236,7 @@ const kitchenItemStatus: AutopilotExecutor = async (ctx) => {
   const branch = await verticalLocation(ctx);
   if ("ok" in branch) return branch;
   const role = await authorMembershipRole(ctx);
+  if (!role) return fail("unauthenticated");
   const { rows } = await query<{ id: string; status: OrderItemStatus; order_id: string }>(
     `SELECT oi.id, oi.status, oi.order_id
        FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -4297,6 +4297,7 @@ const wasteRecord: AutopilotExecutor = async (ctx) => {
   );
   if (item.length === 0) return fail("item_not_found");
   const role = await authorMembershipRole(ctx);
+  if (!role) return fail("unauthenticated");
   try {
     const recorded = await recordWaste({
       businessId: ctx.businessId,
@@ -4411,15 +4412,16 @@ const aiAutomationDelete: AutopilotExecutor = async (ctx) => {
 const aiAutomationRun: AutopilotExecutor = async (ctx) => {
   const id = str(ctx.payload.id);
   if (!id) return fail("missing_fields");
-  const automation = await getAutomation(ctx.businessId, id);
-  if (!automation) return fail("not_found");
-  if (!automation.enabled) return fail("automation_disabled");
-  if (automation.approvalMode === "auto" && (await authorMembershipRole(ctx)) !== "owner") {
-    return fail("owner_required");
-  }
-  const run = await runAutomationNow(ctx.businessId, id);
-  if (!run) return fail("not_found");
-  return { ok: true, result: { run } };
+  if (!ctx.authorizedByUserId) return fail("unauthenticated");
+  const run = await runAutomationForMember({
+    businessId: ctx.businessId,
+    automationId: id,
+    actorUserId: ctx.authorizedByUserId,
+    isOwner: (await authorMembershipRole(ctx)) === "owner",
+    requestKey: null,
+  });
+  if (!run.ok) return fail(run.error);
+  return { ok: true, result: { run: run.run } };
 };
 const coworkerJobSave: AutopilotExecutor = async (ctx) => {
   if (!ctx.authorizedByUserId) return fail("unauthenticated");

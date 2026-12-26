@@ -15,6 +15,7 @@ import { useGSAP } from "@gsap/react";
 import { cn } from "@/lib/utils";
 import { AiMarkdown } from "./ai-markdown";
 import { AiProposalCard } from "./ai-proposal-card";
+import { AiPlanCard } from "./ai-plan-card";
 import { AiInputRequestCard } from "./ai-input-request-card";
 import { GenUiBlocks } from "./genui-blocks";
 import type { InputResponse } from "@/lib/ai-input-protocol";
@@ -85,12 +86,14 @@ const STATUS_LABELS: Partial<Record<AiMessageStatus, { text: string; className: 
 interface ChatBubbleProps {
   message: AiChatMessage;
   busy: boolean;
+  planBusy?: boolean;
   canPropose: boolean;
   applyingId?: string | null;
   /** Formats a Rial cost for the footer. Defaults to Toman display. */
   formatCost?: (rial: number) => string;
   applyProposal: (message: AiChatMessage) => void;
   allowSessionProposal?: (message: AiChatMessage) => void;
+  allowStandingProposal?: (message: AiChatMessage) => void;
   revokeSessionProposal?: (message: AiChatMessage) => void;
   dismissProposal: (message: AiChatMessage) => void;
   /** Phase E — the structured input protocol's answer + dismiss handlers. */
@@ -101,11 +104,13 @@ interface ChatBubbleProps {
 export function ChatBubble({
   message,
   busy,
+  planBusy = busy,
   canPropose,
   applyingId,
   formatCost,
   applyProposal,
   allowSessionProposal,
+  allowStandingProposal,
   revokeSessionProposal,
   dismissProposal,
   submitInputRequest,
@@ -305,6 +310,8 @@ export function ChatBubble({
 
         {!isUser && message.genUi?.length ? <GenUiBlocks blocks={message.genUi} /> : null}
 
+        {!isUser && canPropose && message.proposedPlan ? <AiPlanCard plan={message.proposedPlan} busy={planBusy} /> : null}
+
         {canPropose && message.proposal ? (
           <AiProposalCard
             proposal={message.proposal}
@@ -313,6 +320,7 @@ export function ChatBubble({
             applying={applyingId === message.id}
             onApply={() => void applyProposal(message)}
             onAllowSession={allowSessionProposal ? () => allowSessionProposal(message) : undefined}
+            onAllowStanding={message.auditId && allowStandingProposal ? () => allowStandingProposal(message) : undefined}
             onRevokeSession={revokeSessionProposal ? () => revokeSessionProposal(message) : undefined}
             onDismiss={() => dismissProposal(message)}
           />

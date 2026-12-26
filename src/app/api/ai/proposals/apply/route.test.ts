@@ -16,7 +16,8 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/ai-action-audit", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai-action-audit")>();
-  return { ...actual, claimAiActionAudit: vi.fn(), finishAiActionAudit: vi.fn(), getAiActionAuditStatus: vi.fn(), releaseAiActionAudit: vi.fn() };
+  return { ...actual, claimAiActionAudit: vi.fn(), finishAiActionAudit: vi.fn(), getAiActionAuditStatus: vi.fn(), releaseAiActionAudit: vi.fn(),
+    claimAiPlanActionAudit: vi.fn(), consumeAiPlanHumanApproval: vi.fn() };
 });
 
 vi.mock("@/lib/ai-human-approval", async (importOriginal) => {
@@ -27,7 +28,7 @@ import { recordHumanApproval } from "@/lib/ai-human-approval";
 
 const SESSION = { businessId: "biz-1", sub: "user-1" };
 
-function applyRequest(auditId: string, approval?: "session", payloadHash?: string) {
+function applyRequest(auditId: string, approval?: "session" | "standing", payloadHash?: string) {
   return {
     json: async () => ({ auditId, approval, payloadHash }),
     url: "https://app.test/api/ai/proposals/apply",
@@ -144,6 +145,133 @@ describe("POST /api/ai/proposals/apply idempotency", () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ auditId: "audit-1", payloadHash: hash }),
     }) as never);
     expect(recordHumanApproval).toHaveBeenCalledWith(expect.objectContaining({ requirePresentedHash: true, presentedPayloadHash: hash }));
+  });
+});
+
+describe("ordered plan apply", () => {
+  const hash = "b".repeat(64);
+  beforeEach(() => {
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(null);
+    vi.mocked(audit.claimAiPlanActionAudit).mockResolvedValue({
+      kind: "claimed", payloadHash: hash,
+      claim: { ...claim("ar.receipt.record", { customerId: "customer-1", method: "cash", amount: 100_000 }), source: "manual" },
+    });
+    vi.mocked(audit.consumeAiPlanHumanApproval).mockResolvedValue(true);
+    vi.mocked(recordHumanApproval).mockResolvedValue({ ok: true, gated: true });
+  });
+
+  it.each(["session", "standing"] as const)("never authorizes a step using %s consent", async (approval) => {
+    vi.mocked(hasAiSessionConsent).mockResolvedValue(true);
+    vi.mocked(audit.claimAiPlanActionAudit).mockResolvedValue({ kind: "refused", error: "plan_individual_approval_required", status: "proposed" });
+    const response = await POST(applyRequest("audit-1", approval, hash));
+    expect(response.status).toBe(403);
+    expect(audit.claimAiPlanActionAudit).toHaveBeenCalledWith({
+      id: "audit-1", businessId: "biz-1", actorUserId: "user-1", automaticApproval: true, payloadHash: hash,
+    });
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["plan_order_blocked", "plan_dependency_blocked", "approval_stale"] as const)("returns the verified status for %s before recording approval", async (error) => {
+    vi.mocked(audit.claimAiPlanActionAudit).mockResolvedValue({ kind: "refused", error, status: "proposed" });
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error, status: "proposed" });
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(audit.finishAiActionAudit).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not let an AI manager use the plan claim without being the original actor", async () => {
+    vi.mocked(audit.claimAiPlanActionAudit).mockResolvedValue({ kind: "not_plan" });
+    vi.mocked(audit.getAiActionAuditStatus).mockResolvedValue(null);
+    expect((await POST(applyRequest("audit-1", undefined, hash))).status).toBe(404);
+    expect(audit.claimAiPlanActionAudit).toHaveBeenCalledWith({
+      id: "audit-1", businessId: "biz-1", actorUserId: "user-1", automaticApproval: false, payloadHash: hash,
+    });
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rechecks per-step permissions and reports durable failure before approving", async () => {
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS.aiManage]),
+    }, error: null } as never);
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "forbidden", status: "failed" });
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("spends the exact actor/payload F7 approval once before canonical dispatch", async () => {
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(await response.json()).toMatchObject({ ok: true, auditPersisted: true });
+    expect(recordHumanApproval).toHaveBeenCalledWith(expect.objectContaining({ presentedPayloadHash: hash, requirePresentedHash: true }));
+    expect(audit.consumeAiPlanHumanApproval).toHaveBeenCalledOnce();
+    expect(audit.consumeAiPlanHumanApproval).toHaveBeenCalledWith({
+      businessId: "biz-1", actorUserId: "user-1", id: "audit-1", actionType: "ar.receipt.record", payloadHash: hash,
+    });
+    expect(vi.mocked(recordHumanApproval).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(audit.consumeAiPlanHumanApproval).mock.invocationCallOrder[0]);
+    expect(vi.mocked(audit.consumeAiPlanHumanApproval).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(fetch).mock.invocationCallOrder[0]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("never dispatches when the spend CAS loses", async () => {
+    vi.mocked(audit.consumeAiPlanHumanApproval).mockResolvedValue(false);
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "approval_not_consumed", status: "failed" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("uses the exact one-shot plan claim for a pricing action outside legacy F7", async () => {
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS.menuEdit]),
+    }, error: null } as never);
+    const payload = { menuItemId: "item-1", price: 120_000 };
+    vi.mocked(audit.claimAiPlanActionAudit).mockResolvedValue({
+      kind: "claimed", payloadHash: hash, claim: claim("menu.item.priceUpdate", payload),
+    });
+    vi.mocked(recordHumanApproval).mockResolvedValue({ ok: true, gated: false });
+    expect((await POST(applyRequest("audit-1", undefined, hash))).status).toBe(200);
+    expect(audit.claimAiPlanActionAudit).toHaveBeenCalledWith(expect.objectContaining({ payloadHash: hash, automaticApproval: false }));
+    expect(audit.consumeAiPlanHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual(payload);
+  });
+
+  it("reports a verified destination failure and does not release the claim", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ error: "invalid_input" }), { status: 400 }));
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(await response.json()).toMatchObject({ error: "destination_failed", status: "failed" });
+    expect(audit.releaseAiActionAudit).not.toHaveBeenCalled();
+  });
+
+  it("does not unlock successors on an ambiguous destination 5xx", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 500 }));
+    vi.mocked(audit.getAiActionAuditStatus).mockResolvedValue("processing");
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(await response.json()).toMatchObject({ error: "proposal_unconfirmed", status: "processing" });
+    expect(audit.finishAiActionAudit).not.toHaveBeenCalled();
+  });
+
+  it("leaves an ambiguous transport outcome processing and never unlocks successors", async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error("timeout"));
+    vi.mocked(audit.getAiActionAuditStatus).mockResolvedValue("processing");
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ error: "proposal_unconfirmed", status: "processing" });
+    expect(audit.finishAiActionAudit).not.toHaveBeenCalled();
+    expect(audit.releaseAiActionAudit).not.toHaveBeenCalled();
+  });
+
+  it("never converts a successful write with failed audit finalization into a retry", async () => {
+    vi.mocked(audit.finishAiActionAudit).mockRejectedValueOnce(new Error("audit unavailable"));
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(await response.json()).toMatchObject({ ok: true, auditPersisted: false });
+    expect(audit.finishAiActionAudit).toHaveBeenCalledOnce();
+    expect(audit.releaseAiActionAudit).not.toHaveBeenCalled();
   });
 });
 
