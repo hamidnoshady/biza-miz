@@ -304,6 +304,8 @@ describe("a reimbursable client cost (issue #1128 §D, migration 0280)", () => {
       seedChartOfAccounts: true,
     });
     const client = await seedParty(cafe.businessId, "مشتری");
+    await expect(service.listAgencyReimbursableCosts(cafe.businessId)).rejects.toThrow("not_agency");
+    await expect(service.loadAgencyReimbursableCost(cafe.businessId, randomUUID())).rejects.toThrow("not_agency");
     expect(
       await refuse(() =>
         service.createAgencyReimbursableCost(cafe.businessId, { userId: cafe.userId, name: "مالک" }, {
@@ -476,6 +478,8 @@ describe("a reimbursable client cost (issue #1128 §D, migration 0280)", () => {
       partyId: a.clientId, description: "رسانهٔ محرمانه", amountRial: 1000, spentOn: "2026-11-13",
     });
 
+    expect(await service.loadAgencyReimbursableCost(a.businessId, cost.id)).toMatchObject({ id: cost.id });
+    expect((await service.listAgencyReimbursableCosts(a.businessId)).map((row) => row.id)).toEqual([cost.id]);
     expect(await service.loadAgencyReimbursableCost(b.businessId, cost.id)).toBeNull();
     expect(await service.listAgencyReimbursableCosts(b.businessId)).toHaveLength(0);
     expect(

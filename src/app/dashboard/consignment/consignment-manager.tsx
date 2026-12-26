@@ -32,6 +32,7 @@ import {
 import { JalaliDatePicker } from "../jalali-date-picker";
 import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
 import { api, ErrorBox, InfoBox } from "../ui";
+import responsive from "../special-v20/fashion-row-cards.module.css";
 
 export interface ContractLine {
   id: string; itemId: string; name: string; sku: string | null; attributes: string; terms: ConsignmentTerms;
@@ -233,7 +234,7 @@ function ContractsSection({
       {contracts === null ? <SectionCardSkeleton /> : contracts.length === 0 ? (
         <EmptyState title="قرارداد امانی‌ای نیست" icon={HandshakeIcon}>برای فروش کالای تولیدی یا طراح دیگری با کارمزد، یک قرارداد بسازید.</EmptyState>
       ) : (
-        <DataTable caption="قراردادهای امانی">
+        <DataTable caption="قراردادهای امانی" tableClassName={responsive.rows}>
           <DataTableHead><Th>شماره</Th><Th>امانت‌گذار</Th><Th>مهلت</Th><Th>موجودی امانی</Th><Th>بدهی به امانت‌گذار</Th><Th>وضعیت</Th><Th>جزئیات</Th></DataTableHead>
           <DataTableBody>
             {contracts.map((c) => (
@@ -410,7 +411,7 @@ export function ContractForm({ onSaved }: { onSaved: () => void }) {
       <section aria-labelledby="consignment-lines" className="space-y-2">
         <h3 id="consignment-lines" className="font-medium">شرایط هر تنوع</h3>
         {lines.length === 0 ? <InfoBox>هنوز تنوعی اضافه نشده است.</InfoBox> : (
-          <DataTable caption="شرایط تنوع‌های قرارداد">
+          <DataTable caption="شرایط تنوع‌های قرارداد" tableClassName={responsive.rows}>
             <DataTableHead><Th>تنوع</Th><Th>شرط</Th><Th>قیمت توافقی / درصد کارمزد</Th><Th>قیمت فروش ({money.unitLabel})</Th><Th>حذف</Th></DataTableHead>
             <DataTableBody>
               {lines.map((l) => (
@@ -524,7 +525,7 @@ export function ContractDetail({ id, canEdit, canSettle, activeTab, onChanged }:
 
       {showInfo ? (
         <>
-      <DataTable caption="ردیف‌های قرارداد">
+      <DataTable caption="ردیف‌های قرارداد" tableClassName={responsive.rows}>
         <DataTableHead>
           <Th>تنوع</Th><Th>شرط</Th><Th>دریافتی</Th><Th>فروش خالص</Th><Th>برگشت به امانت‌گذار</Th><Th>موجودی</Th><Th>سهم امانت‌گذار</Th><Th>کارمزد</Th>
           {canMove ? <Th>تعداد</Th> : null}
@@ -594,7 +595,7 @@ export function ContractDetail({ id, canEdit, canSettle, activeTab, onChanged }:
       <section aria-labelledby="consignment-history" className="space-y-2">
         <h3 id="consignment-history" className="font-medium">گردش قرارداد</h3>
         {movements.length === 0 ? <InfoBox>هنوز گردشی ثبت نشده است.</InfoBox> : (
-          <DataTable caption="گردش قرارداد امانی">
+          <DataTable caption="گردش قرارداد امانی" tableClassName={responsive.rows}>
             <DataTableHead><Th>زمان</Th><Th>رویداد</Th><Th>تنوع</Th><Th>تعداد</Th><Th>مبلغ</Th><Th>کاربر</Th></DataTableHead>
             <DataTableBody>
               {movements.map((m) => (
@@ -662,7 +663,7 @@ function OwnersSection({ canEdit }: { canEdit: boolean }) {
       {owners === null ? <SectionCardSkeleton /> : owners.length === 0 ? (
         <EmptyState title="امانت‌گذاری ثبت نشده" icon={HandshakeIcon}>پیش از ساخت قرارداد، امانت‌گذار را اضافه کنید.</EmptyState>
       ) : (
-        <DataTable caption="امانت‌گذاران">
+        <DataTable caption="امانت‌گذاران" tableClassName={responsive.rows}>
           <DataTableHead><Th>نام</Th><Th>تلفن</Th></DataTableHead>
           <DataTableBody>
             {owners.map((o) => (
