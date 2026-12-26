@@ -12,7 +12,7 @@
  * Composes the dashboard primitives (`SectionCard`, `EmptyState`,
  * `Button`, `SearchField`, `FilterChip`) instead of re-deriving chrome.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeftIcon, SparklesIcon, XIcon } from "lucide-react";
 import {
@@ -67,6 +67,8 @@ const STATE_LABEL: Record<string, string> = {
   coming_later: "به‌زودی",
 };
 
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 const STATE_TONE: Record<string, "positive" | "neutral" | "danger"> = {
   available: "positive",
   requires_setup: "neutral",
@@ -79,7 +81,7 @@ function SetupMinutes({ minutes }: { minutes: number | null }) {
   return <span className="text-xs text-muted-foreground">حدود {toPersianDigits(minutes)} دقیقه راه‌اندازی</span>;
 }
 
-function TemplateCard({ row, onOpen }: { row: CatalogRow; onOpen: (key: string) => void }) {
+function TemplateCard({ row, onOpen }: { row: CatalogRow; onOpen: (key: string, opener: HTMLButtonElement) => void }) {
   const available = row.eligibility.launchable;
   return (
     <div className={`${cardClass} flex h-full flex-col gap-3 p-4`}>
@@ -105,7 +107,7 @@ function TemplateCard({ row, onOpen }: { row: CatalogRow; onOpen: (key: string) 
           {row.activeInstances > 0 ? (
             <span className="text-xs text-foreground">{toPersianDigits(row.activeInstances)} مورد فعال</span>
           ) : null}
-          <Button type="button" variant={available ? "default" : "outline"} size="sm" className="min-h-10" onClick={() => onOpen(row.key)}>
+          <Button type="button" variant={available ? "default" : "outline"} size="sm" className="min-h-10" onClick={(event) => onOpen(row.key, event.currentTarget)}>
             {available ? "پیش‌نمایش و اجرا" : "مشاهده پیش‌نیازها"}
           </Button>
         </div>
@@ -117,9 +119,11 @@ function TemplateCard({ row, onOpen }: { row: CatalogRow; onOpen: (key: string) 
 function PlaybookDetail({
   row,
   onClose,
+  returnFocusTo,
 }: {
   row: CatalogRow;
   onClose: () => void;
+  returnFocusTo?: HTMLButtonElement | null;
 }) {
   const money = useMoney();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -177,18 +181,46 @@ function PlaybookDetail({
   }, [runPreflight]);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const opener = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusable.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const outside = !active || active === dialog || !dialog.contains(active);
+      if (e.shiftKey) {
+        if (outside || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (outside || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKeyDown);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previous;
+      if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
-  }, [onClose]);
+  }, [onClose, returnFocusTo]);
 
   async function launch() {
     setLaunching(true);
@@ -233,6 +265,7 @@ function PlaybookDetail({
         role="dialog"
         aria-modal="true"
         aria-labelledby="playbook-detail-title"
+        tabIndex={-1}
         className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border/80 bg-card sm:max-h-none sm:h-full sm:w-[min(32rem,100%)] sm:rounded-none sm:rounded-s-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/80 p-4">
@@ -364,6 +397,12 @@ export function PlaybookFeaturedSection({ app, viewAllHref }: { app: App; viewAl
   const [rows, setRows] = useState<CatalogRow[] | null>(null);
   const [error, setError] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const titleId = useId();
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  const open = useCallback((key: string, opener: HTMLButtonElement) => {
+    openerRef.current = opener;
+    setOpenKey(key);
+  }, []);
   const close = useCallback(() => setOpenKey(null), []);
 
   useEffect(() => {
@@ -381,26 +420,36 @@ export function PlaybookFeaturedSection({ app, viewAllHref }: { app: App; viewAl
 
   if (error) return <ErrorBox>{error}</ErrorBox>;
   if (rows === null) return <SectionCardSkeleton rows={3} />;
+  const title = (
+    <h2 id={titleId} className="flex items-center gap-2">
+      <SparklesIcon aria-hidden="true" className="size-4 text-primary" />
+      قالب‌های آماده
+    </h2>
+  );
   if (rows.length === 0) {
     return (
-      <SectionCard title={<span className="flex items-center gap-2"><SparklesIcon aria-hidden="true" className="size-4 text-primary" />قالب‌های آماده</span>}>
-        <EmptyState title="هنوز قالبی برای شما آماده نیست">با افزودن مشتری و تکمیل تنظیمات، قالب‌های مناسب کسب‌وکار شما اینجا نمایش داده می‌شوند.</EmptyState>
-      </SectionCard>
+      <div role="region" aria-labelledby={titleId}>
+        <SectionCard title={title}>
+          <EmptyState title="هنوز قالبی برای شما آماده نیست">با افزودن مشتری و تکمیل تنظیمات، قالب‌های مناسب کسب‌وکار شما اینجا نمایش داده می‌شوند.</EmptyState>
+        </SectionCard>
+      </div>
     );
   }
 
   const selected = rows.find((r) => r.key === openKey) ?? null;
   return (
-    <SectionCard
-      title={<span className="flex items-center gap-2"><SparklesIcon aria-hidden="true" className="size-4 text-primary" />قالب‌های آماده</span>}
-      description="کارهای آماده و قابل اجرا برای همین کسب‌وکار؛ فقط قالب‌هایی که پیش‌نیازشان کامل است دکمه اجرا دارند."
-      actions={<Button asChild variant="ghost" size="sm"><Link href={viewAllHref}>نمایش همه<ArrowLeftIcon aria-hidden="true" className="ms-1 size-4" /></Link></Button>}
-    >
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {rows.map((row) => <TemplateCard key={row.key} row={row} onOpen={setOpenKey} />)}
-      </div>
-      {selected ? <PlaybookDetail row={selected} onClose={close} /> : null}
-    </SectionCard>
+    <div role="region" aria-labelledby={titleId}>
+      <SectionCard
+        title={title}
+        description="کارهای آماده و قابل اجرا برای همین کسب‌وکار؛ فقط قالب‌هایی که پیش‌نیازشان کامل است دکمه اجرا دارند."
+        actions={<Button asChild variant="ghost" size="sm"><Link href={viewAllHref}>نمایش همه<ArrowLeftIcon aria-hidden="true" className="ms-1 size-4" /></Link></Button>}
+      >
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {rows.map((row) => <TemplateCard key={row.key} row={row} onOpen={open} />)}
+        </div>
+        {selected ? <PlaybookDetail row={selected} onClose={close} returnFocusTo={openerRef.current} /> : null}
+      </SectionCard>
+    </div>
   );
 }
 
@@ -412,6 +461,7 @@ export function PlaybookGallery({ app }: { app: App }) {
   const [onlyReady, setOnlyReady] = useState(false);
   const [channel, setChannel] = useState<string>("all");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -437,7 +487,8 @@ export function PlaybookGallery({ app }: { app: App }) {
     return () => window.removeEventListener("popstate", fromUrl);
   }, []);
 
-  const open = useCallback((key: string) => {
+  const open = useCallback((key: string, opener: HTMLButtonElement) => {
+    openerRef.current = opener;
     setOpenKey(key);
     const url = new URL(window.location.href);
     url.searchParams.set("template", key);
@@ -505,7 +556,7 @@ export function PlaybookGallery({ app }: { app: App }) {
         </div>
       )}
 
-      {selected ? <PlaybookDetail row={selected} onClose={close} /> : null}
+      {selected ? <PlaybookDetail row={selected} onClose={close} returnFocusTo={openerRef.current} /> : null}
     </div>
   );
 }

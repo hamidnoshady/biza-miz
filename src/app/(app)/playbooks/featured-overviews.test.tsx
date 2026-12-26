@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CrmOverview } from "@/lib/crm-overview";
 import type { GrowthOverview } from "@/lib/growth-overview";
@@ -133,5 +133,71 @@ describe("featured playbooks on app homes", () => {
     expect((input as HTMLInputElement).value).toBe("سلام");
     expect(preflights).toHaveLength(1);
     expect(screen.getByText("پیش‌نیازهای اجرا کامل است.")).toBeTruthy();
+  });
+
+  it.each(["crm", "growth"] as const)("traps focus, keeps input focus on rerender, and restores focus on close for %s", async (app) => {
+    const card = {
+      key: "welcome",
+      localized: { titleFa: "خوشامدگویی", outcomeFa: "فروش", summaryFa: "پیگیری مشتری" },
+      stepsFa: [], setupMinutes: null, activeInstances: 0,
+      quickInputSchema: { fields: [{ key: "message", type: "text", labelFa: "پیام پیگیری", required: false }] },
+      eligibility: { state: "available", launchable: true },
+    };
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === `/api/${app}/overview`) return Response.json({ overview: app === "crm" ? crm : growth });
+      if (url === "/api/crm/queues") return Response.json({ queues: [] });
+      if (url === `/api/playbooks?app=${app}`) return Response.json({ templates: [card] });
+      if (url === "/api/playbooks" && init?.method === "POST") {
+        return Response.json({
+          preflight: {
+            checks: [],
+            audience: { totalMatched: 1, reachable: 1, excluded: 0, exclusionReasonsFa: [] },
+            cost: { estimatedRial: null, actualRial: null, liabilityRial: null, currencyDisplay: "rial" },
+            overlappingWorkflows: 0,
+            requiresApproval: false,
+            canPause: false,
+            canCancel: false,
+            kpiSummaryFa: [],
+            blocked: false,
+            blockedReasonsFa: [],
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", request);
+    const element = app === "crm"
+      ? <CrmOverviewSection onGoToSection={vi.fn()} />
+      : <GrowthOverviewSection onGoToSection={vi.fn()} canOpenSection={() => false} />;
+    const { rerender } = render(element);
+
+    const trigger = await screen.findByRole("button", { name: "پیش‌نمایش و اجرا" });
+    expect(screen.getByRole("heading", { level: 2, name: "قالب‌های آماده" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "قالب‌های آماده" }).contains(trigger)).toBe(true);
+
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog");
+    const close = within(dialog).getAllByRole("button", { name: "بستن" })[0];
+    expect(document.activeElement).toBe(close);
+    const focusables = dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    const last = focusables[focusables.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    const input = screen.getByRole("textbox", { name: /پیام پیگیری/ });
+    expect(await screen.findByText("پیش‌نیازهای اجرا کامل است.")).toBeTruthy();
+    input.focus();
+    rerender(element);
+    expect(document.activeElement).toBe(input);
+    expect(request.mock.calls.filter(([url]) => url === "/api/playbooks")).toHaveLength(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
