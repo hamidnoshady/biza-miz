@@ -135,7 +135,10 @@ function PlaybookDetail({
 
   // Only simple fields are asked for; optional member/branch/segment ids are
   // left to the API's authorized defaults rather than exposing raw ids.
-  const fields = row.quickInputSchema.fields.filter((f) => !["member", "branch", "segment", "schedule", "date"].includes(f.type));
+  const fields = useMemo(
+    () => row.quickInputSchema.fields.filter((f) => !["member", "branch", "segment", "schedule", "date"].includes(f.type)),
+    [row.quickInputSchema.fields],
+  );
 
   const runPreflight = useCallback(
     async (next: Record<string, string>) => {
@@ -361,6 +364,7 @@ export function PlaybookFeaturedSection({ app, viewAllHref }: { app: App; viewAl
   const [rows, setRows] = useState<CatalogRow[] | null>(null);
   const [error, setError] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const close = useCallback(() => setOpenKey(null), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -395,7 +399,7 @@ export function PlaybookFeaturedSection({ app, viewAllHref }: { app: App; viewAl
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((row) => <TemplateCard key={row.key} row={row} onOpen={setOpenKey} />)}
       </div>
-      {selected ? <PlaybookDetail row={selected} onClose={() => setOpenKey(null)} /> : null}
+      {selected ? <PlaybookDetail row={selected} onClose={close} /> : null}
     </SectionCard>
   );
 }

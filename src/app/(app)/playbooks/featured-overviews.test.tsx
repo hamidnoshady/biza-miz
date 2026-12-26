@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CrmOverview } from "@/lib/crm-overview";
 import type { GrowthOverview } from "@/lib/growth-overview";
@@ -33,11 +33,18 @@ const growth: GrowthOverview = {
   repurchase: { due: 0, sample: [] }, bridge: [], activity: [],
 };
 
-function showHome(app: "crm" | "growth", catalog: Response | Promise<Response>) {
-  const request = vi.fn(async (url: string) => {
+function showHome(
+  app: "crm" | "growth",
+  catalog: Response | Promise<Response>,
+  preflight?: (body: Record<string, unknown>) => Response,
+) {
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === `/api/${app}/overview`) return Response.json({ overview: app === "crm" ? crm : growth });
     if (url === "/api/crm/queues") return Response.json({ queues: [] });
     if (url === `/api/playbooks?app=${app}`) return catalog;
+    if (url === "/api/playbooks" && init?.method === "POST" && preflight) {
+      return preflight(JSON.parse(String(init.body)) as Record<string, unknown>);
+    }
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal("fetch", request);
@@ -90,5 +97,41 @@ describe("featured playbooks on app homes", () => {
     expect(await screen.findByText("قالب‌های آماده بارگذاری نشد.")).toBeTruthy();
     expect(screen.getByText("امتیاز در گردش")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "نمایش همه" })).toBeNull();
+  });
+
+  it.each(["crm", "growth"] as const)("opens a %s card with one preflight and preserves typed input", async (app) => {
+    const card = {
+      key: "welcome",
+      localized: { titleFa: "خوشامدگویی", outcomeFa: "فروش", summaryFa: "پیگیری مشتری" },
+      stepsFa: [], setupMinutes: null, activeInstances: 0,
+      quickInputSchema: { fields: [{ key: "message", type: "text", labelFa: "پیام پیگیری", required: false }] },
+      eligibility: { state: "available", launchable: true },
+    };
+    const preflights: Record<string, unknown>[] = [];
+    showHome(app, Response.json({ templates: [card] }), (body) => {
+      preflights.push(body);
+      return Response.json({
+        preflight: {
+          checks: [],
+          audience: { totalMatched: 1, reachable: 1, excluded: 0, exclusionReasonsFa: [] },
+          cost: { estimatedRial: null, actualRial: null, liabilityRial: null, currencyDisplay: "rial" },
+          overlappingWorkflows: 0,
+          requiresApproval: false,
+          canPause: false,
+          canCancel: false,
+          kpiSummaryFa: [],
+          blocked: false,
+          blockedReasonsFa: [],
+        },
+      });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "پیش‌نمایش و اجرا" }));
+    const input = await screen.findByRole("textbox", { name: /پیام پیگیری/ });
+    expect(await screen.findByText("پیش‌نیازهای اجرا کامل است.")).toBeTruthy();
+    expect(preflights).toEqual([{ op: "preflight", key: "welcome", inputs: {}, hasOnline: true }]);
+    fireEvent.change(input, { target: { value: "سلام" } });
+    expect((input as HTMLInputElement).value).toBe("سلام");
+    expect(preflights).toHaveLength(1);
+    expect(screen.getByText("پیش‌نیازهای اجرا کامل است.")).toBeTruthy();
   });
 });
