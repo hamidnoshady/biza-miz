@@ -189,7 +189,7 @@ export interface ResolveSystemPromptInput extends PromptContext {
   projectId?: string | null;
   /** What this turn is for — a suggestion card's prompt, a task label, etc. */
   taskContext?: string | null;
-  /** Set false for turns that must not read durable memory (platform realm). */
+  /** Set false for turns that must not read durable memory, such as scheduled jobs. */
   loadMemory?: boolean;
   /** Latest user text, used only to rank the current turn's authorized memory. */
   memoryQuery?: string;
@@ -198,6 +198,14 @@ export interface ResolveSystemPromptInput extends PromptContext {
 export interface ResolvedSystemPrompt {
   systemPrompt: string;
   layers: ResolvedPromptLayers;
+}
+
+/** Carry only scope and version, never prompt text, into turn settlement. */
+export function promptAttribution(layers?: ResolvedPromptLayers) {
+  return {
+    promptLayers: layers ? promptLayerKeys(layers) : [],
+    promptVersions: layers ? promptLayerVersions(layers) : [],
+  };
 }
 
 /**
@@ -279,10 +287,12 @@ async function composeSystemPrompt(
   // 1. platform base policy. A published row may reword it, but the identity
   //    lines it emits are re-appended: the model must always know which
   //    business and which member it is speaking for.
-  const baseText = baseOverride?.text ?? platformBaseLines(ctx).join("\n");
-  push(baseText);
-  for (const line of platformBaseLines(ctx)) {
-    if (line.startsWith("نام کسب‌وکار:") || line.startsWith("کاربر:")) push(line);
+  const baseLines = platformBaseLines(ctx);
+  push(baseOverride?.text ?? baseLines.join("\n"));
+  if (baseOverride) {
+    for (const line of baseLines) {
+      if (line.startsWith("نام کسب‌وکار:") || line.startsWith("کاربر:")) push(line);
+    }
   }
 
   // 2. runtime mode

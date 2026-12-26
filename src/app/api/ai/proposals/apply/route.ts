@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
 import { aiActionPermission } from "@/lib/ai-capabilities";
-import { isKnownAction, resolveActionEndpoint, ACTION_CATALOG, type ActionType } from "@/lib/ai";
+import { isKnownAction, resolveActionEndpoint, ACTION_CATALOG } from "@/lib/ai";
+import { CONFIRMED_EXECUTORS } from "@/lib/ai-confirmed-executors";
 import {
   claimAiActionAudit,
   finishAiActionAudit,
@@ -54,7 +55,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     );
   }
 
-  const actionType = claimed.actionType as ActionType;
+  const actionType = claimed.actionType;
   const meta = isKnownAction(actionType) ? ACTION_CATALOG[actionType] : null;
   const required = isKnownAction(actionType) ? aiActionPermission(actionType) : null;
   if (!meta || !required || !guard.membership.permissions.has(required)) {
@@ -100,6 +101,14 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     );
   }
 
+  // Confirmed route adapters are for non-F7 operations only. Any future
+  // financial/stock executor must spend its approval at the F7 boundary, not
+  // use a session adapter that can reshape the approved payload.
+  if (meta.confirmedExecutor && approval.gated) {
+    await finishAiActionAudit({ businessId: session.businessId, id: auditId, status: "failed", result: { reason: "approval_executor_required" } });
+    return NextResponse.json({ error: "approval_executor_required", message: "اجرای امن این پیشنهاد در دسترس نیست." }, { status: 409 });
+  }
+
   const payload = claimed.payload && typeof claimed.payload === "object" && !Array.isArray(claimed.payload)
     ? claimed.payload
     : {};
@@ -119,16 +128,25 @@ export const POST = withTenantScope(async (request: NextRequest) => {
 
   try {
     const destination = new URL(endpoint, request.url);
-    const response = await fetch(destination, {
+    const dispatch = (body: Record<string, unknown>) => fetch(destination, {
       method: meta.method,
       headers: {
         "Content-Type": "application/json",
         ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie")! } : {}),
         "X-AI-Proposal-Audit": auditId,
       },
-      body: JSON.stringify(outbound),
+      body: JSON.stringify(body),
       cache: "no-store",
+      ...(meta.confirmedExecutor ? { redirect: "error" as const } : {}),
     });
+    const execution = meta.confirmedExecutor
+      ? CONFIRMED_EXECUTORS[meta.confirmedExecutor](outbound, dispatch)
+      : dispatch(outbound);
+    if (!execution) {
+      await finishAiActionAudit({ businessId: session.businessId, id: auditId, status: "failed", result: { reason: "invalid_payload" } });
+      return NextResponse.json({ error: "invalid_payload", message: "محتوای پیشنهاد برای این عملیات معتبر نیست." }, { status: 400 });
+    }
+    const response = await execution;
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
       await finishAiActionAudit({

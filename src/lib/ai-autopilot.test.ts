@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_CATALOG } from "./ai";
+import { ACTION_CATALOG, isKnownAction } from "./ai";
 import {
   AUTOPILOT_CEILINGS,
   AUTOPILOT_DEFAULTS,
@@ -97,9 +97,9 @@ describe("evaluateAutopilotProposal — gates", () => {
     expect(verdict).toMatchObject({ decision: "needs_confirmation", reasonCode: "action_not_eligible" });
   });
 
-  it("defers a setup-wizard action even with every category enabled", () => {
-    const verdict = evaluate("setup.business", { businessName: "کافه" }, pricing);
-    expect(verdict).toMatchObject({ decision: "needs_confirmation", reasonCode: "action_not_eligible" });
+  it("rejects retired direct setup writes before category evaluation", () => {
+    expect(isKnownAction("setup.business")).toBe(false);
+    expect(actionTypesForCategory("pricing")).not.toContain("setup.business");
   });
 
   it("defers when the category is switched off", () => {

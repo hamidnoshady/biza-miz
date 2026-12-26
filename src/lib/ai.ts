@@ -11,7 +11,7 @@
 // Type-only, so the value dependency stays one-way: ai-autopilot.ts imports
 // ACTION_CATALOG from here, never the reverse.
 import type { Industry } from "./industries";
-import { catalogueHrefFor, industryNeedsSellableMenu, wizardStepsForIndustry } from "./wizard-steps";
+import { catalogueHrefFor, wizardStepsForIndustry } from "./wizard-steps";
 import { optionsForField, type SetupFieldSchema, type SetupSchemaContext } from "./setup-fields";
 import type { AutopilotCategory } from "./ai-autopilot";
 // Type-only: the runtime-mode union lives with its resolver in
@@ -171,12 +171,6 @@ export function validateConfigInput(input: ConfigInput): string[] {
 // ---------------------------------------------------------------------------
 
 export type ActionType =
-  | "setup.business"
-  | "setup.accounts"
-  | "setup.costing"
-  | "setup.tax"
-  | "setup.menu.category"
-  | "setup.menu.item"
   | "menu.item.priceUpdate"
   | "menu.item.disable"
   | "order.discount.apply"
@@ -969,17 +963,17 @@ export interface ActionMeta {
   endpoint: string;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   label: string;
-  wizardStep?: string;
   payloadHint: string;
   autopilotCategory?: AutopilotCategory;
   executor?: AutopilotExecutorKey;
+  /** #1724 — non-F7 session-bound domain routes only, never MCP or unattended writes. */
+  confirmedExecutor?: keyof typeof import("./ai-confirmed-executors").CONFIRMED_EXECUTORS;
   coworkerOnly?: boolean;
   revertible?: "always" | "while_open" | false;
   /**
-   * Phase 38 — the action is proposed to a human and never applied by any
-   * unattended path: no executor, no autopilot category, no MCP write tool,
-   * and `planCoworkerActions` defers it whatever the settings say. Publishing
-   * to a public website is the one action tagged so far.
+   * The action is proposed for explicit human confirmation. The execution
+   * paths separately enforce eligibility (session-only registry, unattended
+   * category, or F7 policy); this annotation is not an authorization check.
    */
   alwaysConfirm?: true;
   /**
@@ -1001,58 +995,8 @@ export interface ActionMeta {
 }
 
 export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
-  "setup.business": {
-    type: "setup.business",
-    endpoint: "/api/setup/business",
-    method: "POST",
-    label: "ثبت اطلاعات کسب‌وکار",
-    wizardStep: "business",
-    payloadHint:
-      '{ businessName: string, locationName: string, address?: string, phone?: string, currencyDisplay?: "toman"|"rial" }',
-  },
-  "setup.accounts": {
-    type: "setup.accounts",
-    endpoint: "/api/setup/accounts",
-    method: "POST",
-    label: "ایجاد سرفصل حساب‌ها",
-    wizardStep: "accounts",
-    payloadHint:
-      "{ accounts: Array<{ code: string, name: string, type: string, parentCode?: string }> } — پیشنهاد: قالب پیش‌فرض را از get_setup_state/ابزارها بگیر و بدون تغییر بفرست",
-  },
-  "setup.costing": {
-    type: "setup.costing",
-    endpoint: "/api/setup/costing",
-    method: "POST",
-    label: "انتخاب روش قیمت‌گذاری موجودی",
-    wizardStep: "costing",
-    payloadHint: '{ method: "fifo" | "lifo" | "weighted_average", system?: "perpetual" | "periodic" }',
-  },
-  "setup.tax": {
-    type: "setup.tax",
-    endpoint: "/api/setup/tax",
-    method: "POST",
-    label: "تنظیم نرخ مالیات",
-    wizardStep: "tax",
-    payloadHint: "{ defaultRate: number /* percent 0..100 */ }",
-  },
-  "setup.menu.category": {
-    type: "setup.menu.category",
-    endpoint: "/api/setup/menu",
-    method: "POST",
-    label: "افزودن دستهٔ منو",
-    wizardStep: "menu",
-    payloadHint: "{ addCategory: { name: string } }",
-  },
-  "setup.menu.item": {
-    type: "setup.menu.item",
-    endpoint: "/api/setup/menu",
-    method: "POST",
-    label: "افزودن آیتم منو",
-    wizardStep: "menu",
-    payloadHint:
-      "{ addItem: { categoryId: string, name: string, price: number /* integer Rial */, description?: string, sku?: string } }",
-  },
-
+  // #1724 / #1586 — setup writes are retired. Only propose_setup_fields may
+  // patch the draft; the user reviews and submits the actual wizard form.
   "menu.item.priceUpdate": {
     type: "menu.item.priceUpdate",
     endpoint: "/api/menu/items/{menuItemId}",
@@ -1133,20 +1077,18 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
       '{ customerName: string, reservedAt: string /* ISO */, partySize: number, durationMinutes?: number=90 (15..600), tableId?: string, customerPhone?: string, note?: string, allowConflict?: boolean, locationId?: string }',
     executor: "reservationCreate",
   },
-  // Wave 2 keeps this manual-only placeholder even though reservation.edit is
-  // the executor-backed superset — the dashboard prompt contract lists it by
-  // name, and removing a listed name from the prompt is its own regression
-  // (test "dashboard prompt's catalog dump names every Wave 2 action").
   "reservation.reschedule": {
     type: "reservation.reschedule",
+    confirmedExecutor: "reservation.reschedule",
     endpoint: "/api/reservations/{reservationId}",
     method: "PATCH",
-    label: "تغییر زمان یا میز رزرو — برای اجرای واقعی از reservation.edit استفاده می‌شود",
+    label: "تغییر زمان یا میز رزرو",
     payloadHint:
       "{ reservationId: string, reservedAt?: string, durationMinutes?: number, tableId?: string|null, allowConflict?: boolean }",
   },
   "table.merge": {
     type: "table.merge",
+    confirmedExecutor: "table.merge",
     endpoint: "/api/table-sessions/{tableSessionId}",
     method: "PATCH",
     label: "ادغام میز به یک نشست باز",
@@ -1154,6 +1096,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   },
   "courier.assign": {
     type: "courier.assign",
+    confirmedExecutor: "courier.assign",
     endpoint: "/api/deliveries/{deliveryId}",
     method: "PATCH",
     label: "تخصیص پیک به سفارش تحویل",
@@ -1272,7 +1215,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   // Three of them produce something a human still has to publish, so they are
   // autopilot-eligible under `website`. The fourth — publishing — is the
   // moment a text becomes public under the business's name, and stays a
-  // human's click: no executor, no category, `alwaysConfirm`.
+  // human's click: confirmed route only, no unattended executor or category.
   "website.post.draft": {
     type: "website.post.draft",
     endpoint: "/api/cms/website/drafts",
@@ -1308,6 +1251,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   },
   "website.post.publish": {
     type: "website.post.publish",
+    confirmedExecutor: "website.post.publish",
     endpoint: "/api/cms/website/drafts/{postId}/publish",
     method: "POST",
     label: "انتشار مطلب در وب‌سایت",
@@ -1352,6 +1296,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   // line `messaging.campaign.trigger` draws for the coworker path.
   "messaging.campaign.create": {
     type: "messaging.campaign.create",
+    confirmedExecutor: "messaging.campaign.create",
     endpoint: "/api/messaging",
     method: "POST",
     label: "ساخت پیش‌نویس کمپین پیام",
@@ -3578,6 +3523,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   },
   "project.memory.add": {
     type: "project.memory.add",
+    confirmedExecutor: "project.memory.add",
     // `{projectId}` is the AMBIENT project of this conversation; the chat route
     // fills it into the payload before the proposal is stored. The model must
     // never put an id here — it only supplies `content`.
@@ -3591,6 +3537,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   },
   "project.task.add": {
     type: "project.task.add",
+    confirmedExecutor: "project.task.add",
     // `{projectId}` is the AMBIENT project; the chat route injects it. The model
     // supplies only `title`.
     endpoint: "/api/ai/projects/{projectId}/tasks",
@@ -3729,7 +3676,7 @@ export function resolveActionEndpoint(meta: ActionMeta, payload: Record<string, 
 export const ACTION_TYPES = Object.keys(ACTION_CATALOG) as ActionType[];
 
 /**
- * The action types a plain dashboard/wizard turn may propose: every action
+ * The action types a plain dashboard turn may propose: every action
  * except the ones addressed by an ambient context the base turn does not have.
  * A `projectScoped` action (project.memory.add) is added back only when the
  * turn is inside a project — see `toolDefinitions`. This mirrors how
@@ -3744,31 +3691,6 @@ export const PROJECT_ACTION_TYPES = [
   ...BASE_ACTION_TYPES,
   ...ACTION_TYPES.filter((t) => ACTION_CATALOG[t].projectScoped),
 ];
-
-/**
- * Issue #808 §8 — a wizard turn may only propose setup actions whose step the
- * business's industry actually walks. `setup.menu.*` and `setup.costing` are
- * F&B steps (`src/lib/wizard-steps.ts` is the single source of truth), and a
- * trade-goods owner's wizard never shows them, so offering them here would
- * route someone into a flow their own wizard does not have. Actions without a
- * `wizardStep` (reports, sales, menu edits in the normal app) are untouched.
- * A null/absent industry means no scoping, exactly as before.
- */
-export function wizardActionTypesForIndustry(
-  types: ActionType[],
-  industry: Industry | null | undefined,
-): ActionType[] {
-  if (!industry) return types;
-  const steps = new Set<string>(wizardStepsForIndustry(industry));
-  // #1580 — the menu actions live inside the unified import step now, so keep
-  // the legacy `menu` id proposable for exactly the industries whose POS still
-  // requires a sellable menu. Any other trade must not see them.
-  if (industryNeedsSellableMenu(industry)) steps.add("menu");
-  return types.filter((type) => {
-    const step = ACTION_CATALOG[type]?.wizardStep;
-    return !step || steps.has(step);
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Chat message shapes + prompts + tool definitions
@@ -3794,13 +3716,7 @@ export interface PromptContext {
   runtimeMode?: AiRuntimeMode;
   businessName?: string | null;
   currencyDisplay?: "toman" | "rial";
-  /**
-   * The business's industry. In wizard mode it scopes the turn to the steps
-   * this business actually walks (issue #808 §8): a trade-goods or service
-   * business has no menu/costing step, so its assistant must not be told to
-   * propose `setup.menu.*` or `setup.costing` — see
-   * `wizardActionTypesForIndustry` and the prompt's step-list line below.
-   */
+  /** The prompt lists only the wizard steps this industry walks. */
   industry?: Industry | null;
   currentStep?: string | null;
   /** GitHub #1586 — rendered field schema/current draft for the inline wizard assistant. */
@@ -3810,6 +3726,8 @@ export interface PromptContext {
   hasAttachment?: boolean;
   autopilotCategory?: AutopilotCategory;
   allowedActionTypes?: ActionType[];
+  /** Mirror a read-only turn's tool boundary in the rendered catalogue. */
+  allowActions?: boolean;
   /**
    * Issue #812 §2 — whether this turn may call the managed knowledge tool.
    * True only when the configured AI-infrastructure knowledge integration is
@@ -4114,6 +4032,7 @@ export function projectContextLines(ctx: PromptContext): string[] {
  */
 /** Layer builder — also the default text of this layer in `ai-prompt-resolver.ts`. */
 export function toolCatalogueLines(ctx: PromptContext): string[] {
+  if (ctx.allowActions === false) return [];
   if (ctx.mode !== "wizard" && ctx.mode !== "dashboard" && ctx.mode !== "autopilot") return [];
   if (ctx.mode === "wizard") {
     return [
@@ -4130,7 +4049,7 @@ export function toolCatalogueLines(ctx: PromptContext): string[] {
           ctx.projectScoped && !ctx.agent
         ? PROJECT_ACTION_TYPES
         : BASE_ACTION_TYPES;
-  const scopedTypes = types
+  const scopedTypes = types.filter(isKnownAction)
     // Issue #1110 — an unavailable Workspace offers no project/task/document
     // action in the propose catalogue either.
     .filter(
@@ -4221,11 +4140,7 @@ export interface ToolDefinitionsOptions {
   hasAttachment?: boolean;
   actionTypes?: ActionType[];
   retrieval?: boolean;
-  /**
-   * The tenant's industry, for wizard turns: setup actions whose step this
-   * industry does not walk are left out of `propose_action`'s enum (issue
-   * #808 §8). Absent (platform, tests, non-tenant callers) means unscoped.
-   */
+  /** The wizard uses the current step schema, never an action enum (#1586). */
   industry?: Industry | null;
   /** GitHub #1586 — the step's typed field schema for the field-patch tool. */
   wizardSchema?: SetupFieldSchema | null;
@@ -4347,22 +4262,19 @@ function proposeSetupFieldsTool(
 }
 
 export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = {}): OpenAiTool[] {
-  // Issue #808 §8 — the same industry scoping the system prompt describes is
-  // applied to the enum the model can choose from, so a hand-crafted response
-  // naming a step this business does not walk is not even a legal value.
-  const industryScoped = (types: ActionType[]): ActionType[] =>
-    (mode === "wizard" ? wizardActionTypesForIndustry(types, opts.industry) : types).filter(
-      (type) =>
-        opts.workspaceAiAvailable !== false ||
-        !isWorkspaceAiActionEndpoint(ACTION_CATALOG[type].endpoint),
+  // Stored agent allowlists can predate retirement (#1724).
+  const scopedActions = (types: ActionType[]): ActionType[] =>
+    types.filter(isKnownAction).filter(
+      (type) => opts.workspaceAiAvailable !== false || !isWorkspaceAiActionEndpoint(ACTION_CATALOG[type].endpoint),
     );
   // Issue #1110 — the read catalogue loses the Workspace and AEC reads when the
   // area is unavailable. Filtering here is an affordance, not the authorization:
   // the executor re-checks on every call (see `runWorkspaceReadTool`'s caller).
-  const tenantReadTools = (tools: OpenAiTool[]): OpenAiTool[] =>
-    opts.workspaceAiAvailable === false
-      ? tools.filter((tool) => !isWorkspaceScopedReadTool(tool.function.name))
-      : tools;
+  const tenantReadTools = (tools: OpenAiTool[]): OpenAiTool[] => tools.filter(({ function: { name } }) =>
+    (opts.workspaceAiAvailable !== false || !isWorkspaceScopedReadTool(name)) &&
+    // #1724 — the canonical expiry report belongs to the cosmetics trade.
+    (name !== "get_near_expiry_items" || opts.industry == null || opts.industry === "cosmetics"),
+  );
   const readTools: OpenAiTool[] = [
     {
       type: "function",
@@ -4707,7 +4619,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
         },
       },
     },
-    noArgsTool("get_payroll_summary", "خلاصه اجراهای اخیر حقوق و دستمزد و مجموع حقوق ماهانه کارکنان فعال."),
+    noArgsTool("get_payroll_summary", "خلاصهٔ حقوق و اضافه‌کاری ثبت‌شده در دوره‌های اخیر، به‌صورت تجمیعی برای کل کسب‌وکار (نه برآورد از شیفت و نه گزارش شعبه)."),
     dateRangeTool("get_vat_liability", "مالیات بر ارزش افزوده فروش در برابر خرید و وضعیت بدهی خالص برای یک بازه."),
     dateRangeTool(
       "get_branch_comparison",
@@ -6660,8 +6572,8 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
   });
   // The default enum excludes project-scoped actions (they need an ambient
   // project the plain turn does not have); a project turn adds them back below.
-  const proposeTool = proposeToolFor(industryScoped(BASE_ACTION_TYPES));
-  const projectProposeTool = proposeToolFor(industryScoped(PROJECT_ACTION_TYPES));
+  const proposeTool = proposeToolFor(scopedActions(BASE_ACTION_TYPES));
+  const projectProposeTool = proposeToolFor(scopedActions(PROJECT_ACTION_TYPES));
 
   // Phase E — the structured input protocol. When the assistant needs the user
   // to CHOOSE or FILL IN something before it can continue, it asks with a typed
@@ -6963,7 +6875,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
     if (opts.toolAllowlist) {
       const allowed = new Set(opts.toolAllowlist);
       const scopedReads = base.filter((tool) => allowed.has(tool.function.name));
-      const actionTypes = industryScoped(opts.actionTypes ?? []);
+      const actionTypes = scopedActions(opts.actionTypes ?? []);
       return actionTypes.length === 0
         ? [...scopedReads, requestInputTool]
         : [...scopedReads, proposeToolFor(actionTypes), requestInputTool];
@@ -6971,18 +6883,17 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
 
     // Phase F pt.2 — inside a project the propose enum also carries the
     // project-scoped actions (the model still never names the project id).
-    if (opts.actionTypes?.length === 0) return [...base, requestInputTool];
-    const propose = opts.actionTypes
-      ? proposeToolFor(industryScoped(opts.actionTypes))
-      : opts.projectScoped
-        ? projectProposeTool
-        : proposeTool;
+    if (opts.actionTypes) {
+      const available = scopedActions(opts.actionTypes);
+      return available.length ? [...base, proposeToolFor(available), requestInputTool] : [...base, requestInputTool];
+    }
+    const propose = opts.projectScoped ? projectProposeTool : proposeTool;
     return [...base, propose, requestInputTool];
   }
   if (mode === "floor") return floorReadTools;
   if (mode === "proactive") return [];
   if (mode === "autopilot") {
-    const types = industryScoped(opts.actionTypes ?? []);
+    const types = scopedActions(opts.actionTypes ?? []);
     return types.length === 0 ? [] : [proposeToolFor(types)];
   }
   // Issue #984 — Support AI. Four fixed tools, ticket-scoped, served by the

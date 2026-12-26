@@ -2,6 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultConfig, toolDefinitions } from "./ai";
 import { accruedUsageOf, runAgentTurn, validateOpenAiTools } from "./ai-service";
 
+const externalToolsForTurn = vi.fn(async (): Promise<ReturnType<typeof toolDefinitions>> => []);
+vi.mock("./mcp/outbound/service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./mcp/outbound/service")>(),
+  externalToolsForTurn: () => externalToolsForTurn(),
+}));
+
 const config = {
   ...defaultConfig("litellm"),
   enabled: true,
@@ -34,6 +40,7 @@ function streamingProviderReply(events: string[]) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  externalToolsForTurn.mockReset();
 });
 
 describe("Phase 18b Wave 3 agent isolation", () => {
@@ -119,19 +126,24 @@ describe("Phase 18b Wave 3 agent isolation", () => {
 });
 
 describe("Phase 18b Wave 4 proactive isolation", () => {
-  it("sends scheduled digest facts without exposing tools or an action channel", async () => {
+  it.each(["proactive", "autopilot"] as const)("keeps a report-only %s run from discovering external tools", async (mode) => {
+    externalToolsForTurn.mockClear().mockResolvedValueOnce([
+      { type: "function", function: { name: "mcp_marketing__send", description: "Send a marketing message", parameters: { type: "object" } } },
+    ]);
     const fetchMock = vi.fn().mockResolvedValueOnce(providerReply({ content: "خلاصهٔ روزانه آماده است." }));
     vi.stubGlobal("fetch", fetchMock);
 
     const reply = await runAgentTurn({
       config,
-      mode: "proactive",
-      promptContext: { mode: "proactive", businessName: "کافه آزمون" },
+      mode,
+      businessId: "tenant-a",
+      promptContext: { mode, businessName: "کافه آزمون" },
       messages: [{ role: "user", content: "داده‌های زمان‌بندی‌شده: {}" }],
     });
 
     expect(reply.proposedAction).toBeNull();
     expect(reply.content).toBe("خلاصهٔ روزانه آماده است.");
+    expect(externalToolsForTurn).not.toHaveBeenCalled();
     const payload = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(payload).not.toHaveProperty("tools");
     expect(payload).not.toHaveProperty("tool_choice");

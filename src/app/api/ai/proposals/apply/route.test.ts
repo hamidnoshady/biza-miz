@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import * as auth from "@/lib/auth";
 import * as audit from "@/lib/ai-action-audit";
-import { PERMISSIONS } from "@/lib/permissions";
+import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { POST } from "./route";
 import { hasAiSessionConsent } from "@/lib/ai-session-consent";
 vi.mock("@/lib/ai-session-consent", () => ({
@@ -26,11 +27,11 @@ import { recordHumanApproval } from "@/lib/ai-human-approval";
 
 const SESSION = { businessId: "biz-1", sub: "user-1" };
 
-function applyRequest(auditId: string, approval?: "session") {
+function applyRequest(auditId: string, approval?: "session", payloadHash?: string) {
   return {
-    json: async () => ({ auditId, approval }),
+    json: async () => ({ auditId, approval, payloadHash }),
     url: "https://app.test/api/ai/proposals/apply",
-    headers: { get: () => null },
+    headers: { get: (name: string) => name === "cookie" ? "session=approver" : null },
   } as unknown as NextRequest;
 }
 
@@ -143,5 +144,131 @@ describe("POST /api/ai/proposals/apply idempotency", () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ auditId: "audit-1", payloadHash: hash }),
     }) as never);
     expect(recordHumanApproval).toHaveBeenCalledWith(expect.objectContaining({ requirePresentedHash: true, presentedPayloadHash: hash }));
+  });
+});
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const TARGET = "22222222-2222-4222-8222-222222222222";
+
+const confirmedRoutes = [
+  {
+    type: "reservation.reschedule", method: "PATCH", route: "/api/reservations/[id]",
+    permission: "reservationsManage", guards: ["resolveActiveLocation(session)", "return updateReservation("],
+    payload: { reservationId: ID, reservedAt: "2027-01-03T11:00:00Z" }, body: { reservedAt: "2027-01-03T11:00:00Z" },
+    invalid: { status: "cancelled" },
+  },
+  {
+    type: "table.merge", method: "PATCH", route: "/api/table-sessions/[id]",
+    permission: "tablesManage", guards: ["resolveActiveLocation(session)", "checkTableSectionAuthorization(", "await mergeTableIntoSession("],
+    payload: { tableSessionId: ID, action: "merge", tableId: TARGET }, body: { action: "merge", tableId: TARGET },
+    invalid: { action: "close" },
+  },
+  {
+    type: "courier.assign", method: "PATCH", route: "/api/deliveries/[id]",
+    permission: "deliveryManage", guards: ["resolveActiveLocation(session)", "await assignCourier("],
+    payload: { deliveryId: ID, action: "assign", courierId: null }, body: { action: "assign", courierId: null },
+    invalid: { action: "status" },
+  },
+  {
+    type: "messaging.campaign.create", method: "POST", route: "/api/messaging",
+    permission: "campaignsManage", guards: ["await createMessageCampaign("],
+    payload: { action: "campaign", channel: "sms", name: "Draft", templateId: ID, segmentId: TARGET },
+    body: { action: "campaign", channel: "sms", name: "Draft", templateId: ID, segmentId: TARGET },
+    invalid: { action: "launch", campaignId: ID },
+  },
+  {
+    type: "project.memory.add", method: "POST", route: "/api/ai/projects/[id]/memory",
+    permission: "workspaceManage", guards: ['requireProjectCapability(owner, id, "edit")', "await addMemory("],
+    payload: { projectId: ID, content: "Keep the glossary short" }, body: { content: "Keep the glossary short", source: "ai" },
+    invalid: { source: "user" },
+  },
+  {
+    type: "project.task.add", method: "POST", route: "/api/ai/projects/[id]/tasks",
+    permission: "workspaceManage", guards: ['requireProjectCapability(owner, id, "edit")', "await addTask("],
+    payload: { projectId: ID, title: "Update the glossary" }, body: { title: "Update the glossary", source: "ai" },
+    invalid: { projectId: "../tasks" },
+  },
+  {
+    type: "website.post.publish", method: "POST", route: "/api/cms/website/drafts/[id]/publish", routeId: "post-1",
+    permission: "cmsPublish", guards: ["await publishWebsitePost("],
+    payload: { postId: "post-1" }, body: {}, invalid: { postId: ".." },
+  },
+] as const;
+
+describe("#1724 confirmed route executors", () => {
+  it.each(confirmedRoutes)("dispatches $type to its permission-guarded canonical mutation", async (testCase) => {
+    const { type, method, route, permission, guards, payload, body } = testCase;
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim(type, payload));
+    // AI administration alone does not grant the destination capability.
+    const permissions = new Set<Permission>([PERMISSIONS.aiUse, PERMISSIONS.aiManage]);
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: { permissions }, error: null } as never);
+    expect((await POST(applyRequest("audit-1"))).status).toBe(403);
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+
+    permissions.add(PERMISSIONS[permission]);
+    expect((await POST(applyRequest("audit-1"))).status).toBe(200);
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    const id = "routeId" in testCase ? testCase.routeId : ID;
+    expect(String(url)).toBe(`https://app.test${route.replace("[id]", id)}`);
+    expect(init).toMatchObject({ method, redirect: "error", headers: { cookie: "session=approver", "X-AI-Proposal-Audit": "audit-1" } });
+    expect(JSON.parse(String(init?.body))).toEqual(body);
+    expect(recordHumanApproval).toHaveBeenCalledWith({
+      businessId: "biz-1", auditId: "audit-1", approverUserId: "user-1", presentedPayloadHash: null, requirePresentedHash: true,
+    });
+
+    const write = readFileSync(`src/app${route}/route.ts`, "utf8")
+      .split(`export const ${method} = withTenantScope`)[1]?.split("\nexport const ")[0];
+    expect(write).toBeDefined();
+    expect(write).toContain(permission === "workspaceManage"
+      ? "workspaceOwner(PERMISSIONS.workspaceManage, request)"
+      : `requirePermission(PERMISSIONS.${permission})`);
+    for (const guard of guards) expect(write).toContain(guard);
+  });
+
+  it.each(confirmedRoutes)("rejects a payload outside the $type contract before dispatch", async ({ type, permission, payload, invalid }) => {
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim(type, { ...payload, ...invalid }));
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS[permission]]),
+    }, error: null } as never);
+    expect((await POST(applyRequest("audit-1"))).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(audit.finishAiActionAudit).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", result: { reason: "invalid_payload" } }));
+  });
+
+  it("keeps the canonical floor-section denial authoritative", async () => {
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim("table.merge", { tableSessionId: ID, action: "merge", tableId: TARGET }));
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS.tablesManage]),
+    }, error: null } as never);
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ error: "section_not_assigned" }), { status: 403 }));
+    expect((await POST(applyRequest("audit-1"))).status).toBe(422);
+    expect(audit.finishAiActionAudit).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", result: {
+      endpoint: `/api/table-sessions/${ID}`, status: 403, error: "section_not_assigned",
+    } }));
+  });
+
+  it("never forwards an F7 action via a session-only adapter even with the presented hash", async () => {
+    const hash = "a".repeat(64);
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim("website.post.publish", { postId: "post-1" }));
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS.cmsPublish]),
+    }, error: null } as never);
+    vi.mocked(recordHumanApproval).mockResolvedValue({ ok: true, gated: true });
+    const response = await POST(applyRequest("audit-1", undefined, hash));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "approval_executor_required" });
+    expect(recordHumanApproval).toHaveBeenCalledWith(expect.objectContaining({ presentedPayloadHash: hash, requirePresentedHash: true }));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on a previously stored setup proposal even for an administrator", async () => {
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim("setup.business", { businessName: "Old proposal" }));
+    vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, membership: {
+      permissions: new Set([PERMISSIONS.aiUse, PERMISSIONS.aiManage, PERMISSIONS.settingsManage]),
+    }, error: null } as never);
+    expect((await POST(applyRequest("audit-1"))).status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

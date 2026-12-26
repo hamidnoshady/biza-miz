@@ -5,7 +5,10 @@ import { getAiWidget, markAiWidgetRun } from "@/lib/ai-widgets";
 import { resolveAiConfigFor } from "@/lib/ai-runtime";
 import { isPlatformAiConfigured } from "@/lib/ai-config";
 import { gateAiTurn, newAiRequestId, settleAiTurn, AiWalletInsufficientError } from "@/lib/ai-wallet-billing";
-import { buildSystemPrompt, type PromptContext } from "@/lib/ai";
+import type { PromptContext } from "@/lib/ai";
+import { promptAttribution, resolveSystemPrompt, type ResolvedPromptLayers } from "@/lib/ai-prompt-resolver";
+import { readBusinessName } from "@/lib/business-branding";
+import { isAppKey } from "@/lib/apps";
 import { runAgentTurn, accruedUsageOf } from "@/lib/ai-service";
 import { knowledgeReadyFor, knowledgeSettingsFromConfig } from "@/lib/ai-knowledge-gateway";
 import { resolveBusinessMoneyUnit } from "@/lib/ai-money-unit";
@@ -50,24 +53,35 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
   // other: it gets the business's own money unit and, when the platform has the
   // managed knowledge integration switched on, the knowledge tool.
   const knowledgeSettings = knowledgeSettingsFromConfig(config);
-  const promptContext: PromptContext = {
-    mode: "dashboard",
-    businessName: widget.name,
-    userName: guard.session.fullName,
-    role: guard.session.role,
-    currencyDisplay: await resolveBusinessMoneyUnit(guard.session.businessId),
-    retrieval: knowledgeReadyFor(knowledgeSettings, guard.session.businessId),
-  };
-  const systemPrompt = `${buildSystemPrompt(promptContext)}\n\nاین نوبت از ویجت «${widget.name}» اجرا می‌شود. فقط دادهٔ مجاز را بخوان و پاسخ را در قالب ${widget.outputFormat} بده.`;
   const requestId = newAiRequestId();
+  let layers: ResolvedPromptLayers | undefined;
   try {
+    const businessId = guard.session.businessId;
+    const promptContext: PromptContext = {
+      mode: "dashboard",
+      allowActions: false,
+      businessName: await readBusinessName(businessId),
+      userName: guard.session.fullName,
+      role: guard.session.role,
+      currencyDisplay: await resolveBusinessMoneyUnit(businessId),
+      retrieval: knowledgeReadyFor(knowledgeSettings, businessId),
+    };
+    const resolved = await resolveSystemPrompt({
+      ...promptContext,
+      businessId,
+      appKey: isAppKey(widget.sourceApp) ? widget.sourceApp : null,
+      // Saved widgets keep the existing read-only scope, without durable memory.
+      loadMemory: false,
+      taskContext: `این نوبت از ویجت «${widget.name}» اجرا می‌شود. فقط دادهٔ مجاز را بخوان و پاسخ را در قالب ${widget.outputFormat} بده.`,
+    });
+    layers = resolved.layers;
     const reply = await runAgentTurn({
       config,
       mode: "dashboard",
       businessId: guard.session.businessId,
       actorUserId: guard.session.sub,
       permissions,
-      systemPrompt,
+      systemPrompt: resolved.systemPrompt,
       promptContext,
       messages: [{ role: "user", content: widget.prompt }],
       allowActions: false,
@@ -91,6 +105,7 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
         // settlement table's request types — would have been rejected by the
         // CHECK constraint the first time a real run settled.
         runtimeMode: "instant",
+        ...promptAttribution(layers),
         metadata: { mode: "widget", widgetId: widget.id, sourceApp: widget.sourceApp },
       },
     });
@@ -121,6 +136,7 @@ export const POST = withTenantScope(async (_request: NextRequest, context: { par
             userId: guard.session.sub,
             note: "failed_turn",
             runtimeMode: "instant",
+            ...promptAttribution(layers),
             metadata: { mode: "widget", widgetId: widget.id, status: "failed" },
           },
         });

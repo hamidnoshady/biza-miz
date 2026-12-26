@@ -296,12 +296,6 @@ export const SYSTEM_AI_READ_PERMISSIONS: ReadonlySet<Permission> =
   new Set(ALL_PERMISSIONS.filter(permission => !AI_EXCLUDED_PERMISSIONS.has(permission)));
 
 export const AI_ACTION_PERMISSION_MAP: Readonly<Partial<Record<ActionType, Permission>>> = {
-  "setup.business": PERMISSIONS.settingsManage,
-  "setup.accounts": PERMISSIONS.accountsEdit,
-  "setup.costing": PERMISSIONS.settingsManage,
-  "setup.tax": PERMISSIONS.settingsManage,
-  "setup.menu.category": PERMISSIONS.menuEdit,
-  "setup.menu.item": PERMISSIONS.menuEdit,
   "menu.item.priceUpdate": PERMISSIONS.menuEdit,
   "menu.item.disable": PERMISSIONS.menuEdit,
   "order.discount.apply": PERMISSIONS.ordersDiscount,
@@ -673,6 +667,11 @@ export function canUseAiTool(name: string, permissions: ReadonlySet<Permission>)
   // database — the capability registry must not become the only check.
   if (name.startsWith("mcp_") && name.includes("__")) return permissions.has(PERMISSIONS.aiUse);
   const required = aiToolPermission(name);
+  // #1724 — payroll overtime is recorded at business scope, not per branch.
+  if (name === "get_payroll_summary" && !permissions.has(PERMISSIONS.reportsBusinessWide)) return false;
+  // The canonical near-expiry report requires reports.view in addition to
+  // the existing inventory.view gate for reading batches.
+  if (name === "get_near_expiry_items" && !permissions.has(PERMISSIONS.reportsView)) return false;
   return required !== null && permissions.has(required);
 }
 
