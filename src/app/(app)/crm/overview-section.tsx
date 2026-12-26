@@ -38,6 +38,7 @@ import { api, ErrorBox } from "@/app/dashboard/ui";
 import { crmCustomerHref, type CrmSectionKey } from "./crm-routes";
 import { CrmCardHeading } from "./crm-card-heading";
 import { CrmLifecycleRow } from "./crm-lifecycle-row";
+import { PlaybookFeaturedSection } from "../playbooks/playbook-library";
 import { CrmTodayQueues } from "./today-queues";
 
 /** A labelled proportion bar — lifecycle mix and consent coverage both read better as a shape. */
@@ -231,6 +232,8 @@ export function CrmOverviewSection({
           hint={segments.total > 0 ? segments.names.slice(0, 2).join(" · ") : "برای هدف‌گیری مشتریان یک بخش بسازید"}
         />
       </KpiRow>
+
+      <PlaybookFeaturedSection app="crm" viewAllHref="/crm/templates" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard

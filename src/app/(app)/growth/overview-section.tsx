@@ -63,6 +63,7 @@ import {
 } from "@/app/dashboard/page-chrome";
 import { supportingTextClass } from "@/app/dashboard/typography";
 import { api } from "@/app/dashboard/ui";
+import { PlaybookFeaturedSection } from "../playbooks/playbook-library";
 import type { GrowthSectionKey } from "./growth-routes";
 
 const ACTIVITY_KIND_LABELS: Record<string, string> = {
@@ -344,6 +345,8 @@ export function OverviewSection({
           }
         />
       </KpiRow>
+
+      <PlaybookFeaturedSection app="growth" viewAllHref="/growth/templates" />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard

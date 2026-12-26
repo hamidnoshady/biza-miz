@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CrmOverview } from "@/lib/crm-overview";
+import type { GrowthOverview } from "@/lib/growth-overview";
+import { CrmOverviewSection } from "../crm/overview-section";
+import { OverviewSection as GrowthOverviewSection } from "../growth/overview-section";
+
+const windowRange = { from: "2026-01-01", to: "2026-01-30" };
+const crm: CrmOverview = {
+  window: windowRange,
+  customers: { total: 0, active: 0, new30d: 0, newPrevious30d: 0, withPhone: 0, withEmail: 0, neverPurchased: 0 },
+  consent: { smsGranted: 0, emailGranted: 0, smsReachable: 0, emailReachable: 0, smsCoveragePercent: 0 },
+  lifecycle: [], lastScoredAt: null,
+  retention: { priorCount: 0, currentCount: 0, retainedCount: 0, churnedCount: 0, newCount: 0, retentionRate: 0, churnRate: 0 },
+  value: { totalHistoricRial: "0", averageCustomerRial: "0", storeCreditRial: "0" },
+  pipeline: { openCount: 0, openValueRial: "0", weightedValueRial: "0", winRatePercent: 0, byStage: [] },
+  cases: { open: 0, urgent: 0, resolved30d: 0, medianResolutionHours: null },
+  tasks: { open: 0, overdue: 0, dueToday: 0 }, segments: { total: 0, names: [] }, topCustomers: [], duplicates: 0,
+};
+const growth: GrowthOverview = {
+  window: windowRange, hasLocation: false,
+  campaigns: {
+    counts: { live: 0, scheduled: 0, paused: 0, ended: 0 }, list: [], applications: 0,
+    discountRial: 0, discountBudgetRial: null, top: [],
+  },
+  loyalty: {
+    programs: 0, pointsOutstanding: 0, pointsValueEstimate: 0, earned30d: 0, redeemed30d: 0,
+    customersWithPoints: 0, customersTotal: 0,
+  },
+  giftCards: { issued30d: 0, issuedValue30d: 0, outstandingRial: 0 }, commission: null,
+  repurchase: { due: 0, sample: [] }, bridge: [], activity: [],
+};
+
+function showHome(app: "crm" | "growth", catalog: Response | Promise<Response>) {
+  const request = vi.fn(async (url: string) => {
+    if (url === `/api/${app}/overview`) return Response.json({ overview: app === "crm" ? crm : growth });
+    if (url === "/api/crm/queues") return Response.json({ queues: [] });
+    if (url === `/api/playbooks?app=${app}`) return catalog;
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal("fetch", request);
+  render(app === "crm"
+    ? <CrmOverviewSection onGoToSection={vi.fn()} />
+    : <GrowthOverviewSection onGoToSection={vi.fn()} canOpenSection={() => false} />);
+  return request;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("featured playbooks on app homes", () => {
+  it.each(["crm", "growth"] as const)("shows the %s catalog and links to its own gallery without launching", async (app) => {
+    const card = {
+      key: "follow-up", localized: { titleFa: "پیگیری", outcomeFa: "فروش", summaryFa: "پیگیری مشتری" },
+      stepsFa: [], setupMinutes: null, activeInstances: 0,
+      eligibility: { state: "requires_setup", launchable: false },
+    };
+    const ready = {
+      ...card, key: "welcome", localized: { ...card.localized, titleFa: "خوشامدگویی" },
+      eligibility: { state: "available", launchable: true },
+    };
+    const request = showHome(app, Response.json({ templates: [card, ready] }));
+    const link = await screen.findByRole("link", { name: "نمایش همه" });
+    expect(link.getAttribute("href")).toBe(`/${app}/templates`);
+    expect(request).toHaveBeenCalledWith(`/api/playbooks?app=${app}`);
+    expect(screen.getByRole("button", { name: "مشاهده پیش‌نیازها" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "پیش‌نمایش و اجرا" })).toBeTruthy();
+    expect(request.mock.calls.filter(([url]) => url.startsWith("/api/playbooks"))).toHaveLength(1);
+  });
+
+  it("shows an empty catalog without a launch action", async () => {
+    let finish!: (response: Response) => void;
+    const catalog = new Promise<Response>((resolve) => { finish = resolve; });
+    showHome("crm", catalog);
+    await screen.findByRole("button", { name: "بازخوانی صف‌ها" });
+    const skeleton = await screen.findByRole("status", { name: "در حال بارگذاری اطلاعات" });
+    expect(skeleton.getAttribute("aria-busy")).toBe("true");
+    finish(Response.json({ templates: [] }));
+    expect(await screen.findByText("هنوز قالبی برای شما آماده نیست")).toBeTruthy();
+    expect(skeleton.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: "پیش‌نمایش و اجرا" })).toBeNull();
+  });
+
+  it("keeps the Growth overview visible when the catalog is denied", async () => {
+    showHome("growth", Response.json({}, { status: 403 }));
+    expect(await screen.findByText("قالب‌های آماده بارگذاری نشد.")).toBeTruthy();
+    expect(screen.getByText("امتیاز در گردش")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "نمایش همه" })).toBeNull();
+  });
+});
