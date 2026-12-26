@@ -209,7 +209,7 @@ describe("WatchV20Workspace", () => {
   it("fetches watch APIs, honors canImportExcel prop, switches tabs, and opens drawers with tabs", async () => {
     render(
       <MoneyProvider unit="toman">
-        <WatchV20Workspace canImportExcel />
+        <WatchV20Workspace canImportExcel canEditProduct />
       </MoneyProvider>,
     );
 
@@ -223,6 +223,7 @@ describe("WatchV20Workspace", () => {
     fireEvent.click(screen.getAllByText("تیسوت PRX")[0]);
     const preOwnedTab = await screen.findByRole("tab", { name: "سند دست‌دوم" });
     expect(preOwnedTab.getAttribute("data-detail-tab")).toBe("preowned");
+    expect(screen.getByRole("link", { name: "جزئیات محصول" }).getAttribute("href")).toBe("/accounting/products/m-1");
     fireEvent.click(preOwnedTab);
     expect(preOwnedTab.getAttribute("aria-selected")).toBe("true");
 

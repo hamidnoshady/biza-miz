@@ -40,6 +40,9 @@
  *
  * DB-touching; covered by `integration/mcp-connector.integration.test.ts`.
  */
+import { isAiProductAction, parseAiProductWriteEnvelope } from "../ai-product-actions";
+import { PERMISSIONS } from "../permissions";
+import { resolveActiveLocationForUser } from "../setup-state";
 import { createHash } from "crypto";
 import { query } from "../db";
 import { ACTION_CATALOG, type ActionType, type AutopilotExecutorKey, type ProposedAction } from "../ai";
@@ -394,7 +397,8 @@ export function mcpWriteRefusal(
   // Fail closed: an action nobody mapped to a domain permission is not a
   // write an external connector may run — a new catalogue entry ships
   // inert until its mapping lands.
-  if (required === null || !permissions.has(required)) {
+  if (required === null || !permissions.has(required) ||
+      (actionType.startsWith("product.service.") && !permissions.has(PERMISSIONS.ordersView))) {
     return {
       error: "action_not_permitted",
       message:
@@ -432,6 +436,24 @@ export async function performMcpWrite(input: {
       error: refusal.error,
       message: refusal.message,
     };
+  }
+
+  if (isAiProductAction(input.actionType)) {
+    const parsed = parseAiProductWriteEnvelope(input.actionType, input.payload);
+    if (!parsed) {
+      return {
+        status: "failed", auditId: "", actionType: input.actionType, error: "invalid_payload",
+        message: "شناسهٔ شعبه یا اطلاعات محصول معتبر نیست.",
+      };
+    }
+    const branches = mcpWriteAllowedBranches(input.auth);
+    const branch = branches === null || branches.includes(parsed.locationId)
+      ? await resolveActiveLocationForUser(input.auth.businessId, input.auth.authorizedByUserId, parsed.locationId)
+      : null;
+    if (branch?.id !== parsed.locationId) {
+      return { status: "failed", auditId: "", actionType: input.actionType,
+        error: "branch_forbidden", message: "تغییر محصول در این شعبه مجاز نیست." };
+    }
   }
 
   const meta = ACTION_CATALOG[input.actionType];
@@ -673,6 +695,12 @@ async function executeClaimedProposal(input: {
   }
 
   let targetLocationId = await executorTargetLocation(executorKey, input.payload);
+  if (isAiProductAction(input.actionType) && (!targetLocationId ||
+      targetLocationId !== parseAiProductWriteEnvelope(input.actionType, input.payload)?.locationId)) {
+    await failClaimedProposal(input.businessId, input.auditId, "invalid_location");
+    return { status: "failed", auditId: input.auditId, actionType: input.actionType,
+      error: "invalid_location", message: "شعبهٔ مقصد معتبر نیست." };
+  }
   if (
     targetLocationId === null &&
     (executorKey === "expense" ||
@@ -859,6 +887,10 @@ export async function decideMcpPendingAction(input: {
   // submit time: connection active AND unexpired AND still holding `pos.write`
   // AND (for its stored grants) still holding the action's app-write grant.
   let allowedBranchIds: string[] | null = null;
+  if (isAiProductAction(actionType) && !row.mcp_connection_id) {
+    await failClaimedProposal(input.businessId, input.auditId, "connection_revoked");
+    return { ok: false, error: "not_found" };
+  }
   if (row.mcp_connection_id) {
     const { rows: connectionRows } = await query<{
       status: string;
@@ -920,6 +952,16 @@ export async function decideMcpPendingAction(input: {
     if (authorizerRefusal) {
       await failClaimedProposal(input.businessId, input.auditId, authorizerRefusal.error);
       return { ok: false, error: "not_found" };
+    }
+    if (isAiProductAction(actionType)) {
+      const parsed = parseAiProductWriteEnvelope(actionType, row.proposal_payload ?? {});
+      const authorizerBranch = parsed && (allowedBranchIds === null || allowedBranchIds.includes(parsed.locationId))
+        ? await resolveActiveLocationForUser(input.businessId, row.actor_user_id, parsed.locationId)
+        : null;
+      if (!parsed || authorizerBranch?.id !== parsed.locationId) {
+        await failClaimedProposal(input.businessId, input.auditId, "branch_forbidden");
+        return { ok: false, error: "not_found" };
+      }
     }
   }
 

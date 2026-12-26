@@ -23,6 +23,7 @@ describe("specialist catalogue entry", () => {
     await expect(specialistCatalogueForPage()).resolves.toEqual({
       industry,
       canEdit: false,
+      canEditMeta: false,
       canSeeCost: false,
       locationName: null,
     });
@@ -133,7 +134,13 @@ describe("variant workspace permission flags", () => {
     await expect(requireProductWorkspace({ edit: true })).rejects.toThrow("redirect:/accounting/overview");
   });
 
-  it("requires each native permission in addition to inventory.adjust", async () => {
+  it("allows catalogue edits without granting stock changes or storefront controls", async () => {
+    vi.mocked(memberAccessFor).mockResolvedValue({ role: "manager", isActive: true, permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.menuEdit]) });
+    expect(await requireProductWorkspace()).toMatchObject({ canEdit: false, canEditMeta: true, canManageStore: false });
+    await expect(requireProductWorkspace({ edit: true })).rejects.toThrow("redirect:/accounting/overview");
+  });
+
+  it("does not infer catalogue or storefront grants from inventory.adjust", async () => {
     vi.mocked(memberAccessFor).mockResolvedValue({ role: "manager", isActive: true, permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust]) });
     expect(await requireProductWorkspace()).toMatchObject({ canEdit: true, canEditMeta: false, canManageStore: false });
     vi.mocked(memberAccessFor).mockResolvedValue({ role: "manager", isActive: true, permissions: new Set([PERMISSIONS.inventoryView, PERMISSIONS.inventoryAdjust, PERMISSIONS.menuEdit, PERMISSIONS.integrationsManage]) });

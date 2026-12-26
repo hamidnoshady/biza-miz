@@ -21,6 +21,7 @@ vi.mock("../media/media-picker", () => ({
 
 const baseVehicle = {
   serialId: "vehicle-1",
+  itemId: "vehicle-model-1",
   locationId: "branch-1",
   stockNumber: "AUTO-17",
   displayName: "پژو ۲۰۷ پانوراما",
@@ -111,6 +112,7 @@ describe("vehicle detail dialog", () => {
 
     expect(await screen.findByRole("dialog", { name: "پروندهٔ خودرو" })).not.toBeNull();
     expect(await screen.findByDisplayValue("AUTO-17")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "جزئیات محصول" }).getAttribute("href")).toBe("/accounting/products/vehicle-model-1");
     await user.clear(screen.getByLabelText("VIN"));
     await user.type(screen.getByLabelText("VIN"), "1HGCM82633A004352");
     await user.clear(screen.getByLabelText("شماره شاسی"));

@@ -52,6 +52,41 @@ describe("ESH-249 MCP operational parity tools", () => {
     for (const name of PARITY_TOOLS) expect(names, name).toContain(name);
   });
 
+  it("requires inventory.view rather than orders.view for catalogue reads on non-service industries", () => {
+    for (const industry of ["accessories", "watch", "jewelry", "food_service"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        new Set([PERMISSIONS.ordersView]),
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, `${industry}:${name}`).not.toContain(name);
+    }
+    for (const industry of ["service_saas", "architecture_construction", "advertising_agency"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        new Set([PERMISSIONS.ordersView]),
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, `${industry}:${name}`).toContain(name);
+    }
+  });
+
+  it("keeps list_products callable with inventory.view on service industries but hides service detail reads", () => {
+    for (const industry of ["service_saas", "architecture_construction", "advertising_agency"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        inventoryPermissions,
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      expect(names, industry).toContain("list_products");
+      expect(names, industry).not.toContain("get_product");
+      expect(names, industry).not.toContain("get_catalogue_summary");
+    }
+  });
+
   it("hides every parity read without inventory.view", () => {
     const names = mcpToolCatalogue(
       ["pos.read"],
@@ -72,17 +107,18 @@ describe("ESH-249 MCP operational parity tools", () => {
     for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
   });
 
-  it("hides every parity read for a trade with neither stock nor inventory modules", () => {
-    const enabled = new Set(mcpTenantEnabledModules("service_saas"));
+  it.each(["service_saas", "architecture_construction", "advertising_agency"] as const)("offers templates, not stock tools, for %s", (industry) => {
+    const enabled = new Set(mcpTenantEnabledModules(industry));
     expect(enabled.has("stock")).toBe(false);
     expect(enabled.has("inventory")).toBe(false);
     const names = mcpToolCatalogue(
       ["pos.read"],
-      inventoryPermissions,
+      new Set([PERMISSIONS.ordersView]),
       appGrants("pos"),
-      { industry: "service_saas" },
+      { industry },
     ).map((tool) => tool.descriptor.name);
-    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+    for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, name).toContain(name);
+    for (const name of PARITY_TOOLS.slice(3)) expect(names, name).not.toContain(name);
     expect(mcpModuleForReadTool("list_stock_levels")).toBe("pos");
   });
 

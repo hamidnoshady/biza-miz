@@ -35,8 +35,8 @@ import { ACCOUNTING_HOME, accountingSectionHref, isAccountingSectionPathname } f
 import { accountingSectionsFor, type AccountingSectionDef } from "./accounting-nav";
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { partyDirectoryHref } from "@/lib/party-directory";
-import { catalogueAdapterFor } from "@/lib/product-workspace";
 import type { Industry } from "@/lib/industries";
+import { PRODUCT_ITEM_UUID } from "@/lib/product-item-edit";
 
 /** A nav entry as the composer needs it — the business nav's shape, narrowed. */
 export interface WorkspaceNavEntry {
@@ -106,7 +106,7 @@ const WORKSPACE_GROUP_SLOTS: readonly { key: string; label: string; description?
     description: "تأمین، موجودی و کالا",
     slots: [
       { href: ACCOUNTING_WORKSPACE_HREFS.inventory },
-      { href: accountingProductsHref() },
+      { href: accountingProductsHref(), label: "محصولات" },
       { href: accountingProductsHref("new") },
       { href: accountingProductsHref("prices") },
       { href: accountingProductsHref("attributes") },
@@ -199,22 +199,16 @@ export const LEDGER_WORKSPACE_GROUP_KEY = "ledger";
  * the composer only *arranges* it. A slot whose page this member cannot reach
  * is absent from that list, so it is absent here — no second gate, and no way
  * for the two to disagree.
- *
- * `industry` is used to hide the shared `/accounting/products` root entry from
- * «خرید و انبار» for specialist trades (jewelry, watch, automotive) whose main
- * catalogue workspace lives under «عملیات», while keeping their valid
- * `/accounting/products/*` sub-routes (e.g. new, prices, attributes, reports).
  */
 export function accountingWorkspaceGroups({
   permissions,
   navItems,
-  industry,
 }: {
   /** The member's effective permissions — the same set the routes enforce. */
   permissions: ReadonlySet<string>;
   /** The business nav, flattened (parents and children alike), already gated. */
   navItems: readonly { label: string; href: string; iconKey?: string }[];
-  /** The business's industry — used to suppress duplicate Products links for specialist trades. */
+  /** Accepted alongside the shell context; route availability comes from navItems. */
   industry?: Industry | null;
 }): WorkspaceNavGroup[] {
   const allowed = accountingSectionsFor(permissions);
@@ -257,17 +251,8 @@ export function accountingWorkspaceGroups({
   }
 
   // 2. The business work areas, in the order a day runs: sell, buy, operate.
-  // Specialist trades (jewelry, watch, automotive) already have their dedicated
-  // workspace link under «عملیات». Suppress only the shared `/accounting/products`
-  // root slot under «خرید و انبار» while preserving valid specialist sub-routes
-  // (`/accounting/products/new`, `prices`, `attributes`, `barcode-templates`, `reports`).
-  const isSpecialistTrade = Boolean(industry && catalogueAdapterFor(industry)?.kind === "specialist");
   for (const group of WORKSPACE_GROUP_SLOTS) {
-    const slots =
-      isSpecialistTrade && group.key === "purchasing"
-        ? group.slots.filter((slot) => slot.href !== ACCOUNTING_WORKSPACE_HREFS.products)
-        : group.slots;
-    const entries = businessEntries(slots);
+    const entries = businessEntries(group.slots);
     if (entries.length === 0) continue;
     groups.push({ key: group.key, label: group.label, description: group.description, entries });
   }
@@ -427,10 +412,10 @@ export function workspaceEntryIsActive(
 
   const [base] = entry.href.split("?");
 
-  // The products hub has sub-pages (prices, attributes, …) that are
-  // their own destinations, so the hub row is exact.
+  // Individual records belong to the list. Tools such as prices and new
+  // retain their own selection instead of lighting up both rows.
   if (base === ACCOUNTING_WORKSPACE_HREFS.products) {
-    return pathname === ACCOUNTING_WORKSPACE_HREFS.products;
+    return pathname === base || (pathname.startsWith(`${base}/`) && PRODUCT_ITEM_UUID.test(pathname.slice(base.length + 1)));
   }
   if (base === "/dashboard") return pathname === "/dashboard";
   // The archive lives under the queue's URL prefix but is its own row: without

@@ -34,6 +34,9 @@ import { aiActionPermission, canUseAiTool } from "../ai-capabilities";
 import { isWorkspaceAiActionEndpoint, isWorkspaceScopedReadTool } from "../ai-action-service";
 import type { Industry } from "../industries";
 import { PERMISSIONS, type Permission } from "../permissions";
+import { PRODUCT_WRITE_TOOLS } from "./product-tools";
+import { aiProductWritePermission, isAiProductAction } from "../ai-product-actions";
+import { isServiceInvoiceIndustry } from "../service-invoice";
 import { TRADE_GOODS_INDUSTRIES } from "../trade-goods";
 import {
   LEGACY_GRANTS,
@@ -44,6 +47,7 @@ import {
 } from "./grants";
 import {
   OPERATIONAL_READ_TOOLS,
+  PRODUCT_CATALOGUE_READ_TOOLS,
   mcpBusinessWideToolAllowed,
   mcpIsToolModuleEnabled,
   mcpModuleForReadTool,
@@ -130,13 +134,13 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   get_void_pattern: "Voided order items broken down by item, by the employee who opened the order, and by hour of day.",
   get_stock_valuation: "Current inventory valuation per item and in total.",
   // ESH-249 / #1674 — operational catalogue and stock reads per industry adapter.
-  list_products: "Branch catalogue, paginated and searchable: retail products and variants, watch models, jewellery pieces, vehicle models, or menu items. Reports the adapter, exact metric definitions and unsupported metrics.",
-  get_product: "One catalogue record by id with its adapter-specific detail: variant attributes and children, watch model attributes and physical serial units, jewellery weights, vehicle model with its physical cars, or a menu item.",
-  get_catalogue_summary: "Catalogue counts for the branch's adapter: records, families vs sellable rows, SKUs, watch models vs physical serial units, jewellery weights, vehicle models vs physical cars, or menu items and categories.",
-  list_stock_levels: "Branch stock levels on the trade's real model: retail item_stock rows and totals, watch in-stock physical serial units, jewellery in-stock pieces, vehicle models by car availability, or F&B inventory items. Includes metric definitions and explicitly unsupported metrics.",
-  get_stock_item: "Stock for one product id: retail stock row, watch model unit counts and value, jewellery piece quantity and estimated value, vehicle model car counts and value, or an F&B inventory item.",
-  get_stock_summary: "Branch stock totals with the same definitions as list_stock_levels: counts, low/out counts, units and exact Rial value, plus explicitly unsupported metrics.",
-  list_stock_movements: "Stock movement history, newest first, filtered by item and ISO date range. F&B reads stock_movements; retail, watch, jewellery and automotive derive rows from their immutable source documents and name unsupported movement classes explicitly.",
+  list_products: "Branch catalogue for all industry adapters, paginated and searchable, with adapter, definitions and unsupported metrics.",
+  get_product: "One catalogue record by id with adapter detail: variants, watch serials, jewellery weights, vehicles, menu items or service templates.",
+  get_catalogue_summary: "Catalogue counts for the branch adapter: records, families, SKUs, watch units, jewellery weights, vehicles, menu items or service templates.",
+  list_stock_levels: "Branch stock on the trade model: retail item_stock, watch serials, jewellery pieces, vehicle availability or F&B inventory, with definitions.",
+  get_stock_item: "Stock for one product id: retail row, watch units, jewellery pieces, vehicle counts or F&B item, with value where permitted.",
+  get_stock_summary: "Branch stock totals: counts, low/out counts, units and exact Rial value, with unsupported metrics.",
+  list_stock_movements: "Stock movements, newest first, by item and date; F&B reads movements, other trades derive from source documents.",
   get_supplier_performance: "Supplier purchase counts, total spend, and average lead time.",
   get_reservation_conflicts: "Future active reservations that overlap on the same table.",
   get_table_turnover_rate: "Average occupancy time and revenue per table, from closed table sessions.",
@@ -242,7 +246,7 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   get_near_expiry_items: "Cosmetics batches approaching their expiry date (cosmetics businesses only).",
   get_staff_commission: "Sales commission accrued per employee.",
   get_repurchase_candidates: "Customers due to buy again, based on their recorded repurchase interval.",
-  run_accounting_review: "A deterministic audit of the books: unbalanced entries, unposted stock events, settled sales with no entry, missing account headings, stale drafts, till variances, overdue cheques and receivables, negative stock, unclosed periods. Rule-based, never a model's opinion.",
+  run_accounting_review: "Rule-based audit of the books: unbalanced entries, unposted stock, unrecorded settled sales, missing headings, stale drafts, till variances, overdue cheques, negative stock and unclosed periods.",
   find_items: "Resolve a partial Persian item name to its id, unit, branch, current stock, unit cost and active/disabled status. Use this instead of ever asking the user for an id.",
   get_waste_history: "Recorded waste by item and reason, with quantity, occurrences, date range and cost.",
   describe_app: "What this installation is: the trade, its branches, which modules and features it has, the words it uses for things, and what you are able to do here. Call this first when you are unsure whether a part of the app exists for this business.",
@@ -250,14 +254,14 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   // Phase 36 — the CRM's read tools. `find_customers` is the id-resolution
   // entry point for people, exactly as `find_items` is for products.
   find_customers: "Resolve a partial name, phone number or email to a customer id, with their order count, lifetime spend, tags and whether the record is active, archived or merged into another. Use this instead of ever asking the user for a customer id.",
-  get_customer_timeline: "One customer's full file: purchase summary, loyalty points, lifecycle stage, contact-consent state, and their recent events (orders, payments, tickets, notes) newest first.",
+  get_customer_timeline: "Customer file: purchase summary, loyalty, lifecycle, consent and recent orders, payments, tickets or notes.",
   list_customer_segments: "Saved customer segments with their member counts and a plain-Persian description of each segment's rules.",
   preview_customer_segment: "Count and sample a segment definition without saving it. With purpose 'sms' or 'email' only customers who have granted that permission are counted; the unfiltered total is returned alongside so the gap can be reported.",
   // Phase 38 — website content and connection metadata are business-wide, not
   // filtered to the operator's current POS branch.
   list_website_posts: "Posts on the website connected to the whole business (drafts and published) with id, title, status and dates. Get a post id here before editing it; this is not branch-filtered POS data.",
-  list_website_products: "Products on the website connected to the whole business with remote id, title, SKU, price in integer Rial and the site's stock figure; not branch-filtered POS stock.",
-  get_website_status: "Business-level website connection metadata: domain, last connection test, price/stock push switches and sync queue counts (pending / failed / dead); not a branch report.",
+  list_website_products: "Website catalogue for the business with remote id, title, SKU, Rial price and site stock; not branch POS stock.",
+  get_website_status: "Business website connection: domain, last test, push switches and queue counts; not branch report.",
   list_cms_pages: "The site's pages with publish status (publish stays human-confirmed, off-MCP).",
   list_cms_media: "The site's media library (urls + dimensions for featuredImageId).",
   list_sales_invoices: "Retail sales invoices of the branch with status, tenders and totals (search by invoice number; page with page/pageSize).",
@@ -277,14 +281,14 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   list_barcode_templates: "The branch's weight-barcode templates (prefix + weight unit).",
   // Phase C — these templates and campaigns are business-wide, not branch-filtered.
   list_message_templates: "Saved message templates shared by the whole business (all branches), by id, channel (sms/email), name and body. Get a template id here before creating a campaign.",
-  list_message_campaigns: "The whole business's message campaigns (all branches combined: draft, sending, done) with id, name, channel, status and recipient / sent / delivered / failed counts.",
+  list_message_campaigns: "Business-wide message campaigns: id, name, channel, status and recipient/sent/delivered/failed counts.",
   // Phase G — «میز کار من». These four answer over the workspace module, and
   // each one needs a caller identity: `callTool` passes the connection's
   // authorizing user, and where a connection has none the tool declines rather
   // than widening "mine" to "everybody" (see `runReadTool`'s actorUserId).
-  get_workspace_project_status: "One project's status in full: phase progress, task counts by status, overdue tasks, team members and their roles, contracts, pending approvals, and budget against spend taken from the accounting ledger. Name the project in plain words — an ambiguous name comes back as a candidate list rather than a guess.",
+  get_workspace_project_status: "Project status: phase/task progress, overdue tasks, team roles, contracts, approvals and budget vs ledger spend.",
   list_workspace_tasks: "Workspace tasks filtered by project, assignee, status, priority or due date. Pass mine:true for the calling user's own tasks; that resolves from the connection's identity, never from a name in the request.",
-  list_expiring_contracts: "Project-execution contracts (contractor, supplier, consultant, subcontractor, vendor) expiring within a window of days, with counterparty, value in integer Rial, project and days remaining. Relationship contracts live on the CRM customer file and are not returned here.",
+  list_expiring_contracts: "Project-execution contracts expiring within N days: counterparty, Rial value, project and days left.",
   list_workspace_approvals: "Pending and recently decided workspace approvals with subject (project, task, document or contract), requester, approver, due date and decision. Pass mine:true for approvals waiting on the calling user.",
   // Issue #799 §23 — the AEC reads. Architecture/engineering/construction
   // businesses only; the executor refuses another industry with a sentence.
@@ -391,6 +395,7 @@ const id = (description: string) => ({ type: "string", description });
  *     and a person clicks publish.
  */
 const WRITE_TOOL_SPECS: WriteToolSpec[] = [
+  ...PRODUCT_WRITE_TOOLS,
   // Batch AO — the trade-goods verticals share one route implementation
   // (trade-goods-routes.ts), so their tool specs are one builder too. Driven
   // by the registry set itself (issue #1567 added `fashion_apparel` here):
@@ -5711,6 +5716,15 @@ export function mcpToolCatalogue(
     if (tool.binding.kind === "read") {
       const entry = mcpReadRegistryEntry(tool.binding.readToolName);
       if (!entry || !mcpCanReadApp(grants, entry.app)) return false;
+      if (PRODUCT_CATALOGUE_READ_TOOLS.has(tool.binding.readToolName) && options?.industry && permissions) {
+        const service = isServiceInvoiceIndustry(options.industry);
+        const allowed = service
+          ? tool.binding.readToolName === "list_products"
+            ? permissions.has(PERMISSIONS.ordersView) || permissions.has(PERMISSIONS.inventoryView)
+            : permissions.has(PERMISSIONS.ordersView)
+          : permissions.has(PERMISSIONS.inventoryView);
+        if (!allowed) return false;
+      }
       if (
         (OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) ||
           tool.binding.readToolName === "get_near_expiry_items" ||
@@ -5748,6 +5762,11 @@ export function mcpToolCatalogue(
     } else {
       const entry = mcpWriteRegistryEntry(tool.binding.actionType);
       if (!entry || !mcpCanWriteApp(grants, entry.app)) return false;
+      if (isAiProductAction(tool.binding.actionType)) {
+        if (options?.unavailableApps?.has("accounting") || options?.unavailableApps?.has("pos")) return false;
+        if (options?.industry !== undefined && !aiProductWritePermission(tool.binding.actionType, options.industry)) return false;
+        if (permissions && tool.binding.actionType.startsWith("product.service.") && !permissions.has(PERMISSIONS.ordersView)) return false;
+      }
       if (enabledModules) {
         const mod = mcpModuleForWriteAction(tool.binding.actionType);
         if (!mcpIsToolModuleEnabled(mod, tool.descriptor.name, enabledModules)) {

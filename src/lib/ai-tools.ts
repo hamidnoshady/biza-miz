@@ -162,6 +162,10 @@ import {
   type SegmentPurpose,
 } from "./segments";
 import { getBusinessIndustry } from "./industry-guard";
+import { canSeeCatalogueCost } from "./catalogue-cost-policy";
+import { readCatalogueEditFields, runServiceCatalogueRead } from "./ai-product-catalogue";
+import { isRetailCatalogueIndustry } from "./industries";
+import { isServiceInvoiceIndustry } from "./service-invoice";
 import { isAppAvailable } from "./app-availability-service";
 import {
   getOperationalCatalogueSummary,
@@ -1838,6 +1842,7 @@ export async function runReadTool(
   const canSeeVehicleCost = permissions !== undefined && permissions.has(PERMISSIONS.vehiclesCostView);
   const operationalReadContext = async (
     locationId?: string | null,
+    catalogue: false | "list" | "detail" = false,
   ): Promise<{ ok: true; ctx: CatalogueReadContext } | { ok: false; result: ToolResult }> => {
     try {
       if (!(await isAppAvailable(businessId, "accounting"))) {
@@ -1876,6 +1881,17 @@ export async function runReadTool(
     }
     if (!resolved) return { ok: false, result: noBranchAccess };
     const industry = await getBusinessIndustry(businessId);
+    if (catalogue && permissions) {
+      const service = Boolean(industry && isServiceInvoiceIndustry(industry));
+      const required = service ? PERMISSIONS.ordersView : PERMISSIONS.inventoryView;
+      // ESH-249: list_products keeps answering the explicit unsupported-catalogue
+      // result to inventory.view callers even on a service trade. The service
+      // template reads themselves still require orders.view (below in each case).
+      const legacyListFallback = catalogue === "list" && service && permissions.has(PERMISSIONS.inventoryView);
+      if (!permissions.has(required) && !legacyListFallback) {
+        return { ok: false, result: { ok: false, data: { error: "missing_permission", permission: required } } };
+      }
+    }
     // The automotive adapter is the same industry gate the vehicle API applies
     // (`requireIndustryForApi(session, "automotive")`); a caller without
     // vehicles.view is refused before any vehicle query runs.
@@ -1899,6 +1915,7 @@ export async function runReadTool(
         locationId: resolved,
         industry,
         access: { canViewVehicles, canSeeVehicleCost },
+        canSeeCatalogueCost: permissions !== undefined && canSeeCatalogueCost(permissions),
       },
     };
   };
@@ -2847,25 +2864,44 @@ export async function runReadTool(
     // re-checks the Accounting app availability, resolves the connection's
     // authorized branch, and dispatches to the shared read services.
     case "list_products": {
-      const op = await operationalReadContext();
+      const op = await operationalReadContext(undefined, "list");
       if (!op.ok) return op.result;
+      const serviceCatalogue = Boolean(
+        op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry) &&
+        (!permissions || permissions.has(PERMISSIONS.ordersView)),
+      );
+      if (serviceCatalogue) return runServiceCatalogueRead(op.ctx, parseCatalogueListQuery(args));
       return { ok: true, data: await listOperationalProducts(op.ctx, parseCatalogueListQuery(args)) };
     }
 
     case "get_product": {
       const productId = typeof args.productId === "string" ? args.productId.trim() : "";
       if (!productId) return { ok: false, data: { error: "invalid_product_id" } };
-      const op = await operationalReadContext();
+      const op = await operationalReadContext(undefined, "detail");
       if (!op.ok) return op.result;
+      if (op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry)) {
+        return runServiceCatalogueRead(op.ctx, undefined, productId);
+      }
       const outcome = await getOperationalProduct(op.ctx, productId);
-      return outcome.ok
-        ? { ok: true, data: { adapter: outcome.adapter, definitions: outcome.definitions, product: outcome.product } }
-        : { ok: false, data: { error: outcome.error, ...(outcome.message ? { message: outcome.message } : {}) } };
+      if (!outcome.ok) return { ok: false, data: { error: outcome.error, ...(outcome.message ? { message: outcome.message } : {}) } };
+      const { industry, locationId } = op.ctx;
+      const editFields = industry && isRetailCatalogueIndustry(industry)
+        ? await readCatalogueEditFields({ ...op.ctx, industry }, productId)
+        : {};
+      return { ok: true, data: {
+        adapter: outcome.adapter,
+        definitions: outcome.definitions,
+        scope: { locationId, branchScoped: true },
+        product: { ...outcome.product, ...editFields },
+      } };
     }
 
     case "get_catalogue_summary": {
-      const op = await operationalReadContext();
+      const op = await operationalReadContext(undefined, "detail");
       if (!op.ok) return op.result;
+      if (op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry)) {
+        return runServiceCatalogueRead(op.ctx);
+      }
       return { ok: true, data: await getOperationalCatalogueSummary(op.ctx) };
     }
 

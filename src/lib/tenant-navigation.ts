@@ -26,6 +26,11 @@ interface NavContext {
 
 export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
   const catalogueAdapter = catalogueAdapterFor(industry);
+  const simpleCatalogue = industry === "food_service"
+    ? { module: "menu" as const, read: PERMISSIONS.menuView, create: PERMISSIONS.menuEdit }
+    : industry === "service_saas" || industry === "architecture_construction" || industry === "advertising_agency"
+      ? { module: "ledger" as const, read: PERMISSIONS.ordersView, create: PERMISSIONS.ordersCreate }
+      : null;
   return [
     {
       label: "سفارش‌ها",
@@ -194,6 +199,25 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
               requiredAnyPermission: [catalogueAdapter.readPermission],
               ...(section.key === "new" ? { requiredAllPermissions: [industry === "automotive" ? PERMISSIONS.vehiclesCreate : PERMISSIONS.inventoryAdjust] } : {}),
               ...(section.key === "reports" ? { requiredAllPermissions: [PERMISSIONS.reportsView] } : {}),
+            })),
+        }]
+      : []),
+    // Food keeps its POS menu and services keep invoice workflows. Their
+    // catalogue only exposes the routes that apply, never stock or shipping.
+    ...(simpleCatalogue
+      ? [{
+          label: "محصولات",
+          module: simpleCatalogue.module,
+          iconKey: ACCOUNTING_WORKSPACE_HREFS.products,
+          requiredAnyPermission: [simpleCatalogue.read],
+          children: PRODUCT_WORKSPACE_SECTIONS
+            .filter(({ key }) => key === "list" || key === "new")
+            .map(({ key, href, label }) => ({
+              label,
+              module: simpleCatalogue.module,
+              href,
+              requiredAnyPermission: [simpleCatalogue.read],
+              ...(key === "new" ? { requiredAllPermissions: [simpleCatalogue.create] } : {}),
             })),
         }]
       : []),

@@ -105,7 +105,7 @@ describe("JewelryV20Workspace", () => {
   it("loads real jewelry endpoints, switches tabs, and opens item detail drawer with drawer-tabs", async () => {
     render(
       <MoneyProvider unit="toman">
-        <JewelryV20Workspace />
+        <JewelryV20Workspace canEditProduct />
       </MoneyProvider>,
     );
 
@@ -122,6 +122,7 @@ describe("JewelryV20Workspace", () => {
     fireEvent.click(screen.getAllByText("دستبند کارتیه")[0]);
     const stonesTab = await screen.findByRole("tab", { name: "سنگ‌ها و مخراج" });
     expect(stonesTab.getAttribute("data-detail-tab")).toBe("stones");
+    expect(screen.getByRole("link", { name: "جزئیات محصول" }).getAttribute("href")).toBe("/accounting/products/item-1");
     fireEvent.click(stonesTab);
     expect(stonesTab.getAttribute("aria-selected")).toBe("true");
 
