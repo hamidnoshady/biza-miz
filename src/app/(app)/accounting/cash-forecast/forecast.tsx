@@ -4,6 +4,7 @@ import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/app/dashboard/ui";
+import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { BRANCH_CHANGED_EVENT } from "@/app/dashboard/branch-switcher";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { V18Alert, V18Button, V18Kpi, V18Panel } from "@/app/dashboard/v18/v18-ui";
@@ -116,18 +117,24 @@ export function Forecast({ canEdit }: { canEdit: boolean }) {
         <p>دریافت معوق بدون وعدهٔ معتبر فقط در حالت خوش‌بینانه لحاظ می‌شود. در حالت محافظه‌کارانه فقط دریافت‌های با وعدهٔ امروز یا آینده محاسبه می‌شوند. هزینه‌های معوق بلافاصله محاسبه می‌شوند. موارد بدون تاریخ در محاسبه نمی‌آیند؛ در این صورت پیش‌بینی ناقص است.</p>
       </V18Panel>
       <V18Panel title="ماندهٔ روزانه">
-        <div className="v19-table max-h-96 overflow-auto">
-          <table className="w-full text-right max-[769px]:block">
-            <thead className="max-[769px]:sr-only"><tr>{["تاریخ", "ورودی", "خروجی", "مانده"].map(t => <th className="p-2" key={t}>{t}</th>)}</tr></thead>
-            <tbody className="max-[769px]:grid max-[769px]:gap-3">{report.daily.map(row => <tr key={row.date} className="border-t max-[769px]:grid max-[769px]:rounded-lg max-[769px]:border">
-              <td><span className="hidden max-[769px]:inline">تاریخ: </span>{date(row.date)}</td>
-              <td><span className="hidden max-[769px]:inline">ورودی: </span>{amount(row.inflow)}</td>
-              <td><span className="hidden max-[769px]:inline">خروجی: </span>{amount(row.outflow)}</td>
-              <td><span className="hidden max-[769px]:inline">مانده: </span>{BigInt(row.balance) < BigInt(0)
-                ? <strong className="text-[var(--v18-danger)]">کسری: {amount(row.balance)}</strong> : amount(row.balance)}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
+        {/* Keep the forecast's 769px cards and labels; DataTable's inner wrapper handles horizontal scroll. */}
+        <DataTable caption="ماندهٔ روزانه" className="v19-table max-h-96 overflow-x-hidden overflow-y-auto" tableClassName="max-[769px]:block">
+          <DataTableHead className="max-[769px]:sr-only">
+            <Th>تاریخ</Th>
+            <Th numeric>ورودی</Th>
+            <Th numeric>خروجی</Th>
+            <Th numeric>مانده</Th>
+          </DataTableHead>
+          <DataTableBody className="max-[769px]:grid max-[769px]:gap-3">
+            {report.daily.map(row => <DataTableRow key={row.date} className="border-b-0 border-t max-[769px]:grid max-[769px]:rounded-lg max-[769px]:border">
+              <Td><span className="hidden max-[769px]:inline">تاریخ: </span>{date(row.date)}</Td>
+              <Td numeric className="max-[769px]:text-start"><span className="hidden max-[769px]:inline">ورودی: </span>{amount(row.inflow)}</Td>
+              <Td numeric className="max-[769px]:text-start"><span className="hidden max-[769px]:inline">خروجی: </span>{amount(row.outflow)}</Td>
+              <Td numeric className="max-[769px]:text-start"><span className="hidden max-[769px]:inline">مانده: </span>{BigInt(row.balance) < BigInt(0)
+                ? <strong className="text-[var(--v18-danger)]">کسری: {amount(row.balance)}</strong> : amount(row.balance)}</Td>
+            </DataTableRow>)}
+          </DataTableBody>
+        </DataTable>
       </V18Panel>
       <V18Panel title="دریافت‌ها و پرداخت‌ها" description="تاریخ وعده فقط برای برنامه‌ریزی است و سررسید سند را تغییر نمی‌دهد.">
         {!report.items.length && <p>موردی برای برنامه‌ریزی وجود ندارد.</p>}

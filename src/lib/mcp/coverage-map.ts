@@ -80,6 +80,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
   },
   // ============================ Accounting (ledger + banking) ============================
   {
+    id: "accounting.cash-forecast",
+    module: "Accounting",
+    entity: "Branch cash-flow forecast and payment promises",
+    routes: ["ledger/cash-forecast"],
+    note: "Branch-scoped projections stay in the accounting workspace; promise edits are planning-only, require ledger.view and ledger.post, and record an audit event without posting to the ledger. No MCP tool is exposed.",
+    status: "route-only (by design)",
+    test: "src/app/api/ledger/cash-forecast/route.test.ts",
+  },
+  {
     id: "accounting.historical-invoices",
     module: "Accounting",
     entity: "Historical external sales invoice archive",

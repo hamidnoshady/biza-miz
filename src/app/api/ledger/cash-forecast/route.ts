@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requirePermissions, withTenantScope } from '@/lib/auth';
+import { requirePermission, withTenantScope } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { authorizedReportBranchScope, reportScopeDenialResponse } from '@/lib/report-scope-service';
 import { withTenantTransaction, query } from '@/lib/db';
@@ -13,8 +13,12 @@ const headers = { 'Cache-Control': 'private, no-store' };
 const clean = (value:string) => value.replace(/[\p{Cc}]/gu, '').slice(0,512);
 const reject = (error:string,status:number) => NextResponse.json({error},{status,headers});
 async function handle(request:Request, edit:boolean) {
-  const {session,error} = await requirePermissions(PERMISSIONS.ledgerView, ...(edit ? [PERMISSIONS.ledgerPost] : []));
-  if(error) return error;
+  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  if (error) return error;
+  if (edit) {
+    const { error: editError } = await requirePermission(PERMISSIONS.ledgerPost);
+    if (editError) return editError;
+  }
   const resolved = await authorizedReportBranchScope(session);
   if(!resolved.ok) return reportScopeDenialResponse(resolved.reason);
   const {locationId,location} = resolved.scope;
