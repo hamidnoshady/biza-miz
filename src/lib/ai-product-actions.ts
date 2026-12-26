@@ -1,5 +1,5 @@
 import type { ActionType } from "./ai";
-import type { Industry } from "./industries";
+import { isRetailCatalogueIndustry, type Industry } from "./industries";
 import { productItemEditPermission, PRODUCT_ITEM_UUID } from "./product-item-edit";
 import { isProductWorkspaceIndustry } from "./product-workspace";
 import { isServiceInvoiceIndustry } from "./service-invoice";
@@ -22,7 +22,7 @@ const RETAIL_FIELDS = ["barcode", "isActive", "unit", "subUnit", "conversionFact
 
 export function hasUnsupportedProductFields(industry: Industry, fields: Record<string, unknown>): boolean {
   // Menu and service records have their own active flags, unrelated to retail variants.
-  return industry !== "food_service" && !isServiceInvoiceIndustry(industry) &&
+  return isRetailCatalogueIndustry(industry) &&
     !isProductWorkspaceIndustry(industry) && RETAIL_FIELDS.some((field) => Object.hasOwn(fields, field));
 }
 

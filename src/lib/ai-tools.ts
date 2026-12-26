@@ -1842,7 +1842,7 @@ export async function runReadTool(
   const canSeeVehicleCost = permissions !== undefined && permissions.has(PERMISSIONS.vehiclesCostView);
   const operationalReadContext = async (
     locationId?: string | null,
-    catalogue = false,
+    catalogue: false | "list" | "detail" = false,
   ): Promise<{ ok: true; ctx: CatalogueReadContext } | { ok: false; result: ToolResult }> => {
     try {
       if (!(await isAppAvailable(businessId, "accounting"))) {
@@ -1882,8 +1882,13 @@ export async function runReadTool(
     if (!resolved) return { ok: false, result: noBranchAccess };
     const industry = await getBusinessIndustry(businessId);
     if (catalogue && permissions) {
-      const required = industry && isServiceInvoiceIndustry(industry) ? PERMISSIONS.ordersView : PERMISSIONS.inventoryView;
-      if (!permissions.has(required)) {
+      const service = Boolean(industry && isServiceInvoiceIndustry(industry));
+      const required = service ? PERMISSIONS.ordersView : PERMISSIONS.inventoryView;
+      // ESH-249: list_products keeps answering the explicit unsupported-catalogue
+      // result to inventory.view callers even on a service trade. The service
+      // template reads themselves still require orders.view (below in each case).
+      const legacyListFallback = catalogue === "list" && service && permissions.has(PERMISSIONS.inventoryView);
+      if (!permissions.has(required) && !legacyListFallback) {
         return { ok: false, result: { ok: false, data: { error: "missing_permission", permission: required } } };
       }
     }
@@ -2859,18 +2864,20 @@ export async function runReadTool(
     // re-checks the Accounting app availability, resolves the connection's
     // authorized branch, and dispatches to the shared read services.
     case "list_products": {
-      const op = await operationalReadContext(undefined, true);
+      const op = await operationalReadContext(undefined, "list");
       if (!op.ok) return op.result;
-      if (op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry)) {
-        return runServiceCatalogueRead(op.ctx, parseCatalogueListQuery(args));
-      }
+      const serviceCatalogue = Boolean(
+        op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry) &&
+        (!permissions || permissions.has(PERMISSIONS.ordersView)),
+      );
+      if (serviceCatalogue) return runServiceCatalogueRead(op.ctx, parseCatalogueListQuery(args));
       return { ok: true, data: await listOperationalProducts(op.ctx, parseCatalogueListQuery(args)) };
     }
 
     case "get_product": {
       const productId = typeof args.productId === "string" ? args.productId.trim() : "";
       if (!productId) return { ok: false, data: { error: "invalid_product_id" } };
-      const op = await operationalReadContext(undefined, true);
+      const op = await operationalReadContext(undefined, "detail");
       if (!op.ok) return op.result;
       if (op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry)) {
         return runServiceCatalogueRead(op.ctx, undefined, productId);
@@ -2890,7 +2897,7 @@ export async function runReadTool(
     }
 
     case "get_catalogue_summary": {
-      const op = await operationalReadContext(undefined, true);
+      const op = await operationalReadContext(undefined, "detail");
       if (!op.ok) return op.result;
       if (op.ctx.industry && isServiceInvoiceIndustry(op.ctx.industry)) {
         return runServiceCatalogueRead(op.ctx);

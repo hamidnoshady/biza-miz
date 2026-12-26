@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiProductWritePermission, hasUnsupportedProductFields, parseAiProductWriteEnvelope } from "./ai-product-actions";
+import { ENABLED_INDUSTRIES } from "./industries";
 import { PERMISSIONS } from "./permissions";
 
 const locationId = "11111111-1111-4111-8111-111111111111";
@@ -22,6 +23,15 @@ describe("approval-bound product writes", () => {
     expect(aiProductWritePermission("product.item.create", industry)).toBeNull();
     expect(aiProductWritePermission("product.item.media", industry)).toBeNull();
     expect(hasUnsupportedProductFields(industry, { isActive: false })).toBe(false);
+  });
+
+  it("rejects retail-only fields only for the three specialist retail adapters", () => {
+    const specialistRetail = new Set(["jewelry", "watch", "automotive"]);
+    expect(ENABLED_INDUSTRIES).toHaveLength(13);
+    for (const industry of ENABLED_INDUSTRIES) {
+      expect(hasUnsupportedProductFields(industry, { barcode: "123" }), industry)
+        .toBe(specialistRetail.has(industry));
+    }
   });
 
   it("keeps model, menu and stock permissions distinct", () => {

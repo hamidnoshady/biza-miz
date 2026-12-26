@@ -5717,8 +5717,13 @@ export function mcpToolCatalogue(
       const entry = mcpReadRegistryEntry(tool.binding.readToolName);
       if (!entry || !mcpCanReadApp(grants, entry.app)) return false;
       if (PRODUCT_CATALOGUE_READ_TOOLS.has(tool.binding.readToolName) && options?.industry && permissions) {
-        const required = isServiceInvoiceIndustry(options.industry) ? PERMISSIONS.ordersView : PERMISSIONS.inventoryView;
-        if (!permissions.has(required)) return false;
+        const service = isServiceInvoiceIndustry(options.industry);
+        const allowed = service
+          ? tool.binding.readToolName === "list_products"
+            ? permissions.has(PERMISSIONS.ordersView) || permissions.has(PERMISSIONS.inventoryView)
+            : permissions.has(PERMISSIONS.ordersView)
+          : permissions.has(PERMISSIONS.inventoryView);
+        if (!allowed) return false;
       }
       if (
         (OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) ||

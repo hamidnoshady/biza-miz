@@ -73,6 +73,20 @@ describe("ESH-249 MCP operational parity tools", () => {
     }
   });
 
+  it("keeps list_products callable with inventory.view on service industries but hides service detail reads", () => {
+    for (const industry of ["service_saas", "architecture_construction", "advertising_agency"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        inventoryPermissions,
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      expect(names, industry).toContain("list_products");
+      expect(names, industry).not.toContain("get_product");
+      expect(names, industry).not.toContain("get_catalogue_summary");
+    }
+  });
+
   it("hides every parity read without inventory.view", () => {
     const names = mcpToolCatalogue(
       ["pos.read"],
