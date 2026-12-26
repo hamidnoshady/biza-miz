@@ -13,8 +13,8 @@
  *     exactly the industry it targets: `listRecommendedAiWidgets` offers it to
  *     that industry's tenants and to nobody else, and withholds it from a member
  *     who does not hold its permissions;
- *   * a template that asks for a permission key that does not exist has it
- *     dropped rather than stored, so the offer cannot become invisible;
+ *   * a template with an unknown permission key is rejected before saving,
+ *     so a missing constraint cannot widen the audience;
  *   * **retiring is not deleting**: a disabled template keeps its row (and any
  *     widget that was created from it keeps its `template_id`), it simply stops
  *     being offered — the console's «بازنشسته کردن»;
@@ -54,7 +54,11 @@ function maintenanceUrl(): string {
   return url.toString();
 }
 
+const previousDeploymentRole = process.env.DEPLOYMENT_ROLE;
+
 beforeAll(async () => {
+  // Workspace recommendations require a runtime that can serve them.
+  process.env.DEPLOYMENT_ROLE = "central";
   databaseName = `pos_ai_widget_admin_${randomUUID().replaceAll("-", "")}`;
 
   const maintenance = new Client({ connectionString: maintenanceUrl() });
@@ -81,6 +85,8 @@ afterAll(async () => {
   await db?.end();
   await dbLib?.getPool().end().catch(() => {});
   process.env.DATABASE_URL = rootDatabaseUrl;
+  if (previousDeploymentRole === undefined) delete process.env.DEPLOYMENT_ROLE;
+  else process.env.DEPLOYMENT_ROLE = previousDeploymentRole;
 
   const maintenance = new Client({ connectionString: maintenanceUrl() });
   await maintenance.connect();
@@ -153,25 +159,59 @@ describe("§22's recommended widgets", () => {
     expect(without.map((w) => w.name)).not.toContain(name);
   });
 
-  it("drops a permission key that does not exist rather than storing it", async () => {
+  it("withholds an app-backed offer only where that tenant's app is unavailable", async () => {
     const created = await admin.saveAiWidgetTemplate("admin-1", {
-      name: `ویجت مجوز ${seq}`,
-      industry: "architecture_construction",
-      prompt: "…",
-      requiredPermissions: ["workspace.view", "not.a.permission"],
-      width: 1,
-      height: 1,
+      name: "ویجت آزمون برنامه", industry: "all", sourceApp: "accounting", prompt: "پرسش نمونه",
+      requiredPermissions: ["ledger.view"],
     });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
-    // The unknown key is gone and the known one stayed: a stored unknown key
-    // would make the offer invisible to every member, which reads as a bug.
-    expect(created.template.requiredPermissions).toEqual(["workspace.view"]);
+    const restricted = await provisionBusiness("food_service");
+    const unaffected = await provisionBusiness("food_service");
+    const listed = async (id: string) => (await recommended(id, "food_service")).map((template) => template.id);
+    expect(await listed(restricted.businessId)).toContain(created.template.id);
 
+    await dbLib.withTenant(restricted.businessId, () => dbLib.query(
+      `INSERT INTO business_app_availability (business_id, app_key, state)
+       VALUES ($1, 'accounting', 'disabled')`,
+      [restricted.businessId],
+    ));
+    expect(await listed(restricted.businessId)).not.toContain(created.template.id);
+    expect(await listed(unaffected.businessId)).toContain(created.template.id);
+  });
+
+  it("withholds a universal Workspace offer for an industry without that feature", async () => {
+    const created = await admin.saveAiWidgetTemplate("admin-1", {
+      name: "ویجت آزمون میز کار", industry: "all", sourceApp: "workspace", prompt: "پرسش نمونه",
+      requiredPermissions: ["workspace.view"],
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const aec = await provisionBusiness("architecture_construction");
+    const cafe = await provisionBusiness("food_service");
+    expect((await recommended(aec.businessId, "architecture_construction")).map((template) => template.id)).toContain(created.template.id);
+    expect((await recommended(cafe.businessId, "food_service")).map((template) => template.id)).not.toContain(created.template.id);
+  });
+
+  it("rejects the entire write rather than dropping an unknown key and widening eligibility", async () => {
+    const name = `ویجت مجوز ${seq}`;
+    const input = { name, industry: "architecture_construction", prompt: "…", requiredPermissions: ["workspace.view"] };
+    const rejected = await admin.saveAiWidgetTemplate("admin-1", {
+      ...input, requiredPermissions: ["workspace.view", "not.a.permission"],
+    });
+    expect(rejected).toMatchObject({ ok: false, error: "unknown_permission" });
+    expect((await admin.listAiWidgetTemplates()).some((entry) => entry.name === name)).toBe(false);
+
+    const created = await admin.saveAiWidgetTemplate("admin-1", { ...input, enabled: false });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.template.requiredPermissions).toEqual(["workspace.view"]);
+    const update = await admin.saveAiWidgetTemplate("admin-1", { ...input, id: created.template.id, description: "ویرایش" });
+    expect(update).toMatchObject({ ok: true, template: { enabled: false } });
     const readBack = await admin.listAiWidgetTemplates();
-    expect(readBack.find((entry) => entry.id === created.template.id)?.requiredPermissions).toEqual([
-      "workspace.view",
-    ]);
+    expect(readBack.find((entry) => entry.id === created.template.id)).toMatchObject({
+      requiredPermissions: ["workspace.view"], enabled: false, description: "ویرایش",
+    });
   });
 
   it("retires a recommendation without deleting it, and never touches a member's own widget", async () => {
@@ -245,10 +285,10 @@ describe("§22's recommended widgets", () => {
       industry: "restaurants_of_mars",
       prompt: "…",
     });
-    expect(badIndustry).toEqual({ ok: false, error: "unknown_industry" });
+    expect(badIndustry).toEqual({ ok: false, error: "unknown_industry", fields: { industry: expect.any(String) } });
 
     const incomplete = await admin.saveAiWidgetTemplate("admin-1", { industry: "all", name: "بی‌متن" });
-    expect(incomplete).toEqual({ ok: false, error: "invalid_widget" });
+    expect(incomplete).toEqual({ ok: false, error: "invalid_widget", fields: { prompt: expect.any(String) } });
 
     // A tenant-scoped template is not the platform's to edit or retire.
     const { businessId } = await provisionBusiness("architecture_construction");

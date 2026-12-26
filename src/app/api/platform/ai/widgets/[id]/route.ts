@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { setAiWidgetTemplateEnabled } from "@/lib/ai-widget-admin";
+import { isWidgetTemplateId } from "@/lib/ai-widget-template-policy";
 import {
   platformAudit,
   requirePlatformCapability,
@@ -19,17 +20,15 @@ interface Ctx {
   params: Promise<{ id: string }>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export const PATCH = withPlatformScope(async (request: NextRequest, ctx: Ctx) => {
   const { session, error } = await requirePlatformCapability("ai.config.manage");
   if (error) return error;
 
   const { id } = await ctx.params;
   // A malformed id is a 404, not a `22P02` from the uuid column.
-  if (!UUID.test(id)) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
+  if (!isWidgetTemplateId(id)) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
   const body = (await request.json().catch(() => null)) as { enabled?: unknown } | null;
-  if (typeof body?.enabled !== "boolean") {
+  if (typeof body?.enabled !== "boolean" || Object.keys(body).some((key) => key !== "enabled")) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 

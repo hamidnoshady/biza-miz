@@ -1,7 +1,14 @@
 import { query } from "./db";
 import { ALL_PERMISSIONS, type Permission } from "./permissions";
+import { APP_KEYS, isAppKey, type AppKey } from "./apps";
+import { effectiveAppAvailability } from "./app-availability-service";
+import { needsWidgetWorkspace, widgetEligibilityBlockers } from "./ai-widget-eligibility";
+import { AI_WIDGET_OUTPUT_FORMATS, cataloguedWidgetSource, isWidgetPermission, type AiWidgetOutputFormat } from "./ai-widget-template-policy";
+import { getTenantBusinessId } from "./tenant-context";
+import { workspaceAccessFor } from "./workspace-access";
+import { isWorkspaceEligibleIndustry } from "./workspace-eligibility";
 
-export type AiWidgetOutputFormat = "summary" | "bullets" | "metric";
+export { AI_WIDGET_OUTPUT_FORMATS, type AiWidgetOutputFormat } from "./ai-widget-template-policy";
 
 export interface AiWidget {
   id: string;
@@ -51,9 +58,6 @@ interface WidgetRow extends Record<string, unknown> {
 }
 
 const VALID_PERMISSIONS = new Set<string>(ALL_PERMISSIONS);
-/** The three renderings a widget may ask for — exported so the platform
- * catalogue validates a recommendation exactly as a user's own widget does. */
-export const AI_WIDGET_OUTPUT_FORMATS = ["summary", "bullets", "metric"] as const;
 const OUTPUT_FORMATS = new Set<AiWidgetOutputFormat>(AI_WIDGET_OUTPUT_FORMATS);
 
 function safePermissions(value: unknown): Permission[] {
@@ -227,6 +231,8 @@ export async function listRecommendedAiWidgets(
   industry: string | null,
   effectivePermissions: ReadonlySet<Permission>,
 ): Promise<AiWidgetRecommendation[]> {
+  const businessId = getTenantBusinessId();
+  if (!businessId) return [];
   const { rows } = await query<{
     id: string; name: string; description: string; industry: string; source_app: string; prompt: string;
     output_format: string; required_permissions: string[]; default_width: number; default_height: number;
@@ -234,22 +240,38 @@ export async function listRecommendedAiWidgets(
     `SELECT id, name, description, industry, source_app, prompt, output_format,
             required_permissions, default_width, default_height
        FROM ai_widget_templates
-      WHERE enabled AND (industry = 'all' OR industry = $1)
+      WHERE enabled AND business_id IS NULL AND (industry = 'all' OR industry = $1)
       ORDER BY CASE WHEN industry = $1 THEN 0 ELSE 1 END, created_at ASC`,
     [industry ?? "all"],
   );
-  return rows
-    .map((row) => ({
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      industry: row.industry,
-      sourceApp: row.source_app,
-      prompt: row.prompt,
-      outputFormat: OUTPUT_FORMATS.has(row.output_format as AiWidgetOutputFormat) ? row.output_format as AiWidgetOutputFormat : "summary",
-      requiredPermissions: safePermissions(row.required_permissions),
-      defaultWidth: row.default_width,
-      defaultHeight: row.default_height,
-    }))
-    .filter((row) => row.requiredPermissions.every((permission) => effectivePermissions.has(permission)));
+  const candidates = rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    industry: row.industry,
+    sourceApp: row.source_app,
+    prompt: row.prompt,
+    outputFormat: OUTPUT_FORMATS.has(row.output_format as AiWidgetOutputFormat) ? row.output_format as AiWidgetOutputFormat : "summary" as const,
+    requiredPermissions: row.required_permissions,
+    defaultWidth: row.default_width,
+    defaultHeight: row.default_height,
+  }));
+  // The caller already passed the tenant route's `ai.use` and assistant feature
+  // gates. Only read the applicable app/workspace settings, in its existing scope.
+  const [availability, workspace] = await Promise.all([
+    candidates.some(({ sourceApp }) => isAppKey(cataloguedWidgetSource(sourceApp)))
+      ? effectiveAppAvailability(businessId).catch(() => null) : null,
+    isWorkspaceEligibleIndustry(industry) && candidates.some(needsWidgetWorkspace)
+      ? workspaceAccessFor(businessId, effectivePermissions).catch(() => null) : null,
+  ]);
+  const enabledApps = new Set<AppKey>(APP_KEYS.filter((app) => availability?.[app]?.usable === true));
+  const audience = {
+    industry,
+    permissions: effectivePermissions,
+    enabledApps,
+    workspaceEnabled: Boolean(workspace?.eligible && workspace.serviceEnabled && workspace.deploymentSupported),
+    assistantEnabled: true,
+  };
+  return candidates.flatMap((template) => widgetEligibilityBlockers({ ...template, enabled: true }, audience).length
+    ? [] : [{ ...template, requiredPermissions: template.requiredPermissions.filter(isWidgetPermission) }]);
 }
