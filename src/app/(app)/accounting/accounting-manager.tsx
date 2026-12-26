@@ -71,6 +71,10 @@ const RecurringVouchersSection = dynamic(
   () => import("./recurring-vouchers-section").then((mod) => mod.RecurringVouchersSection),
   { loading: () => <SectionCardSkeleton rows={4} /> },
 );
+const PeriodAdjustmentsSection = dynamic(
+  () => import("./period-adjustments-section").then((mod) => mod.PeriodAdjustmentsSection),
+  { loading: () => <SectionCardSkeleton rows={4} /> },
+);
 const FiscalPeriodsSection = dynamic(
   () => import("./fiscal-periods-section").then((mod) => mod.FiscalPeriodsSection),
   { loading: () => <SectionCardSkeleton rows={4} /> },
@@ -563,6 +567,15 @@ export function AccountingManager({
           ) : null}
           {section === "recurring-vouchers" ? (
             <RecurringVouchersSection
+              accounts={accounts ?? []}
+              busy={busy}
+              run={run}
+              refreshKey={refreshKey}
+              canPropose={canProposeLedger}
+            />
+          ) : null}
+          {section === "period-adjustments" ? (
+            <PeriodAdjustmentsSection
               accounts={accounts ?? []}
               busy={busy}
               run={run}
