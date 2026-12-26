@@ -1601,7 +1601,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
   },
   "task.status": {
     type: "task.status",
-    endpoint: "/api/workspace/tasks/[id]",
+    endpoint: "/api/workspace/tasks/{taskId}",
     method: "PATCH",
     label: "تغییر وضعیت تَسک — بازکردن، پیش‌بردن یا بستن",
     payloadHint: '{ taskId: string, status: "open"|"in_progress"|"blocked"|"done" }',

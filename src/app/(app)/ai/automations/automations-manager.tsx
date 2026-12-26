@@ -26,10 +26,13 @@ import { useFeatureLocked } from "@/components/feature-lock";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import {
   AUTOMATION_FIELD_LABELS,
+  MAX_AUTOMATION_CONDITION_VALUES,
+  MAX_AUTOMATION_COOLDOWN_MINUTES,
   automationErrorMessage,
   type AutomationField,
   type AutomationOperator,
 } from "@/lib/ai-automations";
+import { normalizeNumericText } from "@/lib/digits";
 import {
   COWORKER_APPROVAL_LABELS,
   COWORKER_EVENT_LABELS,
@@ -47,7 +50,23 @@ const OPERATOR_LABELS: Record<AutomationOperator, string> = {
   gte: "بزرگ‌تر یا مساوی",
   lte: "کوچک‌تر یا مساوی",
   eq: "برابر با",
+  gt: "بزرگ‌تر از",
+  lt: "کوچک‌تر از",
+  neq: "مخالف",
+  in: "یکی از فهرست",
+  between: "بزرگ‌تر یا مساوی و کوچک‌تر یا مساوی",
 };
+
+type ConditionValue = number | number[];
+
+function displayValue(value: ConditionValue): string {
+  const format = (n: number) => n.toLocaleString("fa-IR");
+  return Array.isArray(value) ? value.map(format).join("، ") : format(value);
+}
+
+function parseValueList(raw: string): number[] {
+  return raw.split(/[,،\s]+/).filter(Boolean).map((part) => Number(normalizeNumericText(part, { allowDecimal: false })));
+}
 
 interface AutomationView {
   id: string;
@@ -57,12 +76,36 @@ interface AutomationView {
   eventKind: "shift_open" | "shift_close" | "day_close" | null;
   scheduleHour: number | null;
   scheduleWeekday: number | null;
-  conditions: { all?: { field: string; op: string; value: number }[]; any?: { field: string; op: string; value: number }[] };
+  conditions: { all?: { field: string; op: string; value: ConditionValue }[]; any?: { field: string; op: string; value: ConditionValue }[] };
+  cooldownMinutes: number;
   actionType: string;
   approvalMode: "ask" | "auto";
   enabled: boolean;
   lastRunAt: string | null;
 }
+
+interface AutomationPreview {
+  facts: Record<string, number>;
+  conditionsMet: boolean;
+  evaluation: {
+    all: { condition: { field: string; op: string; value: ConditionValue }; actual: number | null; matched: boolean }[];
+    any: { condition: { field: string; op: string; value: ConditionValue }; actual: number | null; matched: boolean }[];
+  };
+  wouldFire: boolean;
+  blockedBy: string | null;
+}
+
+const PREVIEW_BLOCKER_LABELS: Record<string, string> = {
+  automation_disabled: "قاعده غیرفعال است",
+  unknown_action: "این نوع اقدام دیگر در دسترس نیست",
+  invalid_configuration: "پیکربندی قاعده معتبر نیست",
+  fact_access_required: "دیدن داده‌های سراسری کسب‌وکار فقط با نقش مالک ممکن است",
+  conditions_not_met: "شرط‌ها اکنون برقرار نیستند",
+  schedule_not_due: "زمان‌بندی امروز هنوز نرسیده است",
+  waiting_for_event: "رویداد مربوط هنوز رخ نداده است",
+  already_claimed: "اجرای امروز قبلاً ثبت شده است",
+  cooldown_active: "فاصلهٔ لازم از اجرای قبلی نگذشته است",
+};
 
 interface Catalogue {
   selectableFields: { field: AutomationField; label: string }[];
@@ -81,7 +124,7 @@ function conditionSummary(a: AutomationView, fieldLabels: Record<string, string>
   if (!first) return null;
   const field = fieldLabels[first.field] ?? first.field;
   const op = OPERATOR_LABELS[first.op as AutomationOperator] ?? first.op;
-  return `اگر ${field} ${op} ${first.value.toLocaleString("fa-IR")}`;
+  return `اگر ${field} ${op} ${displayValue(first.value)}`;
 }
 
 /**
@@ -108,6 +151,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, AutomationPreview>>({});
 
   const load = useCallback(async () => {
     const { ok, data } = await api<{ automations: AutomationView[] } & Catalogue>("/api/ai/automations");
@@ -144,6 +188,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
         scheduleHour: a.scheduleHour,
         scheduleWeekday: a.scheduleWeekday,
         conditions: a.conditions,
+        cooldownMinutes: a.cooldownMinutes,
         actionType: a.actionType,
         approvalMode: a.approvalMode,
         enabled: !a.enabled,
@@ -156,6 +201,19 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     }
     toast.success(a.enabled ? "غیرفعال شد" : "فعال شد");
     void load();
+  }
+
+  async function preview(a: AutomationView) {
+    setBusyId(a.id);
+    const { ok, data } = await api<{ error?: string; preview?: AutomationPreview }>(
+      `/api/ai/automations/${a.id}/preview`,
+    );
+    setBusyId(null);
+    if (!ok || !data.preview) {
+      toast.error(automationErrorMessage(data.error ?? ""));
+      return;
+    }
+    setPreviews((current) => ({ ...current, [a.id]: data.preview! }));
   }
 
   async function runNow(a: AutomationView) {
@@ -270,7 +328,49 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                       </div>
                     ) : null}
                   </dl>
+                  {previews[a.id] ? (
+                    <div className="rounded-md border border-border p-3 text-sm" aria-live="polite">
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <StatusBadge tone={previews[a.id].wouldFire ? "positive" : "neutral"}>
+                          {previews[a.id].wouldFire ? "اکنون اجرا می‌شود" : "اکنون اجرا نمی‌شود"}
+                        </StatusBadge>
+                        {previews[a.id].blockedBy ? (
+                          <span className="text-muted-foreground">
+                            {PREVIEW_BLOCKER_LABELS[previews[a.id].blockedBy!] ?? "مانع اجرا وجود دارد"}
+                          </span>
+                        ) : null}
+                        <span className="text-xs text-muted-foreground">پیش‌نمایش بدون اجرا یا ارسال اعلان</span>
+                      </div>
+                      <ul className="space-y-1">
+                        {[...previews[a.id].evaluation.all, ...previews[a.id].evaluation.any].map((entry, index) => (
+                          <li key={`${entry.condition.field}-${index}`} className="flex flex-wrap gap-x-2">
+                            <span>{fieldLabels[entry.condition.field] ?? entry.condition.field}</span>
+                            <span>{OPERATOR_LABELS[entry.condition.op as AutomationOperator] ?? entry.condition.op}</span>
+                            <span>{displayValue(entry.condition.value)}</span>
+                            <span className="text-muted-foreground">
+                              (مقدار کنونی: {entry.actual === null ? "نامشخص" : displayValue(entry.actual)})
+                            </span>
+                            <span className={entry.matched ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+                              {entry.matched ? "برقرار" : "برقرار نیست"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {Object.keys(previews[a.id].facts).length === 0 ? (
+                        <p className="text-muted-foreground">داده‌ای برای بررسی این شرط‌ها خوانده نشد.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === a.id}
+                      onClick={() => preview(a)}
+                    >
+                      پیش‌نمایش
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -336,6 +436,8 @@ function AutomationForm({
   const [condField, setCondField] = useState<string>(catalogue.selectableFields[0]?.field ?? "");
   const [condOp, setCondOp] = useState<AutomationOperator>(catalogue.selectableOperators[0] ?? "gte");
   const [condValue, setCondValue] = useState("0");
+  const [condUpper, setCondUpper] = useState("0");
+  const [cooldownMinutes, setCooldownMinutes] = useState(triggerKind === "event" ? "5" : "0");
   const [saving, setSaving] = useState(false);
 
   async function submit() {
@@ -343,9 +445,14 @@ function AutomationForm({
       toast.error("نام قاعده را وارد کنید.");
       return;
     }
+    const value: ConditionValue = condOp === "in"
+      ? parseValueList(condValue)
+      : condOp === "between"
+        ? [Number(condValue) || 0, Number(condUpper) || 0]
+        : Number(condValue) || 0;
     const conditions =
       useCondition && condField
-        ? { all: [{ field: condField, op: condOp, value: Number(condValue) || 0 }] }
+        ? { all: [{ field: condField, op: condOp, value }] }
         : {};
     setSaving(true);
     const { ok, data } = await api<{ error?: string; messages?: string[] }>("/api/ai/automations", {
@@ -358,6 +465,8 @@ function AutomationForm({
         scheduleWeekday:
           triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : undefined,
         conditions,
+        cooldownMinutes:
+          triggerKind === "manual" || cooldownMinutes === "" ? undefined : Number(cooldownMinutes),
         actionType,
         approvalMode,
         projectId: projectId || undefined,
@@ -390,7 +499,12 @@ function AutomationForm({
           <select
             className={inputClass}
             value={triggerKind}
-            onChange={(e) => setTriggerKind(e.target.value as typeof triggerKind)}
+            onChange={(e) => {
+              const next = e.target.value as typeof triggerKind;
+              setTriggerKind(next);
+              if (next === "manual") setCooldownMinutes("0");
+              else if (next === "event" && Number(cooldownMinutes) < 1) setCooldownMinutes("5");
+            }}
           >
             <option value="schedule">{COWORKER_TRIGGER_LABELS.schedule}</option>
             <option value="event">{COWORKER_TRIGGER_LABELS.event}</option>
@@ -450,13 +564,27 @@ function AutomationForm({
           </select>
         </Field>
 
+        {triggerKind !== "manual" ? (
+          <Field
+            label="حداقل فاصله بین دو اجرا (دقیقه)"
+            hint={`پیش‌فرض رویداد ۵ و زمان‌بندی ۰ است؛ حداکثر ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه.`}
+          >
+            <PersianNumberInput
+              className={inputClass}
+              value={cooldownMinutes}
+              onChange={(e) => setCooldownMinutes(e.target.value)}
+              inputMode="numeric"
+            />
+          </Field>
+        ) : null}
+
         <Field label="شرط (اختیاری)" as="div">
           <label className="mb-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
             فقط وقتی یک شرط برقرار باشد اجرا شود
           </label>
           {useCondition ? (
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <select className={inputClass} value={condField} onChange={(e) => setCondField(e.target.value)}>
                 {catalogue.selectableFields.map((f) => (
                   <option key={f.field} value={f.field}>
@@ -475,12 +603,34 @@ function AutomationForm({
                   </option>
                 ))}
               </select>
-              <PersianNumberInput
-                className={inputClass}
-                value={condValue}
-                onChange={(e) => setCondValue(e.target.value)}
-                inputMode="numeric"
-              />
+              {condOp === "in" ? (
+                <input
+                  className={inputClass}
+                  value={condValue}
+                  onChange={(e) => setCondValue(e.target.value)}
+                  inputMode="numeric"
+                  placeholder={`تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد، با ویرگول`}
+                  aria-label="فهرست مقادیر"
+                />
+              ) : (
+                <PersianNumberInput
+                  className={inputClass}
+                  value={condValue}
+                  onChange={(e) => setCondValue(e.target.value)}
+                  inputMode="numeric"
+                  allowNegative={condField.endsWith("Rial")}
+                />
+              )}
+              {condOp === "between" ? (
+                <PersianNumberInput
+                  className={inputClass}
+                  value={condUpper}
+                  onChange={(e) => setCondUpper(e.target.value)}
+                  inputMode="numeric"
+                  allowNegative={condField.endsWith("Rial")}
+                  aria-label="بیشترین مقدار"
+                />
+              ) : null}
             </div>
           ) : null}
         </Field>

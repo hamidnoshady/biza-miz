@@ -46,13 +46,15 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   // Unattended writes are the owner's call, the same rule the coworker and the
   // autopilot money category follow: a manager may create an automation, but
   // only an owner may set one to apply without asking.
-  if (body.approvalMode === "auto" && guard.session.role !== "owner") {
+  const isOwner = (guard.membership?.role ?? guard.session.role) === "owner";
+  if (body.approvalMode === "auto" && !isOwner) {
     return NextResponse.json({ error: "owner_required" }, { status: 403 });
   }
 
   const created = await createAutomation(guard.session.businessId, body, {
     userId: guard.session.sub,
     authorizedBy: guard.session.sub,
+    canUseBusinessFacts: isOwner,
   });
   if (!created.ok) {
     return NextResponse.json(

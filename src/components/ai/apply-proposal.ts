@@ -15,7 +15,7 @@ export type ApplyProposalOutcome =
 export async function applyProposalRequest(
   proposal: ProposedAction,
   auditId?: string | null,
-  approval?: "session",
+  approval?: "session" | "standing",
   /** GH #1567 F7 — the approval hash of the payload the card showed; required for gated actions. */
   payloadHash?: string | null,
 ): Promise<ApplyProposalOutcome> {
@@ -47,7 +47,9 @@ export async function applyProposalRequest(
     return {
       ok: false,
       error: "request_failed",
-      detail: typeof data.message === "string" ? data.message : "این پیشنهاد قبلاً اجرا شده یا دیگر قابل اجرا نیست.",
+      detail: data.error === "standing_consent_required"
+        ? "اجازهٔ ماندگار دیگر معتبر نیست. اگر این پیشنهاد همچنان قابل اجراست، گزینهٔ «فقط این بار» را بزنید."
+        : typeof data.message === "string" ? data.message : "این پیشنهاد قبلاً اجرا شده یا دیگر قابل اجرا نیست.",
     };
   }
   const endpoint = typeof data.endpoint === "string" ? data.endpoint : resolveActionEndpoint(meta, proposal.payload) ?? meta.endpoint;

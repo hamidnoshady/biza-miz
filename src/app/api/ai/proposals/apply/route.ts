@@ -12,6 +12,8 @@ import {
 import { HUMAN_APPROVAL_REFUSAL_FA, recordHumanApproval } from "@/lib/ai-human-approval";
 import { PERMISSIONS } from "@/lib/permissions";
 import { aiConsentSessionKey, hasAiSessionConsent } from "@/lib/ai-session-consent";
+import { authorizeStandingConsentUse, standingConsentScope } from "@/lib/ai-standing-consent";
+import { workspaceOwner } from "@/app/api/workspace/guard";
 
 /**
  * The only current confirmation endpoint for dashboard proposals.
@@ -25,9 +27,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
   const session = guard.session;
-  const canManage = guard.membership.permissions.has(PERMISSIONS.aiManage);
-
   const body = (await request.json().catch(() => null)) as { auditId?: unknown; approval?: unknown; payloadHash?: unknown } | null;
+  const standing = body?.approval === "standing";
+  const canManage = !standing && guard.membership.permissions.has(PERMISSIONS.aiManage);
   const auditId = typeof body?.auditId === "string" ? body.auditId.trim() : "";
   if (!auditId || auditId.length > 100) {
     return NextResponse.json({ error: "bad_request", message: "شناسهٔ پیشنهاد معتبر نیست." }, { status: 400 });
@@ -76,7 +78,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   // missing (`approval_binding_required`) or different (`approval_stale`)
   // fails closed. Ungated actions are unaffected (recordHumanApproval returns
   // before the hash check for them).
-  const approval = await recordHumanApproval({
+  // Standing consent never records a human click. Its own explicit allowlist
+  // and F7 check run immediately before dispatch below.
+  const approval = standing ? { ok: true, gated: false } as const : await recordHumanApproval({
     businessId: session.businessId,
     auditId,
     approverUserId: session.sub,
@@ -127,6 +131,16 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   try {
+    if (standing) {
+      // Reuse the same app/service write gate as the destination PATCH. Its
+      // project membership check at dispatch remains authoritative.
+      const scope = await standingConsentScope(session, guard.membership);
+      const workspace = scope && await workspaceOwner(PERMISSIONS.workspaceManage, request);
+      if (!scope || !workspace || workspace.error || !await authorizeStandingConsentUse(scope, claimed, guard.membership.permissions)) {
+        await releaseAiActionAudit(session.businessId, auditId);
+        return NextResponse.json({ error: "standing_consent_required", message: "اجازهٔ دائمی معتبر نیست؛ این پیشنهاد را جداگانه بررسی کنید." }, { status: 403 });
+      }
+    }
     const destination = new URL(endpoint, request.url);
     const dispatch = (body: Record<string, unknown>) => fetch(destination, {
       method: meta.method,

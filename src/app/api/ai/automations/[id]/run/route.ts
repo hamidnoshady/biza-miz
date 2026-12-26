@@ -4,7 +4,10 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { runAutomationForMember } from "@/lib/ai-automations-service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ERROR_STATUS = { not_found: 404, automation_disabled: 409, owner_required: 403 } as const;
+const ERROR_STATUS = {
+  not_found: 404, automation_disabled: 409, owner_required: 403,
+  fact_access_required: 403, cooldown_active: 409, automation_changed: 409,
+} as const;
 
 /** Manual calls use the same run claim and guarded executor as scheduled work. */
 export const POST = withTenantScope(
@@ -20,7 +23,7 @@ export const POST = withTenantScope(
       businessId: guard.session.businessId,
       automationId: id,
       actorUserId: guard.session.sub,
-      isOwner: guard.session.role === "owner",
+      isOwner: (guard.membership?.role ?? guard.session.role) === "owner",
       requestKey: key?.toLowerCase() ?? null,
     });
     if (!result.ok) {
