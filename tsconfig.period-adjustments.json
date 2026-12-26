@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": [
+    "src/lib/period-adjustments.ts",
+    "src/lib/period-adjustments-service.ts",
+    "src/lib/period-adjustments-tick.ts",
+    "src/lib/period-adjustments.test.ts",
+    "src/app/api/ledger/period-adjustments/**/*.ts",
+    "src/app/(app)/accounting/period-adjustments-section.tsx"
+  ]
+}

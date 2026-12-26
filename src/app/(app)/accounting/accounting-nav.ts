@@ -61,6 +61,7 @@ export const ACCOUNTING_SECTIONS: readonly AccountingSectionDef[] = [
   { key: "vouchers", label: "اسناد و شماره‌گذاری" },
   { key: "manual", label: "ثبت سند دستی" },
   { key: "recurring-vouchers", label: "اسناد دوره‌ای" },
+  { key: "period-adjustments", label: "تسویه‌های پایان دوره" },
   { key: "expenses", label: "هزینه‌ها" },
   { key: "fiscal-periods", label: "دوره‌های مالی" },
   { key: "opening-balances", label: "ترازات افتتاحیه" },
