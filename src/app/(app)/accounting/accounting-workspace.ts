@@ -268,6 +268,7 @@ export function accountingWorkspaceGroups({
         ? group.slots.filter((slot) => slot.href !== ACCOUNTING_WORKSPACE_HREFS.products)
         : group.slots;
     const entries = businessEntries(slots);
+    if (group.key === "sales") entries.push(...sectionEntry("income"));
     if (entries.length === 0) continue;
     groups.push({ key: group.key, label: group.label, description: group.description, entries });
   }
