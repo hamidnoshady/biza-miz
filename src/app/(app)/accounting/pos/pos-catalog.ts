@@ -84,6 +84,8 @@ export interface PosProduct {
   modifierGroups: PosOptionGroup[];
   /** Weight attributes for the gold calculator. */
   weight: { netWeight: string; purity: string } | null;
+  /** Search-only catalogue codes (for example a serialized model's SKU). */
+  searchCodes?: string[];
   /** One serial's warranty, for a watch card. */
   warrantyMonths: number | null;
   /** A vehicle's VIN/stock number, shown as the card code. */
@@ -130,6 +132,7 @@ function productBase(): Pick<
   | "attributes"
   | "batches"
   | "modifierGroups"
+  | "searchCodes"
   | "weight"
   | "warrantyMonths"
   | "stockNumber"
@@ -149,6 +152,7 @@ function productBase(): Pick<
     attributes: [],
     batches: [],
     modifierGroups: [],
+    searchCodes: [],
     weight: null,
     warrantyMonths: null,
     stockNumber: null,
@@ -437,6 +441,11 @@ async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
   const models = modelsResult.ok ? modelsResult.data.items ?? [] : [];
   const stockRows = stockResult.ok ? stockResult.data.items ?? [] : [];
   const modelById = new Map(models.map((model) => [model.id, model]));
+  const stockSkuById = new Map(
+    stockRows
+      .map((row) => [row.id, row.sku?.trim()] as const)
+      .filter((entry): entry is [string, string] => Boolean(entry[1])),
+  );
   const modelPrice = (itemId: string, fallback?: number | null): number => {
     const model = modelById.get(itemId);
     const price = Number(fallback ?? model?.salePrice ?? model?.salePriceRial ?? 0);
@@ -453,20 +462,31 @@ async function loadWatchCatalog(vatPercent: number): Promise<PosCatalog> {
       const model = modelById.get(unit.itemId);
       return !model || (model.isActive !== false && model.isSellable !== false);
     })
-    .map((unit) => ({
-      ...productBase(),
-      key: unit.id,
-      id: unit.id,
-      name: unit.itemName,
-      sku: unit.serialNumber,
-      price: modelPrice(unit.itemId, unit.salePrice ?? unit.sale_price),
-      category: "ساعت",
-      kind: "watch",
-      hasOptions: true,
-      quantity: "1",
-      warrantyMonths: unit.warrantyMonths,
-      vatPercent: vatPercentSafe(vatPercent),
-    }));
+    .map((unit) => {
+      const model = modelById.get(unit.itemId);
+      const searchCodes = Array.from(
+        new Set(
+          [model?.sku, stockSkuById.get(unit.itemId)]
+            .map((code) => code?.trim())
+            .filter((code): code is string => Boolean(code)),
+        ),
+      );
+      return {
+        ...productBase(),
+        key: unit.id,
+        id: unit.id,
+        name: unit.itemName,
+        sku: unit.serialNumber,
+        searchCodes,
+        price: modelPrice(unit.itemId, unit.salePrice ?? unit.sale_price),
+        category: "ساعت",
+        kind: "watch",
+        hasOptions: true,
+        quantity: "1",
+        warrantyMonths: unit.warrantyMonths,
+        vatPercent: vatPercentSafe(vatPercent),
+      };
+    });
 
   const ordinaryProducts: PosProduct[] = [];
   const stockSellableIds = new Set<string>();
@@ -620,7 +640,7 @@ export function filterProducts(
     if (input.category && input.category !== "همه" && product.category !== input.category) return false;
     if (!q) return true;
     return normalize(
-      `${product.name} ${product.sku ?? ""} ${product.category} ${product.barcode ?? ""} ${product.stockNumber ?? ""}`,
+      `${product.name} ${product.sku ?? ""} ${(product.searchCodes ?? []).join(" ")} ${product.category} ${product.barcode ?? ""} ${product.stockNumber ?? ""}`,
     ).includes(q);
   });
 }

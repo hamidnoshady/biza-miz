@@ -484,7 +484,14 @@ export function PosV19({
   );
   const unavailableEmptyText =
     unavailablePickerMatch?.reason === "no_serial_unit"
-      ? "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید."
+      ? (
+          <>
+            این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید.{" "}
+            <Link href="/accounting/watch" className={styles.priceFieldLink}>
+              عملیات ساعت · ثبت دستگاه
+            </Link>
+          </>
+        )
       : unavailablePickerMatch?.reason === "out_of_stock"
         ? "این کالا در انبار موجود نیست."
         : "نتیجه‌ای یافت نشد.";
@@ -496,7 +503,7 @@ export function PosV19({
         label: `${product.name}${product.sku ? ` — ${product.sku}` : ""}${
           product.consigned ? ` · امانی · موجودی ${toPersianDigits(product.quantity ?? "0")}` : ""
         }`,
-        searchString: `${product.name} ${product.sku ?? ""} ${product.barcode ?? ""}`,
+        searchString: `${product.name} ${product.sku ?? ""} ${(product.searchCodes ?? []).join(" ")} ${product.barcode ?? ""}`,
       })),
     [catalog],
   );

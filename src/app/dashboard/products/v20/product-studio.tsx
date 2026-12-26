@@ -181,6 +181,17 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
   const [form, setForm] = useState<FormState>({ ...EMPTY_FORM });
   const supportsVariantAttributes = isProductWorkspaceIndustry(industry as Industry);
   const isWatchSpecialist = industry === "watch";
+  const steps = useMemo(
+    () =>
+      isWatchSpecialist
+        ? STEPS.map((entry) =>
+            entry.key === "attributes"
+              ? { ...entry, label: "مشخصات محصول ساده", short: "مشخصات" }
+              : entry,
+          )
+        : STEPS,
+    [isWatchSpecialist],
+  );
   const [step, setStep] = useState<StepKey>("identity");
   const [definitions, setDefinitions] = useState<AttributeDefinition[] | null>(() =>
     supportsVariantAttributes ? null : [],
@@ -716,13 +727,13 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
 
   function handleStepKeyDown(event: React.KeyboardEvent, index: number) {
     let target: number | null = null;
-    if (event.key === "ArrowLeft") target = (index + 1) % STEPS.length;
-    else if (event.key === "ArrowRight") target = (index - 1 + STEPS.length) % STEPS.length;
+    if (event.key === "ArrowLeft") target = (index + 1) % steps.length;
+    else if (event.key === "ArrowRight") target = (index - 1 + steps.length) % steps.length;
     else if (event.key === "Home") target = 0;
-    else if (event.key === "End") target = STEPS.length - 1;
+    else if (event.key === "End") target = steps.length - 1;
     if (target === null) return;
     event.preventDefault();
-    const nextKey = STEPS[target].key;
+    const nextKey = steps[target].key;
     setStep(nextKey);
     document.getElementById(`products-tab-${nextKey}`)?.focus();
   }
@@ -861,7 +872,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
     );
   }
 
-  const baseStep = STEPS.find((entry) => entry.key === step) ?? STEPS[0];
+  const baseStep = steps.find((entry) => entry.key === step) ?? steps[0];
   const currentStep =
     step === "attributes" && isWatchSpecialist
       ? {
@@ -871,8 +882,8 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
             "برای این نوع کسب‌وکار، ویژگی‌های رنگ/سایز و ماتریس تنوع در دسترس نیستند؛ این گام فقط ثبت یک محصول ساده را کامل می‌کند و مدل یا دستگاه سریال‌دار ساعت در «عملیات ساعت» ثبت می‌شود.",
         }
       : baseStep;
-  const currentStepIndex = STEPS.findIndex((entry) => entry.key === step);
-  const previousStepKey = currentStepIndex > 0 ? STEPS[currentStepIndex - 1].key : null;
+  const currentStepIndex = steps.findIndex((entry) => entry.key === step);
+  const previousStepKey = currentStepIndex > 0 ? steps[currentStepIndex - 1].key : null;
 
   return (
     <div className={styles.root}>
@@ -896,15 +907,17 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
             </p>
           </div>
           <div className={styles.commandActions}>
-            <button
-              type="submit"
-              form="product-add-form"
-              className={`${styles.btn} ${styles.btnPrimary} ${styles.topSubmit}`}
-              disabled={busy}
-            >
-              <CheckIcon size={15} aria-hidden="true" />
-              <span>{submitLabel}</span>
-            </button>
+            {step !== "attributes" ? (
+              <button
+                type="submit"
+                form="product-add-form"
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.topSubmit}`}
+                disabled={busy}
+              >
+                <CheckIcon size={15} aria-hidden="true" />
+                <span>{submitLabel}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className={styles.btn}
@@ -1124,7 +1137,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
         <form id="product-add-form" className={styles.studioMain} noValidate onSubmit={save}>
           <div data-tour-id="product-new.tabs">
             <div className={styles.stepRail} role="tablist" aria-label="گام‌های ثبت محصول">
-              {STEPS.map((entry, index) => {
+              {steps.map((entry, index) => {
                 const active = entry.key === step;
                 const done = doneMap[entry.key];
                 return (
@@ -1708,7 +1721,7 @@ export function ProductAddSection({ draftScope, industry, apiBase }: { draftScop
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnPrimary}`}
-                    onClick={() => goToStep(STEPS[currentStepIndex + 1].key)}
+                    onClick={() => goToStep(steps[currentStepIndex + 1].key)}
                   >
                     {`مرحله بعد: ${currentStep.next}`}
                     <ArrowLeftIcon size={15} aria-hidden="true" />

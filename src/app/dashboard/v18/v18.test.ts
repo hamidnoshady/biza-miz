@@ -35,12 +35,13 @@ describe("V18 shell contract", () => {
     expect(AI_DOCK).not.toContain('event.key.toLowerCase() !== "k"');
   });
 
-  it("AI dock minimizes to a corner trigger on dense screens at laptop width", () => {
+  it("hides the floating collapsed dock on dense screens at laptop width while keeping events", () => {
     expect(AI_DOCK).toContain("isDenseAssistantRoute");
     expect(AI_DOCK).toContain('max-width: 1366px');
-    expect(AI_DOCK).toContain('className="v18-ai-mini"');
-    expect(CSS).toContain(".v18-ai-mini");
-    expect(CSS).toContain('html[data-pos-fullscreen="1"] .v18-ai-mini');
+    expect(AI_DOCK).toContain("return null");
+    expect(AI_DOCK).not.toContain("v18-ai-mini");
+    expect(CSS).not.toContain(".v18-ai-mini");
+    expect(CSS).toContain('html[data-pos-fullscreen="1"] .v18-ai-dock');
   });
 
   it("command palette only calls real, permission-scoped endpoints", () => {

@@ -1,8 +1,8 @@
 /**
  * Routes whose working area sits under the floating assistant at laptop width
  * (<=1366px): the dashboard chart, the POS control surface, and the order
- * history tabs/filters. On those screens the dock starts as a small corner
- * trigger instead of a centered bar over the controls.
+ * history tabs/filters. On those screens the collapsed floating dock is hidden
+ * until a page/sidebar action opens it, so no trigger sits over the controls.
  */
 export function isDenseAssistantRoute(pathname: string | null | undefined): boolean {
   if (!pathname) return false;

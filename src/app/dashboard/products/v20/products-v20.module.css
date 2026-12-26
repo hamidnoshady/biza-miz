@@ -2176,6 +2176,12 @@ textarea.input {
   }
 }
 
+/* The compact assistant bar floats above the phone/tablet footer; reserve
+ * that band inside the sticky footer so neither save action can sit under it. */
+:global(body:has(.v18-ai-dock)) .mobileSave {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
 .toast {
   position: fixed;
   bottom: 88px;
