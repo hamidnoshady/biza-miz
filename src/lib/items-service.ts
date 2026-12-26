@@ -52,6 +52,16 @@ export interface Item {
   season: string | null;
   /** Shared `/media` cover / variant image reference (`media_assets.id`). */
   imageMediaId?: string | null;
+  barcode?: string | null;
+  unit?: string | null;
+  subUnit?: string | null;
+  conversionFactor?: number | null;
+  minOrderQty?: number | null;
+  reorderReminderQty?: number | null;
+  leadTimeDays?: number | null;
+  storageLocation?: string | null;
+  taxSalePercent?: number | null;
+  taxPurchasePercent?: number | null;
   /** Migration 0260 — whether the product is meant to be shown on a storefront. */
   publishStatus: ProductPublishStatus;
   shortDescription: string | null;
@@ -99,6 +109,16 @@ interface ItemRow extends Record<string, unknown> {
   collection: string | null;
   season: string | null;
   image_media_id?: string | null;
+  barcode?: string | null;
+  unit?: string | null;
+  sub_unit?: string | null;
+  conversion_factor?: string | null;
+  min_order_qty?: string | null;
+  reorder_reminder_qty?: string | null;
+  lead_time_days?: number | null;
+  storage_location?: string | null;
+  tax_sale_percent?: string | null;
+  tax_purchase_percent?: string | null;
   publish_status?: ProductPublishStatus;
   short_description?: string | null;
   long_description?: string | null;
@@ -124,6 +144,16 @@ function mapItem(row: ItemRow): Item {
     collection: row.collection,
     season: row.season,
     imageMediaId: row.image_media_id ?? null,
+    barcode: row.barcode ?? null,
+    unit: row.unit ?? null,
+    subUnit: row.sub_unit ?? null,
+    conversionFactor: row.conversion_factor == null ? null : Number(row.conversion_factor),
+    minOrderQty: row.min_order_qty == null ? null : Number(row.min_order_qty),
+    reorderReminderQty: row.reorder_reminder_qty == null ? null : Number(row.reorder_reminder_qty),
+    leadTimeDays: row.lead_time_days ?? null,
+    storageLocation: row.storage_location ?? null,
+    taxSalePercent: row.tax_sale_percent == null ? null : Number(row.tax_sale_percent),
+    taxPurchasePercent: row.tax_purchase_percent == null ? null : Number(row.tax_purchase_percent),
     publishStatus: row.publish_status ?? "published",
     shortDescription: row.short_description ?? null,
     longDescription: row.long_description ?? null,
@@ -267,6 +297,7 @@ export interface ItemMetaPatch {
   taxSalePercent?: number | null;
   taxPurchasePercent?: number | null;
   isSellable?: boolean;
+  isActive?: boolean;
   publishStatus?: ProductPublishStatus;
   shortDescription?: string | null;
   longDescription?: string | null;
@@ -299,6 +330,7 @@ export async function updateItemMeta(
   if (patch.taxSalePercent !== undefined) push("tax_sale_percent", patch.taxSalePercent);
   if (patch.taxPurchasePercent !== undefined) push("tax_purchase_percent", patch.taxPurchasePercent);
   if (patch.isSellable !== undefined) push("is_sellable", patch.isSellable);
+  if (patch.isActive !== undefined) push("is_active", patch.isActive);
   if (patch.publishStatus !== undefined) push("publish_status", patch.publishStatus);
   if (patch.shortDescription !== undefined) push("short_description", patch.shortDescription);
   if (patch.longDescription !== undefined) push("long_description", patch.longDescription);
@@ -308,11 +340,11 @@ export async function updateItemMeta(
 
   const { rows } = client
     ? await client.query<ItemRow>(
-        `UPDATE items SET ${sets.join(", ")} WHERE id = $1 RETURNING *`,
+        `UPDATE items SET ${sets.join(", ")} WHERE id = $1 RETURNING *, arrival_date::text AS arrival_date`,
         params,
       )
     : await query<ItemRow>(
-        `UPDATE items SET ${sets.join(", ")} WHERE id = $1 RETURNING *`,
+        `UPDATE items SET ${sets.join(", ")} WHERE id = $1 RETURNING *, arrival_date::text AS arrival_date`,
         params,
       );
   return rows[0] ? mapItem(rows[0]) : null;
@@ -320,7 +352,7 @@ export async function updateItemMeta(
 
 export async function listItems(locationId: string): Promise<Item[]> {
   const { rows } = await query<ItemRow>(
-    `SELECT * FROM items WHERE location_id = $1 ORDER BY name`,
+    `SELECT *, arrival_date::text AS arrival_date FROM items WHERE location_id = $1 ORDER BY name`,
     [locationId],
   );
   return rows.map(mapItem);
@@ -328,7 +360,7 @@ export async function listItems(locationId: string): Promise<Item[]> {
 
 export async function listVariantChildren(parentItemId: string): Promise<Item[]> {
   const { rows } = await query<ItemRow>(
-    `SELECT * FROM items WHERE parent_item_id = $1 ORDER BY name`,
+    `SELECT *, arrival_date::text AS arrival_date FROM items WHERE parent_item_id = $1 ORDER BY name`,
     [parentItemId],
   );
   return rows.map(mapItem);
@@ -336,8 +368,8 @@ export async function listVariantChildren(parentItemId: string): Promise<Item[]>
 
 export async function getItem(id: string, client?: PoolClient): Promise<Item | null> {
   const { rows } = client
-    ? await client.query<ItemRow>(`SELECT * FROM items WHERE id = $1`, [id])
-    : await query<ItemRow>(`SELECT * FROM items WHERE id = $1`, [id]);
+    ? await client.query<ItemRow>(`SELECT *, arrival_date::text AS arrival_date FROM items WHERE id = $1`, [id])
+    : await query<ItemRow>(`SELECT *, arrival_date::text AS arrival_date FROM items WHERE id = $1`, [id]);
   return rows[0] ? mapItem(rows[0]) : null;
 }
 

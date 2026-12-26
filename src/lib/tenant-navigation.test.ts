@@ -58,6 +58,28 @@ function flatten(items: NavItem[]): NavItem[] {
   return items.flatMap((item) => [item, ...flatten(item.children ?? [])]);
 }
 
+describe("unified product navigation", () => {
+  it.each([
+    ["food_service", "menu.view", "menu.edit"],
+    ["architecture_construction", "orders.view", "orders.create"],
+    ["service_saas", "orders.view", "orders.create"],
+    ["advertising_agency", "orders.view", "orders.create"],
+  ] as const)("%s exposes only permitted list and create links", (industry, read, create) => {
+    const links = (...grants: Permission[]) => accessibleNavItemsFor(
+      industry, { settingsTabs: [] }, OWNER, new Set(grants), AGENCY_FEATURES,
+    ).find(({ label }) => label === "محصولات")?.children?.map(({ href }) => href) ?? [];
+    expect(links(create)).toEqual([]);
+    expect(links(read)).toEqual([ACCOUNTING_WORKSPACE_HREFS.products]);
+    expect(links(read, create)).toEqual(["/accounting/products/new", ACCOUNTING_WORKSPACE_HREFS.products]);
+  });
+
+  it.each(ENABLED_INDUSTRIES)("%s exposes a Products group with one canonical list link", (industry) => {
+    const products = navFor(industry, ALL_FEATURES).filter(({ label }) => label === "محصولات");
+    expect(products).toHaveLength(1);
+    expect(products[0].children?.filter(({ href }) => href === ACCOUNTING_WORKSPACE_HREFS.products)).toHaveLength(1);
+  });
+});
+
 function modulesOf(items: NavItem[]): Set<ModuleKey> {
   return new Set(flatten(items).map((item) => item.module));
 }

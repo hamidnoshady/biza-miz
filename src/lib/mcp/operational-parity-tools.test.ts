@@ -72,17 +72,18 @@ describe("ESH-249 MCP operational parity tools", () => {
     for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
   });
 
-  it("hides every parity read for a trade with neither stock nor inventory modules", () => {
-    const enabled = new Set(mcpTenantEnabledModules("service_saas"));
+  it.each(["service_saas", "architecture_construction", "advertising_agency"] as const)("offers templates, not stock tools, for %s", (industry) => {
+    const enabled = new Set(mcpTenantEnabledModules(industry));
     expect(enabled.has("stock")).toBe(false);
     expect(enabled.has("inventory")).toBe(false);
     const names = mcpToolCatalogue(
       ["pos.read"],
-      inventoryPermissions,
+      new Set([PERMISSIONS.ordersView]),
       appGrants("pos"),
-      { industry: "service_saas" },
+      { industry },
     ).map((tool) => tool.descriptor.name);
-    for (const name of PARITY_TOOLS) expect(names, name).not.toContain(name);
+    for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, name).toContain(name);
+    for (const name of PARITY_TOOLS.slice(3)) expect(names, name).not.toContain(name);
     expect(mcpModuleForReadTool("list_stock_levels")).toBe("pos");
   });
 

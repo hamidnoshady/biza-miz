@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { query } from "./db";
 import { isUuid } from "./uuid";
 import { listItems, listWeightItems } from "./items-service";
+import { redactSerialCost, redactWeightCost } from "./catalogue-cost-policy";
 import { listWatchAttributes } from "./watch-attributes-service";
 import { listSerialUnits } from "./watch-sales-service";
 import {
@@ -49,6 +50,8 @@ export interface CatalogueReadContext {
    * is true; all other adapters ignore this field.
    */
   access?: OperationalReadAccess;
+  /** Uses the same grants as the Accounting catalogue; absent means redacted. */
+  canSeeCatalogueCost?: boolean;
 }
 
 export interface CatalogueListQuery {
@@ -218,7 +221,7 @@ export async function listOperationalProducts(
       unsupportedFilters: [],
       counts,
       page: paginate(
-        filtered.map((p) => ({ ...p, recordType: "weight_piece" })),
+        redactWeightCost(filtered, ctx.canSeeCatalogueCost === true).map((p) => ({ ...p, recordType: "weight_piece" })),
         listQuery.limit,
         listQuery.offset,
       ),
@@ -393,7 +396,7 @@ export async function getOperationalProduct(
         collection: r.collection,
         season: r.season,
         quantity: r.quantity,
-        unitCostRial: r.unit_cost == null ? null : Number(r.unit_cost),
+        unitCostRial: !ctx.canSeeCatalogueCost || r.unit_cost == null ? null : Number(r.unit_cost),
         unitPriceRial: r.unit_price == null ? null : Number(r.unit_price),
         reorderPoint: r.reorder_point ?? "0",
         attributes: attrs,
@@ -407,13 +410,19 @@ export async function getOperationalProduct(
     const model = models.find((m) => m.id === id);
     if (!model) return { ok: false, error: "product_not_found" };
     const units = (await listSerialUnits(ctx.locationId)).filter((u) => u.itemId === id);
-    return { ok: true, adapter, definitions: DEFINITIONS[adapter], product: { ...model, recordType: "watch_model", units } };
+    return {
+      ok: true,
+      adapter,
+      definitions: DEFINITIONS[adapter],
+      product: { ...model, recordType: "watch_model", units: redactSerialCost(units, ctx.canSeeCatalogueCost === true) },
+    };
   }
 
   if (adapter === "jewelry") {
     const piece = (await listWeightItems(ctx.locationId)).find((p) => p.id === id);
     if (!piece) return { ok: false, error: "product_not_found" };
-    return { ok: true, adapter, definitions: DEFINITIONS[adapter], product: { ...piece, recordType: "weight_piece" } };
+    const [visiblePiece] = redactWeightCost([piece], ctx.canSeeCatalogueCost === true);
+    return { ok: true, adapter, definitions: DEFINITIONS[adapter], product: { ...visiblePiece, recordType: "weight_piece" } };
   }
 
   const { rows } = await query<{
@@ -504,7 +513,7 @@ async function listRetailProducts(
     collection: r.collection,
     season: r.season,
     quantity: r.quantity,
-    unitCostRial: r.unit_cost == null ? null : Number(r.unit_cost),
+    unitCostRial: !ctx.canSeeCatalogueCost || r.unit_cost == null ? null : Number(r.unit_cost),
     unitPriceRial: r.unit_price == null ? null : Number(r.unit_price),
   }));
 }

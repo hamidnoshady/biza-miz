@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ErrorBox, Field, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "../ui";
@@ -43,6 +44,7 @@ interface VehicleCostDto {
 
 interface VehicleDetailDto {
   serialId: string;
+  itemId: string;
   locationId: string;
   stockNumber: string;
   displayName: string;
@@ -570,7 +572,14 @@ export function VehicleDetailDialog({
         onTabChange={setSelectedTab}
         idPrefix="vehicle"
         footer={
-          <SecondaryButton type="button" onClick={onClose}>بستن</SecondaryButton>
+          <>
+            <SecondaryButton type="button" onClick={onClose}>بستن</SecondaryButton>
+            {canEditVehicle && canActInVehicleBranch && vehicle?.itemId ? (
+              <Link className={specialStyles.btn} href={`/accounting/products/${encodeURIComponent(vehicle.itemId)}`}>
+                جزئیات محصول
+              </Link>
+            ) : null}
+          </>
         }
       >
         {error ? <ErrorBox>{error}</ErrorBox> : null}

@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from "next/server";
+import { withTenantScope } from "@/lib/auth";
+import { PRODUCT_ITEM_UUID } from "@/lib/product-item-edit";
+import { replaceProductItemMedia } from "@/lib/product-item-edit-service";
+import { MAX_PRODUCT_GALLERY_MEDIA } from "@/lib/product-input";
+import { productItemEditContext, type ProductItemRouteContext } from "../edit-context";
+
+const isMediaId = (value: unknown): value is string => typeof value === "string" && PRODUCT_ITEM_UUID.test(value);
+
+/** Replaces both the cover and the ordered gallery, or leaves both unchanged. */
+export const PUT = withTenantScope(async (request: NextRequest, context: ProductItemRouteContext) => {
+  const access = await productItemEditContext(context);
+  if ("error" in access) return access.error;
+  const body: unknown = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  const { coverMediaId, galleryMediaIds } = body as Record<string, unknown>;
+  if ((coverMediaId !== null && !isMediaId(coverMediaId)) || !Array.isArray(galleryMediaIds) ||
+      galleryMediaIds.length > MAX_PRODUCT_GALLERY_MEDIA || !galleryMediaIds.every(isMediaId)) {
+    return NextResponse.json({ error: "invalid_media_asset" }, { status: 400 });
+  }
+  const result = await replaceProductItemMedia(
+    access.scope, access.id, coverMediaId?.toLowerCase() ?? null,
+    [...new Set(galleryMediaIds.map((id) => id.toLowerCase()))],
+  );
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: result.error === "item_not_found" ? 404 : 400 });
+  }
+  return NextResponse.json({ ok: true, ...result });
+});

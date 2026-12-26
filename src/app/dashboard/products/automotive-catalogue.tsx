@@ -103,6 +103,7 @@ interface VehicleListResponseDto {
 }
 
 interface VehicleDetailDto extends VehicleListItemDto {
+  itemId: string;
   engineNumber?: string | null;
   bodyType?: string | null;
   transmission?: string | null;
@@ -169,11 +170,13 @@ async function fetchAllVehicles(
 
 export function AutomotiveCatalogue({
   canCreate,
+  canEditProduct = false,
   canSeeCost: canSeeCostProp,
   locationName,
   helpSlot,
 }: {
   canCreate: boolean;
+  canEditProduct?: boolean;
   canSeeCost: boolean;
   locationName: string | null;
   helpSlot?: ReactNode;
@@ -679,6 +682,7 @@ export function AutomotiveCatalogue({
           <VehicleDrawer
             row={drawerRow}
             tab={drawer.tab}
+            canEditProduct={canEditProduct}
             canSeeCost={canSeeCost}
             onTabChange={(tab) => setDrawer({ id: drawer.id, tab })}
             onClose={() => setDrawer(null)}
@@ -692,12 +696,14 @@ export function AutomotiveCatalogue({
 function VehicleDrawer({
   row,
   tab,
+  canEditProduct,
   canSeeCost,
   onTabChange,
   onClose,
 }: {
   row: VehicleListItemDto;
   tab: DrawerTab;
+  canEditProduct: boolean;
   canSeeCost: boolean;
   onTabChange: (tab: DrawerTab) => void;
   onClose: () => void;
@@ -770,6 +776,11 @@ function VehicleDrawer({
             </V18Button>
           </div>
           <div className={catalogueStyles.drawerFooterGroup}>
+            {canEditProduct && detail?.itemId ? (
+              <Link className="v18-btn is-sm" href={`/accounting/products/${encodeURIComponent(detail.itemId)}`}>
+                جزئیات محصول
+              </Link>
+            ) : null}
             <Link className="v18-btn is-sm" href="/accounting/automotive">
               مدیریت جامع نمایشگاه
             </Link>

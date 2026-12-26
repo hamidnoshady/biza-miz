@@ -11,6 +11,7 @@
 // Type-only, so the value dependency stays one-way: ai-autopilot.ts imports
 // ACTION_CATALOG from here, never the reverse.
 import type { Industry } from "./industries";
+import { aiProductWritePermission, isAiProductAction } from "./ai-product-actions";
 import { catalogueHrefFor, wizardStepsForIndustry } from "./wizard-steps";
 import { optionsForField, type SetupFieldSchema, type SetupSchemaContext } from "./setup-fields";
 import type { AutopilotCategory } from "./ai-autopilot";
@@ -326,6 +327,14 @@ export type ActionType =
   // Batch T — the site's public identity write (domain change).
   | "website.domain.set"
   // Batch V — product masters (attributes + weight-barcode templates).
+  | "product.vehicle.update"
+  | "product.vehicle.media"
+  | "product.menu.update"
+  | "product.item.create"
+  | "product.item.update"
+  | "product.item.media"
+  | "product.service.create"
+  | "product.service.update"
   | "product.attribute.create"
   | "barcode.template.create"
   // Batch X — media library organisation (collections + soft trash).
@@ -836,6 +845,14 @@ export type AutopilotExecutorKey =
   | "mediaAssetSetCollection"
   | "mediaAssetTrash"
   | "mediaAssetRestore"
+  | "productVehicleUpdate"
+  | "productVehicleMedia"
+  | "productMenuUpdate"
+  | "productItemCreate"
+  | "productItemUpdate"
+  | "productItemMedia"
+  | "productServiceCreate"
+  | "productServiceUpdate"
   | "productAttributeCreate"
   | "barcodeTemplateCreate"
   | "wpQueueRetry"
@@ -3214,6 +3231,70 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
     payloadHint: '{ assetId: string }',
     executor: "mediaAssetRestore",
   },
+  "product.vehicle.update": {
+    type: "product.vehicle.update",
+    endpoint: "/api/products/items/{id}/meta",
+    method: "PATCH",
+    label: "ویرایش مشخصات مدل خودرو",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, name?: string, sku?: string, isSellable?: boolean, publishStatus?: string, shortDescription?: string, longDescription?: string, taxSalePercent?: number, taxPurchasePercent?: number }",
+    executor: "productVehicleUpdate",
+  },
+  "product.vehicle.media": {
+    type: "product.vehicle.media",
+    endpoint: "/api/products/items/{id}/media",
+    method: "PUT",
+    label: "جایگزینی جلد و گالری مدل خودرو",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, coverMediaId: string|null, galleryMediaIds: string[] }",
+    executor: "productVehicleMedia",
+  },
+  "product.menu.update": {
+    type: "product.menu.update",
+    endpoint: "/api/menu/items/{id}",
+    method: "PATCH",
+    label: "ویرایش آیتم منو",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, name?: string, sku?: string, description?: string, isActive?: boolean, imageMediaId?: string|null }",
+    executor: "productMenuUpdate",
+  },
+  "product.item.create": {
+    type: "product.item.create",
+    endpoint: "/api/products/items",
+    method: "POST",
+    label: "ایجاد محصول ساده بدون ثبت موجودی",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, name: string, sku?: string, unit?: string, sellPrice?: number, isSellable?: boolean, publishStatus?: string, shortDescription?: string, longDescription?: string }",
+    executor: "productItemCreate",
+  },
+  "product.item.update": {
+    type: "product.item.update",
+    endpoint: "/api/products/items/{id}/meta",
+    method: "PATCH",
+    label: "ویرایش مشخصات و انتشار محصول",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, name?: string, sku?: string, barcode?: string, isActive?: boolean /* فقط تنوع */, isSellable?: boolean, publishStatus?: published|draft|private, shortDescription?: string, longDescription?: string, taxSalePercent?: number, taxPurchasePercent?: number, unit?: string, subUnit?: string, conversionFactor?: number, minOrderQty?: number, reorderReminderQty?: number, leadTimeDays?: number, storageLocation?: string, arrivalDate?: YYYY-MM-DD /* فقط صنف دارای تنوع */ }",
+    executor: "productItemUpdate",
+  },
+  "product.item.media": {
+    type: "product.item.media",
+    endpoint: "/api/products/items/{id}/media",
+    method: "PUT",
+    label: "جایگزینی جلد و گالری مرتب محصول",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, coverMediaId: string|null, galleryMediaIds: string[] }",
+    executor: "productItemMedia",
+  },
+  "product.service.create": {
+    type: "product.service.create",
+    endpoint: "/api/sales/service-templates",
+    method: "POST",
+    label: "ساخت الگوی خدمت یا بسته",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, name: string, kind: service|package|retainer, description: string|null, priceRial: string|null, isActive: boolean }",
+    executor: "productServiceCreate",
+  },
+  "product.service.update": {
+    type: "product.service.update",
+    endpoint: "/api/sales/service-templates/{id}",
+    method: "PUT",
+    label: "ویرایش کامل الگوی خدمت یا بسته",
+    payloadHint: "{ locationId: string /* از list_products؛ شعبهٔ فعال */, id: string, name: string, kind: service|package|retainer, description: string|null, priceRial: string|null, isActive: boolean }",
+    executor: "productServiceUpdate",
+  },
   "product.attribute.create": {
     type: "product.attribute.create",
     endpoint: "/api/products/attributes",
@@ -4264,7 +4345,9 @@ function proposeSetupFieldsTool(
 export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = {}): OpenAiTool[] {
   // Stored agent allowlists can predate retirement (#1724).
   const scopedActions = (types: ActionType[]): ActionType[] =>
-    types.filter(isKnownAction).filter(
+    types.filter(isKnownAction).filter((type) =>
+      !isAiProductAction(type) || opts.industry == null || aiProductWritePermission(type, opts.industry) !== null,
+    ).filter(
       (type) => opts.workspaceAiAvailable !== false || !isWorkspaceAiActionEndpoint(ACTION_CATALOG[type].endpoint),
     );
   // Issue #1110 — the read catalogue loses the Workspace and AEC reads when the
@@ -4696,7 +4779,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       function: {
         name: "list_products",
         description:
-          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر، مدل‌های خودرو یا آیتم‌های منو. برای موجودی از list_stock_levels استفاده کنید.",
+          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر، مدل‌های خودرو آیتم‌های منو یا الگوهای خدمات. برای موجودی از list_stock_levels استفاده کنید.",
         parameters: {
           type: "object",
           properties: {
