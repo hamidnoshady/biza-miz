@@ -26,7 +26,7 @@ type Report = {
 const endpoint = "/api/ledger/cash-forecast";
 const date = (iso: string | null) => iso ? toPersianDigits(formatJalali(iso)) : "—";
 
-export function Forecast() {
+export function Forecast({ canEdit }: { canEdit: boolean }) {
   const [days, setDays] = useState("30");
   const [scenario, setScenario] = useState("base");
   const [version, setVersion] = useState(0);
@@ -42,27 +42,31 @@ export function Forecast() {
     const fraction = toman && magnitude % BigInt(10) ? `٫${toPersianDigits(String(magnitude % BigInt(10)))}` : "";
     return `\u2066${value < BigInt(0) ? "−" : ""}${digits}${fraction}\u2069`;
   };
-  function reload() {
+  function reload(message = "") {
     setReport(null);
-    setError("");
+    setError(message);
     setVersion(v => v + 1);
   }
   useEffect(() => {
-    window.addEventListener(BRANCH_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(BRANCH_CHANGED_EVENT, reload);
+    const switched = () => reload();
+    window.addEventListener(BRANCH_CHANGED_EVENT, switched);
+    return () => window.removeEventListener(BRANCH_CHANGED_EVENT, switched);
   }, []);
   useEffect(() => {
     let active = true;
-    api<Report>(`${endpoint}?days=${days}&scenario=${scenario}`, { cache: "no-store" }).then(result => {
+    api<Report & { error?: string }>(`${endpoint}?days=${days}&scenario=${scenario}`, { cache: "no-store" }).then(result => {
       if (!active) return;
       if (result.ok) setReport(result.data);
+      else if (result.status === 403) setError("اجازهٔ مشاهدهٔ پیش‌بینی را ندارید.");
+      else if (result.data?.error === "branch_changed") setError("شعبه تغییر کرده است. صفحه را تازه کنید.");
+      else if (result.status === 422) setError("حساب‌های نقدی شعبه تنظیم نشده‌اند.");
       else setError("پیش‌بینی خوانده نشد. دسترسی و اتصال را بررسی کنید.");
     });
     return () => { active = false; };
   }, [days, scenario, version]);
 
   async function save(item: ForecastItem, promise: string | null) {
-    if (!report || saving) return;
+    if (!canEdit || !report || saving) return;
     setSaving(true);
     const result = await api(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -70,31 +74,38 @@ export function Forecast() {
     });
     setSaving(false);
     if (result.ok) reload();
-    else setError("تاریخ ثبت نشد. اطلاعات را تازه کنید و دوباره تلاش کنید.");
+    else if (result.status === 409) reload(result.data?.error === "branch_changed"
+      ? "شعبه تغییر کرده است. وعده ثبت نشد."
+      : "اطلاعات تغییر کرده است. وعده ثبت نشد؛ اطلاعات تازه را بررسی کنید.");
+    else if (result.status === 403) setError("اجازهٔ ثبت وعده را ندارید.");
+    else if (result.status === 400) setError("تاریخ وعده باید از امروز تا پنج سال آینده باشد.");
+    else setError("تاریخ ثبت نشد. دوباره تلاش کنید.");
   }
 
   return <div dir="rtl" className="v18-page-content grid gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id={PAGE_HEADING_ID} className="text-xl font-bold">پیش‌بینی جریان نقدی</h1>
+    <header className="v19-command">
+    <div className="v19-command-top">
+      <div className="v19-command-title"><h1 id={PAGE_HEADING_ID} className="text-xl font-bold">پیش‌بینی جریان نقدی</h1></div>
       <Link className="v18-btn" href="/accounting/overview">میز کار حسابداری</Link>
     </div>
-    <div className="flex flex-wrap items-center gap-3">
-      <label className="v19-control">بازه
-        <select disabled={saving} value={days} onChange={e => { setDays(e.target.value); reload(); }}>
+    <div className="v19-command-bottom"><div className="v19-command-controls">
+      <label className="v19-control"><span>بازه</span>
+        <select className="v18-select" disabled={saving} value={days} onChange={e => { setDays(e.target.value); reload(); }}>
           {[7, 30, 90].map(n => <option key={n} value={n}>{toPersianDigits(String(n))} روز</option>)}
         </select>
       </label>
-      <label className="v19-control">سناریو
-        <select disabled={saving} value={scenario} onChange={e => { setScenario(e.target.value); reload(); }}>
+      <label className="v19-control"><span>سناریو</span>
+        <select className="v18-select" disabled={saving} value={scenario} onChange={e => { setScenario(e.target.value); reload(); }}>
           <option value="base">پایه</option><option value="conservative">محافظه‌کارانه</option><option value="optimistic">خوش‌بینانه</option>
         </select>
       </label>
-      <V18Button disabled={saving} onClick={reload}>به‌روزرسانی</V18Button>
-    </div>
-    {error && <V18Alert tone="danger" title={error} />}
+      <V18Button disabled={saving} onClick={() => reload()}>به‌روزرسانی</V18Button>
+    </div></div>
+    </header>
+    {error && <div role="alert" className="sticky top-2 z-10"><V18Alert tone="danger" title={error} /></div>}
     {!report && !error && <V18Skeleton style={{ height: 320 }} />}
     {report && <>
-      <p>مبنای پیش‌بینی: {date(report.asOf)} · <bdi>{report.zone}</bdi> · همهٔ مبالغ به {money.unitLabel}</p>
+      <p>مبنای پیش‌بینی: {date(report.asOf)} · منطقهٔ زمانی شعبه: <bdi>{report.zone}</bdi> · همهٔ مبالغ به {money.unitLabel}</p>
       <div className="grid gap-3 md:grid-cols-3">
         <V18Kpi label="ماندهٔ آغازین" value={amount(report.opening)} unit={money.unitLabel} />
         <V18Kpi label="کمترین مانده" value={amount(report.minimum)} unit={money.unitLabel} hint={date(report.minimumDate)} />
@@ -105,12 +116,15 @@ export function Forecast() {
         <p>دریافت معوق بدون وعدهٔ معتبر فقط در حالت خوش‌بینانه لحاظ می‌شود. در حالت محافظه‌کارانه فقط دریافت‌های با وعدهٔ امروز یا آینده محاسبه می‌شوند. هزینه‌های معوق بلافاصله محاسبه می‌شوند. موارد بدون تاریخ در محاسبه نمی‌آیند؛ در این صورت پیش‌بینی ناقص است.</p>
       </V18Panel>
       <V18Panel title="ماندهٔ روزانه">
-        <div className="max-h-96 overflow-auto">
-          <table className="w-full text-right text-sm whitespace-nowrap">
-            <thead><tr>{["تاریخ", "ورودی", "خروجی", "مانده"].map(t => <th className="p-2" key={t}>{t}</th>)}</tr></thead>
-            <tbody>{report.daily.map(row => <tr key={row.date} className="border-t">
-              <td className="p-2">{date(row.date)}</td><td>{amount(row.inflow)}</td><td>{amount(row.outflow)}</td>
-              <td className={BigInt(row.balance) < BigInt(0) ? "text-red-600 font-bold" : ""}>{amount(row.balance)}</td>
+        <div className="v19-table max-h-96 overflow-auto">
+          <table className="w-full text-right max-[769px]:block">
+            <thead className="max-[769px]:sr-only"><tr>{["تاریخ", "ورودی", "خروجی", "مانده"].map(t => <th className="p-2" key={t}>{t}</th>)}</tr></thead>
+            <tbody className="max-[769px]:grid max-[769px]:gap-3">{report.daily.map(row => <tr key={row.date} className="border-t max-[769px]:grid max-[769px]:rounded-lg max-[769px]:border">
+              <td><span className="hidden max-[769px]:inline">تاریخ: </span>{date(row.date)}</td>
+              <td><span className="hidden max-[769px]:inline">ورودی: </span>{amount(row.inflow)}</td>
+              <td><span className="hidden max-[769px]:inline">خروجی: </span>{amount(row.outflow)}</td>
+              <td><span className="hidden max-[769px]:inline">مانده: </span>{BigInt(row.balance) < BigInt(0)
+                ? <strong className="text-[var(--v18-danger)]">کسری: {amount(row.balance)}</strong> : amount(row.balance)}</td>
             </tr>)}</tbody>
           </table>
         </div>
@@ -123,10 +137,11 @@ export function Forecast() {
             <p>{item.direction === "in" ? "دریافت" : "پرداخت"} · {amount(item.amount)} {money.unitLabel} {item.overdue && "· معوق"}</p>
             <p>سررسید: {date(item.due)} · اطمینان: {item.promise ? "وعدهٔ ثبت‌شده" : item.due ? "بر اساس سررسید" : "تاریخ نامشخص"} · پیش‌بینی: {date(item.expected)} · {item.included ? "لحاظ شده" : "خارج از محاسبه"}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <JalaliDatePicker value={item.promise ?? ""} ariaLabel={`تاریخ وعدهٔ ${item.label}`} disabled={saving} clearable={false} placeholder="ثبت وعده" onChange={iso => void save(item, iso || null)} />
+          <p>وعده: {date(item.promise)}</p>
+          {canEdit && <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <JalaliDatePicker className="v19-date-trigger" popoverClass="v19-calendar" timeZone={report.zone} value={item.promise ?? ""} ariaLabel={`تاریخ وعدهٔ ${item.label}`} disabled={saving} clearable={false} placeholder="ثبت وعده" onChange={iso => void save(item, iso || null)} />
             {item.promise && <V18Button disabled={saving} onClick={() => void save(item, null)}>حذف وعده</V18Button>}
-          </div>
+          </div>}
         </article>)}
       </V18Panel>
     </>}

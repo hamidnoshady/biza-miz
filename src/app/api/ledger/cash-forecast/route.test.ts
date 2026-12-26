@@ -10,7 +10,7 @@ vi.mock('@/lib/db',()=>({query:mocks.query,withTenantTransaction:(_business:stri
 
 const url='http://localhost/api/ledger/cash-forecast';
 const item={id:'ap:20',amount:'110',promise:null,due:'2026-12-26',direction:'out',label:'bill',href:'/accounting/entries'};
-const edit=(fields:Record<string,unknown>={})=>new Request(url,{method:'POST',body:JSON.stringify({
+const edit=(fields:Record<string,unknown>={})=>new Request(url,{method:'POST',headers:{'user-agent':'test-agent'},body:JSON.stringify({
   id:item.id,amount:item.amount,previous:null,promise:'2026-12-28',asOf:'2026-12-26',branch:'b1',...fields,
 })});
 
@@ -46,5 +46,36 @@ describe('forecast route scope',()=>{
     expect(mocks.auth).toHaveBeenCalledWith('ledger.view','ledger.post');
     expect(mocks.query.mock.calls[0][0]).toMatch(/INSERT INTO audit_log/);
     expect(mocks.query.mock.calls[0][1].slice(0,4)).toEqual(['tenant','b1','actor','ap:20']);
+  });
+});
+
+describe('planning failures and audit',()=>{
+  it.each(['40001','40P01'])('maps %s to a retryable conflict',async code=>{
+    mocks.query.mockRejectedValueOnce({code});
+    const response=await POST(edit());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({error:'stale_plan'});
+  });
+  it('distinguishes an unconfigured branch',async()=>{
+    mocks.read.mockRejectedValueOnce(Error('missing liquidity accounts'));
+    const response=await GET(new Request(url));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({error:'missing_liquidity_accounts'});
+  });
+  it.each(['2026-12-25','2031-12-27'])('rejects %s without writing',async promise=>{
+    const response=await POST(edit({promise}));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({error:'invalid_plan'});
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+  it('honors the switched location and inclusive five-year limit',async()=>{
+    mocks.auth.mockResolvedValue({session:{businessId:'tenant',locationId:'home',activeLocationId:'b1',sub:'actor'}});
+    expect((await GET(new Request(url))).status).toBe(200);
+    const response=await POST(edit({promise:'2031-12-26'}));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(mocks.query.mock.calls[0][1][6]).toBe('test-agent');
+    mocks.auth.mockResolvedValue({session:{locationId:'b1',activeLocationId:'b2'}});
+    expect(await (await GET(new Request(url))).json()).toEqual({error:'branch_changed'});
   });
 });

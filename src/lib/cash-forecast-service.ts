@@ -60,9 +60,9 @@ export async function readCashForecast(business: string, branch: string) {
   }
   const cheques = await query<{id:string;incoming:boolean;amount:string;due:string;serial_number:string;entry:string|null;posted:string}>(`
     SELECT ch.id,ch.direction='receivable' AS incoming,ch.amount::text,ch.due_date::text AS due,
-      ch.serial_number,origin.id AS entry,ch.issue_date::text AS posted
+      ch.serial_number,origin.id AS entry,origin.entry_date::text AS posted
     FROM cheques ch LEFT JOIN LATERAL (
-      SELECT je.id FROM journal_entries je WHERE je.business_id=$1 AND je.location_id=$2
+      SELECT je.id,je.entry_date FROM journal_entries je WHERE je.business_id=$1 AND je.location_id=$2
         AND je.source_type='cheque' AND je.source_id=ch.id AND je.posting_kind IN ('cheque_received','cheque_issued')
       ORDER BY je.posted_at,je.id LIMIT 1
     ) origin ON true
@@ -74,7 +74,7 @@ export async function readCashForecast(business: string, branch: string) {
   // Append-only planning events, separate from journal and document state.
   const plans = await query<{entity_id:string;promise:string|null;amount:string}>(`
     SELECT DISTINCT ON (entity_id) entity_id,payload->>'promise' AS promise,payload->>'amount' AS amount
-    FROM audit_log WHERE business_id=$1 AND location_id=$2 AND action='cash_forecast.schedule'
+    FROM audit_log WHERE business_id=$1 AND location_id=$2 AND action='cash_forecast.schedule' AND entity='cash_forecast'
     AND entity_id=ANY($3::text[]) ORDER BY entity_id,id DESC`, [business,branch,items.map(i=>i.id)]);
   const latest = new Map(plans.rows.map(p=>[p.entity_id,p]));
   for (const item of items) {
