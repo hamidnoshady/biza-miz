@@ -670,7 +670,30 @@ async function runWatchPicker() {
     const picker = page.locator("button#p19-normal-product");
     const popover = page.getByRole("dialog").filter({ has: page.getByRole("listbox") });
     const stockedOption = popover.getByRole("option", { name: new RegExp(serial, "i") });
-    await picker.waitFor({ timeout: 45_000 });
+    try {
+      await picker.waitFor({ timeout: 45_000 });
+    } catch (error) {
+      // Record structure only; do not dump tenant markup or suppress strict mode.
+      const pickerDom = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll("button#p19-normal-product"), (button) => {
+          const ancestors = [];
+          for (let node: Element | null = button; node && ancestors.length < 24; node = node.parentElement) {
+            ancestors.push({
+              tag: node.localName,
+              id: node.id,
+              tour: node.getAttribute("data-tour-id"),
+              hidden: node.hasAttribute("hidden"),
+              ariaHidden: node.getAttribute("aria-hidden"),
+              inert: node.hasAttribute("inert"),
+              display: getComputedStyle(node).display,
+            });
+          }
+          return ancestors;
+        });
+      }).catch(() => null);
+      console.error("[e2e-fashion] Watch picker DOM:", JSON.stringify(pickerDom));
+      throw error;
+    }
     await settle(page);
     await picker.click();
     await stockedOption.click();
