@@ -91,6 +91,11 @@ const UNCHECKED_ATTRIBUTIONS: Record<string, string> = {
   'recurring_journal_templates.created_by': 'recurring voucher template setup',
   'recurring_journal_template_versions.actor_user_id': 'recurring voucher template history',
   'recurring_journal_occurrence_events.actor_user_id': 'recurring voucher scheduler audit',
+  // Issue #1321 — schedule metadata and audit events survive member removal;
+  // posted journal entries are separate records and already gated above.
+  'period_adjustment_schedules.owner_user_id': 'period-end adjustment schedule ownership',
+  'period_adjustment_schedules.created_by': 'period-end adjustment schedule setup',
+  'period_adjustment_events.actor_user_id': 'period-end adjustment audit; the action and details survive actor removal',
   'aec_project_profiles.project_manager_user_id': 'project staffing assignment',
   // GH #1567 6B — who is working a production stage now. A live assignment,
   // not history: the append-only item_production_order_actions log keeps the

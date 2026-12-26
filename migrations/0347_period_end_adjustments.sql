@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0346_period_end_adjustments.sql — GitHub #1321 / Linear ESH-158
+-- 0347_period_end_adjustments.sql — GitHub #1321 / Linear ESH-158
 -- Period-End Adjustments: Accruals, Prepayments & Deferred Revenue
 --
 -- A new period-end adjustment/recognition module: accrued expense, accrued
@@ -174,6 +174,7 @@ COMMENT ON TABLE period_adjustment_events IS
 -- ---------------------------------------------------------------------------
 -- Tenant isolation: the same policy shape every tenant-scoped table uses.
 -- ---------------------------------------------------------------------------
+ALTER TABLE period_adjustment_schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_schedules FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_schedules;
 CREATE POLICY tenant_isolation ON period_adjustment_schedules FOR ALL
@@ -181,6 +182,7 @@ CREATE POLICY tenant_isolation ON period_adjustment_schedules FOR ALL
     USING (app_rls_bypass() OR business_id = app_current_business())
     WITH CHECK (app_rls_bypass() OR business_id = app_current_business());
 
+ALTER TABLE period_adjustment_occurrences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_occurrences FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_occurrences;
 CREATE POLICY tenant_isolation ON period_adjustment_occurrences FOR ALL
@@ -188,6 +190,7 @@ CREATE POLICY tenant_isolation ON period_adjustment_occurrences FOR ALL
     USING (app_rls_bypass() OR business_id = app_current_business())
     WITH CHECK (app_rls_bypass() OR business_id = app_current_business());
 
+ALTER TABLE period_adjustment_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_events FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_events;
 CREATE POLICY tenant_isolation ON period_adjustment_events FOR ALL

@@ -48,7 +48,7 @@ journals via a three-layer exactly-once design:
 
 | File | Purpose |
 | --- | --- |
-| `migrations/0346_period_end_adjustments.sql` | Three tables + RLS + settlement columns. Rollback: `DROP TABLE IF EXISTS period_adjustment_events, period_adjustment_occurrences, period_adjustment_schedules;` in reverse order. |
+| `migrations/0347_period_end_adjustments.sql` | Three tables + RLS + settlement columns. Rollback: `DROP TABLE IF EXISTS period_adjustment_events, period_adjustment_occurrences, period_adjustment_schedules;` in reverse order. |
 | `src/lib/period-adjustments.ts` | Pure core: `allocateRemainder`, `computePlan`, `computeFuturePlan`, the four types' line builders (`recognitionLines` / `initialLines` / `reversalLines`), `periodAdjustmentProblem` validation, status transitions, idempotency keys. |
 | `src/lib/period-adjustments.test.ts` | 32 unit tests: exact-sum remainder, 12-month plan, quarterly labels, one-time, partial periods, early termination, amendment re-allocation, reversal symmetry, validation, transitions, idempotency keys. |
 | `src/lib/period-adjustments-service.ts` | DB service layer mirroring `recurring-voucher-service.ts`'s three-layer exactly-once design. Every recognition ends at `postJournalEntry()`. |
@@ -71,13 +71,21 @@ journals via a three-layer exactly-once design:
 | `src/app/(app)/accounting/accounting-headings.ts` | Added section description. |
 | `src/app/(app)/accounting/accounting-icons.ts` | Added section glyph. |
 
+### MCP boundary
+
+The register, preview, lifecycle, generation and settlement routes stay in the
+permissioned accounting workspace; there are no MCP tools for this feature.
+Unlike recurring vouchers, recognition posts real journal entries rather than
+drafts. Settlement records a reference to a real document without posting a
+second journal entry.
+
 ## Migration / rollback
 
-**Forward:** `migrations/0346_period_end_adjustments.sql` creates three tables
+**Forward:** `migrations/0347_period_end_adjustments.sql` creates three tables
 (`period_adjustment_schedules`, `period_adjustment_occurrences`,
 `period_adjustment_events`) with `CREATE TABLE IF NOT EXISTS`, tenant scoping
 (`business_id`, `location_id`), CHECK constraints on type/frequency/status,
-`FORCE ROW LEVEL SECURITY` with the canonical `app_rls_bypass() OR
+`ENABLE` and `FORCE ROW LEVEL SECURITY` with the canonical `app_rls_bypass() OR
 business_id = app_current_business()` policy, and `UNIQUE` constraints for
 idempotency.
 
@@ -153,10 +161,12 @@ follow the proven `recurring-voucher-service.ts` pattern exactly.
   not written/executed — require a live Postgres. The pure-core tests cover the
   deterministic math; the service-layer DB interactions mirror
   `recurring-voucher-service.ts` exactly.
-- **Live staging verification**: the tick module is exported but not wired to
-  a central scheduler (the recurring-voucher tick follows the same pattern —
-  it is invoked externally). Wiring it into the platform's background-job
-  scheduler is a deployment-time step.
+- **Background recognition**: `server.ts` registers the tick in the central
+  scheduler only when `PERIOD_ADJUSTMENTS_TICK_ENABLED=1`; leave it unset.
+  First align the service queries with the migration (for example,
+  `next_occurrence_date` vs. `next_date`), seed occurrences on activation,
+  and verify with DB-backed tests that only authorized actors can activate or
+  amend a schedule that automatically posts journal entries.
 - **GL control reconciliation check** (acceptance criterion 4): the UI
   shows the schedule register, recognition preview and occurrence history. A
   dedicated trial-balance reconciliation panel is a follow-up; the data it
