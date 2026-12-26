@@ -22,7 +22,7 @@
  * the record itself, which is the other thing a screen like this gets wrong.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLinkIcon } from "lucide-react";
 import {
   ACCOUNTING_CODE_MODES,
@@ -82,6 +82,7 @@ import { Switch } from "@/components/ui/switch";
 import { MediaImageField, MediaPickerDialog } from "../media/media-picker";
 import { LoadingSkeleton, TabBar, TabPanel } from "../page-chrome";
 import { api, errorMessage, ErrorBox, Field, InfoBox, inputClass } from "../ui";
+import { DirectoryDrawer, DirectoryPartyProfile, type DirectoryProfileRecord } from "./directory-drawer";
 
 const TAB_KEYS = ["general", "address", "contact", "financial"] as const;
 type TabKey = (typeof TAB_KEYS)[number];
@@ -109,7 +110,7 @@ export interface PartyFormDialogProps {
   /** The party being edited; absent for a new one. */
   partyId?: string | null;
   /** The record to hydrate from, when the caller already has it (the directory row). */
-  initial?: PartyApiRecord | null;
+  initial?: DirectoryProfileRecord | null;
   businessId: string;
   /**
    * The roles a *new* person starts with ticked — the directory's current view
@@ -117,6 +118,15 @@ export interface PartyFormDialogProps {
    * role, which is what a single-role section always wants.
    */
   defaultRoles?: readonly PartyRole[];
+  /** Only the canonical Accounting directory opts into an R3 drawer. */
+  presentation?: "accounting-directory";
+  /** Open the Accounting record as a profile instead of mounting edit controls. */
+  readOnly?: boolean;
+  canSeeLedger?: boolean;
+  balanceText?: string;
+  onEdit?: () => void;
+  /** Caller-owned, permission-gated actions for the profile's Settings tab. */
+  profileActions?: ReactNode;
   onClose: () => void;
   onSaved: (party: PartyApiRecord) => void;
 }
@@ -127,9 +137,18 @@ export function PartyFormDialog({
   initial,
   businessId,
   defaultRoles,
+  presentation,
+  readOnly,
+  canSeeLedger = false,
+  balanceText,
+  onEdit,
+  profileActions,
   onClose,
   onSaved,
 }: PartyFormDialogProps) {
+  const directory = presentation === "accounting-directory";
+  const profile = directory && Boolean(readOnly);
+  const [loadedRecord, setLoadedRecord] = useState<DirectoryProfileRecord | null>(null);
   const storage = useMemo(() => localStorageDraftStorage(), []);
   /**
    * The roles a new person opens with: the caller's (the directory's current
@@ -214,7 +233,9 @@ export function PartyFormDialog({
     setDrafts(listPartyDrafts(storage, businessId));
   }, [storage, businessId]);
 
-  useEffect(refreshDrafts, [refreshDrafts]);
+  useEffect(() => {
+    if (!profile) refreshDrafts();
+  }, [profile, refreshDrafts]);
 
   // An edit of a record that already exists starts from the server's copy, not
   // from whatever the row happened to render — the row shows two columns, the
@@ -222,7 +243,7 @@ export function PartyFormDialog({
   useEffect(() => {
     if (!partyId || initial) return;
     const controller = new AbortController();
-    void api<{ party: PartyApiRecord }>(`/api/parties/${encodeURIComponent(partyId)}`, {
+    void api<{ party: DirectoryProfileRecord }>(`/api/parties/${encodeURIComponent(partyId)}`, {
       signal: controller.signal,
     }).then(({ ok, aborted, data }) => {
       // A dialog the person closed mid-load must not write state back into a
@@ -235,6 +256,7 @@ export function PartyFormDialog({
         return;
       }
       const hydrated = formStateFromParty(data.party);
+      if (directory) setLoadedRecord(data.party);
       setLinkedMemberId(data.party.employeeUserId ?? null);
       setRestrictedFields(data.party.restrictedFields ?? []);
       setState(hydrated);
@@ -242,7 +264,7 @@ export function PartyFormDialog({
       setTaxInput(taxPercentageText(hydrated));
     });
     return () => controller.abort();
-  }, [partyId, initial]);
+  }, [partyId, initial, directory]);
 
   /**
    * Autosave. Only once the form says something — a blank new party is not a draft,
@@ -260,7 +282,7 @@ export function PartyFormDialog({
    */
   const draftIdRef = useRef(draftId);
   useEffect(() => {
-    if (!storage) return;
+    if (profile || !storage) return;
     /*
      * No business id, no draft.
      *
@@ -289,7 +311,7 @@ export function PartyFormDialog({
       }
     }, DRAFT_AUTOSAVE_MS);
     return () => window.clearInterval(timer);
-  }, [storage, businessId, partyId]);
+  }, [storage, businessId, partyId, profile]);
 
   function patch(next: Partial<PartyFormState>) {
     setState((current) => ({ ...current, ...next }));
@@ -309,8 +331,11 @@ export function PartyFormDialog({
     });
   }
 
-  const accountingEditable = canEditAccountingInScope(scope);
-  const accountingVisible = canSeeAccountingInScope(scope);
+  // A directory reader can manage contacts without being able to round-trip
+  // ledger-owned fields. Use the existing non-accounting payload in that case.
+  const ledgerAllowed = !directory || canSeeLedger;
+  const accountingEditable = ledgerAllowed && canEditAccountingInScope(scope);
+  const accountingVisible = ledgerAllowed && canSeeAccountingInScope(scope);
   // Which roles this section may assign at all. A single-role section (the
   // store's suppliers, the team's staff) shows the one role as a fixed pill;
   // the directory shows the whole set as checkboxes, because one person really
@@ -363,7 +388,15 @@ export function PartyFormDialog({
    * to hunt for the red text with the Tab key.
    */
   const bodyRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
   const [focusField, setFocusField] = useState<string | null>(null);
+  useEffect(() => {
+    // Server-only failures and draft confirmations have no invalid field to
+    // focus. Reveal their message in the drawer without scrolling the page.
+    if (!directory || !(formError || info) || Object.keys(errors).length) return;
+    const scroller = messageRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }, [directory, formError, info, errors]);
   useEffect(() => {
     if (!focusField) return;
     const target = bodyRef.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(focusField)}"]`);
@@ -396,7 +429,7 @@ export function PartyFormDialog({
    * so stripping them changes nothing that is stored.
    */
   async function submit() {
-    if (busy) return;
+    if (profile || busy) return;
     /*
      * Commit the tax field before validating.
      *
@@ -491,8 +524,22 @@ export function PartyFormDialog({
     ) {
       return;
     }
-    setState(draft.state);
-    setTaxInput(taxPercentageText(draft.state));
+    // A browser draft may predate the current audience projection. Do not
+    // repopulate fields withheld on this read, even in disabled inputs.
+    const restored = directory && restrictedFields.length ? {
+      ...draft.state,
+      generalInfo: {
+        ...draft.state.generalInfo,
+        nationalId: withholds("generalInfo.nationalId") ? "" : draft.state.generalInfo.nationalId,
+        economicCode: withholds("generalInfo.economicCode") ? "" : draft.state.generalInfo.economicCode,
+      },
+      addressInfo: withholds("address") || withholds("addressInfo") ? baseline.addressInfo : draft.state.addressInfo,
+      contactInfo: withholds("contactInfo") ? baseline.contactInfo : draft.state.contactInfo,
+      financialInfo: withholds("financialInfo") ? baseline.financialInfo : draft.state.financialInfo,
+      notes: withholds("notes") ? "" : draft.state.notes,
+    } : draft.state;
+    setState(restored);
+    setTaxInput(taxPercentageText(restored));
     rememberDraft(draft.id);
     setErrors({});
     setShowDrafts(false);
@@ -508,7 +555,7 @@ export function PartyFormDialog({
 
   const has = (path: string) => errors[path];
 
-  if (loadingRecord) {
+  if (loadingRecord && !directory) {
     return (
       <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
         <DialogContent className="sm:max-w-2xl">
@@ -521,42 +568,226 @@ export function PartyFormDialog({
     );
   }
 
-  return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : requestClose())}>
-      {/*
-        Header and footer stay put; only the middle scrolls.
+  const record = initial ?? loadedRecord;
+  if (directory && (profile || loadingRecord || (partyId && !record))) {
+    const showRecord = profile && !loadingRecord && record;
+    return (
+      <DirectoryDrawer
+        title={loadingRecord ? "در حال بارگذاری پرونده…" : record?.displayName || record?.name || "پروندهٔ شخص"}
+        description="پروندهٔ شخص"
+        focusKey="profile"
+        onClose={onClose}
+        secondaryAction={<Button type="button" variant="outline" onClick={requestClose}>بستن</Button>}
+        primaryAction={showRecord && onEdit ? <Button type="button" onClick={onEdit}>ویرایش شخص</Button> : null}
+      >
+        {loadingRecord ? <LoadingSkeleton rows={4} label="در حال بارگذاری پروندهٔ شخص" /> : null}
+        <ErrorBox>{formError}</ErrorBox>
+        {showRecord ? (
+          <DirectoryPartyProfile
+            record={showRecord}
+            canSeeLedger={accountingVisible}
+            canEdit={Boolean(onEdit)}
+            balanceText={balanceText}
+            actions={profileActions}
+          />
+        ) : null}
+      </DirectoryDrawer>
+    );
+  }
 
-        This form is four tabs tall. With the whole dialog as one scroller the
-        «ذخیره» button sat below the fold on every phone and on any laptop in
-        landscape — people filled the form, saw no way to submit, and closed it.
-        `min-h-0` on the middle child is what lets a flex column actually shrink
-        its scroller instead of overflowing the dialog.
-      */}
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden sm:max-w-2xl lg:max-w-3xl">
-        <DialogHeader className="shrink-0">
-          <DialogTitle>
-            {partyId
-              ? `ویرایش ${state.displayName || "شخص"}`
-              : `شخص جدید — ${state.roles.map((role) => PARTY_ROLE_LABELS[role]).join(" و ")}`}
-          </DialogTitle>
-          <DialogDescription>
-            {partyId
-              ? "تغییرها پس از «ذخیره» اعمال می‌شود. فیلدهای ستاره‌دار الزامی‌اند."
-              : "فقط نام نمایشی و نقش الزامی است؛ بقیهٔ تب‌ها را بعداً هم می‌توانید کامل کنید."}
-          </DialogDescription>
-        </DialogHeader>
+  const formDescription = partyId
+    ? "تغییرها پس از «ذخیره» اعمال می‌شود. فیلدهای ستاره‌دار الزامی‌اند."
+    : "فقط نام نمایشی و نقش الزامی است؛ بقیهٔ تب‌ها را بعداً هم می‌توانید کامل کنید.";
+  const cancelAction = (
+    <Button type="button" variant="outline" onClick={requestClose} disabled={busy}>
+      انصراف
+    </Button>
+  );
+  const saveAction = (
+    <Button type="button" onClick={submit} disabled={busy}>
+      {busy ? "در حال ذخیره…" : "ذخیره"}
+    </Button>
+  );
+  const messages = (
+    <div ref={messageRef} className="shrink-0 empty:hidden">
+      <ErrorBox>{formError}</ErrorBox>
+      {info ? <InfoBox>{info}</InfoBox> : null}
+    </div>
+  );
 
-        {/* Kept out of the scroller on purpose: an error that scrolls away is an
-            error nobody reads. */}
-        <div className="shrink-0 empty:hidden">
-          <ErrorBox>{formError}</ErrorBox>
-          {info ? <InfoBox>{info}</InfoBox> : null}
+  const displayNameField = (
+    <Field
+      label="نام نمایشی (الزامی)"
+      hint={
+        linkedMemberId
+          ? "از حساب کاربری عضو می‌آید؛ برای تغییر، از «کاربران و دسترسی‌ها» استفاده کنید."
+          : undefined
+      }
+    >
+      <input
+        data-field="displayName"
+        autoFocus={!directory && !linkedMemberId}
+        /*
+         * Read-only, not `disabled`: a disabled input leaves the tab order and is
+         * announced as unavailable, while this value is a fact the reader may need
+         * to copy — and the only way to hear why it cannot be typed here.
+         */
+        readOnly={Boolean(linkedMemberId)}
+        aria-readonly={linkedMemberId ? true : undefined}
+        className={`${inputClass}${linkedMemberId ? " opacity-70" : ""}`}
+        maxLength={MAX_PARTY_DISPLAY_NAME}
+        value={state.displayName}
+        onChange={(event) => {
+          patch({ displayName: event.target.value });
+          clearError("displayName");
+        }}
+        placeholder="نامی که در فهرست‌ها دیده می‌شود"
+      />
+      {has("displayName") ? (
+        <span className="mt-1 block text-xs text-destructive">{partyFieldErrorMessage(has("displayName"))}</span>
+      ) : null}
+    </Field>
+  );
+
+  const mobileField = (
+    <Field
+      label="تلفن همراه"
+      hint={linkedMemberId ? "موبایل ورود عضو از حساب کاربری می‌آید." : undefined}
+    >
+      <input
+        readOnly={Boolean(linkedMemberId)}
+        aria-readonly={linkedMemberId ? true : undefined}
+        className={`${inputClass}${linkedMemberId ? " opacity-70" : ""}`}
+        dir="ltr"
+        inputMode="tel"
+        maxLength={32}
+        value={state.contactInfo.mobile}
+        onChange={(event) => patchTab("contactInfo", { mobile: event.target.value })}
+        placeholder="0912…"
+      />
+    </Field>
+  );
+
+  const accountingFields = (
+    accountingVisible ? (
+      <div className="sm:col-span-2 grid min-w-0 gap-3 rounded-xl border border-border/80 bg-muted/40 p-3 sm:grid-cols-2">
+        <Field label="کد حسابداری">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <select
+              className={`${inputClass} sm:max-w-32 sm:shrink-0`}
+              value={state.accountingCodeMode}
+              disabled={!accountingEditable}
+              onChange={(event) =>
+                patch({ accountingCodeMode: event.target.value as (typeof ACCOUNTING_CODE_MODES)[number] })
+              }
+            >
+              {ACCOUNTING_CODE_MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {ACCOUNTING_CODE_MODE_LABELS[mode]}
+                </option>
+              ))}
+            </select>
+            {/*
+              «با ذخیره ساخته می‌شود» is a placeholder, not a value.
+
+              As a value it was Persian prose inside a `dir="ltr"` box, so
+              it rendered flush-left with its punctuation adrift; worse,
+              it *looked* like content — anyone switching the mode back to
+              «دستی» expected to find the sentence there and instead got
+              an empty field. A placeholder greys out, aligns with the
+              field's own direction and never reaches the payload.
+            */}
+            <input
+              data-field="accountingCode"
+              className={`${inputClass} sm:flex-1`}
+              dir={state.accountingCodeMode === "Automatic" && !state.accountingCode ? "auto" : "ltr"}
+              inputMode="numeric"
+              aria-label="کد حسابداری"
+              maxLength={24}
+              disabled={!accountingEditable || state.accountingCodeMode === "Automatic"}
+              placeholder={state.accountingCodeMode === "Automatic" ? "با ذخیره ساخته می‌شود" : "مثلاً ۱۰۰۴"}
+              value={state.accountingCode}
+              onChange={(event) => {
+                patch({ accountingCode: event.target.value });
+                clearError("accountingCode");
+              }}
+            />
+          </div>
+          {has("accountingCode") ? (
+            <span className="mt-1 block text-xs text-destructive">{partyFieldErrorMessage(has("accountingCode"))}</span>
+          ) : (
+            !accountingEditable && (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                کد حسابداری در برنامهٔ حسابداری ویرایش می‌شود.
+              </span>
+            )
+          )}
+        </Field>
+        <div className="mb-4 flex flex-col justify-end text-xs text-muted-foreground">
+          <span>
+            در حالت خودکار، شماره را سامانه می‌دهد: ۱ برای مشتری، ۲ برای تأمین‌کننده، ۳ برای کارکنان.
+          </span>
         </div>
+      </div>
+    ) : null
+  );
 
-        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        {/* The scroller the focus lookup searches — every validated control,
-            root fields and tabs alike, lives inside it. */}
-        <div ref={bodyRef} className="min-w-0 space-y-4">
+  const taxField = (
+    <Field label="نرخ مالیات (٪)">
+      {/*
+        `PersianNumberInput`, not a raw input with a hand-rolled digit
+        fold. The old handler had three faults, each of which wrote a
+        wrong number into the ledger's own field:
+
+          - `Number("")` is 0, so *clearing* the box set the party's
+            VAT rate to zero — a rate businesses really use, so
+            nothing downstream could tell it from a deliberate one.
+          - it folded Persian digits but not the Persian decimal mark
+            «٫», so «۹٫۵» became 95.
+          - it did not fold Arabic-Indic digits at all, so «٩» became
+            0.
+
+        The shared control handles all three, and the value is held as
+        text while typing so «۹٫» is not rewritten to «۹» under the
+        caret.
+      */}
+      <PersianNumberInput
+        data-field="generalInfo.taxPercentage"
+        className={inputClass}
+        inputMode="decimal"
+        allowNegative={false}
+        grouping={false}
+        disabled={!accountingEditable}
+        value={taxInput}
+        onChange={(event) => {
+          setTaxInput(event.target.value);
+          clearError("generalInfo.taxPercentage");
+        }}
+        onBlur={(event) => {
+          // Commit through the same coercion the payload builder and
+          // the service use, so an emptied field means «the default»
+          // and never «zero».
+          const value = taxPercentageOf({ generalInfo: { taxPercentage: event.target.value } });
+          patchTab("generalInfo", { taxPercentage: value });
+          setTaxInput(String(value));
+        }}
+      />
+      {has("generalInfo.taxPercentage") ? (
+        <span className="mt-1 block text-xs text-destructive">
+          {partyFieldErrorMessage(has("generalInfo.taxPercentage"))}
+        </span>
+      ) : (
+        <span className="mt-1 block text-xs text-muted-foreground">
+          خالی گذاشتن این فیلد یعنی همان نرخ «تنظیمات مالیات» کسب‌وکار؛ برای معافیت عدد ۰ را وارد کنید.
+        </span>
+      )}
+    </Field>
+  );
+
+  // The focus lookup covers root fields and tab controls in either presentation.
+  const fields = (
+    <>
+      <div ref={bodyRef} className="min-w-0 space-y-4">
 
         {/* ---------------- root fields ---------------- */}
         {/* Issue #947 (TEAM-F01) — what this reader may not see, said out loud. */}
@@ -616,6 +847,7 @@ export function PartyFormDialog({
         ) : null}
 
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          {directory ? <div className="sm:col-span-2">{displayNameField}</div> : null}
           <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-sm">
               <Switch
@@ -724,6 +956,13 @@ export function PartyFormDialog({
             </Field>
           </div>
 
+          {directory ? (
+            <>
+              {!withholds("contactInfo") ? mobileField : null}
+              {accountingFields}
+              {accountingVisible ? taxField : null}
+            </>
+          ) : null}
           <Field label="نوع شخص">
             <div className="flex gap-2">
               {PARTY_PERSON_TYPES.map((personType) => (
@@ -744,38 +983,7 @@ export function PartyFormDialog({
             </div>
           </Field>
 
-          <Field
-            label="نام نمایشی (الزامی)"
-            hint={
-              linkedMemberId
-                ? "از حساب کاربری عضو می‌آید؛ برای تغییر، از «کاربران و دسترسی‌ها» استفاده کنید."
-                : undefined
-            }
-          >
-            <input
-              data-field="displayName"
-              autoFocus={!linkedMemberId}
-              /*
-               * Read-only, not `disabled`: a disabled input leaves the tab order and is
-               * announced as unavailable, while this value is a fact the reader may need
-               * to copy — and the only way to hear why it cannot be typed here.
-               */
-              readOnly={Boolean(linkedMemberId)}
-              aria-readonly={linkedMemberId ? true : undefined}
-              className={`${inputClass}${linkedMemberId ? " opacity-70" : ""}`}
-              maxLength={MAX_PARTY_DISPLAY_NAME}
-              value={state.displayName}
-              onChange={(event) => {
-                patch({ displayName: event.target.value });
-                clearError("displayName");
-              }}
-              placeholder="نامی که در فهرست‌ها دیده می‌شود"
-            />
-            {has("displayName") ? (
-              <span className="mt-1 block text-xs text-destructive">{partyFieldErrorMessage(has("displayName"))}</span>
-            ) : null}
-          </Field>
-
+          {!directory ? displayNameField : null}
           <Field label="دسته‌بندی">
             <CategorySelect
               value={state.categoryId}
@@ -854,67 +1062,7 @@ export function PartyFormDialog({
             ) : null}
           </div>
 
-          {accountingVisible ? (
-            <div className="sm:col-span-2 grid min-w-0 gap-3 rounded-xl border border-border/80 bg-muted/40 p-3 sm:grid-cols-2">
-              <Field label="کد حسابداری">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <select
-                    className={`${inputClass} sm:max-w-32 sm:shrink-0`}
-                    value={state.accountingCodeMode}
-                    disabled={!accountingEditable}
-                    onChange={(event) =>
-                      patch({ accountingCodeMode: event.target.value as (typeof ACCOUNTING_CODE_MODES)[number] })
-                    }
-                  >
-                    {ACCOUNTING_CODE_MODES.map((mode) => (
-                      <option key={mode} value={mode}>
-                        {ACCOUNTING_CODE_MODE_LABELS[mode]}
-                      </option>
-                    ))}
-                  </select>
-                  {/*
-                    «با ذخیره ساخته می‌شود» is a placeholder, not a value.
-
-                    As a value it was Persian prose inside a `dir="ltr"` box, so
-                    it rendered flush-left with its punctuation adrift; worse,
-                    it *looked* like content — anyone switching the mode back to
-                    «دستی» expected to find the sentence there and instead got
-                    an empty field. A placeholder greys out, aligns with the
-                    field's own direction and never reaches the payload.
-                  */}
-                  <input
-                    data-field="accountingCode"
-                    className={`${inputClass} sm:flex-1`}
-                    dir={state.accountingCodeMode === "Automatic" && !state.accountingCode ? "auto" : "ltr"}
-                    inputMode="numeric"
-                    aria-label="کد حسابداری"
-                    maxLength={24}
-                    disabled={!accountingEditable || state.accountingCodeMode === "Automatic"}
-                    placeholder={state.accountingCodeMode === "Automatic" ? "با ذخیره ساخته می‌شود" : "مثلاً ۱۰۰۴"}
-                    value={state.accountingCode}
-                    onChange={(event) => {
-                      patch({ accountingCode: event.target.value });
-                      clearError("accountingCode");
-                    }}
-                  />
-                </div>
-                {has("accountingCode") ? (
-                  <span className="mt-1 block text-xs text-destructive">{partyFieldErrorMessage(has("accountingCode"))}</span>
-                ) : (
-                  !accountingEditable && (
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      کد حسابداری در برنامهٔ حسابداری ویرایش می‌شود.
-                    </span>
-                  )
-                )}
-              </Field>
-              <div className="mb-4 flex flex-col justify-end text-xs text-muted-foreground">
-                <span>
-                  در حالت خودکار، شماره را سامانه می‌دهد: ۱ برای مشتری، ۲ برای تأمین‌کننده، ۳ برای کارکنان.
-                </span>
-              </div>
-            </div>
-          ) : null}
+          {!directory ? accountingFields : null}
         </div>
 
         {/* ---------------- tabs ---------------- */}
@@ -992,55 +1140,7 @@ export function PartyFormDialog({
                   </span>
                 ) : null}
               </Field>
-              <Field label="نرخ مالیات (٪)">
-                {/*
-                  `PersianNumberInput`, not a raw input with a hand-rolled digit
-                  fold. The old handler had three faults, each of which wrote a
-                  wrong number into the ledger's own field:
-
-                    - `Number("")` is 0, so *clearing* the box set the party's
-                      VAT rate to zero — a rate businesses really use, so
-                      nothing downstream could tell it from a deliberate one.
-                    - it folded Persian digits but not the Persian decimal mark
-                      «٫», so «۹٫۵» became 95.
-                    - it did not fold Arabic-Indic digits at all, so «٩» became
-                      0.
-
-                  The shared control handles all three, and the value is held as
-                  text while typing so «۹٫» is not rewritten to «۹» under the
-                  caret.
-                */}
-                <PersianNumberInput
-                  data-field="generalInfo.taxPercentage"
-                  className={inputClass}
-                  inputMode="decimal"
-                  allowNegative={false}
-                  grouping={false}
-                  disabled={!accountingEditable}
-                  value={taxInput}
-                  onChange={(event) => {
-                    setTaxInput(event.target.value);
-                    clearError("generalInfo.taxPercentage");
-                  }}
-                  onBlur={(event) => {
-                    // Commit through the same coercion the payload builder and
-                    // the service use, so an emptied field means «the default»
-                    // and never «zero».
-                    const value = taxPercentageOf({ generalInfo: { taxPercentage: event.target.value } });
-                    patchTab("generalInfo", { taxPercentage: value });
-                    setTaxInput(String(value));
-                  }}
-                />
-                {has("generalInfo.taxPercentage") ? (
-                  <span className="mt-1 block text-xs text-destructive">
-                    {partyFieldErrorMessage(has("generalInfo.taxPercentage"))}
-                  </span>
-                ) : (
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    خالی گذاشتن این فیلد یعنی همان نرخ «تنظیمات مالیات» کسب‌وکار؛ برای معافیت عدد ۰ را وارد کنید.
-                  </span>
-                )}
-              </Field>
+              {!directory ? taxField : null}
               <div className="hidden sm:block" />
               <Field
                 label="یادداشت"
@@ -1138,22 +1238,7 @@ export function PartyFormDialog({
                 <InfoBox>اطلاعات تماس تکمیلی این پرونده با دسترسی شما نمایش داده نمی‌شود.</InfoBox>
               ) : null}
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-              <Field
-                label="تلفن همراه"
-                hint={linkedMemberId ? "موبایل ورود عضو از حساب کاربری می‌آید." : undefined}
-              >
-                <input
-                  readOnly={Boolean(linkedMemberId)}
-                  aria-readonly={linkedMemberId ? true : undefined}
-                  className={`${inputClass}${linkedMemberId ? " opacity-70" : ""}`}
-                  dir="ltr"
-                  inputMode="tel"
-                  maxLength={32}
-                  value={state.contactInfo.mobile}
-                  onChange={(event) => patchTab("contactInfo", { mobile: event.target.value })}
-                  placeholder="0912…"
-                />
-              </Field>
+              {!directory || withholds("contactInfo") ? mobileField : null}
               <Field label="تلفن ثابت">
                 <input
                   className={inputClass}
@@ -1212,7 +1297,7 @@ export function PartyFormDialog({
           ) : null}
 
           {tab === "financial" ? (
-            accountingVisible ? (
+            accountingVisible && (!directory || !withholds("financialInfo")) ? (
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 <Field label="نام بانک">
                   <input
@@ -1285,9 +1370,9 @@ export function PartyFormDialog({
             )
           ) : null}
         </TabPanel>
-        </div>
+      </div>
 
-        {/* ---------------- drafts ---------------- */}
+      {/* ---------------- drafts ---------------- */}
         <div className="mt-4 rounded-xl border border-border/80 bg-muted/40 p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button type="button" variant="outline" size="xs" onClick={saveDraftNow} disabled={busy}>
@@ -1391,15 +1476,59 @@ export function PartyFormDialog({
             </ul>
           ) : null}
         </div>
+    </>
+  );
+
+  if (directory) {
+    return (
+      <DirectoryDrawer
+        title={partyId ? "ویرایش شخص" : "افزودن شخص"}
+        description={formDescription}
+        focusKey="editor"
+        onClose={requestClose}
+        secondaryAction={cancelAction}
+        primaryAction={saveAction}
+      >
+        {messages}
+        {fields}
+      </DirectoryDrawer>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : requestClose())}>
+      {/*
+        Header and footer stay put; only the middle scrolls.
+
+        This form is four tabs tall. With the whole dialog as one scroller the
+        «ذخیره» button sat below the fold on every phone and on any laptop in
+        landscape — people filled the form, saw no way to submit, and closed it.
+        `min-h-0` on the middle child is what lets a flex column actually shrink
+        its scroller instead of overflowing the dialog.
+      */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden sm:max-w-2xl lg:max-w-3xl">
+        <DialogHeader className="shrink-0">
+          <DialogTitle>
+            {partyId
+              ? `ویرایش ${state.displayName || "شخص"}`
+              : `شخص جدید — ${state.roles.map((role) => PARTY_ROLE_LABELS[role]).join(" و ")}`}
+          </DialogTitle>
+          <DialogDescription>
+            {formDescription}
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Kept out of the scroller on purpose: an error that scrolls away is an
+            error nobody reads. */}
+        {messages}
+
+        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-2">
+          {fields}
         </div>
 
         <DialogFooter className="mt-4 shrink-0 border-t border-border/80 pt-3">
-          <Button type="button" variant="outline" onClick={requestClose} disabled={busy}>
-            انصراف
-          </Button>
-          <Button type="button" onClick={submit} disabled={busy}>
-            {busy ? "در حال ذخیره…" : "ذخیره"}
-          </Button>
+          {cancelAction}
+          {saveAction}
         </DialogFooter>
       </DialogContent>
     </Dialog>
