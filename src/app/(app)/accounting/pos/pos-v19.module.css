@@ -618,7 +618,22 @@
   box-shadow: 0 0 0 2px var(--v18-primary-soft);
 }
 
+/* The picker is portalled outside the grid. Reserve its bounded height only
+   while it opens below the trigger, keeping the next invoice row clear. */
+.formGrid4,
+.productPickerPopover {
+  --p19-picker-height: min(196px, 45dvh);
+}
+
+body:has(.productPickerPopover[data-state="open"][data-side="bottom"]) .formGrid4 > .span2 {
+  padding-block-end: calc(var(--p19-picker-height) + 4px);
+}
+
 .productPickerPopover.productPickerPopover {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: var(--p19-picker-height);
   width: max(260px, var(--radix-popover-trigger-width));
   max-width: min(440px, calc(100vw - 24px));
   border: 1px solid var(--v18-border-strong);
@@ -627,6 +642,11 @@
   color: var(--v18-text);
   box-shadow: var(--v18-shadow-overlay);
   overflow: hidden;
+}
+
+.productPickerPopover > [role="listbox"] {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .formStepper {

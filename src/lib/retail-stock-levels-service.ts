@@ -1,6 +1,15 @@
 import Decimal from "decimal.js";
 import { query } from "./db";
 import { classifyStockLevel } from "./retail-stock";
+import { normalizePosSearchText } from "./pos-selection";
+import {
+  describeRetailInventoryPage,
+  RETAIL_INVENTORY_PAGE_SIZE,
+  RETAIL_TRACKING_LABELS,
+  type RetailInventoryPage,
+  type RetailStockSort,
+  type RetailStockStatus,
+} from "./retail-inventory-page";
 
 /**
  * The retail stock-level read (Phase 42b, «موجودی انبار»), extracted from
@@ -51,6 +60,41 @@ export interface RetailStockLevelsResult {
   locationId: string;
   items: RetailStockLevelItem[];
   totals: RetailStockLevelTotals;
+}
+
+export interface PagedRetailStockLevels extends RetailStockLevelsResult {
+  pagination: RetailInventoryPage;
+}
+
+const STATUS_ORDER: Record<RetailStockLevelItem["level"], number> = { out: 0, low: 1, ok: 2 };
+const SORT: Record<RetailStockSort, (a: RetailStockLevelItem, b: RetailStockLevelItem) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name, "fa"),
+  qty: (a, b) => Number(a.quantity) - Number(b.quantity),
+  status: (a, b) => STATUS_ORDER[a.level] - STATUS_ORDER[b.level],
+  unitCost: (a, b) => (a.unitCost ?? -1) - (b.unitCost ?? -1),
+  value: (a, b) => a.valueRial - b.valueRial,
+};
+
+/** Apply the stock board's search and ordering to the authorized result, not just the current page. */
+export function pageRetailStockLevels(
+  result: RetailStockLevelsResult,
+  { page, search, status, sort, direction }: {
+    page: number; search: string; status: RetailStockStatus; sort: RetailStockSort; direction: 1 | -1;
+  },
+): PagedRetailStockLevels {
+  const term = normalizePosSearchText(search);
+  const items = result.items.filter((item) => {
+    if (status !== "all" && item.level !== status) return false;
+    if (!term) return true;
+    const text = [item.name, item.sku, item.category, RETAIL_TRACKING_LABELS[item.tracking] ?? item.tracking]
+      .filter(Boolean).join(" ");
+    return normalizePosSearchText(text).includes(term);
+  });
+  items.sort((a, b) => SORT[sort](a, b) * direction ||
+    a.name.localeCompare(b.name, "fa") || a.id.localeCompare(b.id));
+  const pagination = describeRetailInventoryPage(page, items.length);
+  const start = (pagination.page - 1) * RETAIL_INVENTORY_PAGE_SIZE;
+  return { ...result, items: items.slice(start, start + RETAIL_INVENTORY_PAGE_SIZE), pagination };
 }
 
 export async function listRetailStockLevels(
