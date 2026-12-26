@@ -11,7 +11,7 @@
 > API exposes has an MCP path; **partial** means some do; **MCP gap** means
 > none do; **backend gap** means neither side supports it.
 
-Route files scanned: **1382**. Rows: tenant **131**, platform **27**.
+Route files scanned: **1383**. Rows: tenant **132**, platform **27**.
 
 ## Summary of remaining gaps
 
@@ -25,12 +25,13 @@ _none_
 
 Full CRUD + lifecycle verbs where the domain supports them. The permission column is read from the route files themselves.
 
-Counts — covered: 66 · partial: 0 · MCP gap: 0 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 50
+Counts — covered: 66 · partial: 0 · MCP gap: 0 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 51
 
 | module | entity | list/search/detail | create | update | delete/lifecycle | bulk/import/export | permission | approval | MCP tool | test | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Integrations | Telegram identity exchange and webhook ingress<br>_authentication and delivery infrastructure only; no business operation or MCP tool surface_ | — | (route only) | — | — | — | — | — | — | — | n/a (infra) |
 | Integrations | External MCP servers (outbound)<br>_issue #1473: a tenant admin registers an external MCP server its assistant may call. Route-only by design — exposing registration as an MCP tool would let one connected client register another and turn Bizamiz into a proxy_ | (route only) | (route only) | (route only) | (route only) | — | integrations.manage, integrations.view | — | — | integration/mcp-outbound.integration.test.ts | route-only (by design) |
+| Accounting | Branch cash-flow forecast and payment promises<br>_Branch-scoped projections stay in the accounting workspace; promise edits are planning-only, require ledger.view and ledger.post, and record an audit event without posting to the ledger. No MCP tool is exposed._ | (route only) | (route only) | — | — | — | ledger.post, ledger.view | — | — | src/app/api/ledger/cash-forecast/route.test.ts | route-only (by design) |
 | Accounting | Historical external sales invoice archive<br>_Read-only, branch-scoped source evidence is separate from posted sales and the official ledger; no MCP tool is exposed yet._ | (route only) | — | — | — | — | orders.view | — | — | integration/historical-invoice-archive.integration.test.ts | route-only (by design) |
 | Accounting | Shareholder ownership, capital, distributions & GL reconciliation<br>_cloud-authoritative legal ownership and financial facts; sensitive Party data and legally consequential posting remain in the permissioned human UI, with mirror journals for corrections_ | (route only) | (route only) | (route only) | (route only) | — | ledger.post, shareholders.capital_post, shareholders.capital_reverse, shareholders.distributions_approve, shareholders.distributions_manage, shareholders.distributions_pay, shareholders.distributions_reverse, shareholders.manage | — | — | integration/shareholder-accounting.integration.test.ts | route-only (by design) |
 | Accounting | Chart of accounts<br>_account history rides list_audit_log {entity: account} — same service, stricter gate is the audit screen's own teamManage_ | get_account_statement, list_accounts | account.create | account.disable, account.update | account.delete | — | accounts.edit, ledger.view | connection mode | get_account_statement, list_accounts, account.create, account.disable, account.update, account.delete | integration/chart-of-accounts.integration.test.ts | covered |
