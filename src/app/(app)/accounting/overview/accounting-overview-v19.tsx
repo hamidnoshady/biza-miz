@@ -654,6 +654,7 @@ export function AccountingOverviewV19({
               <V18Button icon={RefreshCwIcon} busy={refreshing || loading} onClick={refreshSoft} busyLabel="به‌روزرسانی…">
                 به‌روزرسانی
               </V18Button>
+              <Link className="v18-btn" href="/accounting/cash-forecast">پیش‌بینی جریان نقدی</Link>
               <Link className="v18-btn" href="/knowledge">
                 <BookOpenIcon size={15} aria-hidden="true" />
                 آموزش
