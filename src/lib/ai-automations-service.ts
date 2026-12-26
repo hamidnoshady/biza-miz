@@ -484,7 +484,7 @@ export async function previewAutomation(
   businessId: string,
   id: string,
   now: Date = new Date(),
-  canUseBusinessFacts = true,
+  canUseBusinessFacts = false,
 ): Promise<AutomationPreview | null> {
   const automation = await getAutomation(businessId, id);
   if (!automation) return null;

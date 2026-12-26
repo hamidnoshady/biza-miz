@@ -67,7 +67,6 @@ export function AiStandingConsentSettings() {
     setRevokingId(id);
     setRevokeError(false);
     setNotice("");
-    setRevokeError(false);
     try {
       const response = await fetch(CONSENT_URL, {
         method: "DELETE",

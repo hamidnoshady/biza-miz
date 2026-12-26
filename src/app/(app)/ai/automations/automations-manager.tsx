@@ -32,7 +32,7 @@ import {
   type AutomationField,
   type AutomationOperator,
 } from "@/lib/ai-automations";
-import { normalizeNumericText } from "@/lib/digits";
+import { toLatinDigits } from "@/lib/digits";
 import {
   COWORKER_APPROVAL_LABELS,
   COWORKER_EVENT_LABELS,
@@ -64,12 +64,50 @@ function displayValue(value: ConditionValue): string {
   return Array.isArray(value) ? value.map(format).join("، ") : format(value);
 }
 
-function parseValueList(raw: string): number[] {
-  return raw.split(/[,،\s]+/).filter(Boolean).flatMap((part) => {
-    const normalized = normalizeNumericText(part, { allowDecimal: false });
-    const value = Number(normalized);
-    return normalized !== "" && Number.isSafeInteger(value) ? [value] : [];
-  });
+function parseIntegerToken(raw: string): number | null {
+  const normalized = toLatinDigits(raw).trim();
+  if (!/^-?\d+$/.test(normalized)) return null;
+  const value = Number(normalized);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+export function parseValueList(raw: string): number[] | null {
+  const tokens = raw.split(/[,،\s]+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  const values: number[] = [];
+  for (const token of tokens) {
+    const value = parseIntegerToken(token);
+    if (value === null) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+export function parseConditionValue(
+  op: AutomationOperator,
+  raw: string,
+  upperRaw: string,
+): { ok: true; value: ConditionValue } | { ok: false; message: string } {
+  if (op === "in") {
+    const values = parseValueList(raw);
+    return values
+      ? { ok: true, value: values }
+      : { ok: false, message: "همهٔ مقادیر فهرست باید عدد صحیح باشند." };
+  }
+  const lower = parseIntegerToken(raw);
+  if (op === "between") {
+    const upper = parseIntegerToken(upperRaw);
+    if (lower === null || upper === null) {
+      return { ok: false, message: "هر دو مقدار شرط باید عدد صحیح باشند." };
+    }
+    if (lower > upper) {
+      return { ok: false, message: "کمترین مقدار شرط نباید بیشتر از بیشترین مقدار باشد." };
+    }
+    return { ok: true, value: [lower, upper] };
+  }
+  return lower === null
+    ? { ok: false, message: "مقدار شرط باید عدد صحیح باشد." }
+    : { ok: true, value: lower };
 }
 
 interface AutomationView {
@@ -469,11 +507,15 @@ function AutomationForm({
       toast.error("نام قاعده را وارد کنید.");
       return;
     }
-    const value: ConditionValue = condOp === "in"
-      ? parseValueList(condValue)
-      : condOp === "between"
-        ? [Number(condValue) || 0, Number(condUpper) || 0]
-        : Number(condValue) || 0;
+    let value: ConditionValue = 0;
+    if (useCondition && condField) {
+      const parsed = parseConditionValue(condOp, condValue, condUpper);
+      if (!parsed.ok) {
+        toast.error(parsed.message);
+        return;
+      }
+      value = parsed.value;
+    }
     const conditions =
       useCondition && condField
         ? { all: [{ field: condField, op: condOp, value }] }

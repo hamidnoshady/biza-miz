@@ -33,11 +33,11 @@ vi.mock("./ai-proactive", () => ({
 }));
 vi.mock("./ar-service", () => ({
   getArAging: mocks.getArAging,
-  UNKNOWN_CUSTOMER_KEY: "unknown-customer",
+  UNKNOWN_CUSTOMER_KEY: "unknown",
 }));
 vi.mock("./ap-service", () => ({
   getApAging: mocks.getApAging,
-  UNKNOWN_SUPPLIER_KEY: "unknown-supplier",
+  UNKNOWN_SUPPLIER_KEY: "unknown",
 }));
 vi.mock("./ai-coworker", () => ({
   COWORKER_TRIGGER_KINDS: ["manual", "schedule", "event"],
@@ -208,7 +208,7 @@ describe("automation executability and dry-run preview", () => {
       totals: { total: 10 },
     });
 
-    const preview = await previewAutomation("biz-1", "automation-1", now);
+    const preview = await previewAutomation("biz-1", "automation-1", now, true);
     expect(preview).toMatchObject({
       facts: { receivableTotalRial: 10, lowStockSkuCount: 2 },
       conditionsMet: true,
@@ -224,6 +224,18 @@ describe("automation executability and dry-run preview", () => {
     })).toBe(true);
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.executor).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for business-fact previews when the caller omits the owner flag", async () => {
+    mocks.query.mockResolvedValue({ rows: [row({
+      conditions: { all: [{ field: "receivableTotalRial", op: "gte", value: 1 }] },
+    })] });
+    const preview = await previewAutomation("biz-1", "automation-1", now);
+    expect(preview).toMatchObject({
+      facts: {}, conditionsMet: false, wouldFire: false, blockedBy: "fact_access_required",
+    });
+    expect(mocks.getArAging).not.toHaveBeenCalled();
+    expect(mocks.query).toHaveBeenCalledTimes(1);
   });
 
   it("keeps business-wide fact previews on the owner side and does not read facts for a member", async () => {

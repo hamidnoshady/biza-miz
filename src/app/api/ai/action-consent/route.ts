@@ -22,7 +22,7 @@ function expiry(value: unknown): string | null | false {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return false;
   const time = Date.parse(value);
-  return Number.isFinite(time) && time > Date.now() ? new Date(time).toISOString() : false;
+  return Number.isFinite(time) && time > Date.now() + 5_000 ? new Date(time).toISOString() : false;
 }
 
 /** Resolve the target from a *current* audited proposal, never from a caller
@@ -99,7 +99,15 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     } catch (error) {
       return handleWorkspaceError(error);
     }
-    const id = await grantStandingConsent(scope, auditId, guard.membership.permissions, expiresAt);
+    let id: string | null;
+    try {
+      id = await grantStandingConsent(scope, auditId, guard.membership.permissions, expiresAt);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === "23514") {
+        return NextResponse.json({ error: "invalid_expiry" }, { status: 400 });
+      }
+      throw error;
+    }
     return id ? NextResponse.json({ allowed: true, id, approval: "standing" }) : denied();
   }
   if (!sessionId) return NextResponse.json({ error: "session_consent_unavailable" }, { status: 403 });
@@ -138,7 +146,8 @@ export const DELETE = withTenantScope(async (request: NextRequest) => {
   const sessionId = sessionKey(guard.session);
   const body = (await request.json().catch(() => null)) as { actionType?: unknown; id?: unknown } | null;
   if (body?.id !== undefined) {
-    if (guard.session.imp || typeof body.id !== "string" || !UUID.test(body.id)) {
+    if (guard.session.imp) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    if (typeof body.id !== "string" || !UUID.test(body.id)) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
     await revokeStandingConsent({ businessId: guard.session.businessId, actorUserId: guard.session.sub }, body.id);

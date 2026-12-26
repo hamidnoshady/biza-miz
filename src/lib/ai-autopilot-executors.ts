@@ -243,8 +243,7 @@ import {
   createAutomation,
   updateAutomation,
   deleteAutomation,
-  getAutomation,
-  runAutomationNow,
+  runAutomationForMember,
 } from "./ai-automations-service";
 import {
   createCoworkerJob,
@@ -4411,15 +4410,15 @@ const aiAutomationDelete: AutopilotExecutor = async (ctx) => {
 const aiAutomationRun: AutopilotExecutor = async (ctx) => {
   const id = str(ctx.payload.id);
   if (!id) return fail("missing_fields");
-  const automation = await getAutomation(ctx.businessId, id);
-  if (!automation) return fail("not_found");
-  if (!automation.enabled) return fail("automation_disabled");
-  if (automation.approvalMode === "auto" && (await authorMembershipRole(ctx)) !== "owner") {
-    return fail("owner_required");
-  }
-  const run = await runAutomationNow(ctx.businessId, id);
-  if (!run) return fail("not_found");
-  return { ok: true, result: { run } };
+  const run = await runAutomationForMember({
+    businessId: ctx.businessId,
+    automationId: id,
+    actorUserId: ctx.authorizedByUserId ?? "",
+    isOwner: (await authorMembershipRole(ctx)) === "owner",
+    requestKey: null,
+  });
+  if (!run.ok) return fail(run.error);
+  return { ok: true, result: { run: run.run } };
 };
 const coworkerJobSave: AutopilotExecutor = async (ctx) => {
   if (!ctx.authorizedByUserId) return fail("unauthenticated");
