@@ -358,11 +358,11 @@ export async function listItems(locationId: string): Promise<Item[]> {
   return rows.map(mapItem);
 }
 
-export async function listVariantChildren(parentItemId: string): Promise<Item[]> {
-  const { rows } = await query<ItemRow>(
-    `SELECT *, arrival_date::text AS arrival_date FROM items WHERE parent_item_id = $1 ORDER BY name`,
-    [parentItemId],
-  );
+export async function listVariantChildren(parentItemId: string, client?: PoolClient): Promise<Item[]> {
+  const sql = `SELECT *, arrival_date::text AS arrival_date FROM items WHERE parent_item_id = $1 ORDER BY name`;
+  const { rows } = client
+    ? await client.query<ItemRow>(sql, [parentItemId])
+    : await query<ItemRow>(sql, [parentItemId]);
   return rows.map(mapItem);
 }
 

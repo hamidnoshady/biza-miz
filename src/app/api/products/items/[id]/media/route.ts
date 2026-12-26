@@ -3,6 +3,7 @@ import { withTenantScope } from "@/lib/auth";
 import { PRODUCT_ITEM_UUID } from "@/lib/product-item-edit";
 import { replaceProductItemMedia } from "@/lib/product-item-edit-service";
 import { MAX_PRODUCT_GALLERY_MEDIA } from "@/lib/product-input";
+import { readBoundedJson } from "@/lib/product-attributes";
 import { productItemEditContext, type ProductItemRouteContext } from "../edit-context";
 
 const isMediaId = (value: unknown): value is string => typeof value === "string" && PRODUCT_ITEM_UUID.test(value);
@@ -11,7 +12,15 @@ const isMediaId = (value: unknown): value is string => typeof value === "string"
 export const PUT = withTenantScope(async (request: NextRequest, context: ProductItemRouteContext) => {
   const access = await productItemEditContext(context);
   if ("error" in access) return access.error;
-  const body: unknown = await request.json().catch(() => null);
+  const expectedLocation = request.headers.get("x-product-location-id");
+  if (expectedLocation !== null && expectedLocation !== access.scope.locationId) {
+    return NextResponse.json({ error: "branch_changed" }, { status: 409 });
+  }
+  const json = await readBoundedJson(request, 16 * 1024);
+  if (!json.ok) {
+    return NextResponse.json({ error: json.error }, { status: json.error === "payload_too_large" ? 413 : 400 });
+  }
+  const body: unknown = json.value;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }

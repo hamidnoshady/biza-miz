@@ -7,6 +7,8 @@ export interface ProductItemEditScope {
   businessId: string;
   locationId: string;
   industry: Industry;
+  /** Actor attributed to the audit trail of each metadata/media write. */
+  userId?: string;
 }
 
 const scopeParams = (scope: ProductItemEditScope, id: string) => [id, scope.locationId, scope.businessId];
@@ -37,15 +39,35 @@ async function gallery(client: PoolClient, scope: ProductItemEditScope, id: stri
   return rows.map(({ id }) => id);
 }
 
+async function auditProductItem(
+  client: PoolClient,
+  scope: ProductItemEditScope,
+  action: "product.item.updated" | "product.item.media_updated",
+  entityId: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO audit_log (business_id, location_id, user_id, action, entity, entity_id, payload)
+     VALUES ($1, $2, $3, $4, 'product_item', $5, $6)`,
+    [scope.businessId, scope.locationId, scope.userId ?? null, action, entityId, JSON.stringify(payload)],
+  );
+}
+
+const pickFields = (source: Item | null | undefined, keys: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(keys.map((key) => [
+    key,
+    source ? ((source as unknown as Record<string, unknown>)[key] ?? null) : null,
+  ]));
+
 export async function readProductItemForEdit(scope: ProductItemEditScope, id: string) {
   return withTenantTransaction(scope.businessId, async (client) => {
     const item = await scopedItem(client, scope, id, false);
     if (!item) return null;
     const variants = item.kind === "variant_parent"
-      ? (await listVariantChildren(id)).filter((child) => child.locationId === scope.locationId)
+      ? (await listVariantChildren(id, client)).filter((child) => child.locationId === scope.locationId)
       : [];
     return { item, variants, galleryMediaIds: await gallery(client, scope, id) };
-  }, { locationId: scope.locationId, isolationLevel: "repeatable read" });
+  }, { locationId: scope.locationId, userId: scope.userId ?? null, isolationLevel: "repeatable read" });
 }
 
 async function ownsImages(client: PoolClient, businessId: string, ids: string[]): Promise<boolean> {
@@ -76,6 +98,10 @@ export async function replaceProductItemMedia(
     if (!(await ownsImages(client, scope.businessId, coverMediaId ? [coverMediaId, ...galleryMediaIds] : galleryMediaIds))) {
       return { error: "invalid_media_asset" } as const;
     }
+    const { rows: currentMedia } = await client.query<{ id: string }>(
+      `SELECT media_asset_id AS id FROM item_media WHERE item_id = $1 ORDER BY sort_order, id`,
+      [id],
+    );
     const updated = await updateItemMeta(id, { imageMediaId: coverMediaId }, client);
     await client.query("DELETE FROM item_media WHERE item_id = $1", [id]);
     await client.query(
@@ -84,8 +110,15 @@ export async function replaceProductItemMedia(
          FROM unnest($2::uuid[]) WITH ORDINALITY AS incoming(media_id, ordinality)`,
       [id, galleryMediaIds],
     );
+    await auditProductItem(client, scope, "product.item.media_updated", id, {
+      before: {
+        coverMediaId: item.imageMediaId ?? null,
+        galleryMediaIds: currentMedia.map(({ id: mediaId }) => mediaId),
+      },
+      after: { coverMediaId, galleryMediaIds },
+    });
     return { item: updated, coverMediaId, galleryMediaIds } as const;
-  }, { locationId: scope.locationId });
+  }, { locationId: scope.locationId, userId: scope.userId ?? null });
 }
 
 export type ProductVariantPatch = Pick<ItemMetaPatch, "sku" | "barcode" | "imageMediaId" | "isActive"> & { id: string };
@@ -141,6 +174,23 @@ export async function patchProductItem(
       await replacePrimaryBarcode(client, scope.locationId, childId, child.barcode, changes.barcode);
       updatedVariants.push(await updateItemMeta(childId, changes, client));
     }
+    const variantEntries = children.map(({ child, variant }) => ({
+      child,
+      keys: Object.keys(variant).filter((key) => key !== "id"),
+    }));
+    await auditProductItem(client, scope, "product.item.updated", id, {
+      before: {
+        fields: pickFields(item, Object.keys(patch)),
+        variants: variantEntries.map(({ child, keys }) => ({ id: child.id, ...pickFields(child, keys) })),
+      },
+      after: {
+        fields: pickFields(updated, Object.keys(patch)),
+        variants: updatedVariants.map((child, index) => ({
+          id: child?.id ?? variantEntries[index].child.id,
+          ...pickFields(child, variantEntries[index].keys),
+        })),
+      },
+    });
     return { item: updated, variants: updatedVariants } as const;
-  }, { locationId: scope.locationId });
+  }, { locationId: scope.locationId, userId: scope.userId ?? null });
 }

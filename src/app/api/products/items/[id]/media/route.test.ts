@@ -9,12 +9,12 @@ vi.mock("@/lib/auth", () => ({ withTenantScope: (handler: unknown) => handler })
 vi.mock("../edit-context", () => ({ productItemEditContext: vi.fn() }));
 vi.mock("@/lib/product-item-edit-service", () => ({ replaceProductItemMedia: vi.fn() }));
 
-const scope = { businessId: "business", locationId: "branch", industry: "watch" } as const;
+const scope = { businessId: "business", locationId: "branch", industry: "watch", userId: "user-1" } as const;
 const id = "00000000-0000-4000-8000-000000000001";
 const first = "aaaaaaaa-0000-4000-8000-000000000002";
 const second = "00000000-0000-4000-8000-000000000003";
-const send = (body: unknown) => PUT(new NextRequest(`http://localhost/api/products/items/${id}/media`, {
-  method: "PUT", body: JSON.stringify(body),
+const send = (body: unknown, headers?: Record<string, string>) => PUT(new NextRequest(`http://localhost/api/products/items/${id}/media`, {
+  method: "PUT", body: JSON.stringify(body), headers,
 }), { params: Promise.resolve({ id }) });
 
 beforeEach(() => {
@@ -41,6 +41,20 @@ describe("PUT product media", () => {
   it("preserves denial and does not dispatch any media writes", async () => {
     vi.mocked(productItemEditContext).mockResolvedValue({ error: NextResponse.json({ error: "forbidden" }, { status: 403 }) });
     expect((await send({ coverMediaId: first, galleryMediaIds: [] })).status).toBe(403);
+    expect(replaceProductItemMedia).not.toHaveBeenCalled();
+  });
+  it("rejects a stale branch header with branch_changed and does not dispatch", async () => {
+    const body = { coverMediaId: first, galleryMediaIds: [] };
+    const response = await send(body, { "x-product-location-id": "other-branch" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "branch_changed" });
+    expect(replaceProductItemMedia).not.toHaveBeenCalled();
+    expect((await send(body, { "x-product-location-id": "branch" })).status).toBe(200);
+  });
+  it("rejects an oversized media payload with 413 before validation", async () => {
+    const response = await send({ coverMediaId: null, galleryMediaIds: [], pad: "x".repeat(17 * 1024) });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "payload_too_large" });
     expect(replaceProductItemMedia).not.toHaveBeenCalled();
   });
   it("distinguishes a missing product from an invalid asset without disclosing other tenants", async () => {

@@ -52,6 +52,27 @@ describe("ESH-249 MCP operational parity tools", () => {
     for (const name of PARITY_TOOLS) expect(names, name).toContain(name);
   });
 
+  it("requires inventory.view rather than orders.view for catalogue reads on non-service industries", () => {
+    for (const industry of ["accessories", "watch", "jewelry", "food_service"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        new Set([PERMISSIONS.ordersView]),
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, `${industry}:${name}`).not.toContain(name);
+    }
+    for (const industry of ["service_saas", "architecture_construction", "advertising_agency"] as const) {
+      const names = mcpToolCatalogue(
+        ["pos.read"],
+        new Set([PERMISSIONS.ordersView]),
+        appGrants("pos"),
+        { industry },
+      ).map((tool) => tool.descriptor.name);
+      for (const name of PARITY_TOOLS.slice(0, 3)) expect(names, `${industry}:${name}`).toContain(name);
+    }
+  });
+
   it("hides every parity read without inventory.view", () => {
     const names = mcpToolCatalogue(
       ["pos.read"],

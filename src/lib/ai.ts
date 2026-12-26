@@ -4779,7 +4779,7 @@ export function toolDefinitions(mode: AgentMode, opts: ToolDefinitionsOptions = 
       function: {
         name: "list_products",
         description:
-          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر، مدل‌های خودرو آیتم‌های منو یا الگوهای خدمات. برای موجودی از list_stock_levels استفاده کنید.",
+          "فهرست یا جست‌وجوی کاتالوگ عملیاتی شعبه: محصولات و تنوع‌ها، مدل‌های ساعت، قطعات جواهر، مدل‌های خودرو، آیتم‌های منو یا الگوهای خدمات. برای موجودی از list_stock_levels استفاده کنید.",
         parameters: {
           type: "object",
           properties: {

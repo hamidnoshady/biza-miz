@@ -13,11 +13,11 @@ vi.mock("@/lib/industry-guard", () => ({ getBusinessIndustry: vi.fn() }));
 vi.mock("@/lib/setup-state", () => ({ resolveActiveLocation: vi.fn() }));
 vi.mock("@/lib/product-item-edit-service", () => ({ patchProductItem: vi.fn() }));
 
-const session = { businessId: "business" };
+const session = { businessId: "business", sub: "user-1" };
 const id = "00000000-0000-4000-8000-000000000001";
 const context = { params: Promise.resolve({ id }) };
-const request = (body: unknown = { name: "کالا" }) => new NextRequest(`http://localhost/api/products/items/${id}/meta`, {
-  method: "PATCH", body: JSON.stringify(body),
+const request = (body: unknown = { name: "کالا" }, headers?: Record<string, string>) => new NextRequest(`http://localhost/api/products/items/${id}/meta`, {
+  method: "PATCH", body: JSON.stringify(body), headers,
 });
 
 beforeEach(() => {
@@ -34,8 +34,21 @@ describe("product metadata mutation permissions", () => {
     expect((await PATCH(request(), context)).status).toBe(200);
     expect(vi.mocked(requirePermission).mock.calls.map(([permission]) => permission)).toEqual([PERMISSIONS.menuEdit]);
     expect(patchProductItem).toHaveBeenCalledWith(
-      { businessId: "business", locationId: "branch", industry: "accessories" }, id, { name: "کالا" }, [],
+      { businessId: "business", locationId: "branch", industry: "accessories", userId: "user-1" }, id, { name: "کالا" }, [],
     );
+  });
+  it("rejects a stale branch header with branch_changed and leaks no write", async () => {
+    const response = await PATCH(request({ name: "کالا" }, { "x-product-location-id": "other-branch" }), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "branch_changed" });
+    expect(patchProductItem).not.toHaveBeenCalled();
+    expect((await PATCH(request({ name: "کالا" }, { "x-product-location-id": "branch" }), context)).status).toBe(200);
+  });
+  it("rejects an oversized metadata payload with 413 before field parsing", async () => {
+    const response = await PATCH(request({ name: "x".repeat(129 * 1024) }), context);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "payload_too_large" });
+    expect(patchProductItem).not.toHaveBeenCalled();
   });
   it.each(["jewelry", "watch", "automotive"] as const)("allows %s model content but not stock-specific fields", async (industry) => {
     vi.mocked(getBusinessIndustry).mockResolvedValue(industry);

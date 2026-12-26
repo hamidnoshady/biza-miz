@@ -13,6 +13,7 @@ import {
   PRODUCT_SHORT_DESCRIPTION_MAX,
 } from "@/lib/product-content";
 import { EMBEDDED_MEDIA_MESSAGE, findEmbeddedMedia } from "@/lib/embedded-media-guard";
+import { readBoundedJson } from "@/lib/product-attributes";
 import { productItemEditContext, type ProductItemRouteContext } from "../edit-context";
 
 const textFields = [["sku", 100], ["barcode", 256], ["unit", 50], ["subUnit", 50], ["storageLocation", 200]] as const;
@@ -26,7 +27,15 @@ const embedded = (field: string) => NextResponse.json({ error: "embedded_media",
 export const PATCH = withTenantScope(async (request: NextRequest, context: ProductItemRouteContext) => {
   const access = await productItemEditContext(context);
   if ("error" in access) return access.error;
-  const input: unknown = await request.json().catch(() => null);
+  const expectedLocation = request.headers.get("x-product-location-id");
+  if (expectedLocation !== null && expectedLocation !== access.scope.locationId) {
+    return NextResponse.json({ error: "branch_changed" }, { status: 409 });
+  }
+  const json = await readBoundedJson(request, 128 * 1024);
+  if (!json.ok) {
+    return NextResponse.json({ error: json.error }, { status: json.error === "payload_too_large" ? 413 : 400 });
+  }
+  const input: unknown = json.value;
   if (typeof input !== "object" || !input || Array.isArray(input)) return invalid("bad_request");
   const body = input as Record<string, unknown>;
   const patch: ItemMetaPatch = {};

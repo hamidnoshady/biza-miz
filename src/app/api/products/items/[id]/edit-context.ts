@@ -25,5 +25,8 @@ export async function productItemEditContext(context: ProductItemRouteContext): 
   }
   const location = await resolveActiveLocation(session);
   if (!location) return { error: NextResponse.json({ error: "no_location" }, { status: 409 }) } as const;
-  return { id, scope: { businessId: session.businessId, locationId: location.id, industry } } as const;
+  return {
+    id,
+    scope: { businessId: session.businessId, locationId: location.id, industry, userId: session.sub },
+  } as const;
 }

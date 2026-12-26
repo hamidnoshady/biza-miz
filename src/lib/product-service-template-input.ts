@@ -1,3 +1,5 @@
+import { EMBEDDED_MEDIA_MESSAGE, findEmbeddedMedia } from "./embedded-media-guard";
+
 export const SERVICE_TEMPLATE_KINDS = ["service", "package", "retainer"] as const;
 export type ServiceTemplateKind = (typeof SERVICE_TEMPLATE_KINDS)[number];
 
@@ -34,11 +36,15 @@ export function parseServiceTemplateInput(value: unknown):
   if (typeof name !== "string" || !name.trim() || name.trim().length > 160 || name.includes("\0")) {
     return { ok: false, message: "نام الگو الزامی است و باید حداکثر ۱۶۰ نویسه باشد." };
   }
+  if (findEmbeddedMedia(name)) return { ok: false, message: EMBEDDED_MEDIA_MESSAGE };
   if (!SERVICE_TEMPLATE_KINDS.some((candidate) => candidate === kind)) {
     return { ok: false, message: "نوع الگو را انتخاب کنید." };
   }
   if (description != null && (typeof description !== "string" || description.trim().length > 2000 || description.includes("\0"))) {
     return { ok: false, message: "شرح الگو باید حداکثر ۲۰۰۰ نویسه باشد." };
+  }
+  if (typeof description === "string" && findEmbeddedMedia(description)) {
+    return { ok: false, message: EMBEDDED_MEDIA_MESSAGE };
   }
   if (priceRial != null && (typeof priceRial !== "string" || !/^\d{1,19}$/.test(priceRial) || BigInt(priceRial) > 9223372036854775807n)) {
     return { ok: false, message: "مبلغ پیشنهادی باید یک عدد صحیح نامنفی و در محدودهٔ مجاز باشد." };

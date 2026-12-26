@@ -10,7 +10,7 @@ import { ProductContentFields } from "@/app/dashboard/products/product-content-f
 import { MediaStudioDrawer, ProductMediaField } from "@/app/dashboard/products/v20/media-field";
 import { EMPTY_FORM, type FormState } from "@/app/dashboard/products/v20/studio-model";
 import { useResourceIdentityGeneration } from "@/app/dashboard/resource-identity";
-import { V18Alert, V18Button, V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
+import { V18Alert, V18Button, V18Field, V18Modal, V18Panel } from "@/app/dashboard/v18/v18-ui";
 import { V18FormPageSkeleton, V18PageHeader } from "@/app/dashboard/v18/v18-page";
 import { api, errorMessage } from "@/app/dashboard/ui";
 import { toLatinDigits } from "@/lib/digits";
@@ -142,6 +142,7 @@ function EditFields({ initial, endpoint, industry }: { initial: EditResponse; en
   const [form, setForm] = useState(saved);
   const [section, setSection] = useState<Section>("identity");
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [feedback, setFeedback] = useState<{ error?: string; success?: string }>({});
@@ -337,9 +338,7 @@ function EditFields({ initial, endpoint, industry }: { initial: EditResponse; en
             <V18Panel>
               <div className="flex flex-wrap items-center gap-3">
                 <V18Button type="submit" variant="primary" busy={busy} busyLabel="در حال ذخیره…" disabled={busy || !dirty}>ذخیرهٔ تغییرات</V18Button>
-                <V18Button type="button" disabled={busy || !dirty} onClick={() => {
-                  if (window.confirm("تغییرات ذخیره‌نشده کنار گذاشته شوند؟")) { setForm(saved); setFeedback({}); }
-                }}>لغو تغییرات</V18Button>
+                <V18Button type="button" disabled={busy || !dirty} onClick={() => setDiscardOpen(true)}>لغو تغییرات</V18Button>
                 <div className="min-w-0" aria-live="polite">
                   {feedback.error ? <V18Alert tone="danger" title={feedback.error} /> : <span className="v18-muted text-sm">{feedback.success || (dirty ? "تغییرات ذخیره نشده‌اند." : "")}</span>}
                 </div>
@@ -347,6 +346,31 @@ function EditFields({ initial, endpoint, industry }: { initial: EditResponse; en
             </V18Panel>
           </div>
         </form>
+        <V18Modal
+          open={discardOpen}
+          onClose={() => setDiscardOpen(false)}
+          title="کنار گذاشتن تغییرات؟"
+          description="تغییرات ذخیره‌نشدهٔ این محصول از دست می‌روند."
+          size="sm"
+          footer={
+            <>
+              <V18Button type="button" onClick={() => setDiscardOpen(false)}>بازگشت</V18Button>
+              <V18Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  setForm(saved);
+                  setFeedback({});
+                  setDiscardOpen(false);
+                }}
+              >
+                کنار گذاشتن تغییرات
+              </V18Button>
+            </>
+          }
+        >
+          این کار تغییرات ذخیره‌نشده را بدون ذخیره حذف می‌کند.
+        </V18Modal>
         <UnsavedChangesDialog guard={guard}>
           {busy ? "ذخیره هنوز کامل نشده است. برای اطمینان از ثبت تغییرات در صفحه بمانید." : "تغییرات ذخیره‌نشدهٔ این محصول با خروج از صفحه از دست می‌روند."}
         </UnsavedChangesDialog>
