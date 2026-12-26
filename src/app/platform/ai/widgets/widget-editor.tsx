@@ -13,6 +13,7 @@ import type { PreviewTemplate } from "./widget-preview-model";
 export interface WidgetDraft extends PreviewTemplate {
   id: string | null;
   description: string;
+  prompt: string;
   requiredPermissions: string[];
 }
 

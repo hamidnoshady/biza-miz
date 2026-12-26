@@ -92,6 +92,15 @@ export const agentAdminRegistry = {
   })),
 };
 
-export const agentRegistryKeys = Object.fromEntries(
-  Object.entries(agentAdminRegistry).map(([field, options]) => [field, new Set<string>(options.map(({ key }) => key))]),
-) as Record<keyof typeof agentAdminRegistry, ReadonlySet<string>>;
+function registryKeySet(options: readonly { key: string }[]): ReadonlySet<string> {
+  return new Set(options.map(({ key }) => key));
+}
+
+export const agentRegistryKeys: Record<keyof typeof agentAdminRegistry, ReadonlySet<string>> = {
+  tools: registryKeySet(agentAdminRegistry.tools),
+  actions: registryKeySet(agentAdminRegistry.actions),
+  permissions: registryKeySet(agentAdminRegistry.permissions),
+  apps: registryKeySet(agentAdminRegistry.apps),
+  industries: registryKeySet(agentAdminRegistry.industries),
+  features: registryKeySet(agentAdminRegistry.features),
+};
