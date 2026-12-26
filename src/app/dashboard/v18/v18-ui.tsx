@@ -207,11 +207,11 @@ export function V18Field({
       <label htmlFor={htmlFor}>{label}</label>
       {children}
       {error ? (
-        <p className="v18-field-error" role="alert">
+        <p id={htmlFor ? `${htmlFor}-error` : undefined} className="v18-field-error" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="v18-field-hint">{hint}</p>
+        <p id={htmlFor ? `${htmlFor}-hint` : undefined} className="v18-field-hint">{hint}</p>
       ) : null}
     </div>
   );

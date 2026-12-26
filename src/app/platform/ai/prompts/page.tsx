@@ -19,7 +19,10 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { api, Button, Card, ErrorBox, errorMessage, Field, InfoBox, inputClass, useCan } from "../../ui";
+import { api, errorMessage } from "../../ui";
+import { useCan } from "../../_lib/capability-context";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
+import { formatPersianNumber } from "@/lib/digits";
 import { AiConsoleNav } from "../ai-console-nav";
 
 interface PromptVersion {
@@ -66,7 +69,7 @@ const ERROR_LABELS: Record<string, string> = {
 };
 
 function PromptDiff({ before, after }: { before: string; after: string }) {
-  if (before === after) return <p className="text-sm text-muted-foreground">متن این دو نسخه یکسان است.</p>;
+  if (before === after) return <p className="platform-muted text-sm">متن این دو نسخه یکسان است.</p>;
   const previous = before.split("\n");
   const next = after.split("\n");
   let head = 0;
@@ -77,13 +80,13 @@ function PromptDiff({ before, after }: { before: string; after: string }) {
   return <div className="grid min-w-0 gap-2 md:grid-cols-2">
     <div className="min-w-0">
       <p className="text-xs">متن جایگزین‌شونده</p>
-      <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-2 text-xs">
+      <pre dir="auto" className="platform-pre max-h-48 text-xs">
         {previous.slice(head, previous.length - tail).join("\n") || "—"}
       </pre>
     </div>
     <div className="min-w-0">
       <p className="text-xs">متن نسخهٔ انتخابی</p>
-      <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-2 text-xs">
+      <pre dir="auto" className="platform-pre max-h-48 text-xs">
         {next.slice(head, next.length - tail).join("\n") || "—"}
       </pre>
     </div>
@@ -197,18 +200,32 @@ export default function PlatformAiPromptsPage() {
     }
   }
 
-  return <div className="space-y-4" dir="rtl">
-    <AiConsoleNav />
-    <h1 className="text-xl font-bold">لایه‌های پرامپت</h1>
-    {error && <ErrorBox>{error} <Button variant="ghost" disabled={!!busy} onClick={() => {
+  return <div className="min-w-0 space-y-4" dir="rtl">
+    <div className="v19-command">
+      <div className="v19-command-top">
+        <div className="v19-command-title">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1>لایه‌های پرامپت</h1>
+            <V18Pill tone={published ? "positive" : "neutral"}>
+              {published ? `نسخهٔ فعال ${formatPersianNumber(published.version)}` : "نسخهٔ فعال: پیش‌فرض کد"}
+            </V18Pill>
+          </div>
+          <p>پیش‌نویس، انتشار و بازگردانی لایه‌های پرامپت را در همین‌جا مدیریت کنید.</p>
+        </div>
+      </div>
+      <div className="v19-command-bottom">
+        <AiConsoleNav />
+      </div>
+    </div>
+    {error && <V18Alert tone="danger" title={error} action={<V18Button variant="ghost" disabled={!!busy} className="platform-touch" onClick={() => {
       setBusy("load"); setError(""); void load().finally(() => setBusy(null));
-    }}>بارگیری دوباره</Button></ErrorBox>}
-    {notice && <div role="status"><InfoBox>{notice}</InfoBox></div>}
-    <Field label="جست‌وجوی حوزه">
-      <input className={inputClass} type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-    </Field>
-    <Field label="حوزهٔ پرامپت" hint={dirty ? "برای تغییر حوزه، پیش‌نویس را ذخیره یا تغییرات را لغو کنید." : undefined}>
-      <select className={inputClass} value={visibleScopes.some((entry) => entry.key === scope) ? scope : ""}
+    }}>بارگیری دوباره</V18Button>} />}
+    {notice && <V18Alert tone="positive" title={notice} />}
+    <V18Field label="جست‌وجوی حوزه" htmlFor="prompts-search">
+      <input id="prompts-search" className="v18-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+    </V18Field>
+    <V18Field label="حوزهٔ پرامپت" htmlFor="prompts-scope" hint={dirty ? "برای تغییر حوزه، پیش‌نویس را ذخیره یا تغییرات را لغو کنید." : undefined}>
+      <select id="prompts-scope" className="v18-select" value={visibleScopes.some((entry) => entry.key === scope) ? scope : ""}
         disabled={!!busy || dirty} onChange={(event) => {
           setScope(event.target.value); edit(null); setSelected(null); setConfirmation(null); setPreview(null); setNotice("");
         }}>
@@ -220,85 +237,86 @@ export default function PlatformAiPromptsPage() {
           </optgroup> : null;
         })}
       </select>
-    </Field>
+    </V18Field>
 
-    {activeScope && <Card title={activeScope.label}>
-      {activeScope.hint && <p className="text-sm text-muted-foreground">{activeScope.hint}</p>}
-      <p className="my-2 text-sm">نسخهٔ فعال {published ? <bdi>v{published.version}</bdi> : "پیش‌فرض کد"}
+    {activeScope && <V18Panel title={activeScope.label}>
+      {activeScope.hint && <p className="platform-muted text-sm">{activeScope.hint}</p>}
+      <p className="my-2 text-sm">نسخهٔ فعال {published ? formatPersianNumber(published.version) : "پیش‌فرض کد"}
         {published?.publishedAt && ` · ${dateFormat.format(new Date(published.publishedAt))}`}
-        {published?.publishedBy && <> · <bdi>{published.publishedBy}</bdi></>}
+        {published?.publishedBy && <> · <bdi dir="ltr">{published.publishedBy}</bdi></>}
       </p>
-      <Button variant="ghost" disabled={!!busy} onClick={() => void showPreview()}>نمایش پرامپت ترکیب‌شده</Button>
+      <V18Button variant="ghost" className="platform-touch" disabled={!!busy} onClick={() => void showPreview()}>نمایش پرامپت ترکیب‌شده</V18Button>
       {preview && <section aria-label="پرامپت ترکیب‌شده" className="my-3 space-y-2">
-        <p className="text-xs text-muted-foreground">پیش‌نمایش لایه‌های منتشرشده برای زمینهٔ انتخابی</p>
+        <p className="platform-muted text-xs">پیش‌نمایش لایه‌های منتشرشده برای زمینهٔ انتخابی</p>
         <ul className="flex flex-wrap gap-2 text-xs">
           {Object.values(preview.layers).filter((entry): entry is Layer => !!entry && typeof entry === "object" && "scopeKey" in entry)
-            .map((entry) => <li key={entry.scopeKey}><bdi>{entry.scopeKey}</bdi> · {entry.version ?? "پیش‌فرض"}</li>)}
+            .map((entry) => <li key={entry.scopeKey}><bdi dir="ltr">{entry.scopeKey}</bdi> · {entry.version != null ? formatPersianNumber(entry.version) : "پیش‌فرض"}</li>)}
         </ul>
-        <pre dir="auto" className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-2 text-xs">{preview.systemPrompt}</pre>
+        <pre dir="auto" className="platform-pre max-h-72 text-xs">{preview.systemPrompt}</pre>
       </section>}
       {canManage && <div className="mt-4">
-        <Field label={editing ? `ویرایش پیش‌نویس نسخهٔ ${editing.version}` : "متن پیش‌نویس"}
-          hint={`${draft.length.toLocaleString("fa-IR")} از ۴۰٬۰۰۰ نویسه`}>
-          <textarea className={`${inputClass} h-auto min-h-32 py-2`} dir="auto" rows={8} maxLength={40000}
+        <V18Field label={editing ? `ویرایش پیش‌نویس نسخهٔ ${formatPersianNumber(editing.version)}` : "متن پیش‌نویس"}
+          htmlFor="prompts-draft"
+          hint={`${formatPersianNumber(draft.length)} از ${formatPersianNumber(40000)} نویسه`}>
+          <textarea id="prompts-draft" className="v18-input platform-textarea min-h-32" dir="auto" rows={8} maxLength={40000}
             value={draft} disabled={!!busy} onChange={(event) => setDraft(event.target.value)} />
-        </Field>
-        <Field label="یادداشت نسخه">
-          <input className={inputClass} maxLength={2000} value={notes} disabled={!!busy} onChange={(event) => setNotes(event.target.value)} />
-        </Field>
-        {dirty && <p className="mb-2 text-sm text-muted-foreground">تغییرات ذخیره نشده‌اند.</p>}
+        </V18Field>
+        <V18Field label="یادداشت نسخه" htmlFor="prompts-notes">
+          <input id="prompts-notes" className="v18-input" maxLength={2000} value={notes} disabled={!!busy} onChange={(event) => setNotes(event.target.value)} />
+        </V18Field>
+        {dirty && <p className="platform-muted mb-2 text-sm">تغییرات ذخیره نشده‌اند.</p>}
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!!busy || !dirty || !draft.trim()} onClick={() => void run("draft", { scopeKey: scope, text: draft, notes, editDraftId: editing?.id })}>
+          <V18Button variant="primary" className="platform-touch" disabled={!!busy || !dirty || !draft.trim()} onClick={() => void run("draft", { scopeKey: scope, text: draft, notes, editDraftId: editing?.id })}>
             ذخیرهٔ نسخهٔ پیش‌نویس
-          </Button>
-          {(dirty || editing) && <Button variant="ghost" disabled={!!busy} onClick={() => edit(null)}>پاک‌کردن فرم و شروع پیش‌نویس تازه</Button>}
+          </V18Button>
+          {(dirty || editing) && <V18Button variant="ghost" className="platform-touch" disabled={!!busy} onClick={() => edit(null)}>پاک‌کردن فرم و شروع پیش‌نویس تازه</V18Button>}
         </div>
       </div>}
-    </Card>}
+    </V18Panel>}
 
-    <Card title="تاریخچهٔ نسخه‌ها">
-      {forScope.length === 0 && <p className="text-sm text-muted-foreground">هنوز نسخه‌ای برای این حوزه ساخته نشده است.</p>}
+    <V18Panel title="تاریخچهٔ نسخه‌ها">
+      {forScope.length === 0 && <p className="platform-muted text-sm">هنوز نسخه‌ای برای این حوزه ساخته نشده است.</p>}
       <ul className="space-y-2">
-        {forScope.map((version) => <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2">
+        {forScope.map((version) => <li key={version.id} className="platform-row-card flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 break-words text-sm">
-            <bdi>v{version.version}</bdi> · {STATE_LABELS[version.state]} · <bdi>{version.createdBy}</bdi>
+            نسخهٔ {formatPersianNumber(version.version)} · <V18Pill tone={version.state === "published" ? "positive" : version.state === "draft" ? "warn" : "neutral"}>{STATE_LABELS[version.state]}</V18Pill> · <bdi dir="ltr">{version.createdBy}</bdi>
             {version.createdAt && ` · ${dateFormat.format(new Date(version.createdAt))}`}
-            {version.notes && <p className="text-muted-foreground">{version.notes}</p>}
+            {version.notes && <p className="platform-muted">{version.notes}</p>}
           </div>
           <div className="flex flex-wrap gap-1">
-            <Button variant="ghost" disabled={!!busy} onClick={() => setSelected(version)}>متن و اختلاف نسخه</Button>
+            <V18Button variant="ghost" className="platform-touch" disabled={!!busy} onClick={() => setSelected(version)}>متن و اختلاف نسخه</V18Button>
             {canManage && version.state === "draft" && <>
-              <Button variant="ghost" disabled={!!busy || dirty} onClick={() => edit(version)}>ویرایش</Button>
-              {draftMode && !dirty && <Link className="self-center text-sm text-primary underline" href={`/platform/ai/playground?draft=${encodeURIComponent(version.id)}&mode=${draftMode}`}>
+              <V18Button variant="ghost" className="platform-touch" disabled={!!busy || dirty} onClick={() => edit(version)}>ویرایش</V18Button>
+              {draftMode && !dirty && <Link className="platform-link self-center text-sm" href={`/platform/ai/playground?draft=${encodeURIComponent(version.id)}&mode=${draftMode}`}>
                 آزمایش نسخهٔ ذخیره‌شده
               </Link>}
-              <Button variant="ghost" disabled={!!busy || dirty} onClick={() => void run("retire", { id: version.id })}>بایگانی</Button>
+              <V18Button variant="ghost" className="platform-touch" disabled={!!busy || dirty} onClick={() => void run("retire", { id: version.id })}>بایگانی</V18Button>
             </>}
-            {canManage && (version.state === "draft" || (version.state === "retired" && version.publishedAt)) && <Button variant="ghost" disabled={!!busy} onClick={() =>
+            {canManage && (version.state === "draft" || (version.state === "retired" && version.publishedAt)) && <V18Button variant="ghost" className="platform-touch" disabled={!!busy} onClick={() =>
               setConfirmation({ action: version.state === "draft" ? "publish" : "rollback", target: version, expected: published?.id ?? null })}>
               {version.state === "draft" ? "انتشار" : "بازگردانی"}
-            </Button>}
+            </V18Button>}
           </div>
         </li>)}
       </ul>
-    </Card>
+    </V18Panel>
 
-    {selected && <Card title={`نسخهٔ ${selected.version}`}>
-      <pre dir="auto" className="mb-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-2 text-xs">{selected.text}</pre>
+    {selected && <V18Panel title={`نسخهٔ ${formatPersianNumber(selected.version)}`}>
+      <pre dir="auto" className="platform-pre mb-3 max-h-72 text-xs">{selected.text}</pre>
       <PromptDiff before={published?.text ?? ""} after={selected.text} />
-      <Button variant="ghost" onClick={() => setSelected(null)}>بستن جزئیات</Button>
-    </Card>}
+      <V18Button variant="ghost" className="platform-touch" onClick={() => setSelected(null)}>بستن جزئیات</V18Button>
+    </V18Panel>}
 
-    {confirmation && <Card title={confirmation.action === "publish" ? "تأیید انتشار" : "تأیید بازگردانی"}>
-      <p className="mb-2 text-sm">نسخهٔ فعال {published ? <bdi>v{published.version}</bdi> : "پیش‌فرض کد"} · نسخهٔ مقصد <bdi>v{confirmation.target.version}</bdi> · <bdi>{confirmation.target.createdBy}</bdi></p>
-      <InfoBox>پس از تأیید، درخواست‌های تازه‌ای که از این حوزه استفاده می‌کنند با نسخهٔ مقصد اجرا خواهند شد.</InfoBox>
+    {confirmation && <V18Panel title={confirmation.action === "publish" ? "تأیید انتشار" : "تأیید بازگردانی"}>
+      <p className="mb-2 text-sm">نسخهٔ فعال {published ? formatPersianNumber(published.version) : "پیش‌فرض کد"} · نسخهٔ مقصد {formatPersianNumber(confirmation.target.version)} · <bdi dir="ltr">{confirmation.target.createdBy}</bdi></p>
+      <V18Alert tone="info" title="پس از تأیید، درخواست‌های تازه‌ای که از این حوزه استفاده می‌کنند با نسخهٔ مقصد اجرا خواهند شد." />
       <PromptDiff before={published?.text ?? ""} after={confirmation.target.text} />
       <div className="mt-3 flex gap-2">
-        <Button disabled={!!busy} onClick={() => void run(confirmation.action, {
+        <V18Button variant="primary" className="platform-touch" disabled={!!busy} onClick={() => void run(confirmation.action, {
           id: confirmation.target.id, scopeKey: scope, targetVersion: confirmation.target.version, expectedPublishedId: confirmation.expected,
-        })}>تأیید تغییر نسخه</Button>
-        <Button variant="ghost" disabled={!!busy} onClick={() => setConfirmation(null)}>لغو</Button>
+        })}>تأیید تغییر نسخه</V18Button>
+        <V18Button variant="ghost" className="platform-touch" disabled={!!busy} onClick={() => setConfirmation(null)}>لغو</V18Button>
       </div>
-    </Card>}
+    </V18Panel>}
   </div>;
 }

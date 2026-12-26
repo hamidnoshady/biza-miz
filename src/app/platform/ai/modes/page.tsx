@@ -6,7 +6,11 @@
  * retries and model deployments; this page only selects an existing alias.
  */
 import { useCallback, useEffect, useState } from "react";
-import { api, Button, Card, ErrorBox, Field, InfoBox, inputClass, useCan } from "../../ui";
+import { api } from "../../ui";
+import { useCan } from "../../_lib/capability-context";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { formatPersianNumber } from "@/lib/digits";
 import { AiConsoleNav } from "../ai-console-nav";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import {
@@ -164,28 +168,40 @@ export default function PlatformAiModesPage() {
     if (original) change(key, toDraft(original));
   }
 
+  const activeCount = modes.filter((row) => row.isActive).length;
+
   return (
-    <div className="space-y-4" dir="rtl">
-      <AiConsoleNav />
-      <div className="space-y-1">
-        <h1 className="text-xl font-bold text-foreground">حالت‌های اجرای دستیار هوش مصنوعی</h1>
-        <p className="text-sm text-muted-foreground">
-          برای هر حالت، مدل و تنظیمات پاسخ را مشخص کنید. تغییرات هر حالت جداگانه ذخیره می‌شود.
-        </p>
-      </div>
-      <InfoBox>
-        نام مستعار مدل را از مدل‌های ثبت‌شده در LiteLLM انتخاب کنید. خالی گذاشتن آن یعنی استفاده از مدل پیش‌فرض دروازه.
-        دما و سقف توکن در صورت خالی بودن از تنظیمات پیش‌فرض استفاده می‌کنند.
-        مدیریت ارائه‌دهندگان، مسیریابی و محدودیت‌های LiteLLM در این صفحه انجام نمی‌شود.
-      </InfoBox>
-      {pageError ? <ErrorBox>{pageError}</ErrorBox> : null}
-      {loading ? (
-        <div className="rounded-xl border border-border p-6 text-sm text-muted-foreground" role="status">در حال دریافت تنظیمات…</div>
-      ) : modes.length === 0 ? (
-        <div className="rounded-xl border border-border p-5">
-          <p className="mb-3 text-sm text-muted-foreground">تنظیمات حالت‌های اجرا در دسترس نیست.</p>
-          <Button onClick={() => void load()}>تلاش دوباره</Button>
+    <div className="min-w-0 space-y-4" dir="rtl">
+      <div className="v19-command">
+        <div className="v19-command-top">
+          <div className="v19-command-title">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1>حالت‌های اجرای دستیار هوش مصنوعی</h1>
+              <V18Pill tone={activeCount > 0 ? "positive" : "warn"}>{formatPersianNumber(activeCount)} حالت فعال</V18Pill>
+            </div>
+            <p>برای هر حالت، مدل و تنظیمات پاسخ را مشخص کنید. تغییرات هر حالت جداگانه ذخیره می‌شود.</p>
+          </div>
         </div>
+        <div className="v19-command-bottom">
+          <AiConsoleNav />
+        </div>
+      </div>
+      <V18Alert tone="info" title="راهنما">
+        نام مستعار مدل را از مدل‌های ثبت‌شده در دروازهٔ هوش مصنوعی انتخاب کنید. خالی گذاشتن آن یعنی استفاده از مدل پیش‌فرض دروازه.
+        دما و سقف توکن در صورت خالی بودن از تنظیمات پیش‌فرض استفاده می‌کنند.
+        مدیریت ارائه‌دهندگان، مسیریابی و محدودیت‌های دروازه در این صفحه انجام نمی‌شود.
+      </V18Alert>
+      {pageError ? <V18Alert tone="danger" title={pageError} /> : null}
+      {loading ? (
+        <V18Panel>
+          <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال دریافت تنظیمات حالت‌های اجرا" className="space-y-2">
+            {[0, 1, 2].map((item) => <V18Skeleton key={item} style={{ height: 120 }} />)}
+          </div>
+        </V18Panel>
+      ) : modes.length === 0 ? (
+        <V18Panel>
+          <V18Alert tone="warn" title="تنظیمات حالت‌های اجرا در دسترس نیست" action={<V18Button variant="primary" onClick={() => void load()} className="platform-touch">تلاش دوباره</V18Button>} />
+        </V18Panel>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {AI_CHAT_MODES.map((key) => {
@@ -197,17 +213,12 @@ export default function PlatformAiModesPage() {
             const unknownAlias = availableAliases.length > 0 && alias !== "" && !availableAliases.includes(alias);
             const effectiveAlias = alias || defaultChatModel;
             return (
-              <Card key={key} title={AI_MODE_LABELS[key]}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm text-muted-foreground">{AI_MODE_HINTS[key]}</p>
-                  <span className={"rounded-full px-2 py-1 text-xs " + (row.isActive ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground")}>
-                    {row.isActive ? "فعال" : "غیرفعال"}
-                  </span>
-                </div>
+              <V18Panel key={key} title={AI_MODE_LABELS[key]} description={AI_MODE_HINTS[key]} actions={<V18Pill tone={row.isActive ? "positive" : "neutral"}>{row.isActive ? "فعال" : "غیرفعال"}</V18Pill>}>
                 <div className="mt-4 space-y-2">
-                  <Field label="نام مستعار مدل در LiteLLM" hint="در صورت خالی بودن، مدل پیش‌فرض دروازه استفاده می‌شود.">
+                  <V18Field label="نام مستعار مدل در دروازهٔ هوش مصنوعی" htmlFor={`ai-mode-alias-${key}`} hint="در صورت خالی بودن، مدل پیش‌فرض دروازه استفاده می‌شود.">
                     <input
-                      className={inputClass}
+                      id={`ai-mode-alias-${key}`}
+                      className="v18-input"
                       dir="ltr"
                       autoComplete="off"
                       list={"ai-mode-aliases-" + key}
@@ -219,56 +230,59 @@ export default function PlatformAiModesPage() {
                     <datalist id={"ai-mode-aliases-" + key}>
                       {availableAliases.map((item) => <option key={item} value={item} />)}
                     </datalist>
-                  </Field>
-                  <div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
-                    <span className="text-muted-foreground">مدل مؤثر: </span>
+                  </V18Field>
+                  <div className="platform-box text-sm">
+                    <span className="platform-muted">مدل مؤثر: </span>
                     <span dir="ltr" className="inline-block font-medium">{effectiveAlias || "تنظیم نشده"}</span>
-                    {!alias ? <span className="mr-2 text-xs text-muted-foreground">(پیش‌فرض)</span> : null}
+                    {!alias ? <span className="platform-muted mr-2 text-xs">(پیش‌فرض)</span> : null}
                   </div>
-                  {unknownAlias ? <p className="text-xs text-amber-700 dark:text-amber-300" role="status">این نام مستعار در فهرست فعلی مدل‌های LiteLLM یافت نشد؛ قبل از استفاده، آن را بررسی کنید.</p> : null}
+                  {unknownAlias ? <p className="text-xs platform-warn-text" role="status">این نام مستعار در فهرست فعلی مدل‌های دروازه یافت نشد؛ قبل از استفاده، آن را بررسی کنید.</p> : null}
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <Field label="دما" hint="بین ۰ و ۲؛ خالی = پیش‌فرض">
+                  <V18Field label="دما" htmlFor={`ai-mode-temperature-${key}`} hint="بین ۰ و ۲؛ خالی = پیش‌فرض">
                     <PersianNumberInput
+                      id={`ai-mode-temperature-${key}`}
                       inputMode="decimal"
                       min="0"
                       max="2"
                       step="0.01"
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       value={row.temperatureInput}
                       disabled={!canManage || busy}
                       onChange={(event) => change(key, { temperatureInput: event.target.value })}
                       placeholder="پیش‌فرض"
                     />
-                  </Field>
-                  <Field label="حداکثر توکن خروجی" hint="عدد صحیح ۱ تا ۲۰۰٬۰۰۰؛ خالی = پیش‌فرض">
+                  </V18Field>
+                  <V18Field label="حداکثر توکن خروجی" htmlFor={`ai-mode-tokens-${key}`} hint="عدد صحیح ۱ تا ۲۰۰٬۰۰۰؛ خالی = پیش‌فرض">
                     <PersianNumberInput
+                      id={`ai-mode-tokens-${key}`}
                       inputMode="numeric"
                       min="1"
                       max="200000"
                       step="1"
-                      className={inputClass}
+                      className="v18-input"
                       dir="ltr"
                       value={row.maxOutputTokensInput}
                       disabled={!canManage || busy}
                       onChange={(event) => change(key, { maxOutputTokensInput: event.target.value })}
                       placeholder="پیش‌فرض"
                     />
-                  </Field>
+                  </V18Field>
                 </div>
-                <details className="rounded-lg border border-border px-3 py-2">
-                  <summary className="cursor-pointer text-xs text-muted-foreground">مشاهده جزئیات فنی حالت</summary>
-                  <p className="mt-2 text-xs text-muted-foreground">
+                <details className="platform-box px-3 py-2">
+                  <summary className="platform-summary text-xs">مشاهده جزئیات فنی حالت</summary>
+                  <p className="platform-muted mt-2 text-xs">
                     دامنه راهنمای سیستمی:
                     <code dir="ltr" className="mr-2 inline-block">{row.promptScopeKey}</code>
                   </p>
                 </details>
-                {modeErrors[key] ? <div className="mt-3" role="alert"><ErrorBox>{modeErrors[key]}</ErrorBox></div> : null}
-                {successMode === key && !dirty ? <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">تنظیمات این حالت با موفقیت ذخیره شد.</p> : null}
-                <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-                  <label className="flex items-center gap-2 text-sm text-foreground">
+                {modeErrors[key] ? <div className="mt-3"><V18Alert tone="danger" title={modeErrors[key]} /></div> : null}
+                {successMode === key && !dirty ? <div className="mt-3"><V18Alert tone="positive" title="تنظیمات این حالت با موفقیت ذخیره شد." /></div> : null}
+                <div className="mt-4 flex flex-wrap items-center gap-3 pt-4" style={{ borderTop: "1px solid var(--v18-border)" }}>
+                  <label className="platform-check-row text-sm">
                     <input
+                      className="platform-check"
                       type="checkbox"
                       checked={row.isActive}
                       disabled={!canManage || busy}
@@ -277,15 +291,15 @@ export default function PlatformAiModesPage() {
                     فعال‌سازی حالت
                   </label>
                   <div className="flex-1" />
-                  {dirty && <span className="text-xs text-amber-700 dark:text-amber-300">تغییرات ذخیره‌نشده</span>}
-                  {canManage && dirty ? <Button variant="ghost" disabled={busy} onClick={() => revert(key)}>انصراف</Button> : null}
+                  {dirty && <span className="text-xs platform-warn-text">تغییرات ذخیره‌نشده</span>}
+                  {canManage && dirty ? <V18Button variant="ghost" className="platform-touch" disabled={busy} onClick={() => revert(key)}>انصراف</V18Button> : null}
                   {canManage ? (
-                    <Button disabled={busy || !dirty} onClick={() => void save(row)}>
-                      {saving === key ? "در حال ذخیره…" : "ذخیره تغییرات"}
-                    </Button>
+                    <V18Button variant="primary" className="platform-touch" busy={saving === key} busyLabel="در حال ذخیره…" disabled={busy || !dirty} onClick={() => void save(row)}>
+                      ذخیره تغییرات
+                    </V18Button>
                   ) : null}
                 </div>
-              </Card>
+              </V18Panel>
             );
           })}
         </div>

@@ -11,10 +11,12 @@
  *   overage and monetisation.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Loader2Icon } from "lucide-react";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { PlatformConfirmDialog } from "@/components/platform/dialogs";
-import { api, Button, Card, ErrorBox, Field, InfoBox, inputClass, errorMessage, useCan, PlatformPageSkeleton } from "../ui";
+import { api, errorMessage } from "../ui";
+import { useCan } from "../_lib/capability-context";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { formatPersianNumber } from "@/lib/digits";
 import { AiConsoleNav } from "./ai-console-nav";
 
 const FLEET_STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -168,9 +170,9 @@ function fmtDate(value: string | null): string {
 
 const READINESS_REASON_FA: Record<string, string> = {
   platform_disabled: "هوش مصنوعی پلتفرم غیرفعال است",
-  gateway_disabled: "دروازه LiteLLM غیرفعال است",
-  missing_base_url: "نشانی Base URL تنظیم نشده است",
-  invalid_base_url: "نشانی Base URL معتبر نیست",
+  gateway_disabled: "دروازهٔ هوش مصنوعی غیرفعال است",
+  missing_base_url: "نشانی پایه تنظیم نشده است",
+  invalid_base_url: "نشانی پایه معتبر نیست",
   missing_runtime_credential: "اعتبارنامهٔ اجرای درخواست موجود نیست",
   tenant_virtual_key_missing: "کلید مجازی این کسب‌وکار صادر نشده است",
   tenant_credential_undecryptable: "کلید مجازی ذخیره‌شده قابل رمزگشایی نیست؛ نیازمند بازیابی اعتبارنامه",
@@ -187,9 +189,9 @@ function readinessText(readiness: RuntimeReadiness | undefined): string {
 function gatewayErrorFa(message: string | null | undefined, preserveLocalized = false): string {
   if (!message) return "آزمایش اتصال یا اعتبار کلید ناموفق بود.";
   if (preserveLocalized && /^\p{Script=Arabic}/u.test(message.trimStart())) return message;
-  if (/invalid api key|authentication error|401/i.test(message)) return "کلید استفاده‌شده در LiteLLM معتبر نیست. اعتبار آن را بررسی کنید.";
-  if (/unreachable|timeout|timed out|ECONNREFUSED/i.test(message)) return "ارتباط با LiteLLM برقرار نشد؛ وضعیت سرویس را بررسی کنید.";
-  if (/not found|404/i.test(message)) return "کلید یا مسیر موردنظر در LiteLLM پیدا نشد.";
+  if (/invalid api key|authentication error|401/i.test(message)) return "کلید استفاده‌شده در دروازه معتبر نیست. اعتبار آن را بررسی کنید.";
+  if (/unreachable|timeout|timed out|ECONNREFUSED/i.test(message)) return "ارتباط با دروازهٔ هوش مصنوعی برقرار نشد؛ وضعیت سرویس را بررسی کنید.";
+  if (/not found|404/i.test(message)) return "کلید یا مسیر موردنظر در دروازه پیدا نشد.";
   return "عملیات ناموفق بود؛ جزئیات فنی را بررسی کنید.";
 }
 
@@ -491,37 +493,52 @@ export default function PlatformAiPage() {
     setData((current) => (current ? { ...current, status: result.data.status } : current));
   }
 
-  if (loading) return <PlatformPageSkeleton />;
+  if (loading) return (
+    <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال بارگذاری تنظیمات هوش مصنوعی" className="min-w-0 space-y-4">
+      <V18Skeleton style={{ height: 36, maxWidth: 360 }} />
+      <V18Skeleton style={{ height: 180 }} />
+      <V18Skeleton style={{ height: 240 }} />
+    </div>
+  );
 
   const status = data?.status;
   const canManageAi = can("ai.config.manage");
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4 sm:space-y-6">
-      <AiConsoleNav />
-      <header>
-        <h1 className="text-xl font-bold">تنظیمات هوش مصنوعی (LiteLLM)</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          این صفحه فقط اتصال فنی LiteLLM و چرخهٔ عمر کلیدهای مجازی کسب‌وکارها را مدیریت می‌کند. مدل‌ها، ارائه‌دهنده‌ها، مسیریابی و مسیرهای جایگزین در LiteLLM تنظیم می‌شوند؛ قیمت، اعتبار و درآمد در بخش Plan/Billing است.
-        </p>
-      </header>
+    <div className="min-w-0 space-y-4 sm:space-y-6">
+      <div className="v19-command">
+        <div className="v19-command-top">
+          <div className="v19-command-title">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1>تنظیمات هوش مصنوعی</h1>
+              <V18Pill tone={data?.runtimeReadiness?.ready ? "positive" : "warn"}>{readinessText(data?.runtimeReadiness)}</V18Pill>
+            </div>
+            <p>
+              این صفحه فقط اتصال فنی دروازهٔ هوش مصنوعی و چرخهٔ عمر کلیدهای مجازی کسب‌وکارها را مدیریت می‌کند. مدل‌ها، ارائه‌دهنده‌ها، مسیریابی و مسیرهای جایگزین در دروازهٔ هوش مصنوعی تنظیم می‌شوند؛ قیمت و اعتبار در بخش صورت‌حساب و درآمد مدیریت می‌شود.
+            </p>
+          </div>
+        </div>
+        <div className="v19-command-bottom">
+          <AiConsoleNav />
+        </div>
+      </div>
 
-      <ErrorBox>{error}</ErrorBox>
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
+      {error ? <V18Alert tone="danger" title={error} /> : null}
+      {notice ? <V18Alert tone="positive" title={notice} /> : null}
 
-      <Card title="اتصال به LiteLLM">
+      <V18Panel title="اتصال به دروازهٔ هوش مصنوعی">
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted-foreground">وضعیت اجرای پلتفرم</dt>
+            <dt className="platform-muted">وضعیت اجرای پلتفرم</dt>
             <dd className="mt-1 font-medium">{readinessText(data?.runtimeReadiness)}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">مدل گفت‌وگو</dt>
+            <dt className="platform-muted">مدل گفت‌وگو</dt>
             <dd className="mt-1 font-medium" dir="ltr">{draft?.chatModel || data?.platformModel || "—"}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">کلید مدیر</dt>
-            <dd className={`mt-1 font-medium ${draft?.masterKeyState === "undecryptable" ? "text-amber-700 dark:text-amber-300" : ""}`}>
+            <dt className="platform-muted">کلید مدیر</dt>
+            <dd className={`mt-1 font-medium ${draft?.masterKeyState === "undecryptable" ? "platform-warn-text" : ""}`}>
               {draft?.masterKeyState === "undecryptable"
                 ? "نیازمند بازیابی (رمزگشایی نشد)"
                 : draft?.hasMasterKey
@@ -530,88 +547,89 @@ export default function PlatformAiPage() {
             </dd>
           </div>
           <div className="sm:col-span-3">
-            <dt className="text-muted-foreground">نشانی پایه (Base URL)</dt>
+            <dt className="platform-muted">نشانی پایه</dt>
             <dd className="mt-1 font-medium" dir="ltr">{draft?.baseUrl ?? data?.platformBaseUrl ?? "—"}</dd>
           </div>
         </dl>
 
         {status ? (
-          <div className="mt-4 rounded-lg border border-border bg-card p-3 text-sm">
-            <p className={status.ok ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}>
+          <div className="platform-box mt-4 text-sm">
+            <p className={status.ok ? "platform-success-text" : "platform-danger-text"}>
               {status.ok ? "تست اتصال موفق بود" : gatewayProbeErrorFa(status)}
-              {status.latencyMs !== null ? ` · ${status.latencyMs}ms` : ""}
+              {status.latencyMs !== null ? <> · <bdi dir="ltr">{formatPersianNumber(status.latencyMs)} میلی‌ثانیه</bdi></> : ""}
             </p>
             <div className="mt-3 grid gap-2">
               {(status.stages ?? []).filter((stage) => !stage.skipped).map((stage) => (
-                <div key={stage.key} className="rounded-md border border-border p-2">
+                <div key={stage.key} className="platform-box p-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{PROBE_STAGE_FA[stage.key] ?? stage.label}</strong>
-                    <span className={stage.ok ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}>{stageText(stage)}</span>
-                    {stage.status ? <span dir="ltr">HTTP {stage.status}</span> : null}
-                    {stage.model ? <span>مدل: <span dir="ltr" className="inline-block">{stage.model}</span></span> : null}
+                    <span className={stage.ok ? "platform-success-text" : "platform-danger-text"}>{stageText(stage)}</span>
+                    {stage.status ? <span>کد وضعیت: <bdi dir="ltr">{formatPersianNumber(stage.status)}</bdi></span> : null}
+                    {stage.model ? <span>مدل: <bdi dir="ltr" className="inline-block">{stage.model}</bdi></span> : null}
                   </div>
-                  {stage.message ? <p className="mt-1 text-xs text-muted-foreground">{stage.ok ? stage.message : gatewayErrorFa(stage.message, true)}</p> : null}
-                  {stage.detail ? <details className="mt-2 text-xs text-muted-foreground"><summary className="cursor-pointer">جزئیات فنی</summary><p className="mt-1 break-all" dir="ltr">{stage.detail}</p></details> : null}
+                  {stage.message ? <p className="platform-muted mt-1 text-xs">{stage.ok ? stage.message : gatewayErrorFa(stage.message, true)}</p> : null}
+                  {stage.detail ? <details className="platform-muted mt-2 text-xs"><summary className="platform-summary">جزئیات فنی</summary><p className="mt-1 break-all" dir="ltr">{stage.detail}</p></details> : null}
                 </div>
               ))}
             </div>
-            {status.models.length > 0 ? <p className="mt-2 text-xs text-muted-foreground" dir="ltr">{status.models.join("، ")}</p> : null}
+            {status.models.length > 0 ? <p className="platform-muted mt-2 text-xs" dir="ltr">{status.models.join("، ")}</p> : null}
           </div>
         ) : null}
 
         {canManageAi && draft ? (
           <form onSubmit={saveConfig} className="mt-4 grid gap-4 lg:grid-cols-2">
-            <label className="flex items-center gap-2 text-sm text-foreground lg:col-span-2">
-              <input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
+            <label className="platform-check-row text-sm lg:col-span-2">
+              <input className="platform-check" type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />
               فعال
             </label>
-            <Field label="نشانی پایه (Base URL)">
-              <input className={inputClass} dir="ltr" value={draft.baseUrl} onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })} />
-            </Field>
-            <Field
+            <V18Field label="نشانی پایه" htmlFor="gateway-base-url">
+              <input id="gateway-base-url" className="v18-input" dir="ltr" value={draft.baseUrl} onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })} />
+            </V18Field>
+            <V18Field
               label="کلید اصلی"
+              htmlFor="gateway-master-key"
               hint={
                 draft.masterKeyState === "undecryptable"
                   ? "کلید ذخیره‌شده با کلید رمزگشایی این استقرار قابل خواندن نیست. پیش از وارد کردن کلید تازه، در صورت امکان کلید رمزگشایی استقرار را بازیابی کنید؛ در غیر این صورت، ثبت کلید تازه نیاز به تأیید صریح دارد."
                   : draft.hasMasterKey
                     ? "کلید ذخیره شده است؛ برای حفظ آن خالی بگذارید."
-                    : "کلید مدیر LiteLLM را وارد کنید."
+                    : "کلید مدیر دروازهٔ هوش مصنوعی را وارد کنید."
               }
             >
-              <input className={inputClass} dir="ltr" type="password" value={masterKey} onChange={(event) => setMasterKey(event.target.value)} autoComplete="off" />
-            </Field>
-            <Field label="نام مستعار مدل پیش‌فرض گفتگو" hint="باید دقیقاً در /model/info LiteLLM وجود داشته باشد، مانند pos-chat.">
-              <input className={inputClass} dir="ltr" placeholder="pos-chat" value={draft.chatModel} onChange={(event) => setDraft({ ...draft, chatModel: event.target.value })} />
-            </Field>
-            <Field label="نام مستعار مدل بردارسازی" hint="اگر RAG/embeddings فعال است، alias مدل بردارسازی را وارد کنید.">
-              <input className={inputClass} dir="ltr" placeholder="pos-embed" value={draft.embeddingModel} onChange={(event) => setDraft({ ...draft, embeddingModel: event.target.value })} />
-            </Field>
-            <label className="flex items-center gap-2 text-sm text-foreground lg:col-span-2">
-              <input type="checkbox" checked={draft.virtualKeysEnabled} onChange={(event) => setDraft({ ...draft, virtualKeysEnabled: event.target.checked })} />
+              <input id="gateway-master-key" className="v18-input" dir="ltr" type="password" value={masterKey} onChange={(event) => setMasterKey(event.target.value)} autoComplete="off" />
+            </V18Field>
+            <V18Field label="نام مستعار مدل پیش‌فرض گفتگو" htmlFor="gateway-chat-model" hint="باید دقیقاً در فهرست مدل‌های دروازه وجود داشته باشد.">
+              <input id="gateway-chat-model" className="v18-input" dir="ltr" placeholder="نام مستعار مدل گفتگو" value={draft.chatModel} onChange={(event) => setDraft({ ...draft, chatModel: event.target.value })} />
+            </V18Field>
+            <V18Field label="نام مستعار مدل بردارسازی" htmlFor="gateway-embedding-model" hint="اگر استخراج بردار فعال است، نام مستعار مدل بردارسازی را وارد کنید.">
+              <input id="gateway-embedding-model" className="v18-input" dir="ltr" placeholder="نام مستعار مدل بردارسازی" value={draft.embeddingModel} onChange={(event) => setDraft({ ...draft, embeddingModel: event.target.value })} />
+            </V18Field>
+            <label className="platform-check-row text-sm lg:col-span-2">
+              <input className="platform-check" type="checkbox" checked={draft.virtualKeysEnabled} onChange={(event) => setDraft({ ...draft, virtualKeysEnabled: event.target.checked })} />
               صدور و استفاده از کلید مجازی برای کسب‌وکارها
             </label>
             <div className="flex flex-wrap gap-2 lg:col-span-2">
-              <Button type="submit" disabled={busy === "config"}>{busy === "config" ? "در حال ذخیره…" : "ذخیره تنظیمات"}</Button>
-              <Button type="button" variant="ghost" onClick={() => void probe()} disabled={Boolean(busy)}>
-                {busy === "probe" ? <Loader2Icon className="animate-spin" /> : "آزمایش اتصال"}
-              </Button>
+              <V18Button type="submit" variant="primary" className="platform-touch" busy={busy === "config"} busyLabel="در حال ذخیره…">ذخیره تنظیمات</V18Button>
+              <V18Button type="button" variant="ghost" className="platform-touch" busy={busy === "probe"} busyLabel="در حال آزمایش…" onClick={() => void probe()} disabled={Boolean(busy)}>
+                آزمایش اتصال
+              </V18Button>
             </div>
           </form>
         ) : null}
-      </Card>
+      </V18Panel>
 
-      <Card title="مدیریت کلیدهای مجازی کسب‌وکارها">
-        <p className="mb-3 text-sm text-muted-foreground">
-          مقدار محرمانه کلیدها نمایش داده نمی‌شود. هر ردیف وضعیت صدور کلید، همگام‌سازی و آمادگی سرویس را نشان می‌دهد.
-        </p>
+      <V18Panel title="مدیریت کلیدهای مجازی کسب‌وکارها" description="مقدار محرمانه کلیدها نمایش داده نمی‌شود. هر ردیف وضعیت صدور کلید، همگام‌سازی و آمادگی سرویس را نشان می‌دهد.">
         {!data?.active ? (
-          <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
-            runtime هنوز آماده نیست: {readinessText(data?.runtimeReadiness)}
-          </p>
+          <div className="mb-3">
+            <V18Alert tone="warn" title={`هوش مصنوعی هنوز آماده نیست: ${readinessText(data?.runtimeReadiness)}`} />
+          </div>
         ) : null}
         <div className="grid gap-3 sm:grid-cols-2 mb-4">
-          <Field label="کسب‌وکار">
+          <V18Field label="کسب‌وکار" htmlFor="gateway-business">
             <SearchableSelect
+              id="gateway-business"
+              ariaLabel="کسب‌وکار"
+              className="min-h-11"
               value={selectedBusinessId}
               onChange={(value) => {
                 setSelectedBusinessId(value);
@@ -624,11 +642,14 @@ export default function PlatformAiPage() {
               options={pickerBusinesses.map((business) => ({ value: business.businessId, label: business.businessName }))}
               searchPlaceholder="جستجوی کسب‌وکار…"
             />
-          </Field>
+          </V18Field>
           {selectedBusinessId ? (
             <div className="space-y-1">
-              <Field label="شعبه (اختیاری)">
+              <V18Field label="شعبه (اختیاری)" htmlFor="gateway-location">
                 <SearchableSelect
+                  id="gateway-location"
+                  ariaLabel="شعبه (اختیاری)"
+                  className="min-h-11"
                   value={selectedLocationId}
                   onChange={(value) => {
                     setSelectedLocationId(value);
@@ -641,18 +662,21 @@ export default function PlatformAiPage() {
                   searchPlaceholder="جستجوی شعبه…"
                   options={[{ value: "", label: "کل کسب‌وکار (پیش‌فرض)" }, ...businessLocations.map((loc) => ({ value: loc.id, label: loc.name }))]}
                 />
-              </Field>
+              </V18Field>
               {data?.locationPagination && data.locationPagination.totalPages > data.locationPagination.page ? (
-                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>{businessLocations.length} از {data.locationPagination.total} شعبه</span>
-                  <Button
+                <div className="platform-muted flex items-center justify-between gap-2 text-xs">
+                  <span>{formatPersianNumber(businessLocations.length)} از {formatPersianNumber(data.locationPagination.total)} شعبه</span>
+                  <V18Button
                     type="button"
                     variant="ghost"
+                    className="platform-touch"
+                    busy={locationLoadingMore}
+                    busyLabel="در حال بارگذاری…"
                     onClick={() => void loadMoreLocations()}
                     disabled={locationLoading || locationLoadingMore || locationSearchInput.trim() !== locationSearch}
                   >
-                    {locationLoadingMore ? <Loader2Icon className="animate-spin" /> : "بارگذاری شعب بیشتر"}
-                  </Button>
+                    بارگذاری شعب بیشتر
+                  </V18Button>
                 </div>
               ) : null}
             </div>
@@ -660,8 +684,8 @@ export default function PlatformAiPage() {
         </div>
 
         {selectedBusinessId ? (
-          <div className="space-y-4 border-t border-border pt-4">
-            <div className={`rounded-lg border p-3 text-sm ${branchReadiness?.ready && branchReadiness.entitled ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-500/10" : "border-amber-300 bg-amber-50 dark:bg-amber-500/10"}`}>
+          <div className="space-y-4 pt-4" style={{ borderTop: "1px solid var(--v18-border)" }}>
+            <div className="platform-box text-sm" style={branchReadiness?.ready && branchReadiness.entitled ? { background: "var(--v18-primary-soft)", borderColor: "var(--v18-primary-border)" } : { background: "var(--v18-warn-soft)", borderColor: "var(--v18-warn-border)" }}>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 <p>دسترسی به هوش مصنوعی: <strong>{branchReadiness?.entitled ? "فعال" : "غیرفعال"}</strong></p>
                 <p>پیکربندی دروازه: <strong>{branchReadiness?.gatewayReady ? "آماده" : "غیرفعال/ناقص"}</strong></p>
@@ -671,13 +695,13 @@ export default function PlatformAiPage() {
                 {/* Audit F24: technical readiness is not commercial readiness. Affordability
                     (wallet balance vs. the per-turn precheck) is a billing decision and is
                     shown on the Billing tab, not inferred from this badge. */}
-                <p className="text-xs text-muted-foreground">
+                <p className="platform-muted text-xs">
                   «آماده» یعنی پیکربندی فنی کامل است؛ به‌معنای قابل‌پرداخت بودن برای کسب‌وکار نیست.
                 </p>
                 <p>منبع اعتبارنامه: <strong>{branchReadiness ? CREDENTIAL_SOURCE_FA[branchReadiness.credentialSource] : "—"}</strong></p>
                 <p>
                   کلید کسب‌وکار:{" "}
-                  <strong className={branchReadiness?.businessCredentialUndecryptable ? "text-amber-700 dark:text-amber-300" : undefined}>
+                  <strong className={branchReadiness?.businessCredentialUndecryptable ? "platform-warn-text" : undefined}>
                     {branchReadiness?.businessCredentialUndecryptable
                       ? "نیازمند بازیابی (رمزگشایی نشد)"
                       : branchReadiness?.businessHasKey
@@ -688,7 +712,7 @@ export default function PlatformAiPage() {
                 {selectedLocationId ? (
                   <p>
                     کلید شعبه:{" "}
-                    <strong className={branchReadiness?.branchCredentialUndecryptable ? "text-amber-700 dark:text-amber-300" : undefined}>
+                    <strong className={branchReadiness?.branchCredentialUndecryptable ? "platform-warn-text" : undefined}>
                       {branchReadiness?.branchCredentialUndecryptable
                         ? "نیازمند بازیابی (رمزگشایی نشد)"
                         : branchReadiness?.branchHasKey
@@ -701,55 +725,57 @@ export default function PlatformAiPage() {
                 ) : null}
               </div>
               {branchReadiness && (!branchReadiness.ready || !branchReadiness.entitled) ? (
-                <p className="mt-2 text-xs text-muted-foreground">علت: {!branchReadiness.entitled ? "دسترسی ai_assistant فعال نشده است" : readinessText(branchReadiness)}</p>
+                <p className="platform-muted mt-2 text-xs">علت: {!branchReadiness.entitled ? "دسترسی دستیار فعال نشده است" : readinessText(branchReadiness)}</p>
               ) : null}
             </div>
             <div className="grid gap-2 text-sm sm:grid-cols-3">
-              <p>مدل مؤثر: <strong dir="ltr" className="font-medium">{branchReadiness?.effectiveModel ?? selectedRow?.effectiveModel ?? draft?.chatModel ?? "—"}</strong></p>
+              <p>مدل مؤثر: <bdi dir="ltr" className="font-medium">{branchReadiness?.effectiveModel ?? selectedRow?.effectiveModel ?? draft?.chatModel ?? "—"}</bdi></p>
               <p>وضعیت کلید: {selectedRow?.hasVirtualKey ? "صادر شده" : "صادر نشده"}</p>
-              <p>شناسه مستعار کلید: <span dir="ltr">{selectedRow?.keyAlias ?? "—"}</span></p>
+              <p>شناسه مستعار کلید: <bdi dir="ltr">{selectedRow?.keyAlias ?? "—"}</bdi></p>
               <p>آخرین بررسی/همگام‌سازی کلید مؤثر: {fmtDate(branchReadiness?.lastVerifiedAt ?? null)}</p>
             </div>
             {selectedLocationId && branchReadiness?.businessSyncError ? (
-              <ErrorBox>خطای همگام‌سازی کلید کسب‌وکار: {branchReadiness.businessSyncError}</ErrorBox>
+              <V18Alert tone="danger" title="خطای همگام‌سازی کلید کسب‌وکار">{branchReadiness.businessSyncError}</V18Alert>
             ) : null}
             {(branchReadiness?.branchSyncError ?? (selectedLocationId ? selectedRow?.syncError : null)) ? (
-              <ErrorBox>خطای همگام‌سازی کلید شعبه: {branchReadiness?.branchSyncError ?? selectedRow?.syncError}</ErrorBox>
+              <V18Alert tone="danger" title="خطای همگام‌سازی کلید شعبه">{branchReadiness?.branchSyncError ?? selectedRow?.syncError}</V18Alert>
             ) : null}
             {!selectedLocationId && (branchReadiness?.businessSyncError ?? selectedRow?.syncError) ? (
-              <ErrorBox>خطای همگام‌سازی کلید کسب‌وکار: {branchReadiness?.businessSyncError ?? selectedRow?.syncError}</ErrorBox>
+              <V18Alert tone="danger" title="خطای همگام‌سازی کلید کسب‌وکار">{branchReadiness?.businessSyncError ?? selectedRow?.syncError}</V18Alert>
             ) : null}
             {canManageAi ? (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void write({ action: "sync_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "sync")} disabled={Boolean(busy)}>
-                  {busy === "sync" ? <Loader2Icon className="animate-spin" /> : "صدور / همگام‌سازی"}
-                </Button>
-                <Button variant="ghost" onClick={() => void write({ action: "verify_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "verify")} disabled={Boolean(busy) || !selectedRow?.hasVirtualKey}>
-                  {busy === "verify" ? <Loader2Icon className="animate-spin" /> : "بررسی اعتبار"}
-                </Button>
-                <Button variant="ghost" onClick={() => setRotateConfirmOpen(true)} disabled={Boolean(busy)}>
-                  {busy === "rotate" ? <Loader2Icon className="animate-spin" /> : "بازسازی کلید"}
-                </Button>
-                <Button variant="danger" onClick={() => setRevokeConfirmOpen(true)} disabled={Boolean(busy) || !selectedRow?.hasVirtualKey}>
-                  {busy === "revoke" ? <Loader2Icon className="animate-spin" /> : "ابطال کلید"}
-                </Button>
+                <V18Button variant="primary" className="platform-touch" busy={busy === "sync"} busyLabel="در حال صدور…" onClick={() => void write({ action: "sync_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "sync")} disabled={Boolean(busy)}>
+                  صدور / همگام‌سازی
+                </V18Button>
+                <V18Button variant="ghost" className="platform-touch" busy={busy === "verify"} busyLabel="در حال بررسی…" onClick={() => void write({ action: "verify_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "verify")} disabled={Boolean(busy) || !selectedRow?.hasVirtualKey}>
+                  بررسی اعتبار
+                </V18Button>
+                <V18Button variant="ghost" className="platform-touch" busy={busy === "rotate"} busyLabel="در حال بازسازی…" onClick={() => setRotateConfirmOpen(true)} disabled={Boolean(busy)}>
+                  بازسازی کلید
+                </V18Button>
+                <V18Button variant="danger" className="platform-touch" busy={busy === "revoke"} busyLabel="در حال ابطال…" onClick={() => setRevokeConfirmOpen(true)} disabled={Boolean(busy) || !selectedRow?.hasVirtualKey}>
+                  ابطال کلید
+                </V18Button>
               </div>
             ) : null}
           </div>
-        ) : <p className="text-sm text-muted-foreground">یک کسب‌وکار را انتخاب کنید.</p>}
+        ) : <p className="platform-muted text-sm">یک کسب‌وکار را انتخاب کنید.</p>}
 
-        <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-border pt-4">
-          <Field label="جستجوی کسب‌وکار در فهرست">
+        <div className="mt-5 flex flex-wrap items-end gap-3 pt-4" style={{ borderTop: "1px solid var(--v18-border)" }}>
+          <V18Field label="جستجوی کسب‌وکار در فهرست" htmlFor="gateway-fleet-search">
             <input
-              className={inputClass}
+              id="gateway-fleet-search"
+              className="v18-input"
               placeholder="نام کسب‌وکار…"
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
             />
-          </Field>
-          <Field label="وضعیت">
+          </V18Field>
+          <V18Field label="وضعیت" htmlFor="gateway-fleet-status">
             <select
-              className={inputClass}
+              id="gateway-fleet-status"
+              className="v18-select"
               value={statusFilter}
               onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
             >
@@ -757,118 +783,131 @@ export default function PlatformAiPage() {
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-          </Field>
+          </V18Field>
         </div>
 
         <div className="mt-3 hidden overflow-x-auto md:block">
-          <table className="w-full table-fixed text-right text-sm">
-            <thead className="text-xs text-muted-foreground">
-              <tr className="border-b border-border">
-                <th className="w-[28%] py-3 pr-2">کسب‌وکار و شناسه کلید</th>
-                <th className="w-[12%] py-3">دسترسی</th>
-                <th className="w-[22%] py-3">وضعیت کلید</th>
-                <th className="w-[25%] py-3">آمادگی و خطا</th>
-                <th className="w-[13%] py-3">مدیریت</th>
+          <table className="platform-table table-fixed text-sm">
+            <thead>
+              <tr>
+                <th className="w-[28%]">کسب‌وکار و شناسه کلید</th>
+                <th className="w-[12%]">دسترسی</th>
+                <th className="w-[22%]">وضعیت کلید</th>
+                <th className="w-[25%]">آمادگی و خطا</th>
+                <th className="w-[13%]">مدیریت</th>
               </tr>
             </thead>
             <tbody>
               {keyRows.map(({ business, key, readiness }) => (
-                <tr key={business.businessId} className="border-b border-border align-top">
-                  <td className="py-3 pr-2">
-                    <p className="font-medium text-foreground">{business.businessName}</p>
-                    {readiness?.hasBranchOverride ? <p className="text-xs text-muted-foreground">دارای کلید اختصاصی شعبه</p> : null}
-                    {key?.keyAlias ? <code dir="ltr" className="mt-1 block max-w-full truncate text-xs text-muted-foreground" title={key.keyAlias}>{key.keyAlias}</code> : null}
+                <tr key={business.businessId}>
+                  <td>
+                    <p className="font-medium">{business.businessName}</p>
+                    {readiness?.hasBranchOverride ? <p className="platform-muted text-xs">دارای کلید اختصاصی شعبه</p> : null}
+                    {key?.keyAlias ? <bdi dir="ltr" className="platform-muted mt-1 block max-w-full truncate text-xs" title={key.keyAlias}>{key.keyAlias}</bdi> : null}
                   </td>
-                  <td className="py-3">{business.aiEntitled ? "فعال" : "غیرفعال"}</td>
-                  <td className="py-3">
+                  <td>{business.aiEntitled ? "فعال" : "غیرفعال"}</td>
+                  <td>
                     <p>{key?.credentialState === "undecryptable" ? "نیازمند بازیابی اعتبارنامه" : key?.syncError ? "خطای همگام‌سازی" : key?.hasVirtualKey ? "صادر شده (اعتبار نامشخص)" : "صادر نشده"}</p>
-                    {key?.syncedAt ? <p className="mt-1 text-xs text-muted-foreground">آخرین همگام‌سازی: {fmtDate(key.syncedAt)}</p> : null}
+                    {key?.syncedAt ? <p className="platform-muted mt-1 text-xs">آخرین همگام‌سازی: {fmtDate(key.syncedAt)}</p> : null}
                   </td>
-                  <td className="py-3">
+                  <td>
                     <p>{readiness ? FLEET_STATUS_FA[readiness.status] ?? readinessText(readiness) : "—"}</p>
-                    {key?.syncError ? <details className="mt-1 text-xs text-rose-700 dark:text-rose-300"><summary className="cursor-pointer">نمایش خطا</summary><p>{gatewayErrorFa(key.syncError)}</p><p dir="ltr" className="mt-1 break-all text-muted-foreground">{key.syncError}</p></details> : null}
+                    {key?.syncError ? <details className="platform-danger-text mt-1 text-xs"><summary className="platform-summary">نمایش خطا</summary><p>{gatewayErrorFa(key.syncError)}</p><p dir="ltr" className="platform-muted mt-1 break-all">{key.syncError}</p></details> : null}
                   </td>
-                  <td className="py-3">
-                    <Button variant="ghost" disabled={Boolean(busy)} onClick={() => { setSelectedBusinessId(business.businessId); setSelectedLocationId(""); }}>مدیریت</Button>
+                  <td>
+                    <V18Button variant="ghost" className="platform-touch" disabled={Boolean(busy)} onClick={() => { setSelectedBusinessId(business.businessId); setSelectedLocationId(""); }}>مدیریت</V18Button>
                   </td>
                 </tr>
               ))}
-              {keyRows.length === 0 ? <tr><td colSpan={5} className="py-6 text-center text-muted-foreground">کسب‌وکاری با این فیلتر یافت نشد.</td></tr> : null}
+              {keyRows.length === 0 ? <tr><td colSpan={5} className="platform-muted py-6 text-center">کسب‌وکاری با این فیلتر یافت نشد.</td></tr> : null}
             </tbody>
           </table>
         </div>
         <div className="mt-3 grid gap-3 md:hidden">
           {keyRows.map(({ business, key, readiness }) => (
-            <div key={business.businessId} className="rounded-lg border border-border p-3 text-sm">
+            <div key={business.businessId} className="platform-row-card text-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold">{business.businessName}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">دسترسی: {business.aiEntitled ? "فعال" : "غیرفعال"}</p>
+                  <p className="platform-muted mt-1 text-xs">دسترسی: {business.aiEntitled ? "فعال" : "غیرفعال"}</p>
                 </div>
-                <Button variant="ghost" disabled={Boolean(busy)} onClick={() => { setSelectedBusinessId(business.businessId); setSelectedLocationId(""); }}>مدیریت</Button>
+                <V18Button variant="ghost" className="platform-touch" disabled={Boolean(busy)} onClick={() => { setSelectedBusinessId(business.businessId); setSelectedLocationId(""); }}>مدیریت</V18Button>
               </div>
               <p className="mt-2">وضعیت کلید: {key?.credentialState === "undecryptable" ? "نیازمند بازیابی" : key?.syncError ? "خطای همگام‌سازی" : key?.hasVirtualKey ? "صادر شده (اعتبار نامشخص)" : "صادر نشده"}</p>
               <p>آمادگی سرویس: {readiness ? FLEET_STATUS_FA[readiness.status] ?? readinessText(readiness) : "—"}</p>
-              {key?.keyAlias ? <code dir="ltr" className="mt-2 block truncate text-xs text-muted-foreground" title={key.keyAlias}>{key.keyAlias}</code> : null}
-              {key?.syncError ? <details className="mt-2 text-xs"><summary className="cursor-pointer text-rose-700 dark:text-rose-300">نمایش خطا</summary><p>{gatewayErrorFa(key.syncError)}</p><p dir="ltr" className="mt-1 break-all text-muted-foreground">{key.syncError}</p></details> : null}
+              {key?.keyAlias ? <bdi dir="ltr" className="platform-muted mt-2 block truncate text-xs" title={key.keyAlias}>{key.keyAlias}</bdi> : null}
+              {key?.syncError ? <details className="mt-2 text-xs"><summary className="platform-summary platform-danger-text">نمایش خطا</summary><p>{gatewayErrorFa(key.syncError)}</p><p dir="ltr" className="platform-muted mt-1 break-all">{key.syncError}</p></details> : null}
             </div>
           ))}
-          {keyRows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">کسب‌وکاری با این فیلتر یافت نشد.</p> : null}
+          {keyRows.length === 0 ? <p className="platform-muted py-6 text-center text-sm">کسب‌وکاری با این فیلتر یافت نشد.</p> : null}
         </div>
 
         {data?.pagination && data.pagination.totalPages > 1 ? (
-          <div className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
+          <div className="platform-muted mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>
-              صفحهٔ {data.pagination.page} از {data.pagination.totalPages} ({data.pagination.total} کسب‌وکار)
+              صفحهٔ {formatPersianNumber(data.pagination.page)} از {formatPersianNumber(data.pagination.totalPages)} ({formatPersianNumber(data.pagination.total)} کسب‌وکار)
             </span>
             <div className="flex gap-2">
-              <Button variant="ghost" onClick={() => setPage(Math.max(1, data.pagination.page - 1))} disabled={data.pagination.page <= 1}>قبلی</Button>
-              <Button variant="ghost" onClick={() => setPage(Math.min(data.pagination.totalPages, data.pagination.page + 1))} disabled={data.pagination.page >= data.pagination.totalPages}>بعدی</Button>
+              <V18Button variant="ghost" className="platform-touch" onClick={() => setPage(Math.max(1, data.pagination.page - 1))} disabled={data.pagination.page <= 1}>قبلی</V18Button>
+              <V18Button variant="ghost" className="platform-touch" onClick={() => setPage(Math.min(data.pagination.totalPages, data.pagination.page + 1))} disabled={data.pagination.page >= data.pagination.totalPages}>بعدی</V18Button>
             </div>
           </div>
         ) : null}
-      </Card>
+      </V18Panel>
 
-      <PlatformConfirmDialog
+      <V18SlideOver
         open={rotateConfirmOpen}
-        onOpenChange={setRotateConfirmOpen}
+        onClose={() => { if (busy !== "rotate") setRotateConfirmOpen(false); }}
         title="بازسازی کلید مجازی؟"
-        description="کلید فعلی این کسب‌وکار/شعبه باطل می‌شود و کلید تازه‌ای صادر می‌گردد. تا صدور کلید جدید، درخواست‌های هوش مصنوعی این کسب‌وکار ممکن است موقتاً با خطا مواجه شوند. این عملیات را فقط در صورت لزوم (مثلاً افشای احتمالی کلید) انجام دهید."
-        confirmLabel="بازسازی کلید"
-        onConfirm={() => {
-          setRotateConfirmOpen(false);
-          void write({ action: "rotate_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "rotate");
-        }}
-        busy={busy === "rotate"}
-      />
+        description="کلید فعلی باطل می‌شود و کلید تازه‌ای صادر می‌گردد."
+        footer={<>
+          <V18Button variant="ghost" className="platform-touch" disabled={busy === "rotate"} onClick={() => setRotateConfirmOpen(false)}>انصراف</V18Button>
+          <V18Button variant="primary" className="platform-touch" busy={busy === "rotate"} busyLabel="در حال بازسازی…" onClick={() => {
+            setRotateConfirmOpen(false);
+            void write({ action: "rotate_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "rotate");
+          }}>بازسازی کلید</V18Button>
+        </>}
+      >
+        <p className="text-sm leading-7">
+          کلید فعلی این کسب‌وکار/شعبه باطل می‌شود و کلید تازه‌ای صادر می‌گردد. تا صدور کلید جدید، درخواست‌های هوش مصنوعی این کسب‌وکار ممکن است موقتاً با خطا مواجه شوند. این عملیات را فقط در صورت لزوم (مثلاً افشای احتمالی کلید) انجام دهید.
+        </p>
+      </V18SlideOver>
 
-      <PlatformConfirmDialog
+      <V18SlideOver
         open={revokeConfirmOpen}
-        onOpenChange={setRevokeConfirmOpen}
+        onClose={() => { if (busy !== "revoke") setRevokeConfirmOpen(false); }}
         title="ابطال کلید مجازی؟"
-        description="کلید مجازی فعلی این کسب‌وکار/شعبه در LiteLLM باطل می‌شود و دیگر قابل استفاده نخواهد بود. تا صدور دستی کلید تازه، این کسب‌وکار به هوش مصنوعی دسترسی نخواهد داشت. این عملیات بازگشت‌ناپذیر است."
-        confirmLabel="ابطال کلید"
-        variant="destructive"
-        onConfirm={() => {
-          setRevokeConfirmOpen(false);
-          void write({ action: "revoke_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "revoke");
-        }}
-        busy={busy === "revoke"}
-      />
+        description="کلید فعلی باطل می‌شود و دیگر قابل استفاده نخواهد بود."
+        footer={<>
+          <V18Button variant="ghost" className="platform-touch" disabled={busy === "revoke"} onClick={() => setRevokeConfirmOpen(false)}>انصراف</V18Button>
+          <V18Button variant="danger" className="platform-touch" busy={busy === "revoke"} busyLabel="در حال ابطال…" onClick={() => {
+            setRevokeConfirmOpen(false);
+            void write({ action: "revoke_key", businessId: selectedBusinessId, locationId: selectedLocationId || null }, "revoke");
+          }}>ابطال کلید</V18Button>
+        </>}
+      >
+        <p className="text-sm leading-7">
+          کلید مجازی فعلی این کسب‌وکار/شعبه در دروازه باطل می‌شود و دیگر قابل استفاده نخواهد بود. تا صدور دستی کلید تازه، این کسب‌وکار به هوش مصنوعی دسترسی نخواهد داشت. این عملیات بازگشت‌ناپذیر است.
+        </p>
+      </V18SlideOver>
 
-      <PlatformConfirmDialog
+      <V18SlideOver
         open={masterKeyRecoveryConfirmOpen}
-        onOpenChange={setMasterKeyRecoveryConfirmOpen}
+        onClose={() => { if (busy !== "config") setMasterKeyRecoveryConfirmOpen(false); }}
         title="جایگزینی کلید مدیر رمزگشایی‌نشدنی؟"
-        description="کلید مدیر ذخیره‌شدهٔ فعلی با کلید رمزگشایی این استقرار قابل خواندن نیست؛ ممکن است همچنان در LiteLLM معتبر و فعال باشد. اگر مطمئن نیستید، به‌جای ادامه، کلید رمزگشایی استقرار (INTEGRATIONS_ENCRYPTION_KEY/JWT_SECRET) را بازیابی کنید. ادامه این عملیات کلید ذخیره‌شده را با مقدار واردشده جایگزین می‌کند؛ کلید قبلی در LiteLLM باطل نخواهد شد."
-        confirmLabel="جایگزینی کلید"
-        variant="destructive"
-        onConfirm={() => {
-          setMasterKeyRecoveryConfirmOpen(false);
-          void submitConfig(true);
-        }}
-        busy={busy === "config"}
-      />
+        description="کلید ذخیره‌شده با کلید رمزگشایی این استقرار قابل خواندن نیست."
+        footer={<>
+          <V18Button variant="ghost" className="platform-touch" disabled={busy === "config"} onClick={() => setMasterKeyRecoveryConfirmOpen(false)}>انصراف</V18Button>
+          <V18Button variant="danger" className="platform-touch" busy={busy === "config"} busyLabel="در حال ذخیره…" onClick={() => {
+            setMasterKeyRecoveryConfirmOpen(false);
+            void submitConfig(true);
+          }}>جایگزینی کلید</V18Button>
+        </>}
+      >
+        <p className="text-sm leading-7">
+          کلید مدیر ذخیره‌شدهٔ فعلی با کلید رمزگشایی این استقرار قابل خواندن نیست؛ ممکن است همچنان در دروازه معتبر و فعال باشد. اگر مطمئن نیستید، به‌جای ادامه، کلید رمزگشایی استقرار را بازیابی کنید. ادامه این عملیات کلید ذخیره‌شده را با مقدار واردشده جایگزین می‌کند؛ کلید قبلی در دروازه باطل نخواهد شد.
+        </p>
+      </V18SlideOver>
     </div>
   );
 }

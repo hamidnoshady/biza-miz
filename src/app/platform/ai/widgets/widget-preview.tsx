@@ -10,7 +10,7 @@ import {
   WIDGET_FORMAT_LABELS, WIDGET_LAYOUT_PRESETS, cataloguedWidgetSource, widgetIndustryLabel,
   widgetPermissionLabel, widgetSourceLabel,
 } from "@/lib/ai-widget-template-policy";
-import { Card, Field, InfoBox, inputClass } from "../../ui";
+import { V18Alert, V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
 import { syntheticWidgetContent, widgetPreviewBlockers, type PreviewTemplate } from "./widget-preview-model";
 
 function blockerLabel(reason: WidgetEligibilityBlocker): string {
@@ -51,68 +51,68 @@ export function WidgetPreview({ template, draft = false }: { template: PreviewTe
   const height = WIDGET_LAYOUT_PRESETS.height.find((preset) => preset.value === template.height)?.label;
 
   return (
-    <Card title="پیش‌نمایش آزمایشی و بررسی مخاطب">
-      <InfoBox>این سناریو با داده‌های ساختگی و مجوزهای پیش‌فرض نقش است. هیچ کسب‌وکار واقعی خوانده و هیچ پرامپتی اجرا نمی‌شود.</InfoBox>
+    <V18Panel title="پیش‌نمایش آزمایشی و بررسی مخاطب">
+      <V18Alert tone="info" title="راهنما">این سناریو با داده‌های ساختگی و مجوزهای پیش‌فرض نقش است. هیچ کسب‌وکار واقعی خوانده و هیچ پرامپتی اجرا نمی‌شود.</V18Alert>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        <Field label="نوع کسب‌وکار نمونه">
-          <select className={inputClass} value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
+        <V18Field label="نوع کسب‌وکار نمونه" htmlFor="widget-preview-industry">
+          <select id="widget-preview-industry" className="v18-select" value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
             {INDUSTRIES.map((value) => <option key={value} value={value}>{INDUSTRY_LABELS[value]}</option>)}
           </select>
-        </Field>
-        <Field label="نقش نمونه">
-          <select className={inputClass} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+        </V18Field>
+        <V18Field label="نقش نمونه" htmlFor="widget-preview-role">
+          <select id="widget-preview-role" className="v18-select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
             {ROLE_PRESET_ROLES.map((value) => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}
           </select>
-        </Field>
+        </V18Field>
       </div>
       <fieldset className="mb-4 space-y-2 text-sm">
         <legend className="mb-2 font-medium">وضعیت فرضی دسترسی‌ها</legend>
-        {isAppKey(source) && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={appEnabled} onChange={(e) => setAppEnabled(e.target.checked)} />
+        {isAppKey(source) && <label className="platform-check-row">
+          <input type="checkbox" className="platform-check" checked={appEnabled} onChange={(e) => setAppEnabled(e.target.checked)} />
           برنامهٔ «{widgetSourceLabel(source)}» فعال است
         </label>}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={assistantEnabled} onChange={(e) => setAssistantEnabled(e.target.checked)} />
+        <label className="platform-check-row">
+          <input type="checkbox" className="platform-check" checked={assistantEnabled} onChange={(e) => setAssistantEnabled(e.target.checked)} />
           قابلیت دستیار هوشمند فعال است
         </label>
-        {needsWidgetWorkspace(template) && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={workspaceEnabled} onChange={(e) => setWorkspaceEnabled(e.target.checked)} />
+        {needsWidgetWorkspace(template) && <label className="platform-check-row">
+          <input type="checkbox" className="platform-check" checked={workspaceEnabled} onChange={(e) => setWorkspaceEnabled(e.target.checked)} />
           قابلیت «میز کار من» فعال است
         </label>}
-        {!template.enabled && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={assumeActive} onChange={(e) => setAssumeActive(e.target.checked)} />
+        {!template.enabled && <label className="platform-check-row">
+          <input type="checkbox" className="platform-check" checked={assumeActive} onChange={(e) => setAssumeActive(e.target.checked)} />
           فقط در پیش‌نمایش، قالب را فعال فرض کن
         </label>}
       </fieldset>
       <div aria-live="polite" className="mb-4 space-y-1 text-sm">
         {reasons.length > 0 ? <>
-          <p className="font-medium text-amber-700 dark:text-amber-300">این مخاطب در سناریوی بالا واجد شرایط نیست</p>
-          <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
+          <p className="platform-warn-text font-medium">این مخاطب در سناریوی بالا واجد شرایط نیست</p>
+          <ul className="platform-muted list-disc space-y-1 ps-5">
             {reasons.map((reason) => <li key={JSON.stringify(reason)}>{blockerLabel(reason)}</li>)}
           </ul>
-        </> : <p className="font-medium text-emerald-700 dark:text-emerald-300">این مخاطب در سناریوی بالا واجد شرایط است.</p>}
-        <p className="text-xs text-muted-foreground">نتیجه برآورد است و دسترسی واقعی کاربر یا داده‌های پروژه و شعبه را بررسی نمی‌کند.</p>
+        </> : <p className="platform-success-text font-medium">این مخاطب در سناریوی بالا واجد شرایط است.</p>}
+        <p className="platform-muted text-xs">نتیجه برآورد است و دسترسی واقعی کاربر یا داده‌های پروژه و شعبه را بررسی نمی‌کند.</p>
       </div>
-      <p className="mb-2 text-xs text-muted-foreground">نمای ظاهری · {WIDGET_FORMAT_LABELS[template.outputFormat]} · {width} × {height}</p>
+      <p className="platform-muted mb-2 text-xs">نمای ظاهری · {WIDGET_FORMAT_LABELS[template.outputFormat]} · {width} × {height}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={`min-w-0 ${template.width === 2 ? "sm:col-span-2" : ""}`}>
           <div className={template.height === 2 ? "grid min-h-64" : "grid min-h-40"}>
-            <Card title={template.name.trim() || "ویجت نمونه"}>
+            <V18Panel title={template.name.trim() || "ویجت نمونه"}>
               <div className="space-y-2 text-sm">
-                <p className="text-xs text-muted-foreground">دادهٔ ساختگی</p>
+                <p className="platform-muted text-xs">دادهٔ ساختگی</p>
                 {content.format === "summary" && <p>{content.text}</p>}
                 {content.format === "bullets" && <ul className="list-disc space-y-1 ps-5">
                   {content.items.map((item) => <li key={item}>{item}</li>)}
                 </ul>}
                 {content.format === "metric" && <div>
                   <p className="text-3xl font-semibold tabular-nums">{formatPersianNumber(content.value)}</p>
-                  <p className="text-muted-foreground">{content.label}</p>
+                  <p className="platform-muted">{content.label}</p>
                 </div>}
               </div>
-            </Card>
+            </V18Panel>
           </div>
         </div>
       </div>
-    </Card>
+    </V18Panel>
   );
 }
