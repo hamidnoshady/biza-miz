@@ -34,6 +34,10 @@ describe("standing consent settings", () => {
     expect(row.getByText("۱ فروردین ۱۴۰۳، ۱۵:۳۰")).toBeTruthy();
     expect(screen.getByText("بدون تاریخ انقضا")).toBeTruthy();
     fireEvent.click(row.getByRole("button", { name: /لغو اجازه/ }));
+    // Revocation is a two-step inline confirmation, never a centred modal.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    fireEvent.click(row.getByRole("button", { name: "تأیید لغو" }));
 
     await screen.findByText("اجازهٔ ماندگار لغو شد.");
     expect(fetchMock).toHaveBeenCalledWith(CONSENT, expect.objectContaining({
@@ -50,6 +54,7 @@ describe("standing consent settings", () => {
     ));
     render(<AiStandingConsentSettings />);
     fireEvent.click(await screen.findByRole("button", { name: /لغو اجازه/ }));
+    fireEvent.click(screen.getByRole("button", { name: "تأیید لغو" }));
     expect(await screen.findByText("لغو اجازه انجام نشد. دوباره تلاش کنید.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /لغو اجازه/ })).toBeTruthy();
   });
@@ -66,5 +71,20 @@ describe("standing consent settings", () => {
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره" }));
     expect(await screen.findByText("هیچ اجازهٔ ماندگار فعالی ندارید.")).toBeTruthy();
+  });
+
+  it("is view-only without the permission or while a prerequisite is open, and guards revoke", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === `${CONSENT}?standing=true` ? ok({ grants: [grants[1]] }) : ok({ locations: [] }),
+    ));
+    const { unmount } = render(<AiStandingConsentSettings canRevoke={false} />);
+    const revoke = await screen.findByRole("button", { name: /لغو اجازه/ });
+    expect((revoke as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("فقط مشاهده")).toBeTruthy();
+    unmount();
+    render(<AiStandingConsentSettings prerequisite={{ title: "نیاز به تنظیم", href: "/settings/business", label: "رفتن به تنظیمات" }} />);
+    const guarded = await screen.findByRole("button", { name: /لغو اجازه/ });
+    expect((guarded as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "رفتن به تنظیمات" }).getAttribute("href")).toBe("/settings/business");
   });
 });

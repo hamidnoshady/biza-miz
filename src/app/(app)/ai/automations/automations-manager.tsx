@@ -5,23 +5,26 @@
  *
  * The automation engine shipped in Phase D (validation against the live action
  * catalogue, real-fact conditions, the shared guarded firing path) with its UI
- * explicitly deferred to Phase I. This is that UI: list the rules, create one
- * (trigger · optional single condition · action · approval · optional project
- * label), toggle it on/off, run it once on demand, and delete it — every write
- * going through `/api/ai/automations`, which is the same service the assistant
- * proposes through, so a rule made here and a rule the AI proposes are the same
- * object under one guard.
+ * explicitly deferred to Phase I. This is that UI: list the rules, create or edit
+ * one (trigger · optional single condition · action · approval · optional project
+ * label), toggle it on/off, preview it, run it once on demand, and delete it —
+ * every write going through `/api/ai/automations`, which is the same service the
+ * assistant proposes through, so a rule made here and a rule the AI proposes are
+ * the same object under one guard.
  *
  * The condition editor is deliberately one optional condition (the API accepts
  * up to ten in an all/any document); a single gate covers "when A/R is over X,
  * remind me" — the motivating case — without a query-builder's weight. Richer
  * documents remain expressible through the assistant.
+ *
+ * V18 surface: the rules are a hairline table (a card grid at ≤769px, see the
+ * CSS module), and create/edit and preview open in left-edge RTL `V18SlideOver`s.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import Link from "next/link";
+import { PlayIcon, PlusIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { useFeatureLocked } from "@/components/feature-lock";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import {
@@ -43,9 +46,10 @@ import {
 } from "@/lib/ai-coworker";
 import { actionLabel, type ActionType } from "@/lib/ai";
 import { api } from "@/app/dashboard/ui";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "@/app/dashboard/page-chrome";
-import { Field, inputClass } from "@/app/dashboard/ui";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
+import styles from "@/components/ai/ai-v18.module.css";
 
 const OPERATOR_LABELS: Record<AutomationOperator, string> = {
   gte: "بزرگ‌تر یا مساوی",
@@ -186,6 +190,7 @@ function runKeyScope(automationId: string): string {
   return `ai.automation.run:${automationId}`;
 }
 
+
 export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) {
   const locked = useFeatureLocked();
   const [automations, setAutomations] = useState<AutomationView[]>([]);
@@ -193,8 +198,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
   const addButton = useRef<HTMLButtonElement>(null);
+  const editReturn = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
   const formId = useId();
-  const [showForm, setShowForm] = useState(false);
+  /** `null` = closed; `"create"` = new rule; an automation = editing that rule. */
+  const [formMode, setFormMode] = useState<null | "create" | AutomationView>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, AutomationPreview>>({});
 
@@ -213,11 +223,24 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   }, []);
 
   useEffect(() => {
+    if (locked) {
+      setLoading(false);
+      return;
+    }
     void load();
     void api<{ projects: ProjectOption[] }>("/api/ai/projects").then(({ ok, data }) => {
       if (ok) setProjects(data.projects ?? []);
     });
-  }, [load]);
+  }, [load, locked]);
+
+  // Focus returns to the control that opened the drawer once it has closed.
+  // The drawer's own restore runs in its cleanup, so this runs after it.
+  useEffect(() => {
+    if (formMode !== null || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    (editReturn.current ?? addButton.current)?.focus();
+    editReturn.current = null;
+  }, [formMode]);
 
   const fieldLabels: Record<string, string> = { ...AUTOMATION_FIELD_LABELS };
 
@@ -269,6 +292,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       return;
     }
     setPreviews((current) => ({ ...current, [a.id]: data.preview! }));
+    setPreviewId(a.id);
   }
 
   async function runNow(a: AutomationView) {
@@ -303,10 +327,10 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   }
 
   async function remove(a: AutomationView) {
-    if (!window.confirm(`«${a.name}» حذف شود؟`)) return;
     setBusyId(a.id);
     const { ok } = await api(`/api/ai/automations/${a.id}`, { method: "DELETE" });
     setBusyId(null);
+    setConfirmId(null);
     if (!ok) {
       toast.error("حذف نشد");
       return;
@@ -316,206 +340,310 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     void load();
   }
 
-  if (loading) return <LoadingSkeleton rows={4} />;
+  if (loading) return <AutomationsSkeleton />;
+
+  const enabledCount = automations.filter((a) => a.enabled).length;
+  const previewing = previewId ? automations.find((a) => a.id === previewId) ?? null : null;
+  const previewResult = previewId ? previews[previewId] : undefined;
+  const editing = formMode && formMode !== "create" ? formMode : null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {automations.length > 0
-            ? `${automations.length.toLocaleString("fa-IR")} قاعده`
-            : "هنوز قاعده‌ای نساخته‌اید."}
+    <div className={`v18-surface-root ${styles.aiScope} ${styles.surface}`}>
+      <header className={styles.command}>
+        <div className={styles.commandTop}>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>قاعده‌های خودکار</h1>
+            {locked ? null : (
+              <V18Pill tone={automations.length > 0 ? "positive" : "neutral"} icon={ZapIcon}>
+                {automations.length > 0
+                  ? `${enabledCount.toLocaleString("fa-IR")} فعال از ${automations.length.toLocaleString("fa-IR")}`
+                  : "بدون قاعده"}
+              </V18Pill>
+            )}
+          </div>
+          {locked ? null : (
+            <div className={styles.commandActions}>
+              <V18Button
+                ref={addButton}
+                variant="primary"
+                size="sm"
+                icon={PlusIcon}
+                aria-expanded={formMode !== null}
+                aria-controls={formMode !== null ? formId : undefined}
+                onClick={() => setFormMode("create")}
+              >
+                قاعدهٔ جدید
+              </V18Button>
+            </div>
+          )}
+        </div>
+        <p className={styles.lede}>
+          قاعده‌ها هر وقت برقرار شوند، با شرط اختیاری، یک اقدام را پیشنهاد یا انجام می‌دهند.
         </p>
-        <Button ref={addButton} aria-expanded={showForm} aria-controls={showForm ? formId : undefined} type="button" onClick={() => setShowForm((v) => !v)} disabled={locked} className="gap-2">
-          <PlusIcon className="size-4" aria-hidden="true" />
-          {showForm ? "بستن" : "قاعدهٔ جدید"}
-        </Button>
-      </div>
+      </header>
 
-      {showForm && catalogue ? (
-        <AutomationForm
-          formId={formId}
-          catalogue={catalogue}
-          projects={projects}
-          canAutoApply={canAutoApply}
-          onCreated={() => {
-            setShowForm(false);
-            addButton.current?.focus();
-            void load();
-          }}
-        />
+      {locked ? (
+        <V18Alert
+          tone="warn"
+          title="این بخش برای کسب‌وکار شما فعال نیست"
+          action={
+            <Link className="v18-btn is-sm" href="/support">
+              درخواست فعال‌سازی از پشتیبانی
+            </Link>
+          }
+        >
+          می‌توانید قاعده‌های نمونه را ببینید، اما ساخت و اجرای قاعده تا فعال‌سازی ممکن نیست.
+        </V18Alert>
       ) : null}
 
       {automations.length === 0 ? (
-        <EmptyState>
-          یک قاعدهٔ «هر وقت… اگر… آنگاه…» بسازید — مثلاً «هر روز صبح، اگر مجموع مطالبات از ۵۰ میلیون گذشت، یک
-          سند یادآوری پیشنهاد بده».
-        </EmptyState>
+        <V18Panel>
+          <p className={styles.empty}>
+            یک قاعدهٔ «هر وقت… اگر… آنگاه…» بسازید — مثلاً «هر روز صبح، اگر مجموع مطالبات از ۵۰ میلیون گذشت، یک
+            سند یادآوری پیشنهاد بده».
+          </p>
+        </V18Panel>
       ) : (
-        <div className="space-y-3">
-          {automations.map((a) => {
-            const cond = conditionSummary(a, fieldLabels);
-            return (
-              <SectionCard key={a.id} title={a.name}>
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge tone={a.enabled ? "positive" : "neutral"}>
-                      {a.enabled ? "فعال" : "غیرفعال"}
-                    </StatusBadge>
-                    <StatusBadge tone={a.approvalMode === "auto" ? "active" : "neutral"}>
-                      {COWORKER_APPROVAL_LABELS[a.approvalMode]}
-                    </StatusBadge>
-                    {a.projectId ? (
-                      <StatusBadge tone="neutral">
-                        {projects.find((p) => p.id === a.projectId)?.name ?? "پروژه"}
-                      </StatusBadge>
-                    ) : null}
-                  </div>
-                  <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                    <div className="flex gap-2">
-                      <dt className="text-muted-foreground">هر وقت:</dt>
-                      <dd className="font-medium text-foreground">{coworkerTriggerSummary(a)}</dd>
-                    </div>
-                    {a.cooldownMinutes > 0 ? (
-                      <div className="flex gap-2">
-                        <dt className="text-muted-foreground">حداقل فاصله:</dt>
-                        <dd className="font-medium text-foreground">
-                          {a.cooldownMinutes.toLocaleString("fa-IR")} دقیقه
-                        </dd>
-                      </div>
-                    ) : null}
-                    <div className="flex gap-2">
-                      <dt className="text-muted-foreground">آنگاه:</dt>
-                      <dd className="font-medium text-foreground">{actionLabel(a.actionType)}</dd>
-                    </div>
-                    {cond ? (
-                      <div className="flex gap-2 sm:col-span-2">
-                        <dt className="text-muted-foreground">شرط:</dt>
-                        <dd className="font-medium text-foreground">{cond}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                  {previews[a.id] ? (
-                    <div className="rounded-md border border-border p-3 text-sm" aria-live="polite">
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <StatusBadge tone={previews[a.id].wouldFire ? "positive" : "neutral"}>
-                          {previews[a.id].wouldFire ? "در صورت بررسی اکنون، اجرا می‌شد" : "در صورت بررسی اکنون، اجرا نمی‌شد"}
-                        </StatusBadge>
-                        {previews[a.id].blockedBy ? (
-                          <span className="text-muted-foreground">
-                            {PREVIEW_BLOCKER_LABELS[previews[a.id].blockedBy!] ?? "مانع اجرا وجود دارد"}
-                          </span>
-                        ) : null}
-                        <span className="text-xs text-muted-foreground">پیش‌نمایش بدون اجرا یا ارسال اعلان</span>
-                      </div>
-                      {(["all", "any"] as const).map((group) => {
-                        const entries = previews[a.id].evaluation[group];
-                        const label = group === "all" ? "همهٔ شرط‌ها باید برقرار باشند" : "حداقل یک شرط باید برقرار باشد";
-                        return entries.length ? (
-                          <div key={group} className="mt-2">
-                            <p className="font-medium">{label}</p>
-                            <ul aria-label={label} className="space-y-1">
-                              {entries.map((entry, index) => (
-                                <li key={`${entry.condition.field}-${index}`} className="flex flex-wrap gap-x-2">
-                                  <span>{fieldLabels[entry.condition.field] ?? entry.condition.field}</span>
-                                  <span>{OPERATOR_LABELS[entry.condition.op as AutomationOperator] ?? entry.condition.op}</span>
-                                  <span>{displayValue(entry.condition.value)}</span>
-                                  <span className="text-muted-foreground">
-                                    (مقدار کنونی: {entry.actual === null ? "نامشخص" : displayValue(entry.actual)})
-                                  </span>
-                                  <span className={entry.matched ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
-                                    {entry.matched ? "برقرار" : "برقرار نیست"}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : null;
-                      })}
-                      {Object.keys(previews[a.id].facts).length === 0 ? (
-                        <p className="text-muted-foreground">داده‌ای برای بررسی این شرط‌ها خوانده نشد.</p>
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <caption className="sr-only">قاعده‌های خودکار این کسب‌وکار</caption>
+            <thead>
+              <tr>
+                <th scope="col">قاعده</th>
+                <th scope="col">هر وقت</th>
+                <th scope="col">آنگاه</th>
+                <th scope="col">وضعیت</th>
+                <th scope="col">عملیات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {automations.map((a) => {
+                const cond = conditionSummary(a, fieldLabels);
+                const confirming = confirmId === a.id;
+                return (
+                  <tr key={a.id}>
+                    <td data-label="قاعده" className={styles.nameCell}>
+                      <span className={styles.ruleName}>{a.name}</span>
+                      {cond ? <span className={styles.subtle}>{cond}</span> : null}
+                      {a.cooldownMinutes > 0 ? (
+                        <span className={styles.subtle}>
+                          حداقل فاصله: <bdi dir="ltr">{a.cooldownMinutes.toLocaleString("fa-IR")}</bdi> دقیقه
+                        </span>
                       ) : null}
-                    </div>
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busyId === a.id}
-                      onClick={() => preview(a)}
-                    >
-                      پیش‌نمایش
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5"
-                      disabled={!a.enabled || busyId === a.id}
-                      onClick={() => runNow(a)}
-                    >
-                      <PlayIcon className="size-4" aria-hidden="true" />
-                      اجرای فوری
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busyId === a.id}
-                      onClick={() => toggle(a)}
-                    >
-                      {a.enabled ? "غیرفعال کن" : "فعال کن"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="gap-1.5 text-destructive hover:text-destructive"
-                      disabled={busyId === a.id}
-                      onClick={() => remove(a)}
-                    >
-                      <Trash2Icon className="size-4" aria-hidden="true" />
-                      حذف
-                    </Button>
-                  </div>
-                </div>
-              </SectionCard>
-            );
-          })}
+                    </td>
+                    <td data-label="هر وقت">{coworkerTriggerSummary(a)}</td>
+                    <td data-label="آنگاه">{actionLabel(a.actionType)}</td>
+                    <td data-label="وضعیت">
+                      <div className={styles.pills}>
+                        <V18Pill tone={a.enabled ? "positive" : "neutral"}>{a.enabled ? "فعال" : "غیرفعال"}</V18Pill>
+                        <V18Pill tone={a.approvalMode === "auto" ? "info" : "neutral"}>
+                          {COWORKER_APPROVAL_LABELS[a.approvalMode]}
+                        </V18Pill>
+                        {a.projectId ? (
+                          <V18Pill>{projects.find((p) => p.id === a.projectId)?.name ?? "پروژه"}</V18Pill>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td data-label="عملیات" className={styles.actionCell}>
+                      {confirming ? (
+                        <div className={styles.confirm} role="group" aria-label={`حذف ${a.name}`}>
+                          <span>«{a.name}» حذف شود؟</span>
+                          <V18Button size="sm" variant="danger" busy={busyId === a.id} busyLabel="در حال حذف…" onClick={() => void remove(a)}>
+                            تأیید حذف
+                          </V18Button>
+                          <V18Button size="sm" variant="ghost" onClick={() => setConfirmId(null)}>
+                            انصراف
+                          </V18Button>
+                        </div>
+                      ) : (
+                        <div className={styles.rowActions}>
+                          <V18Button size="sm" disabled={busyId === a.id} onClick={() => void preview(a)}>
+                            پیش‌نمایش
+                          </V18Button>
+                          <V18Button
+                            size="sm"
+                            icon={PlayIcon}
+                            disabled={!a.enabled || busyId === a.id || locked}
+                            onClick={() => void runNow(a)}
+                          >
+                            اجرای فوری
+                          </V18Button>
+                          <V18Button size="sm" disabled={busyId === a.id || locked} onClick={() => void toggle(a)}>
+                            {a.enabled ? "غیرفعال کن" : "فعال کن"}
+                          </V18Button>
+                          {locked ? null : (
+                            <V18Button
+                              size="sm"
+                              onClick={(event) => {
+                                editReturn.current = event.currentTarget;
+                                setFormMode(a);
+                              }}
+                            >
+                              ویرایش
+                            </V18Button>
+                          )}
+                          {locked ? null : (
+                            <V18Button size="sm" variant="ghost" icon={Trash2Icon} disabled={busyId === a.id} onClick={() => setConfirmId(a.id)}>
+                              حذف
+                            </V18Button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
+
+      <V18SlideOver
+        open={formMode !== null && catalogue !== null}
+        onClose={() => {
+          restoreFocus.current = true;
+          setFormMode(null);
+        }}
+        title={editing ? "ویرایش قاعده" : "قاعدهٔ جدید"}
+        description="هر وقت، شرط اختیاری، اقدام و نوع ثبت را مشخص کنید."
+        footer={null}
+      >
+        {formMode !== null && catalogue ? (
+          <AutomationForm
+            key={editing ? editing.id : "create"}
+            formId={formId}
+            initial={editing}
+            catalogue={catalogue}
+            projects={projects}
+            canAutoApply={canAutoApply}
+            onSaved={() => {
+              restoreFocus.current = true;
+              setFormMode(null);
+              void load();
+            }}
+          />
+        ) : null}
+      </V18SlideOver>
+
+      <V18SlideOver
+        open={previewing !== null && previewResult !== undefined}
+        onClose={() => setPreviewId(null)}
+        title={previewing ? `پیش‌نمایش «${previewing.name}»` : "پیش‌نمایش"}
+        width="sm"
+      >
+        {previewResult ? <PreviewBody preview={previewResult} fieldLabels={fieldLabels} /> : null}
+      </V18SlideOver>
     </div>
   );
 }
 
+function AutomationsSkeleton() {
+  return (
+    <div className={`v18-surface-root ${styles.aiScope} ${styles.surface}`} aria-busy="true" aria-live="polite">
+      <span className="sr-only">در حال بارگیری قاعده‌ها</span>
+      <V18Skeleton className={styles.skeletonBar} />
+      <V18Skeleton className={styles.skeletonRow} />
+      <V18Skeleton className={styles.skeletonRow} />
+      <V18Skeleton className={styles.skeletonRow} />
+    </div>
+  );
+}
+
+function PreviewBody({ preview, fieldLabels }: { preview: AutomationPreview; fieldLabels: Record<string, string> }) {
+  return (
+    <div className={styles.previewBody} aria-live="polite">
+      <div className={styles.pills}>
+        <V18Pill tone={preview.wouldFire ? "positive" : "neutral"}>
+          {preview.wouldFire ? "در صورت بررسی اکنون، اجرا می‌شد" : "در صورت بررسی اکنون، اجرا نمی‌شد"}
+        </V18Pill>
+      </div>
+      {preview.blockedBy ? (
+        <p className={styles.subtle}>{PREVIEW_BLOCKER_LABELS[preview.blockedBy] ?? "مانع اجرا وجود دارد"}</p>
+      ) : null}
+      <p className={styles.subtle}>پیش‌نمایش بدون اجرا یا ارسال اعلان</p>
+      {(["all", "any"] as const).map((group) => {
+        const entries = preview.evaluation[group];
+        const label = group === "all" ? "همهٔ شرط‌ها باید برقرار باشند" : "حداقل یک شرط باید برقرار باشد";
+        return entries.length ? (
+          <div key={group} className={styles.previewGroup}>
+            <p className={styles.previewLabel}>{label}</p>
+            <ul aria-label={label} className={styles.previewList}>
+              {entries.map((entry, index) => (
+                <li key={`${entry.condition.field}-${index}`} className={styles.previewItem}>
+                  <span>{fieldLabels[entry.condition.field] ?? entry.condition.field}</span>
+                  <span>{OPERATOR_LABELS[entry.condition.op as AutomationOperator] ?? entry.condition.op}</span>
+                  <bdi dir="ltr">{displayValue(entry.condition.value)}</bdi>
+                  <span className={styles.subtle}>
+                    (مقدار کنونی: <bdi dir="ltr">{entry.actual === null ? "نامشخص" : displayValue(entry.actual)}</bdi>)
+                  </span>
+                  <V18Pill tone={entry.matched ? "positive" : "danger"}>{entry.matched ? "برقرار" : "برقرار نیست"}</V18Pill>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null;
+      })}
+      {Object.keys(preview.facts).length === 0 ? (
+        <p className={styles.subtle}>داده‌ای برای بررسی این شرط‌ها خوانده نشد.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function initialCondition(a: AutomationView | null, catalogue: Catalogue) {
+  const first = a?.conditions.all?.[0] ?? a?.conditions.any?.[0];
+  if (!first) {
+    return {
+      useCondition: false,
+      field: catalogue.selectableFields[0]?.field ?? "",
+      op: catalogue.selectableOperators[0] ?? ("gte" as AutomationOperator),
+      value: "0",
+      upper: "0",
+    };
+  }
+  const value = first.value;
+  const isList = Array.isArray(value);
+  return {
+    useCondition: true,
+    field: first.field,
+    op: first.op as AutomationOperator,
+    value: isList && first.op === "in" ? value.join("، ") : isList ? String(value[0]) : String(value),
+    upper: isList && first.op === "between" ? String(value[1]) : "0",
+  };
+}
+
 function AutomationForm({
   formId,
+  initial,
   catalogue,
   projects,
   canAutoApply,
-  onCreated,
+  onSaved,
 }: {
   formId: string;
+  initial: AutomationView | null;
   catalogue: Catalogue;
   projects: ProjectOption[];
   canAutoApply: boolean;
-  onCreated: () => void;
+  onSaved: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [triggerKind, setTriggerKind] = useState<"manual" | "schedule" | "event">("schedule");
-  const [eventKind, setEventKind] = useState<"shift_open" | "shift_close" | "day_close">("day_close");
-  const [scheduleHour, setScheduleHour] = useState("9");
-  const [scheduleWeekday, setScheduleWeekday] = useState("");
-  const [actionType, setActionType] = useState<string>(catalogue.selectableActions[0] ?? "");
-  const [approvalMode, setApprovalMode] = useState<"ask" | "auto">("ask");
-  const [projectId, setProjectId] = useState("");
-  const [useCondition, setUseCondition] = useState(false);
-  const [condField, setCondField] = useState<string>(catalogue.selectableFields[0]?.field ?? "");
-  const [condOp, setCondOp] = useState<AutomationOperator>(catalogue.selectableOperators[0] ?? "gte");
-  const [condValue, setCondValue] = useState("0");
-  const [condUpper, setCondUpper] = useState("0");
-  const [cooldownMinutes, setCooldownMinutes] = useState(triggerKind === "event" ? "5" : "0");
+  const seed = initialCondition(initial, catalogue);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [triggerKind, setTriggerKind] = useState<"manual" | "schedule" | "event">(initial?.triggerKind ?? "schedule");
+  const [eventKind, setEventKind] = useState<"shift_open" | "shift_close" | "day_close">(initial?.eventKind ?? "day_close");
+  const [scheduleHour, setScheduleHour] = useState(String(initial?.scheduleHour ?? 9));
+  const [scheduleWeekday, setScheduleWeekday] = useState(
+    initial?.scheduleWeekday === null || initial?.scheduleWeekday === undefined ? "" : String(initial.scheduleWeekday),
+  );
+  const [actionType, setActionType] = useState<string>(initial?.actionType ?? catalogue.selectableActions[0] ?? "");
+  const [approvalMode, setApprovalMode] = useState<"ask" | "auto">(initial?.approvalMode ?? "ask");
+  const [projectId, setProjectId] = useState(initial?.projectId ?? "");
+  const [useCondition, setUseCondition] = useState(seed.useCondition);
+  const [condField, setCondField] = useState<string>(seed.field);
+  const [condOp, setCondOp] = useState<AutomationOperator>(seed.op);
+  const [condValue, setCondValue] = useState(seed.value);
+  const [condUpper, setCondUpper] = useState(seed.upper);
+  const [cooldownMinutes, setCooldownMinutes] = useState(String(initial?.cooldownMinutes ?? (triggerKind === "event" ? 5 : 0)));
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
@@ -562,239 +690,262 @@ function AutomationForm({
       useCondition && condField
         ? { all: [{ field: condField, op: condOp, value }] }
         : {};
+    const payload = {
+      name: name.trim(),
+      triggerKind,
+      eventKind: triggerKind === "event" ? eventKind : undefined,
+      scheduleHour: triggerKind === "schedule" ? Number(scheduleHour) : undefined,
+      scheduleWeekday:
+        triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : undefined,
+      conditions,
+      cooldownMinutes: triggerKind === "manual" ? undefined : minutes,
+      actionType,
+      approvalMode,
+      projectId: projectId || undefined,
+    };
     setSaving(true);
-    const { ok, data } = await api<{ error?: string; messages?: string[] }>("/api/ai/automations", {
-      method: "POST",
-      body: JSON.stringify({
-        name: name.trim(),
-        triggerKind,
-        eventKind: triggerKind === "event" ? eventKind : undefined,
-        scheduleHour: triggerKind === "schedule" ? Number(scheduleHour) : undefined,
-        scheduleWeekday:
-          triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : undefined,
-        conditions,
-        cooldownMinutes:
-          triggerKind === "manual" ? undefined : minutes,
-        actionType,
-        approvalMode,
-        projectId: projectId || undefined,
-        enabled: true,
-      }),
-    });
+    const { ok, data } = initial
+      ? await api<{ error?: string; messages?: string[] }>(`/api/ai/automations/${initial.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            ...payload,
+            eventKind: triggerKind === "event" ? eventKind : null,
+            scheduleHour: triggerKind === "schedule" ? Number(scheduleHour) : null,
+            scheduleWeekday: triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : null,
+            cooldownMinutes: triggerKind === "manual" ? 0 : minutes,
+            projectId: projectId || null,
+            enabled: initial.enabled,
+          }),
+        })
+      : await api<{ error?: string; messages?: string[] }>("/api/ai/automations", {
+          method: "POST",
+          body: JSON.stringify({ ...payload, enabled: true }),
+        });
     setSaving(false);
     if (!ok) {
       toast.error(data.messages?.[0] ?? automationErrorMessage(data.error ?? ""));
       return;
     }
-    toast.success("قاعده ساخته شد");
-    onCreated();
+    toast.success(initial ? "قاعده ذخیره شد" : "قاعده ساخته شد");
+    onSaved();
   }
 
+  const valueLabel = condOp === "in" ? "فهرست مقادیر" : condOp === "between" ? "کمترین مقدار" : "مقدار شرط";
+
   return (
-    <SectionCard title="قاعدهٔ جدید">
-      <form id={formId} className="space-y-1" onChange={() => setError(null)} onSubmit={(event) => {
+    <form
+      id={formId}
+      className={styles.form}
+      onChange={() => setError(null)}
+      onSubmit={(event) => {
         event.preventDefault();
         void submit();
-      }}>
-        <Field label="نام قاعده">
-          <input
-            className={inputClass}
-            {...control("name")}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="مثلاً: یادآوری مطالبات صبحگاهی"
-            maxLength={120}
-          />
-        </Field>
+      }}
+    >
+      <V18Field label="نام قاعده" htmlFor={`${formId}-name`}>
+        <input
+          className="v18-input"
+          {...control("name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="مثلاً: یادآوری مطالبات صبحگاهی"
+          maxLength={120}
+        />
+      </V18Field>
 
-        <Field label="هر وقت">
-          <select
-            className={inputClass}
-            value={triggerKind}
-            onChange={(e) => {
-              const next = e.target.value as typeof triggerKind;
-              setTriggerKind(next);
-              if (next === "manual") setCooldownMinutes("0");
-              else if (next === "event" && Number(cooldownMinutes) < 1) setCooldownMinutes("5");
-            }}
-          >
-            <option value="schedule">{COWORKER_TRIGGER_LABELS.schedule}</option>
-            <option value="event">{COWORKER_TRIGGER_LABELS.event}</option>
-            <option value="manual">{COWORKER_TRIGGER_LABELS.manual}</option>
-          </select>
-        </Field>
+      <V18Field label="هر وقت" htmlFor={`${formId}-trigger`}>
+        <select
+          id={`${formId}-trigger`}
+          className="v18-select"
+          value={triggerKind}
+          onChange={(e) => {
+            const next = e.target.value as typeof triggerKind;
+            setTriggerKind(next);
+            if (next === "manual") setCooldownMinutes("0");
+            else if (next === "event" && Number(cooldownMinutes) < 1) setCooldownMinutes("5");
+          }}
+        >
+          <option value="schedule">{COWORKER_TRIGGER_LABELS.schedule}</option>
+          <option value="event">{COWORKER_TRIGGER_LABELS.event}</option>
+          <option value="manual">{COWORKER_TRIGGER_LABELS.manual}</option>
+        </select>
+      </V18Field>
 
-        {triggerKind === "schedule" ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="ساعت (۰ تا ۲۳)">
-              <PersianNumberInput
-                className={inputClass}
-                value={scheduleHour}
-                onChange={(e) => setScheduleHour(e.target.value)}
-                inputMode="numeric"
-              />
-            </Field>
-            <Field label="روز هفته">
-              <select
-                className={inputClass}
-                value={scheduleWeekday}
-                onChange={(e) => setScheduleWeekday(e.target.value)}
-              >
-                {COWORKER_WEEKDAYS.map((w) => (
-                  <option key={w.value} value={w.value}>
-                    {w.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        ) : null}
-
-        {triggerKind === "event" ? (
-          <Field label="رویداد کاری">
+      {triggerKind === "schedule" ? (
+        <div className={styles.twoCol}>
+          <V18Field label="ساعت (۰ تا ۲۳)" htmlFor={`${formId}-hour`}>
+            <PersianNumberInput
+              id={`${formId}-hour`}
+              className="v18-input"
+              value={scheduleHour}
+              onChange={(e) => setScheduleHour(e.target.value)}
+              inputMode="numeric"
+            />
+          </V18Field>
+          <V18Field label="روز هفته" htmlFor={`${formId}-weekday`}>
             <select
-              className={inputClass}
-              value={eventKind}
-              onChange={(e) => setEventKind(e.target.value as typeof eventKind)}
+              id={`${formId}-weekday`}
+              className="v18-select"
+              value={scheduleWeekday}
+              onChange={(e) => setScheduleWeekday(e.target.value)}
             >
-              {catalogue.selectableEventKinds.map((k) => (
-                <option key={k} value={k}>
-                  {COWORKER_EVENT_LABELS[k]}
+              {COWORKER_WEEKDAYS.map((w) => (
+                <option key={w.value} value={w.value}>
+                  {w.label}
                 </option>
               ))}
             </select>
-          </Field>
-        ) : null}
+          </V18Field>
+        </div>
+      ) : null}
 
-        <Field label="آنگاه این کار پیشنهاد/انجام شود">
-          <select className={inputClass} value={actionType} onChange={(e) => setActionType(e.target.value)}>
-            {catalogue.selectableActions.map((t) => (
-              <option key={t} value={t}>
-                {actionLabel(t)}
+      {triggerKind === "event" ? (
+        <V18Field label="رویداد کاری" htmlFor={`${formId}-event`}>
+          <select
+            id={`${formId}-event`}
+            className="v18-select"
+            value={eventKind}
+            onChange={(e) => setEventKind(e.target.value as typeof eventKind)}
+          >
+            {catalogue.selectableEventKinds.map((k) => (
+              <option key={k} value={k}>
+                {COWORKER_EVENT_LABELS[k]}
               </option>
             ))}
           </select>
-        </Field>
+        </V18Field>
+      ) : null}
 
-        {triggerKind !== "manual" ? (
-          <Field
-            label="حداقل فاصله بین دو اجرا (دقیقه)"
-            hint={`پیش‌فرض رویداد ۵ و زمان‌بندی ۰ است؛ حداکثر ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه.`}
-          >
-            <PersianNumberInput
-              className={inputClass}
-              {...control("cooldown")}
-              value={cooldownMinutes}
-              onChange={(e) => setCooldownMinutes(e.target.value)}
-              inputMode="numeric"
-            />
-          </Field>
+      <V18Field label="آنگاه این کار پیشنهاد/انجام شود" htmlFor={`${formId}-action`}>
+        <select id={`${formId}-action`} className="v18-select" value={actionType} onChange={(e) => setActionType(e.target.value)}>
+          {catalogue.selectableActions.map((t) => (
+            <option key={t} value={t}>
+              {actionLabel(t)}
+            </option>
+          ))}
+        </select>
+      </V18Field>
+
+      {triggerKind !== "manual" ? (
+        <V18Field
+          label="حداقل فاصله بین دو اجرا (دقیقه)"
+          hint={`پیش‌فرض رویداد ۵ و زمان‌بندی ۰ است؛ حداکثر ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه.`}
+          htmlFor={`${formId}-cooldown`}
+        >
+          <PersianNumberInput
+            className="v18-input"
+            {...control("cooldown")}
+            value={cooldownMinutes}
+            onChange={(e) => setCooldownMinutes(e.target.value)}
+            inputMode="numeric"
+          />
+        </V18Field>
+      ) : null}
+
+      <fieldset className={styles.fieldset}>
+        <legend>شرط (اختیاری)</legend>
+        <label className={styles.checkRow}>
+          <input type="checkbox" className={styles.checkbox} checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
+          فقط وقتی یک شرط برقرار باشد اجرا شود
+        </label>
+        {useCondition ? (
+          <div className={styles.threeCol}>
+            <V18Field label="فیلد شرط" htmlFor={`${formId}-field`}>
+              <select id={`${formId}-field`} className="v18-select" value={condField} onChange={(e) => setCondField(e.target.value)}>
+                {catalogue.selectableFields.map((f) => (
+                  <option key={f.field} value={f.field}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </V18Field>
+            <V18Field label="عملگر شرط" htmlFor={`${formId}-op`}>
+              <select
+                id={`${formId}-op`}
+                className="v18-select"
+                value={condOp}
+                onChange={(e) => setCondOp(e.target.value as AutomationOperator)}
+              >
+                {catalogue.selectableOperators.map((op) => (
+                  <option key={op} value={op}>
+                    {OPERATOR_LABELS[op]}
+                  </option>
+                ))}
+              </select>
+            </V18Field>
+            <V18Field label={valueLabel} htmlFor={`${formId}-value`}>
+              {condOp === "in" ? (
+                <input
+                  className="v18-input"
+                  {...control("value")}
+                  value={condValue}
+                  onChange={(e) => setCondValue(e.target.value)}
+                  inputMode="text"
+                  placeholder={`تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد، با ویرگول`}
+                />
+              ) : (
+                <PersianNumberInput
+                  className="v18-input"
+                  {...control("value")}
+                  value={condValue}
+                  onChange={(e) => setCondValue(e.target.value)}
+                  inputMode="numeric"
+                  allowNegative={condField.endsWith("Rial")}
+                />
+              )}
+            </V18Field>
+            {condOp === "between" ? (
+              <V18Field label="بیشترین مقدار" htmlFor={`${formId}-upper`}>
+                <PersianNumberInput
+                  {...control("upper")}
+                  className="v18-input"
+                  value={condUpper}
+                  onChange={(e) => setCondUpper(e.target.value)}
+                  inputMode="numeric"
+                  allowNegative={condField.endsWith("Rial")}
+                />
+              </V18Field>
+            ) : null}
+          </div>
         ) : null}
+      </fieldset>
 
-        <fieldset className="min-w-0">
-          <legend>شرط (اختیاری)</legend>
-          <label className="mb-2 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
-            فقط وقتی یک شرط برقرار باشد اجرا شود
-          </label>
-          {useCondition ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label>
-                فیلد شرط
-                <select className={inputClass} value={condField} onChange={(e) => setCondField(e.target.value)}>
-                  {catalogue.selectableFields.map((f) => (
-                    <option key={f.field} value={f.field}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                عملگر شرط
-                <select
-                  className={inputClass}
-                  value={condOp}
-                  onChange={(e) => setCondOp(e.target.value as AutomationOperator)}
-                >
-                  {catalogue.selectableOperators.map((op) => (
-                    <option key={op} value={op}>
-                      {OPERATOR_LABELS[op]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {condOp === "in" ? "فهرست مقادیر" : condOp === "between" ? "کمترین مقدار" : "مقدار شرط"}
-                {condOp === "in" ? (
-                  <input
-                    className={inputClass}
-                    {...control("value")}
-                    value={condValue}
-                    onChange={(e) => setCondValue(e.target.value)}
-                    inputMode="text"
-                    placeholder={`تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد، با ویرگول`}
-                    aria-label="فهرست مقادیر"
-                  />
-                ) : (
-                  <PersianNumberInput
-                    className={inputClass}
-                    {...control("value")}
-                    value={condValue}
-                    onChange={(e) => setCondValue(e.target.value)}
-                    inputMode="numeric"
-                    allowNegative={condField.endsWith("Rial")}
-                  />
-                )}
-              </label>
-              {condOp === "between" ? (
-                <label>
-                  بیشترین مقدار
-                  <PersianNumberInput
-                    {...control("upper")}
-                    className={inputClass}
-                    value={condUpper}
-                    onChange={(e) => setCondUpper(e.target.value)}
-                    inputMode="numeric"
-                    allowNegative={condField.endsWith("Rial")}
-                    aria-label="بیشترین مقدار"
-                  />
-                </label>
-              ) : null}
-            </div>
-          ) : null}
-        </fieldset>
+      <V18Field label="ثبت" htmlFor={`${formId}-approval`}>
+        <select
+          id={`${formId}-approval`}
+          className="v18-select"
+          value={approvalMode}
+          onChange={(e) => setApprovalMode(e.target.value as "ask" | "auto")}
+        >
+          <option value="ask">{COWORKER_APPROVAL_LABELS.ask}</option>
+          {canAutoApply ? <option value="auto">{COWORKER_APPROVAL_LABELS.auto}</option> : null}
+        </select>
+      </V18Field>
 
-        <Field label="ثبت">
-          <select
-            className={inputClass}
-            value={approvalMode}
-            onChange={(e) => setApprovalMode(e.target.value as "ask" | "auto")}
-          >
-            <option value="ask">{COWORKER_APPROVAL_LABELS.ask}</option>
-            {canAutoApply ? <option value="auto">{COWORKER_APPROVAL_LABELS.auto}</option> : null}
+      {projects.length > 0 ? (
+        <V18Field label="پروژه (اختیاری)" hint="این قاعده را به یک پروژه نسبت دهید." htmlFor={`${formId}-project`}>
+          <select id={`${formId}-project`} className="v18-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">بدون پروژه</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
           </select>
-        </Field>
+        </V18Field>
+      ) : null}
 
-        {projects.length > 0 ? (
-          <Field label="پروژه (اختیاری)" hint="این قاعده را به یک پروژه نسبت دهید.">
-            <select className={inputClass} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              <option value="">بدون پروژه</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
+      {error ? (
+        <p role="alert" id={`${formId}-error`} className={styles.formError}>
+          {error.message}
+        </p>
+      ) : null}
 
-        <div className="pt-2">
-          {error ? <p role="alert" id={`${formId}-error`} className="text-sm text-destructive">{error.message}</p> : null}
-          <Button type="submit" disabled={saving} size="lg" className="font-semibold">
-            {saving ? "در حال ساخت…" : "ساخت قاعده"}
-          </Button>
-        </div>
-      </form>
-    </SectionCard>
+      <div className={styles.formFooter}>
+        <V18Button type="submit" form={formId} variant="primary" busy={saving} busyLabel="در حال ذخیره…">
+          {initial ? "ذخیرهٔ تغییرات" : "ساخت قاعده"}
+        </V18Button>
+      </div>
+    </form>
   );
 }
