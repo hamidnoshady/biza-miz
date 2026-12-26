@@ -665,9 +665,11 @@ async function runWatchPicker() {
     const invoice = page.getByRole("button", { name: "عادی (فرم فاکتور)", exact: true });
     await invoice.waitFor({ timeout: 45_000 });
     if (await invoice.getAttribute("aria-pressed") !== "true") await invoice.click();
-    // Wait for the real invoice trigger, not another button named «انتخاب کالا».
+    // Wait for the real invoice trigger inside <main>, not another button named «انتخاب کالا».
+    // Scope to <main> so React streaming SSR hidden segment div#S:4 under <body> does not
+    // trigger a transient Playwright strict-mode collision before React detaches it.
     // The selected stocked watch gives us the same price hint as the reported form.
-    const picker = page.locator("button#p19-normal-product");
+    const picker = page.locator("main button#p19-normal-product");
     const popover = page.getByRole("dialog").filter({ has: page.getByRole("listbox") });
     const stockedOption = popover.getByRole("option", { name: new RegExp(serial, "i") });
     try {
