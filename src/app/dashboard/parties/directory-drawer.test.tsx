@@ -2,8 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
-import { DirectoryPartyProfile, type DirectoryProfileRecord } from "./directory-drawer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DirectoryDrawer, DirectoryPartyProfile, type DirectoryProfileRecord } from "./directory-drawer";
 
 const customer: DirectoryProfileRecord = {
   id: "customer-1",
@@ -21,6 +21,20 @@ const customer: DirectoryProfileRecord = {
 };
 
 afterEach(cleanup);
+
+it.each([360, 390])("keeps the RTL drawer inside the %ipx viewport excluding the scrollbar", (width) => {
+  const available = width - 15;
+  const clientWidth = vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(available);
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("visualViewport", undefined);
+  try {
+    render(<DirectoryDrawer title="شخص" description="اطلاعات" onClose={() => {}}>شخص</DirectoryDrawer>);
+    expect(screen.getByRole("dialog").style.getPropertyValue("--directory-vv-width")).toBe(`${available}px`);
+  } finally {
+    clientWidth.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("Accounting R3 read-only person profile", () => {
   it("keeps one roving tab stop, moves in RTL on arrow keys, and links the panel to its selected tab", async () => {

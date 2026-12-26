@@ -22,7 +22,7 @@
  * Exits non-zero if any expectation fails. Nothing here is skipped or
  * retried into a pass.
  */
-import { chromium } from "playwright";
+import { chromium, errors } from "playwright";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const EMAIL = process.env.SEED_OWNER_EMAIL ?? "owner@example.com";
@@ -203,6 +203,7 @@ async function bounceBySerial(page, serial) {
     occurredOn: "2026-02-01",
   });
   if (response.status >= 300) throw new Error(`bouncing ${serial} failed (${response.status}): ${response.text}`);
+  return cheque.id;
 }
 
 /** Serials of the rows on screen, in DOM order (the desktop table; the cards mirror it). */
@@ -261,7 +262,7 @@ async function main() {
     check("first window is one page", first.length === PAGE, `got ${first.length}`);
     // Bounce a row the reader has already read; it moves to the closed group.
     const bounced = first[2];
-    await bounceBySerial(page, bounced);
+    const bouncedId = await bounceBySerial(page, bounced);
     await loadAll(page);
     const seen = await rowSerials(page);
     const unique = new Set(seen);
@@ -406,12 +407,35 @@ async function main() {
     // Journal dialog, from the bounced cheque's history (the bounce posted an entry).
     await search.fill(bounced);
     await until(async () => (await rowSerials(page)).length === 1, 10_000);
-    await page.getByRole("button", { name: `جزئیات چک ${toPersian(bounced)}` }).click();
     const detail = page.locator('[role="dialog"]').first();
-    await detail.waitFor({ timeout: 10_000 });
-    const journalLink = detail.getByRole("button", { name: "مشاهده سند حسابداری" }).first();
-    const hasJournal = (await journalLink.count()) > 0;
-    check("the bounced cheque's history links its journal entry", hasJournal);
+    const bounceEvent = detail.locator("ol > li").filter({ has: page.getByText("برگشت", { exact: true }) });
+    const journalLink = bounceEvent.getByRole("button", { name: "مشاهده سند حسابداری", exact: true });
+    const historyUrl = new URL(`/api/ledger/cheques/${bouncedId}/history`, BASE_URL).href;
+    let historyStatus;
+    const recordHistoryStatus = (response) => {
+      if (response.url() === historyUrl && response.request().method() === "GET") {
+        historyStatus = response.status();
+      }
+    };
+    // The dialog can appear before its history finishes loading. Observe the
+    // request before opening it, but wait for the visible journal action itself.
+    page.on("response", recordHistoryStatus);
+    let hasJournal;
+    try {
+      await page.getByRole("button", { name: `جزئیات چک ${toPersian(bounced)}` }).click();
+      await detail.waitFor({ timeout: 10_000 });
+      hasJournal = await journalLink.waitFor({ state: "visible", timeout: 10_000 }).then(
+        () => true,
+        (error) => {
+          if (!(error instanceof errors.TimeoutError)) throw error;
+          return false;
+        },
+      );
+    } finally {
+      page.off("response", recordHistoryStatus);
+    }
+    const historyDiagnostic = historyStatus === undefined ? "no history response observed" : `history HTTP ${historyStatus}`;
+    check("the bounced cheque's history links its journal entry", hasJournal, hasJournal ? "" : historyDiagnostic);
     if (hasJournal) {
       await journalLink.focus();
       await page.keyboard.press("Enter");
