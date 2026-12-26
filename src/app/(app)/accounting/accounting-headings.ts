@@ -104,6 +104,7 @@ const ACCOUNTING_HEADINGS: Record<AccountingSectionKey, { title?: string; descri
     title: "گزارش‌های مالی",
     description: "گزارش‌های حسابداری و راه رسیدن به گزارش‌های کسب‌وکار.",
   },
+  income: { title: "مدیریت درآمد", description: "درآمد ثبت‌شده در دفتر حسابداری." },
   growth: { description: "اثر مالی باشگاه مشتریان، کمپین‌ها و پورسانت در دفاتر." },
   settings: {
     title: "تنظیمات حسابداری",

@@ -159,6 +159,7 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
     ["/accounting/fixed-assets", "دارایی‌های ثابت"],
     ["/accounting/intangible-assets", "دارایی‌های نامشهود"],
     ["/accounting/financial-reports", "گزارش‌های مالی"],
+    ["/accounting/income", "مدیریت درآمد"],
     ["/accounting/growth", "رشد در حسابداری"],
     ["/accounting/settings", "تنظیمات حسابداری"],
     ["/accounting/shareholders", "سهام‌داران، سرمایه و تقسیم سود"],
