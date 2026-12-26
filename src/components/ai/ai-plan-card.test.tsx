@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProposedPlan, ProposedPlanStep } from "@/lib/ai-plan-shared";
 import { AiPlanCard } from "./ai-plan-card";
@@ -73,6 +74,7 @@ describe("AiPlanCard", () => {
     expect(row(1).getByRole("heading", { name: "گام ۲: ثبت دریافت" })).toBeTruthy();
     expect(row(1).getByText("ریسک بالا · تأیید جداگانه")).toBeTruthy();
     expect(row(1).getByText("صورتحساب بازبینی‌شده")).toBeTruthy();
+    expect(row(1).getByText("تعداد رکوردهای تحت تأثیر مشخص نیست.")).toBeTruthy();
     const payload = row(1).getByRole("region", { name: "داده‌های گام ۲" });
     expect(payload.getAttribute("dir")).toBe("ltr");
     expect(payload.textContent).toBe(JSON.stringify(highRisk.proposedAction.payload, null, 2));
@@ -179,6 +181,98 @@ describe("AiPlanCard", () => {
     expect(await screen.findByText("اجرا شد؛ ثبت ممیزی تأیید نشد")).toBeTruthy();
     expect(row(1).getByRole("status").textContent).toBe("مسدود");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("keeps controls temporarily disabled during a chat request without misreporting permission", () => {
+    const request = requestMock();
+    const plan = planFor(planStep(1));
+    const { rerender } = render(<AiPlanCard plan={plan} busy />);
+
+    expect(screen.getByText(/در انتظار پایان درخواست فعلی گفتگو/)).toBeTruthy();
+    expect(screen.queryByText(/امکان تأیید یا رد این گام‌ها را ندارید/)).toBeNull();
+    expect(approve("۱").disabled).toBe(true);
+    expect((row(0).getByRole("button", { name: "رد گام ۱" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(approve("۱"));
+    expect(request).not.toHaveBeenCalled();
+
+    rerender(<AiPlanCard plan={plan} />);
+    expect(approve("۱").disabled).toBe(false);
+    rerender(<AiPlanCard plan={plan} busy canApply={false} />);
+    expect(screen.getByText(/امکان تأیید یا رد این گام‌ها را ندارید/)).toBeTruthy();
+    expect(screen.queryByText(/در انتظار پایان درخواست فعلی گفتگو/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("treats persisted processing as unresolved and never offers to replay or advance it", () => {
+    const request = requestMock();
+    render(<AiPlanCard plan={planFor(planStep(1, { status: "processing" }), planStep(2))} />);
+
+    expect(row(0).getByRole("status").textContent).toBe("نتیجه هنوز مشخص نیست؛ دوباره اجرا نکنید.");
+    expect(row(0).getByRole("alert").textContent).toContain("دوباره بارگیری");
+    expect(screen.queryByText("در حال اجرا…")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "dismissed"] as const)("prioritizes a %s dependency even behind another pending decision", (status) => {
+    render(<AiPlanCard plan={planFor(planStep(1, { status }), planStep(2), planStep(3, { dependsOn: [1] }))} />);
+
+    expect(row(2).getByRole("status").textContent).toBe("مسدود");
+    expect(row(2).getByText(/این گام را وقتی نوبتش رسید رد کنید/)).toBeTruthy();
+    expect(row(2).queryByRole("button")).toBeNull();
+    expect(row(1).getByRole("button", { name: /تأیید/ })).toBeTruthy();
+  });
+
+  it("returns keyboard focus to the decided step, announces each outcome and keeps Tab in sequence", async () => {
+    const user = userEvent.setup();
+    requestMock().mockResolvedValueOnce(success()).mockResolvedValueOnce(json({ ok: true }));
+    const { container } = render(<AiPlanCard plan={planFor(planStep(1), planStep(2))} />);
+    const live = container.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    const firstHeading = row(0).getByRole("heading");
+    expect(firstHeading.getAttribute("tabindex")).toBe("-1");
+    approve("۱").focus();
+    await user.keyboard("{Enter}");
+    await row(0).findByText("اجرا شد");
+    expect(document.activeElement).toBe(firstHeading);
+    expect(live?.textContent).toBe("گام ۱: اجرا شد");
+
+    await user.tab();
+    const disclosure = row(0).getByText("داده‌های دقیق گام ۱");
+    expect(document.activeElement).toBe(disclosure);
+    // Open the disclosure explicitly. jsdom does not model native closed-details tab order.
+    fireEvent.click(disclosure);
+    expect(disclosure.closest("details")?.open).toBe(true);
+    await user.tab();
+    expect(document.activeElement).toBe(row(0).getByRole("region", { name: "داده‌های گام ۱" }));
+    await user.tab();
+    expect(document.activeElement).toBe(row(1).getByRole("region", { name: "داده‌های گام ۲" }));
+    await user.tab();
+    expect(document.activeElement).toBe(approve("۲"));
+    await user.tab();
+    expect(document.activeElement).toBe(row(1).getByRole("button", { name: "رد گام ۲" }));
+    await user.keyboard(" ");
+    await row(1).findByText("رد شد و اجرا نشد");
+    expect(document.activeElement).toBe(row(1).getByRole("heading"));
+    expect(live?.textContent).toBe("گام ۲: رد شد و اجرا نشد");
+  });
+
+  it("shows isolated target values before approval and numbers collapsed disclosures without guessing counts", () => {
+    const action = {
+      ...planStep(2).proposedAction,
+      type: "task.update" as const,
+      payload: { taskId: "TK-245", title: "پیگیری Acme - 245" },
+    };
+    render(<AiPlanCard plan={planFor(planStep(1, { status: "applied" }), planStep(2, { proposedAction: action }), planStep(3))} />);
+
+    for (const value of ["TK-245", "پیگیری Acme - 245"]) {
+      const target = row(1).getByText(value);
+      expect(target.matches('bdi[dir="auto"]')).toBe(true);
+      expect(row(1).getByRole("region", { name: "داده‌های گام ۲" }).contains(target)).toBe(false);
+    }
+    expect(row(1).getByText("تعداد رکوردهای هدف: ۱")).toBeTruthy();
+    expect(row(2).getByText("تعداد رکوردهای هدف: ۱")).toBeTruthy();
+    expect(row(0).getByText("داده‌های دقیق گام ۱").tagName).toBe("SUMMARY");
+    expect(row(2).getByText("داده‌های دقیق گام ۳").tagName).toBe("SUMMARY");
   });
 
   it("never offers controls without permission and never approves a missing binding", () => {

@@ -275,7 +275,7 @@ function messagePlan(toolCalls: unknown): StoredPlan | null {
   return { version: 1, planId: plan.planId, title: plan.title, summary: plan.summary, steps: plan.steps };
 }
 
-interface PlanAuditRow {
+type PlanAuditRow = {
   id: string;
   plan_id: string;
   plan_step_id: string;
@@ -285,7 +285,7 @@ interface PlanAuditRow {
   proposal_payload: Record<string, unknown>;
   proposal_payload_hash: string | null;
   status: AiActionAuditStatus;
-}
+};
 
 function hydratePlan(plan: StoredPlan | null, auditById: ReadonlyMap<string, PlanAuditRow>): ProposedPlan | undefined {
   if (!plan) return undefined;

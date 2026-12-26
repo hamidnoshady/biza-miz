@@ -86,6 +86,7 @@ const STATUS_LABELS: Partial<Record<AiMessageStatus, { text: string; className: 
 interface ChatBubbleProps {
   message: AiChatMessage;
   busy: boolean;
+  planBusy?: boolean;
   canPropose: boolean;
   applyingId?: string | null;
   /** Formats a Rial cost for the footer. Defaults to Toman display. */
@@ -103,6 +104,7 @@ interface ChatBubbleProps {
 export function ChatBubble({
   message,
   busy,
+  planBusy = busy,
   canPropose,
   applyingId,
   formatCost,
@@ -308,7 +310,7 @@ export function ChatBubble({
 
         {!isUser && message.genUi?.length ? <GenUiBlocks blocks={message.genUi} /> : null}
 
-        {!isUser && canPropose && message.proposedPlan ? <AiPlanCard plan={message.proposedPlan} canApply={!busy} /> : null}
+        {!isUser && canPropose && message.proposedPlan ? <AiPlanCard plan={message.proposedPlan} busy={planBusy} /> : null}
 
         {canPropose && message.proposal ? (
           <AiProposalCard
