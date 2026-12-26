@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { InfoIcon } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { accountingProductsHref } from "@/lib/app-routes";
 import { getBusinessIndustry } from "@/lib/industry-guard";
@@ -9,9 +10,7 @@ import { isServiceTemplateId } from "@/lib/product-service-template-input";
 import { getServiceTemplate } from "@/lib/product-service-templates";
 import { isServiceInvoiceIndustry } from "@/lib/service-invoice";
 import { resolveActiveLocation } from "@/lib/setup-state";
-import { buttonVariants } from "@/components/ui/button";
-import { PageHeader, PageShell } from "../page-chrome";
-import { InfoBox } from "../ui";
+import { V18PageHeader } from "../v18/v18-page";
 import { ServiceTemplateForm } from "./service-template-form";
 
 async function requireServiceTemplatePageAccess(write = false) {
@@ -28,10 +27,22 @@ async function requireServiceTemplatePageAccess(write = false) {
 
 function MissingBranch() {
   return (
-    <PageShell>
-      <PageHeader title="الگوی خدمت" actions={<Link className={buttonVariants({ variant: "outline" })} href={accountingProductsHref()}>بازگشت به فهرست</Link>} />
-      <InfoBox>برای دسترسی به الگوهای خدمت، ابتدا یک شعبهٔ فعال انتخاب کنید.</InfoBox>
-    </PageShell>
+    <div className="v18-surface-root">
+      <div className="v18-page-content">
+        <V18PageHeader
+          title="الگوی خدمت"
+          actions={<Link className="v18-btn" href={accountingProductsHref()}>بازگشت به فهرست</Link>}
+        />
+        <div className="v18-alert" role="status">
+          <span className="v18-alert-icon" aria-hidden="true">
+            <InfoIcon size={16} />
+          </span>
+          <div className="v18-alert-copy">
+            برای دسترسی به الگوهای خدمت، ابتدا یک شعبهٔ فعال انتخاب کنید.
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

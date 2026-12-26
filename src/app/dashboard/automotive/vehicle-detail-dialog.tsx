@@ -4,7 +4,8 @@ import Link from "next/link";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ErrorBox, Field, PrimaryButton, SecondaryButton, errorMessage, inputClass } from "../ui";
-import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "../page-chrome";
+import { V18Alert, V18Panel, V18Pill } from "../v18/v18-ui";
+import { V18Skeleton } from "../v18/v18-skeleton";
 import { SpecialDrawer, specialStyles } from "../special-v20/special-primitives";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { JalaliDatePicker } from "../jalali-date-picker";
@@ -197,9 +198,9 @@ function parseWholeNumber(value: string, label: string, optional: boolean): { va
   return { value: parsed, error: null };
 }
 
-function statusTone(state: VehicleState): "active" | "positive" | "neutral" | "danger" {
+function statusTone(state: VehicleState): "positive" | "info" | "neutral" | "danger" {
   if (state === "in_stock" || state === "acquired") return "positive";
-  if (state === "reserved" || state === "transferred") return "active";
+  if (state === "reserved" || state === "transferred") return "info";
   if (state === "returned") return "danger";
   return "neutral";
 }
@@ -591,13 +592,20 @@ export function VehicleDetailDialog({
         ) : null}
 
         {loading && !vehicle ? (
-          <SectionCardSkeleton />
+          <V18Panel>
+            <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال بارگذاری پروندهٔ خودرو" className="space-y-3">
+              <V18Skeleton style={{ height: 16, width: 180 }} />
+              <V18Skeleton style={{ height: 40, width: "100%" }} />
+              <V18Skeleton style={{ height: 40, width: "100%" }} />
+              <V18Skeleton style={{ height: 40, width: "100%" }} />
+            </div>
+          </V18Panel>
         ) : !vehicle ? (
-          <EmptyState title="پرونده بارگیری نشد">اطلاعات خودرو در دسترس نیست.</EmptyState>
+          <V18Alert tone="danger" title="پرونده بارگیری نشد">اطلاعات خودرو در دسترس نیست.</V18Alert>
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <StatusBadge tone={statusTone(vehicle.state)}>{VEHICLE_STATE_LABELS[vehicle.state]}</StatusBadge>
+              <V18Pill tone={statusTone(vehicle.state)}>{VEHICLE_STATE_LABELS[vehicle.state]}</V18Pill>
               <span className="text-xs text-muted-foreground">شعبه: {currentLocation?.name ?? "—"}</span>
               <span className="text-xs text-muted-foreground">ثبت/خرید: {displayDate(vehicle.acquisitionDate)}</span>
               {vehicle.soldOn ? <span className="text-xs text-muted-foreground">فروش: {displayDate(vehicle.soldOn)}</span> : null}
@@ -606,7 +614,7 @@ export function VehicleDetailDialog({
             <div role="tabpanel" id="vehicle-detail-tabpanel" aria-labelledby={`vehicle-tab-${selectedTab}`}>
               {selectedTab === "details" ? (
                 <div className="space-y-4">
-                  <SectionCard title="مشخصات خودرو" description="هویت، وضعیت و اطلاعات فنی">
+                  <V18Panel title="مشخصات خودرو" description="هویت، وضعیت و اطلاعات فنی">
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                       <Field label="شماره انبار"><input className={inputClass} value={vehicle.stockNumber} readOnly dir="ltr" /></Field>
                       <Field label="برند"><input className={inputClass} value={vehicle.make} readOnly /></Field>
@@ -654,9 +662,9 @@ export function VehicleDetailDialog({
                       <Field label="سابقهٔ سرویس"><textarea className={inputClass} rows={3} value={editForm.serviceHistory} onChange={(event) => setEditForm((form) => ({ ...form, serviceHistory: event.target.value }))} disabled={!canEditHere || busy} /></Field>
                     </div>
                     {canEditHere ? <div className="mt-4"><PrimaryButton type="button" onClick={saveDetails} disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیرهٔ مشخصات"}</PrimaryButton></div> : null}
-                  </SectionCard>
+                  </V18Panel>
                   {(canEditVehicle && canActInVehicleBranch && vehicle.state === "returned") || canArchiveHere ? (
-                    <SectionCard title="گردش وضعیت" description="هر تغییر از فرمان عملیاتی خودش انجام می‌شود">
+                    <V18Panel title="گردش وضعیت" description="هر تغییر از فرمان عملیاتی خودش انجام می‌شود">
                       {canEditVehicle && canActInVehicleBranch && vehicle.state === "returned" ? (
                         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]">
                           <Field label="دلیل بازرسی برای بازگشت به موجودی"><input className={inputClass} value={relistReason} onChange={(event) => setRelistReason(event.target.value)} /></Field>
@@ -669,14 +677,14 @@ export function VehicleDetailDialog({
                           <div className="self-end"><SecondaryButton onClick={archiveVehicle} disabled={busy || !archiveReason.trim()}>بایگانی خودرو</SecondaryButton></div>
                         </div>
                       ) : null}
-                    </SectionCard>
+                    </V18Panel>
                   ) : null}
                 </div>
               ) : null}
 
               {selectedTab === "pricing" ? (
                 <div className="space-y-4">
-                  <SectionCard title="قیمت‌گذاری" description="تغییرات قیمت مستقل از بهای خرید ثبت می‌شوند">
+                  <V18Panel title="قیمت‌گذاری" description="تغییرات قیمت مستقل از بهای خرید ثبت می‌شوند">
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                       <Field label={`قیمت فروش (${unitLabel})`}><PersianNumberInput className={inputClass} inputMode="numeric" value={priceForm.askingPriceRial} onChange={(event) => setPriceForm((form) => ({ ...form, askingPriceRial: event.target.value }))} disabled={!canPriceHere || busy} /></Field>
                       {canOverrideMinPrice ? <Field label={`حداقل قیمت (${unitLabel})`}><PersianNumberInput className={inputClass} inputMode="numeric" value={priceForm.minimumPriceRial} onChange={(event) => setPriceForm((form) => ({ ...form, minimumPriceRial: event.target.value }))} disabled={!canPriceHere || busy} /></Field> : null}
@@ -686,10 +694,10 @@ export function VehicleDetailDialog({
                     </div>
                     {canPriceHere ? <div className="mt-4"><PrimaryButton type="button" onClick={savePrice} disabled={busy}>{busy ? "در حال ذخیره…" : "ثبت قیمت و تاریخچه"}</PrimaryButton></div> : null}
                     {!canSeePriceHistory ? <p className="mt-3 text-sm text-muted-foreground">برای دیدن ریز تاریخچهٔ قیمت، دسترسی قیمت‌گذاری یا مشاهدهٔ بهای تمام‌شده لازم است.</p> : null}
-                  </SectionCard>
+                  </V18Panel>
                   {canSeePriceHistory ? (
-                    <SectionCard title="تاریخچهٔ کامل قیمت" description="قیمت قبلی و جدید هر تغییر، همراه با عامل و دلیل">
-                      {priceHistory.length === 0 ? <EmptyState title="تغییری ثبت نشده">با ثبت اولین تغییر، سابقهٔ قیمت این خودرو در همین‌جا می‌ماند.</EmptyState> : (
+                    <V18Panel title="تاریخچهٔ کامل قیمت" description="قیمت قبلی و جدید هر تغییر، همراه با عامل و دلیل">
+                      {priceHistory.length === 0 ? <V18Alert tone="info" title="تغییری ثبت نشده">با ثبت اولین تغییر، سابقهٔ قیمت این خودرو در همین‌جا می‌ماند.</V18Alert> : (
                         <DataTable caption="تاریخچهٔ قیمت خودرو">
                           <DataTableHead><Th>زمان</Th><Th>قیمت فروش ({unitLabel})</Th>{canSeeCost ? <Th>حداقل قیمت</Th> : null}{canSeeCost ? <Th>عمده</Th> : null}{canSeeCost ? <Th>تبلیغاتی</Th> : null}<Th>تغییردهنده</Th><Th>دلیل</Th></DataTableHead>
                           <DataTableBody>{priceHistory.map((entry) => (
@@ -705,7 +713,7 @@ export function VehicleDetailDialog({
                           ))}</DataTableBody>
                         </DataTable>
                       )}
-                    </SectionCard>
+                    </V18Panel>
                   ) : null}
                 </div>
               ) : null}
@@ -713,7 +721,7 @@ export function VehicleDetailDialog({
               {selectedTab === "transfers" ? (
                 <div className="space-y-4">
                   {vehicleCanTransfer ? (
-                    <SectionCard title="ارسال به شعبهٔ دیگر" description="شعبهٔ مبدأ از محل فعال و مقصد از شعب مجاز گرفته می‌شود">
+                    <V18Panel title="ارسال به شعبهٔ دیگر" description="شعبهٔ مبدأ از محل فعال و مقصد از شعب مجاز گرفته می‌شود">
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <Field label="شعبهٔ مقصد">
                           <select className={inputClass} value={transferTo} onChange={(event) => setTransferTo(event.target.value)} disabled={busy}>
@@ -723,12 +731,12 @@ export function VehicleDetailDialog({
                         <Field label="یادداشت انتقال"><input className={inputClass} value={transferNote} onChange={(event) => setTransferNote(event.target.value)} disabled={busy} /></Field>
                         <div className="self-end"><PrimaryButton type="button" onClick={startTransfer} disabled={busy || !transferTo}>{busy ? "در حال ثبت…" : "ثبت انتقال"}</PrimaryButton></div>
                       </div>
-                    </SectionCard>
+                    </V18Panel>
                   ) : canTransferVehicle && vehicle.state === "reserved" ? (
                     <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">این خودرو رزرو فعال دارد؛ ابتدا رزرو را از بخش «رزروها» با دلیل روشن آزاد کنید.</p>
                   ) : null}
-                  <SectionCard title="تاریخچهٔ انتقال‌ها" description="ارسال، دریافت یا لغو هر خودرو">
-                    {transfers.length === 0 ? <EmptyState title="انتقالی ثبت نشده">سوابق انتقال شعبه‌ای این خودرو این‌جا نمایش داده می‌شود.</EmptyState> : (
+                  <V18Panel title="تاریخچهٔ انتقال‌ها" description="ارسال، دریافت یا لغو هر خودرو">
+                    {transfers.length === 0 ? <V18Alert tone="info" title="انتقالی ثبت نشده">سوابق انتقال شعبه‌ای این خودرو این‌جا نمایش داده می‌شود.</V18Alert> : (
                       <DataTable caption="تاریخچهٔ انتقال خودرو">
                         <DataTableHead><Th>زمان ارسال</Th><Th>مبدأ</Th><Th>مقصد</Th><Th>وضعیت</Th><Th>یادداشت</Th><Th>اقدام</Th></DataTableHead>
                         <DataTableBody>{transfers.map((transfer) => {
@@ -739,7 +747,7 @@ export function VehicleDetailDialog({
                               <Td>{displayDate(transfer.startedAt)}</Td>
                               <Td>{transfer.fromLocationName ?? "—"}</Td>
                               <Td>{transfer.toLocationName ?? "—"}</Td>
-                              <Td><StatusBadge tone={transfer.status === "in_transit" ? "active" : transfer.status === "completed" ? "positive" : "neutral"}>{transferStatus(transfer.status)}</StatusBadge></Td>
+                              <Td><V18Pill tone={transfer.status === "in_transit" ? "info" : transfer.status === "completed" ? "positive" : "neutral"}>{transferStatus(transfer.status)}</V18Pill></Td>
                               <Td>{transfer.note ?? transfer.cancelReason ?? "—"}</Td>
                               <Td>
                                 {canReceive ? <SecondaryButton onClick={() => closeTransfer(transfer, "complete")} disabled={busy}>تأیید دریافت</SecondaryButton> : null}
@@ -751,13 +759,13 @@ export function VehicleDetailDialog({
                         })}</DataTableBody>
                       </DataTable>
                     )}
-                  </SectionCard>
+                  </V18Panel>
                 </div>
               ) : null}
 
               {selectedTab === "files" ? (
                 <div className="space-y-4">
-                  <SectionCard title="رسانه و مدارک" description="فایل در کتابخانهٔ مشترک می‌ماند؛ این خودرو فقط یک پیوند و برچسب نگه می‌دارد">
+                  <V18Panel title="رسانه و مدارک" description="فایل در کتابخانهٔ مشترک می‌ماند؛ این خودرو فقط یک پیوند و برچسب نگه می‌دارد">
                     {mediaError ? <ErrorBox>{mediaError}</ErrorBox> : null}
                     {canViewMedia && canEditHere ? (
                       <div className="mb-5 rounded-xl border border-border p-3">
@@ -783,7 +791,12 @@ export function VehicleDetailDialog({
                         <div className="mt-3"><PrimaryButton type="button" onClick={attachMedia} disabled={busy || !pickedMedia || !mediaTitle.trim()}>{busy ? "در حال پیوست…" : "پیوست به خودرو"}</PrimaryButton></div>
                       </div>
                     ) : null}
-                    {mediaLoading && attachments.length === 0 ? <SectionCardSkeleton rows={2} label="در حال دریافت فایل‌های خودرو" /> : attachments.length === 0 ? <EmptyState title="فایلی پیوست نشده">عکس‌ها، ویدئوها و مدارک این خودرو در این فهرست دیده می‌شوند.</EmptyState> : (
+                    {mediaLoading && attachments.length === 0 ? (
+                      <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال دریافت فایل‌های خودرو" className="grid gap-3 sm:grid-cols-2">
+                        <V18Skeleton style={{ height: 160 }} />
+                        <V18Skeleton style={{ height: 160 }} />
+                      </div>
+                    ) : attachments.length === 0 ? <V18Alert tone="info" title="فایلی پیوست نشده">عکس‌ها، ویدئوها و مدارک این خودرو در این فهرست دیده می‌شوند.</V18Alert> : (
                       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         {attachments.map((attachment) => (
                           <article key={attachment.id} className="overflow-hidden rounded-xl border border-border">
@@ -800,26 +813,26 @@ export function VehicleDetailDialog({
                         ))}
                       </div>
                     )}
-                  </SectionCard>
+                  </V18Panel>
                   {!canViewMedia ? <p className="text-xs text-muted-foreground">مدارک دانلودی نیازمند دسترسی «مشاهدهٔ کتابخانهٔ رسانه» هستند؛ عکس‌های پیوست‌شده با دسترسی مشاهدهٔ خودرو نمایش داده می‌شوند.</p> : null}
                 </div>
               ) : null}
 
               {selectedTab === "costs" && canSeeCost ? (
-                <SectionCard title="بهای تمام‌شده و هزینه‌ها" description="هزینه‌ها در همان سرویس خودرو و با مجوز هزینه خوانده می‌شوند">
+                <V18Panel title="بهای تمام‌شده و هزینه‌ها" description="هزینه‌ها در همان سرویس خودرو و با مجوز هزینه خوانده می‌شوند">
                   <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <Summary label="بهای خرید" value={`${money(vehicle.purchaseCostRial)} ${unitLabel}`} />
                     <Summary label="بهای تمام‌شدهٔ مؤثر" value={`${money(vehicle.effectiveCostRial)} ${unitLabel}`} />
                     <Summary label="هزینهٔ سرمایه‌ای" value={`${money(vehicle.capitalizedCostRial)} ${unitLabel}`} />
                     <Summary label="هزینهٔ دوره‌ای" value={`${money(vehicle.periodExpenseRial)} ${unitLabel}`} />
                   </div>
-                  {(vehicle.costs ?? []).length === 0 ? <EmptyState title="هزینه‌ای ثبت نشده">هزینه‌های این خودرو از بخش «هزینهٔ خودرو» ثبت می‌شوند.</EmptyState> : (
+                  {(vehicle.costs ?? []).length === 0 ? <V18Alert tone="info" title="هزینه‌ای ثبت نشده">هزینه‌های این خودرو از بخش «هزینهٔ خودرو» ثبت می‌شوند.</V18Alert> : (
                     <DataTable caption="هزینه‌های خودرو">
                       <DataTableHead><Th>تاریخ</Th><Th>دسته</Th><Th>ثبت حسابداری</Th><Th>مبلغ</Th><Th>فروشنده</Th><Th>مرجع سند</Th><Th>وضعیت</Th></DataTableHead>
                       <DataTableBody>{vehicle.costs!.map((cost) => <DataTableRow key={cost.id}><Td>{displayDate(cost.incurredOn)}</Td><Td>{cost.category}</Td><Td>{cost.posting === "capitalized" ? "سرمایه‌ای" : "هزینهٔ دوره"}</Td><Td>{money(cost.amountRial)} {unitLabel}</Td><Td>{cost.vendorName ?? "—"}</Td><Td>{cost.documentRef ?? "—"}</Td><Td>{cost.status === "active" ? "فعال" : `باطل‌شده: ${cost.voidReason ?? "—"}`}</Td></DataTableRow>)}</DataTableBody>
                     </DataTable>
                   )}
-                </SectionCard>
+                </V18Panel>
               ) : null}
             </div>
           </>

@@ -10,7 +10,6 @@ import { ProductAddSection } from "@/app/dashboard/products/product-add-section"
 import { requireProductWorkspace, specialistCreateEntry, automotiveCreateEntry } from "@/app/dashboard/products/workspace-context";
 import { SpecialistProductCreate } from "@/app/dashboard/products/specialist-product-create";
 import { AutomotiveWorkspace } from "@/app/dashboard/automotive/automotive-workspace";
-import { PageShell } from "@/app/dashboard/page-chrome";
 
 /** «افزودن محصول» — the V20 full-bleed Product studio for ALL business types. */
 export default async function ProductAddPage() {
@@ -27,7 +26,13 @@ export default async function ProductAddPage() {
   if (currentIndustry === "jewelry" || currentIndustry === "watch") {
     const entry = await specialistCreateEntry();
     if (!entry) redirect("/accounting/products");
-    return <PageShell><SpecialistProductCreate key={entry.draftScope} {...entry} /></PageShell>;
+    return (
+      <div className="v18-surface-root">
+        <div className="v18-page-content">
+          <SpecialistProductCreate key={entry.draftScope} {...entry} />
+        </div>
+      </div>
+    );
   }
   if (currentIndustry === "automotive") {
     if (!(await automotiveCreateEntry())) redirect("/accounting/products");

@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { FormPageSkeleton, PageHeader, PageShell, SectionCard } from "@/app/dashboard/page-chrome";
+import { V18Alert, V18Button, V18Panel } from "@/app/dashboard/v18/v18-ui";
+import { V18FormPageSkeleton, V18PageHeader } from "@/app/dashboard/v18/v18-page";
 import { useResourceIdentityGeneration } from "@/app/dashboard/resource-identity";
-import { api, ErrorBox } from "@/app/dashboard/ui";
+import { api } from "@/app/dashboard/ui";
 import { toRestaurantMenu, type MenuTreePayload, type RestaurantMenuData } from "@/lib/restaurant-menu";
 import { ItemSheet } from "../../menu/item-sheet";
 import { PriceChangeDialog } from "../../menu/price-change-dialog";
@@ -67,25 +67,29 @@ function MenuEditor({ id, canEdit }: { id?: string; canEdit: boolean }) {
     }
   };
 
-  if (!data && !error) return <FormPageSkeleton />;
+  if (!data && !error) return <V18FormPageSkeleton />;
   return (
-    <PageShell className="p-4 sm:p-6">
-      <PageHeader title={!id ? "افزودن آیتم منو" : canEdit ? "ویرایش آیتم منو" : "جزئیات آیتم منو"} description={item?.name} />
-      <SectionCard title="مدیریت آیتم منو" description="قیمت فروش فقط از طریق فرم تغییر قیمت و ثبت در تاریخچه تغییر می‌کند." bodyClassName="space-y-4">
-        {error && <ErrorBox>{error}</ErrorBox>}
-        {notice && <p role="status">{notice}</p>}
-        {data && id && !item && <ErrorBox>آیتم منو در این شعبه پیدا نشد.</ErrorBox>}
-        <div className="flex flex-wrap gap-2">
-          {data && (!id || item) && <Button disabled={busy} onClick={() => setSheet(true)}>{!id ? "افزودن آیتم" : canEdit ? "ویرایش آیتم" : "مشاهدهٔ آیتم"}</Button>}
-          {canEdit && item && <Button variant="outline" disabled={busy} onClick={() => setPrice(true)}>تغییر قیمت</Button>}
-          {error && <Button variant="outline" onClick={() => { setError(""); setReload((value) => value + 1); }}>تلاش دوباره</Button>}
-          <Button asChild variant="outline"><Link href="/accounting/menu">مدیریت منو و افزودنی‌ها</Link></Button>
-          <Button asChild variant="outline"><Link href="/accounting/products">بازگشت به محصولات</Link></Button>
-        </div>
-      </SectionCard>
-      {sheet && data && (!id || item) && <ItemSheet mode={id ? "edit" : "create"} item={item} initialFocusAddons={false} data={data} canEdit={canEdit} busy={busy} run={run}
-        onClose={() => setSheet(false)} onCreated={(createdId) => window.location.replace(`/accounting/products/${encodeURIComponent(createdId)}`)} onChangePrice={() => setPrice(true)} />}
-      {canEdit && price && item && <PriceChangeDialog item={item} busy={busy} run={run} onClose={() => setPrice(false)} onNotice={setNotice} />}
-    </PageShell>
+    <div className="v18-surface-root">
+      <div className="v18-page-content">
+        <V18PageHeader title={!id ? "افزودن آیتم منو" : canEdit ? "ویرایش آیتم منو" : "جزئیات آیتم منو"} description={item?.name} />
+        <V18Panel title="مدیریت آیتم منو" description="قیمت فروش فقط از طریق فرم تغییر قیمت و ثبت در تاریخچه تغییر می‌کند.">
+          <div className="space-y-4">
+            {error ? <V18Alert tone="danger" title={error} /> : null}
+            {notice ? <p role="status" className="v18-muted text-sm">{notice}</p> : null}
+            {data && id && !item ? <V18Alert tone="warn" title="آیتم منو در این شعبه پیدا نشد." /> : null}
+            <div className="flex flex-wrap gap-2">
+              {data && (!id || item) && <V18Button variant="primary" disabled={busy} onClick={() => setSheet(true)}>{!id ? "افزودن آیتم" : canEdit ? "ویرایش آیتم" : "مشاهدهٔ آیتم"}</V18Button>}
+              {canEdit && item && <V18Button disabled={busy} onClick={() => setPrice(true)}>تغییر قیمت</V18Button>}
+              {error && <V18Button onClick={() => { setError(""); setReload((value) => value + 1); }}>تلاش دوباره</V18Button>}
+              <Link className="v18-btn" href="/accounting/menu">مدیریت منو و افزودنی‌ها</Link>
+              <Link className="v18-btn" href="/accounting/products">بازگشت به محصولات</Link>
+            </div>
+          </div>
+        </V18Panel>
+        {sheet && data && (!id || item) && <ItemSheet mode={id ? "edit" : "create"} item={item} initialFocusAddons={false} data={data} canEdit={canEdit} busy={busy} run={run}
+          onClose={() => setSheet(false)} onCreated={(createdId) => window.location.replace(`/accounting/products/${encodeURIComponent(createdId)}`)} onChangePrice={() => setPrice(true)} />}
+        {canEdit && price && item && <PriceChangeDialog item={item} busy={busy} run={run} onClose={() => setPrice(false)} onNotice={setNotice} />}
+      </div>
+    </div>
   );
 }

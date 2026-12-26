@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from "@/components/navigation/unsaved-changes-guard";
 import { useMoney } from "@/components/money/money-context";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import {
   parseServiceTemplateInput,
   SERVICE_TEMPLATE_KIND_LABELS,
@@ -16,8 +14,9 @@ import {
 } from "@/lib/product-service-template-input";
 import { toPersianDigits } from "@/lib/digits";
 import { accountingProductsHref } from "@/lib/app-routes";
-import { PageHeader, PageShell, SectionCard, StatusBadge, cardClass } from "../page-chrome";
-import { api, ErrorBox, Field, inputClass } from "../ui";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill } from "../v18/v18-ui";
+import { V18PageHeader } from "../v18/v18-page";
+import { api } from "../ui";
 
 const LIST = accountingProductsHref();
 const ENDPOINT = "/api/sales/service-templates";
@@ -35,6 +34,7 @@ export function ServiceTemplateForm({
 }) {
   const router = useRouter();
   const money = useMoney();
+  const fieldId = useId();
   const [saved, setSaved] = useState(template);
   const [name, setName] = useState(template?.name ?? "");
   const [kind, setKind] = useState<ServiceTemplateKind>(template?.kind ?? "service");
@@ -104,59 +104,65 @@ export function ServiceTemplateForm({
   }
 
   return (
-    <PageShell>
-      <PageHeader
-        title={saved ? saved.name : "افزودن الگوی خدمت"}
-        description={`شعبه: ${locationName} — الگو فقط در کاتالوگ این شعبه ثبت می‌شود.`}
-        actions={<Link className={buttonVariants({ variant: "outline" })} href={LIST}>بازگشت به فهرست</Link>}
-      />
-      {canEdit ? (
-        <form onSubmit={submit} className="space-y-4">
-          <SectionCard title="مشخصات الگو" description="خدمت، بسته یا قرارداد مستمر؛ بدون موجودی، ارسال یا صدور صورتحساب خودکار.">
-            <fieldset disabled={busy}>
-              <div className="grid gap-x-4 sm:grid-cols-2">
-                <Field label="نام الگو"><input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></Field>
-                <Field label="نوع الگو">
-                  <select className={inputClass} value={kind} onChange={(event) => setKind(event.target.value as ServiceTemplateKind)}>
-                    {SERVICE_TEMPLATE_KINDS.map((value) => <option key={value} value={value}>{SERVICE_TEMPLATE_KIND_LABELS[value]}</option>)}
-                  </select>
-                </Field>
-                <Field label={`مبلغ پیشنهادی (${money.unitLabel})`} hint="خالی یعنی مبلغ توافقی؛ صفر یعنی رایگان.">
-                  <input className={inputClass} inputMode="numeric" value={amount ?? initialAmount} onChange={(event) => setAmount(toPersianDigits(event.target.value))} maxLength={32} />
-                </Field>
-                <Field label="وضعیت">
-                  <select className={inputClass} value={isActive ? "active" : "inactive"} onChange={(event) => setIsActive(event.target.value === "active")}>
-                    <option value="active">فعال</option>
-                    <option value="inactive">غیرفعال</option>
-                  </select>
-                </Field>
-              </div>
-              <Field label="شرح خدمت و محدودهٔ کار">
-                <Textarea value={description} rows={4} maxLength={2000} onChange={(event) => setDescription(event.target.value)} />
-              </Field>
-            </fieldset>
-          </SectionCard>
-          <div className={`${cardClass} sticky bottom-0 z-10 p-3`}>
-            <ErrorBox>{error}</ErrorBox>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p role="status" className="text-sm text-muted-foreground">{dirty ? "تغییرات ذخیره نشده‌اند." : notice}</p>
-              <Button type="submit" disabled={busy || !dirty}>{busy ? "در حال ذخیره…" : "ذخیرهٔ الگو"}</Button>
+    <div className="v18-surface-root">
+      <div className="v18-page-content">
+        <V18PageHeader
+          title={saved ? saved.name : "افزودن الگوی خدمت"}
+          description={`شعبه: ${locationName} — الگو فقط در کاتالوگ این شعبه ثبت می‌شود.`}
+          actions={<Link className="v18-btn" href={LIST}>بازگشت به فهرست</Link>}
+        />
+        {canEdit ? (
+          <form onSubmit={submit} className="space-y-4" aria-busy={busy}>
+            <V18Panel title="مشخصات الگو" description="خدمت، بسته یا قرارداد مستمر؛ بدون موجودی، ارسال یا صدور صورتحساب خودکار.">
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
+                <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                  <V18Field label="نام الگو" htmlFor={`${fieldId}-name`}>
+                    <input id={`${fieldId}-name`} className="v18-input" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required />
+                  </V18Field>
+                  <V18Field label="نوع الگو" htmlFor={`${fieldId}-kind`}>
+                    <select id={`${fieldId}-kind`} className="v18-select" value={kind} onChange={(event) => setKind(event.target.value as ServiceTemplateKind)}>
+                      {SERVICE_TEMPLATE_KINDS.map((value) => <option key={value} value={value}>{SERVICE_TEMPLATE_KIND_LABELS[value]}</option>)}
+                    </select>
+                  </V18Field>
+                  <V18Field label={`مبلغ پیشنهادی (${money.unitLabel})`} htmlFor={`${fieldId}-amount`} hint="خالی یعنی مبلغ توافقی؛ صفر یعنی رایگان.">
+                    <input id={`${fieldId}-amount`} className="v18-input" inputMode="numeric" value={amount ?? initialAmount} onChange={(event) => setAmount(toPersianDigits(event.target.value))} maxLength={32} />
+                  </V18Field>
+                  <V18Field label="وضعیت" htmlFor={`${fieldId}-status`}>
+                    <select id={`${fieldId}-status`} className="v18-select" value={isActive ? "active" : "inactive"} onChange={(event) => setIsActive(event.target.value === "active")}>
+                      <option value="active">فعال</option>
+                      <option value="inactive">غیرفعال</option>
+                    </select>
+                  </V18Field>
+                </div>
+                <V18Field label="شرح خدمت و محدودهٔ کار" htmlFor={`${fieldId}-description`}>
+                  <textarea id={`${fieldId}-description`} className="v18-input" value={description} rows={4} maxLength={2000} onChange={(event) => setDescription(event.target.value)} />
+                </V18Field>
+              </fieldset>
+            </V18Panel>
+            <div className="sticky bottom-0 z-10">
+              <V18Panel>
+                {error ? <V18Alert tone="danger" title={error} /> : null}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p role="status" className="v18-muted text-sm">{dirty ? "تغییرات ذخیره نشده‌اند." : notice}</p>
+                  <V18Button type="submit" variant="primary" busy={busy} busyLabel="در حال ذخیره…" disabled={busy || !dirty}>{busy ? "در حال ذخیره…" : "ذخیرهٔ الگو"}</V18Button>
+                </div>
+              </V18Panel>
             </div>
-          </div>
-        </form>
-      ) : saved ? (
-        <SectionCard title="مشخصات الگو">
-          <dl className="grid gap-4 text-sm sm:grid-cols-3">
-            <div><dt>نوع الگو</dt><dd>{SERVICE_TEMPLATE_KIND_LABELS[saved.kind]}</dd></div>
-            <div><dt>مبلغ پیشنهادی</dt><dd>{savedRial === null ? "توافقی" : money.formatText(savedRial)}</dd></div>
-            <div><dt>وضعیت</dt><dd><StatusBadge tone={saved.isActive ? "positive" : "neutral"}>{saved.isActive ? "فعال" : "غیرفعال"}</StatusBadge></dd></div>
-            <div className="sm:col-span-3"><dt>شرح</dt><dd className="whitespace-pre-wrap break-words">{saved.description || "—"}</dd></div>
-          </dl>
-        </SectionCard>
-      ) : null}
-      <UnsavedChangesDialog guard={guard}>
-        {busy ? "ذخیره هنوز کامل نشده است." : "تغییرات ذخیره‌نشدهٔ این الگو با خروج از صفحه از دست می‌روند."}
-      </UnsavedChangesDialog>
-    </PageShell>
+          </form>
+        ) : saved ? (
+          <V18Panel title="مشخصات الگو">
+            <dl className="grid gap-4 text-sm sm:grid-cols-3">
+              <div><dt className="v18-muted">نوع الگو</dt><dd>{SERVICE_TEMPLATE_KIND_LABELS[saved.kind]}</dd></div>
+              <div><dt className="v18-muted">مبلغ پیشنهادی</dt><dd>{savedRial === null ? "توافقی" : money.formatText(savedRial)}</dd></div>
+              <div><dt className="v18-muted">وضعیت</dt><dd><V18Pill tone={saved.isActive ? "positive" : "neutral"}>{saved.isActive ? "فعال" : "غیرفعال"}</V18Pill></dd></div>
+              <div className="sm:col-span-3"><dt className="v18-muted">شرح</dt><dd className="whitespace-pre-wrap break-words">{saved.description || "—"}</dd></div>
+            </dl>
+          </V18Panel>
+        ) : null}
+        <UnsavedChangesDialog guard={guard}>
+          {busy ? "ذخیره هنوز کامل نشده است." : "تغییرات ذخیره‌نشدهٔ این الگو با خروج از صفحه از دست می‌روند."}
+        </UnsavedChangesDialog>
+      </div>
+    </div>
   );
 }

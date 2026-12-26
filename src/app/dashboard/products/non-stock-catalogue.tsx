@@ -3,17 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMoney } from "@/components/money/money-context";
-import { buttonVariants } from "@/components/ui/button";
 import { ACCOUNTING_WORKSPACE_HREFS, accountingProductsHref } from "@/lib/app-routes";
 import { formatPersianNumber } from "@/lib/digits";
 import { SERVICE_TEMPLATE_KIND_LABELS, type ServiceTemplate } from "@/lib/product-service-template-input";
 import type { MenuTreePayload } from "@/lib/restaurant-menu";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "../data-table";
 import { FilterChip, FilterChipRow, SearchField } from "../filters";
-import { StatusBadge } from "../page-chrome";
 import { CatalogueHeader, CatalogueKpiStrip, CatalogueKpiStripSkeleton, CataloguePanel, CatalogueSkeletonList, CatalogueState, type CatalogueMetricTile } from "../catalogue/catalogue-ui";
 import catalogueStyles from "../catalogue/catalogue.module.css";
-import { V18Button } from "../v18/v18-ui";
+import { V18Button, V18Pill } from "../v18/v18-ui";
 import { useResourceIdentityGeneration } from "../resource-identity";
 import { api } from "../ui";
 
@@ -114,8 +112,8 @@ function CatalogueBoard({ mode, locationId, locationName, canEdit }: CataloguePr
           scope={`شعبه: ${locationName}`}
           actions={
             <>
-              {menu ? <Link href={ACCOUNTING_WORKSPACE_HREFS.menu} className={buttonVariants({ variant: "outline" })}>مدیریت منو</Link> : null}
-              {canEdit ? <Link href={accountingProductsHref("new")} className={buttonVariants()}>{menu ? "افزودن آیتم" : "افزودن الگو"}</Link> : null}
+              {menu ? <Link href={ACCOUNTING_WORKSPACE_HREFS.menu} className="v18-btn">مدیریت منو</Link> : null}
+              {canEdit ? <Link href={accountingProductsHref("new")} className="v18-btn is-primary">{menu ? "افزودن آیتم" : "افزودن الگو"}</Link> : null}
             </>
           }
         />
@@ -153,7 +151,7 @@ function CatalogueBoard({ mode, locationId, locationName, canEdit }: CataloguePr
                       <Td><Link className="font-medium underline underline-offset-4" href={accountingProductsHref(row.id)}>{row.name}</Link></Td>
                       <Td>{row.category}</Td>
                       <Td numeric>{row.priceRial === null ? "توافقی" : money.formatText(row.priceRial)}</Td>
-                      <Td><StatusBadge tone={row.isActive ? "positive" : "neutral"} dot>{row.isActive ? "فعال" : "غیرفعال"}</StatusBadge></Td>
+                      <Td><V18Pill tone={row.isActive ? "positive" : "neutral"}>{row.isActive ? "فعال" : "غیرفعال"}</V18Pill></Td>
                     </DataTableRow>
                   ))}
                 </DataTableBody>

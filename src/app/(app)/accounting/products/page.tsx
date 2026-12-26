@@ -5,9 +5,10 @@ import { memberAccessFor } from "@/lib/member-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import { isServiceInvoiceIndustry } from "@/lib/service-invoice";
 import { resolveActiveLocation } from "@/lib/setup-state";
+import { InfoIcon } from "lucide-react";
+import { PAGE_HEADING_ID } from "@/components/navigation/page-heading-id";
 import { NonStockCatalogue } from "@/app/dashboard/products/non-stock-catalogue";
-import { PageHeader, PageShell } from "@/app/dashboard/page-chrome";
-import { InfoBox } from "@/app/dashboard/ui";
+import { V18PageHeader } from "@/app/dashboard/v18/v18-page";
 import { AutomotiveCatalogue } from "@/app/dashboard/products/automotive-catalogue";
 import { SpecialistCatalogue } from "@/app/dashboard/products/specialist-catalogue";
 import { ProductsListSection } from "@/app/dashboard/products/products-list-section";
@@ -33,10 +34,20 @@ export default async function ProductsListPage() {
     const location = await resolveActiveLocation(session);
     if (!location) {
       return (
-        <PageShell>
-          <PageHeader title="محصولات" />
-          <InfoBox>برای مشاهدهٔ فهرست، ابتدا یک شعبهٔ فعال انتخاب کنید.</InfoBox>
-        </PageShell>
+        <div className="v18-surface-root">
+          <div className="v18-page-content">
+            <V18PageHeader title="محصولات" />
+            <div className="v18-alert" role="status">
+              <span className="v18-alert-icon" aria-hidden="true">
+                <InfoIcon size={16} />
+              </span>
+              <div className="v18-alert-copy">
+                <strong>شعبهٔ فعال انتخاب نشده</strong>
+                <div>برای مشاهدهٔ فهرست، ابتدا یک شعبهٔ فعال انتخاب کنید.</div>
+              </div>
+            </div>
+          </div>
+        </div>
       );
     }
     return (
