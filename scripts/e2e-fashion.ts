@@ -670,16 +670,41 @@ async function runWatchPicker() {
     const picker = page.locator("button#p19-normal-product");
     const popover = page.getByRole("dialog").filter({ has: page.getByRole("listbox") });
     const stockedOption = popover.getByRole("option", { name: new RegExp(serial, "i") });
-    await picker.waitFor({ timeout: 45_000 });
+    try {
+      await picker.waitFor({ timeout: 45_000 });
+    } catch (error) {
+      // Record structure only; do not dump tenant markup or suppress strict mode.
+      const pickerDom = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll("button#p19-normal-product"), (button) => {
+          const ancestors = [];
+          for (let node: Element | null = button; node && ancestors.length < 24; node = node.parentElement) {
+            ancestors.push({
+              tag: node.localName,
+              id: node.id,
+              tour: node.getAttribute("data-tour-id"),
+              hidden: node.hasAttribute("hidden"),
+              ariaHidden: node.getAttribute("aria-hidden"),
+              inert: node.hasAttribute("inert"),
+              display: getComputedStyle(node).display,
+            });
+          }
+          return ancestors;
+        });
+      }).catch(() => null);
+      console.error("[e2e-fashion] Watch picker DOM:", JSON.stringify(pickerDom));
+      throw error;
+    }
     await settle(page);
     await picker.click();
     await stockedOption.click();
     await popover.waitFor({ state: "hidden" });
     await picker.click();
     const search = popover.getByRole("combobox");
-    const checkGeometry = async (variant: string, emptyMessage?: string) => {
-      if (emptyMessage) await popover.getByText(emptyMessage, { exact: true }).waitFor();
-      const geometry = await popover.evaluate(async (panel, message) => {
+    const checkGeometry = async (variant: string, emptyMessage?: RegExp, emptyLink?: { name: string; href: string }) => {
+      // Rich empty states share a list item with their action link.
+      const messageRow = emptyMessage && popover.getByRole("listbox").locator(":scope > li").filter({ hasText: emptyMessage });
+      await messageRow?.waitFor();
+      const geometry = await popover.evaluate(async (panel) => {
         // Let Popper place the panel after the filtered list changed height.
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         const popup = panel.getBoundingClientRect();
@@ -689,24 +714,44 @@ async function runWatchPicker() {
           const rect = field.getBoundingClientRect();
           return popup.left < rect.right && popup.right > rect.left && popup.top < rect.bottom && popup.bottom > rect.top;
         });
-        const list = panel.querySelector('[role="listbox"]');
-        const messageRect = [...(list?.children ?? [])].find((item) => item.textContent?.trim() === message)?.getBoundingClientRect();
-        const listRect = list?.getBoundingClientRect();
-        const messageVisible = !message || (messageRect && listRect &&
-          messageRect.top >= Math.max(popup.top, listRect.top, 0) &&
-          messageRect.bottom <= Math.min(popup.bottom, listRect.bottom, window.innerHeight));
-        return { overlaps, messageVisible: Boolean(messageVisible) };
-      }, emptyMessage);
+        const listRect = panel.querySelector('[role="listbox"]')?.getBoundingClientRect();
+        const bounds = listRect && {
+          top: Math.max(popup.top, listRect.top, 0),
+          bottom: Math.min(popup.bottom, listRect.bottom, window.innerHeight),
+          left: Math.max(popup.left, listRect.left, 0),
+          right: Math.min(popup.right, listRect.right, window.innerWidth),
+        };
+        return { overlaps, bounds };
+      });
+      const isUnclipped = (box: Awaited<ReturnType<typeof popover.boundingBox>>) => {
+        const { bounds } = geometry;
+        return Boolean(box && bounds && box.width > 0 && box.height > 0 &&
+          box.x >= bounds.left && box.x + box.width <= bounds.right &&
+          box.y >= bounds.top && box.y + box.height <= bounds.bottom);
+      };
       check(`1265×715 Watch POS: ${variant} clears discount label and input`, geometry.overlaps.length === 0, geometry.overlaps.join(", "));
-      if (emptyMessage) check(`1265×715 Watch POS: ${variant} message is not clipped`, geometry.messageVisible);
+      if (messageRow) {
+        check(`1265×715 Watch POS: ${variant} message is not clipped`, isUnclipped(await messageRow.boundingBox()));
+        if (emptyLink) {
+          const link = messageRow.getByRole("link", { name: emptyLink.name, exact: true });
+          const visible = await link.isVisible();
+          check("1265×715 Watch POS: Watch Operations link is visible by role and name", visible);
+          check("1265×715 Watch POS: Watch Operations link has the expected destination", visible && await link.getAttribute("href") === emptyLink.href);
+          check("1265×715 Watch POS: Watch Operations link is not clipped", visible && isUnclipped(await link.boundingBox()));
+        }
+      }
     };
 
     await popover.getByRole("option", { name: new RegExp(serial, "i") }).waitFor();
     await checkGeometry("results");
     await search.fill(`NO-RESULT-${tag}`);
-    await checkGeometry("no results", "نتیجه‌ای یافت نشد.");
+    await checkGeometry("no results", /^\s*نتیجه‌ای یافت نشد\.\s*$/);
     await search.fill(seriallessSku);
-    await checkGeometry("serial model without a device", "این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید.");
+    await checkGeometry(
+      "serial model without a device",
+      /^\s*این مدل هنوز دستگاه سریال‌دار آمادهٔ فروش ندارد؛ از عملیات ساعت دستگاه ثبت کنید\.(?:\s|$)/,
+      { name: "عملیات ساعت · ثبت دستگاه", href: "/accounting/watch" },
+    );
     await shot(page, "watch-pos-1265-serial-no-device");
     await search.press("Escape");
     await popover.waitFor({ state: "hidden" });

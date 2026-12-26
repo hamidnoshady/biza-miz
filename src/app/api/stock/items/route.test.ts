@@ -65,6 +65,14 @@ beforeEach(() => {
 });
 
 describe("GET /api/stock/items branch scoping", () => {
+  it.each(["locationId", "warehouseId"])("rejects malformed %s before authorization", async (key) => {
+    const response = await GET(getRequest(`http://localhost/api/stock/items?${key}=invalid`));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "bad_request" });
+    expect(authorizeModule.authorize).not.toHaveBeenCalled();
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
   it("authorizes the requested branch before reading any item", async () => {
     vi.mocked(authorizeModule.authorize).mockResolvedValue({
       ok: false,
