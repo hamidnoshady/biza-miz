@@ -315,6 +315,7 @@ export function ChatBubble({
             applying={applyingId === message.id}
             onApply={() => void applyProposal(message)}
             onAllowSession={allowSessionProposal ? () => allowSessionProposal(message) : undefined}
+            standingScope={message.standingScope}
             onAllowStanding={message.auditId && allowStandingProposal ? () => allowStandingProposal(message) : undefined}
             onRevokeSession={revokeSessionProposal ? () => revokeSessionProposal(message) : undefined}
             onDismiss={() => dismissProposal(message)}

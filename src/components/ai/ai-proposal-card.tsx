@@ -2,6 +2,7 @@
 
 import { CheckIcon, CircleAlertIcon, Clock3Icon, SparklesIcon, XIcon } from "lucide-react";
 import Link from "next/link";
+import { useId } from "react";
 import { ACTION_CATALOG, type ProposedAction } from "@/lib/ai";
 import { Button } from "@/components/ui/button";
 import { canGrantAiSessionConsent, canGrantStandingConsent } from "@/lib/ai-session-consent-shared";
@@ -24,6 +25,7 @@ export function AiProposalCard({
   applying,
   onApply,
   onAllowSession,
+  standingScope,
   onAllowStanding,
   onRevokeSession,
   onDismiss,
@@ -34,6 +36,7 @@ export function AiProposalCard({
   applying: boolean;
   onApply: () => void;
   onAllowSession?: () => void;
+  standingScope?: { locationId: string | null; name: string | null };
   onAllowStanding?: () => void;
   onRevokeSession?: () => void;
   onDismiss: () => void;
@@ -41,7 +44,8 @@ export function AiProposalCard({
   const meta = ACTION_CATALOG[proposal.type];
   const effectiveStatus = applied ? "applied" : status;
   const terminal = effectiveStatus && effectiveStatus !== "proposed";
-  const standingEligible = onAllowStanding && canGrantStandingConsent(proposal.type, proposal.payload);
+  const disclosureId = useId();
+  const standingEligible = standingScope && onAllowStanding && canGrantStandingConsent(proposal.type, proposal.payload);
   return (
     <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
       <div className="mb-1 flex items-center gap-1.5 font-semibold text-primary">
@@ -88,7 +92,7 @@ export function AiProposalCard({
             </Button>
           ) : null}
           {standingEligible ? (
-            <Button size="sm" variant="outline" onClick={onAllowStanding} disabled={applying}>
+            <Button size="sm" variant="outline" aria-describedby={disclosureId} onClick={onAllowStanding} disabled={applying}>
               اجازهٔ ماندگار
             </Button>
           ) : null}
@@ -99,7 +103,14 @@ export function AiProposalCard({
       )}
       {standingEligible ? (
         <p dir="rtl" className="mt-2 text-xs leading-6 text-muted-foreground">
-          {!terminal ? "اجازهٔ ماندگار فقط برای تغییر وضعیت همین وظیفه است، نه مسئول یا سایر فیلدها. تا وقتی آن را لغو کنید یا مهلتش تمام شود معتبر است؛ اگر شعبه‌ای فعال باشد، فقط برای همان شعبه. " : null}
+          {!terminal ? (
+            <span id={disclosureId} className="block break-words">
+              با اجازهٔ ماندگار، دستیار همین حالا برای اجرای این پیشنهاد تلاش می‌کند و از این پس
+              همهٔ تغییرات مجاز وضعیت همهٔ وظیفه‌ها را برای شما در {standingScope.locationId === null
+                ? "کل این کسب‌وکار (همهٔ شعبه‌ها)" : <>شعبهٔ <bdi>{standingScope.name}</bdi></>} بدون تأیید دوباره انجام می‌دهد.
+              این اجازه شامل تغییر مسئول یا سایر فیلدها نیست و بدون تاریخ انقضا تا زمان لغو معتبر است.
+            </span>
+          ) : null}
           <Link className="text-primary underline" href={settingsTabHref("ai-consents")}>
             مشاهده و لغو اجازه‌های ماندگار در تنظیمات
           </Link>

@@ -70,6 +70,15 @@ describe("scoped standing consent", () => {
     expect(db.mock.calls[1][0]).toContain("location_id IS NULL OR location_id = $4::uuid");
   });
 
+  it("covers another eligible task in the same scope without binding the grant to the first task", async () => {
+    const other = { ...payload, taskId: "33333333-3333-4333-8333-333333333333" };
+    db.mockResolvedValueOnce(rows(target)).mockResolvedValueOnce(rows({ id: "grant" })).mockResolvedValueOnce(rows());
+    expect(await grantStandingConsent(actor, auditId, permissions, null)).toBe("grant");
+    db.mockResolvedValueOnce(rows({ ...target, proposal_payload: other })).mockResolvedValueOnce(rows({ id: "grant" }));
+    expect(await hasStandingConsent(actor, "44444444-4444-4444-8444-444444444444", "task.status", permissions)).toBe(true);
+    expect(db.mock.calls[4][1]).toEqual([actor.businessId, actor.actorUserId, "task.status", actor.locationId]);
+  });
+
   it("rechecks expiry and revocation when authorizing the claimed proposal, not just at preflight", async () => {
     db.mockResolvedValueOnce(rows(target)).mockResolvedValueOnce(rows({ id: "grant" }));
     expect(await hasStandingConsent(actor, auditId, "task.status", permissions)).toBe(true);

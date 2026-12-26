@@ -18,7 +18,7 @@
  * documents remain expressible through the assistant.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import {
   AUTOMATION_FIELD_LABELS,
   MAX_AUTOMATION_CONDITION_VALUES,
   MAX_AUTOMATION_COOLDOWN_MINUTES,
+  automationCooldownMinutes,
   automationErrorMessage,
   type AutomationField,
   type AutomationOperator,
@@ -73,7 +74,7 @@ function parseIntegerToken(raw: string): number | null {
 
 export function parseValueList(raw: string): number[] | null {
   const tokens = raw.split(/[,،\s]+/).filter(Boolean);
-  if (tokens.length === 0) return null;
+  if (tokens.length === 0 || tokens.length > MAX_AUTOMATION_CONDITION_VALUES) return null;
   const values: number[] = [];
   for (const token of tokens) {
     const value = parseIntegerToken(token);
@@ -92,7 +93,7 @@ export function parseConditionValue(
     const values = parseValueList(raw);
     return values
       ? { ok: true, value: values }
-      : { ok: false, message: "همهٔ مقادیر فهرست باید عدد صحیح باشند." };
+      : { ok: false, message: `بین ۱ تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد صحیح با ویرگول وارد کنید.` };
   }
   const lower = parseIntegerToken(raw);
   if (op === "between") {
@@ -191,6 +192,8 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, AutomationPreview>>({});
@@ -323,7 +326,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
             ? `${automations.length.toLocaleString("fa-IR")} قاعده`
             : "هنوز قاعده‌ای نساخته‌اید."}
         </p>
-        <Button type="button" onClick={() => setShowForm((v) => !v)} disabled={locked} className="gap-2">
+        <Button ref={addButton} aria-expanded={showForm} aria-controls={showForm ? formId : undefined} type="button" onClick={() => setShowForm((v) => !v)} disabled={locked} className="gap-2">
           <PlusIcon className="size-4" aria-hidden="true" />
           {showForm ? "بستن" : "قاعدهٔ جدید"}
         </Button>
@@ -331,11 +334,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
 
       {showForm && catalogue ? (
         <AutomationForm
+          formId={formId}
           catalogue={catalogue}
           projects={projects}
           canAutoApply={canAutoApply}
           onCreated={() => {
             setShowForm(false);
+            addButton.current?.focus();
             void load();
           }}
         />
@@ -394,7 +399,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                     <div className="rounded-md border border-border p-3 text-sm" aria-live="polite">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <StatusBadge tone={previews[a.id].wouldFire ? "positive" : "neutral"}>
-                          {previews[a.id].wouldFire ? "اکنون اجرا می‌شود" : "اکنون اجرا نمی‌شود"}
+                          {previews[a.id].wouldFire ? "در صورت بررسی اکنون، اجرا می‌شد" : "در صورت بررسی اکنون، اجرا نمی‌شد"}
                         </StatusBadge>
                         {previews[a.id].blockedBy ? (
                           <span className="text-muted-foreground">
@@ -403,21 +408,30 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                         ) : null}
                         <span className="text-xs text-muted-foreground">پیش‌نمایش بدون اجرا یا ارسال اعلان</span>
                       </div>
-                      <ul className="space-y-1">
-                        {[...previews[a.id].evaluation.all, ...previews[a.id].evaluation.any].map((entry, index) => (
-                          <li key={`${entry.condition.field}-${index}`} className="flex flex-wrap gap-x-2">
-                            <span>{fieldLabels[entry.condition.field] ?? entry.condition.field}</span>
-                            <span>{OPERATOR_LABELS[entry.condition.op as AutomationOperator] ?? entry.condition.op}</span>
-                            <span>{displayValue(entry.condition.value)}</span>
-                            <span className="text-muted-foreground">
-                              (مقدار کنونی: {entry.actual === null ? "نامشخص" : displayValue(entry.actual)})
-                            </span>
-                            <span className={entry.matched ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
-                              {entry.matched ? "برقرار" : "برقرار نیست"}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      {(["all", "any"] as const).map((group) => {
+                        const entries = previews[a.id].evaluation[group];
+                        const label = group === "all" ? "همهٔ شرط‌ها باید برقرار باشند" : "حداقل یک شرط باید برقرار باشد";
+                        return entries.length ? (
+                          <div key={group} className="mt-2">
+                            <p className="font-medium">{label}</p>
+                            <ul aria-label={label} className="space-y-1">
+                              {entries.map((entry, index) => (
+                                <li key={`${entry.condition.field}-${index}`} className="flex flex-wrap gap-x-2">
+                                  <span>{fieldLabels[entry.condition.field] ?? entry.condition.field}</span>
+                                  <span>{OPERATOR_LABELS[entry.condition.op as AutomationOperator] ?? entry.condition.op}</span>
+                                  <span>{displayValue(entry.condition.value)}</span>
+                                  <span className="text-muted-foreground">
+                                    (مقدار کنونی: {entry.actual === null ? "نامشخص" : displayValue(entry.actual)})
+                                  </span>
+                                  <span className={entry.matched ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+                                    {entry.matched ? "برقرار" : "برقرار نیست"}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null;
+                      })}
                       {Object.keys(previews[a.id].facts).length === 0 ? (
                         <p className="text-muted-foreground">داده‌ای برای بررسی این شرط‌ها خوانده نشد.</p>
                       ) : null}
@@ -476,11 +490,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
 }
 
 function AutomationForm({
+  formId,
   catalogue,
   projects,
   canAutoApply,
   onCreated,
 }: {
+  formId: string;
   catalogue: Catalogue;
   projects: ProjectOption[];
   canAutoApply: boolean;
@@ -502,17 +518,43 @@ function AutomationForm({
   const [cooldownMinutes, setCooldownMinutes] = useState(triggerKind === "event" ? "5" : "0");
   const [saving, setSaving] = useState(false);
 
+  const [error, setError] = useState<{ field: string; message: string } | null>(null);
+  function invalid(field: string, message: string) {
+    setError({ field, message });
+    document.getElementById(`${formId}-${field}`)?.focus();
+  }
+  function control(field: string) {
+    const failed = error?.field === field;
+    return {
+      id: `${formId}-${field}`,
+      "aria-invalid": failed || undefined,
+      "aria-describedby": failed ? `${formId}-error` : undefined,
+    };
+  }
+
   async function submit() {
+    if (saving) return;
     if (!name.trim()) {
-      toast.error("نام قاعده را وارد کنید.");
-      return;
+      return invalid("name", "نام قاعده را وارد کنید.");
+    }
+    const minutes = parseIntegerToken(cooldownMinutes);
+    const min = triggerKind === "event" ? 1 : 0;
+    if (triggerKind !== "manual" && automationCooldownMinutes(minutes, triggerKind) === null) {
+      return invalid("cooldown", `فاصله باید عدد صحیح بین ${min.toLocaleString("fa-IR")} و ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه باشد.`);
     }
     let value: ConditionValue = 0;
     if (useCondition && condField) {
       const parsed = parseConditionValue(condOp, condValue, condUpper);
       if (!parsed.ok) {
-        toast.error(parsed.message);
-        return;
+        return invalid(condOp === "between" && parseIntegerToken(condValue) !== null ? "upper" : "value", parsed.message);
+      }
+      const max = condField === "hour" ? 23 : condField === "weekday" ? 6 : Number.MAX_SAFE_INTEGER;
+      const minValue = condField.endsWith("Rial") ? -Number.MAX_SAFE_INTEGER : 0;
+      const values = Array.isArray(parsed.value) ? parsed.value : [parsed.value];
+      const badIndex = values.findIndex((number) => number < minValue || number > max);
+      if (badIndex >= 0) {
+        return invalid(condOp === "between" && badIndex === 1 ? "upper" : "value",
+          max === Number.MAX_SAFE_INTEGER ? "مقدار منفی مجاز نیست." : `مقدار باید بین ۰ و ${max.toLocaleString("fa-IR")} باشد.`);
       }
       value = parsed.value;
     }
@@ -532,7 +574,7 @@ function AutomationForm({
           triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : undefined,
         conditions,
         cooldownMinutes:
-          triggerKind === "manual" || cooldownMinutes === "" ? undefined : Number(cooldownMinutes),
+          triggerKind === "manual" ? undefined : minutes,
         actionType,
         approvalMode,
         projectId: projectId || undefined,
@@ -550,10 +592,14 @@ function AutomationForm({
 
   return (
     <SectionCard title="قاعدهٔ جدید">
-      <div className="space-y-1">
+      <form id={formId} className="space-y-1" onChange={() => setError(null)} onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}>
         <Field label="نام قاعده">
           <input
             className={inputClass}
+            {...control("name")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="مثلاً: یادآوری مطالبات صبحگاهی"
@@ -637,6 +683,7 @@ function AutomationForm({
           >
             <PersianNumberInput
               className={inputClass}
+              {...control("cooldown")}
               value={cooldownMinutes}
               onChange={(e) => setCooldownMinutes(e.target.value)}
               inputMode="numeric"
@@ -644,62 +691,78 @@ function AutomationForm({
           </Field>
         ) : null}
 
-        <Field label="شرط (اختیاری)" as="div">
+        <fieldset className="min-w-0">
+          <legend>شرط (اختیاری)</legend>
           <label className="mb-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
             فقط وقتی یک شرط برقرار باشد اجرا شود
           </label>
           {useCondition ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <select className={inputClass} value={condField} onChange={(e) => setCondField(e.target.value)}>
-                {catalogue.selectableFields.map((f) => (
-                  <option key={f.field} value={f.field}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                className={inputClass}
-                value={condOp}
-                onChange={(e) => setCondOp(e.target.value as AutomationOperator)}
-              >
-                {catalogue.selectableOperators.map((op) => (
-                  <option key={op} value={op}>
-                    {OPERATOR_LABELS[op]}
-                  </option>
-                ))}
-              </select>
-              {condOp === "in" ? (
-                <input
+              <label>
+                فیلد شرط
+                <select className={inputClass} value={condField} onChange={(e) => setCondField(e.target.value)}>
+                  {catalogue.selectableFields.map((f) => (
+                    <option key={f.field} value={f.field}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                عملگر شرط
+                <select
                   className={inputClass}
-                  value={condValue}
-                  onChange={(e) => setCondValue(e.target.value)}
-                  inputMode="numeric"
-                  placeholder={`تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد، با ویرگول`}
-                  aria-label="فهرست مقادیر"
-                />
-              ) : (
-                <PersianNumberInput
-                  className={inputClass}
-                  value={condValue}
-                  onChange={(e) => setCondValue(e.target.value)}
-                  inputMode="numeric"
-                  allowNegative={condField.endsWith("Rial")}
-                />
-              )}
+                  value={condOp}
+                  onChange={(e) => setCondOp(e.target.value as AutomationOperator)}
+                >
+                  {catalogue.selectableOperators.map((op) => (
+                    <option key={op} value={op}>
+                      {OPERATOR_LABELS[op]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {condOp === "in" ? "فهرست مقادیر" : condOp === "between" ? "کمترین مقدار" : "مقدار شرط"}
+                {condOp === "in" ? (
+                  <input
+                    className={inputClass}
+                    {...control("value")}
+                    value={condValue}
+                    onChange={(e) => setCondValue(e.target.value)}
+                    inputMode="text"
+                    placeholder={`تا ${MAX_AUTOMATION_CONDITION_VALUES.toLocaleString("fa-IR")} عدد، با ویرگول`}
+                    aria-label="فهرست مقادیر"
+                  />
+                ) : (
+                  <PersianNumberInput
+                    className={inputClass}
+                    {...control("value")}
+                    value={condValue}
+                    onChange={(e) => setCondValue(e.target.value)}
+                    inputMode="numeric"
+                    allowNegative={condField.endsWith("Rial")}
+                  />
+                )}
+              </label>
               {condOp === "between" ? (
-                <PersianNumberInput
-                  className={inputClass}
-                  value={condUpper}
-                  onChange={(e) => setCondUpper(e.target.value)}
-                  inputMode="numeric"
-                  allowNegative={condField.endsWith("Rial")}
-                  aria-label="بیشترین مقدار"
-                />
+                <label>
+                  بیشترین مقدار
+                  <PersianNumberInput
+                    {...control("upper")}
+                    className={inputClass}
+                    value={condUpper}
+                    onChange={(e) => setCondUpper(e.target.value)}
+                    inputMode="numeric"
+                    allowNegative={condField.endsWith("Rial")}
+                    aria-label="بیشترین مقدار"
+                  />
+                </label>
               ) : null}
             </div>
           ) : null}
-        </Field>
+        </fieldset>
 
         <Field label="ثبت">
           <select
@@ -726,11 +789,12 @@ function AutomationForm({
         ) : null}
 
         <div className="pt-2">
-          <Button type="button" onClick={submit} disabled={saving} size="lg" className="font-semibold">
+          {error ? <p role="alert" id={`${formId}-error`} className="text-sm text-destructive">{error.message}</p> : null}
+          <Button type="submit" disabled={saving} size="lg" className="font-semibold">
             {saving ? "در حال ساخت…" : "ساخت قاعده"}
           </Button>
         </div>
-      </div>
+      </form>
     </SectionCard>
   );
 }

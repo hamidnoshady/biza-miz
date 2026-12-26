@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EmptyState, LoadingSkeleton, SectionCard } from "@/app/dashboard/page-chrome";
 import { ErrorBox } from "@/app/dashboard/ui";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,8 @@ type StandingGrant = {
 };
 
 export function AiStandingConsentSettings() {
+  const region = useRef<HTMLDivElement>(null);
+  const returnIndex = useRef<number | null>(null);
   const [grants, setGrants] = useState<StandingGrant[] | null>(null);
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -24,6 +26,14 @@ export function AiStandingConsentSettings() {
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState(false);
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (returnIndex.current === null || revokingId !== null) return;
+    const buttons = region.current?.querySelectorAll<HTMLButtonElement>("[data-revoke]");
+    const index = returnIndex.current;
+    returnIndex.current = null;
+    (buttons?.[index] ?? buttons?.[index - 1] ?? region.current)?.focus();
+  }, [grants, revokingId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,6 +84,7 @@ export function AiStandingConsentSettings() {
         body: JSON.stringify({ id }),
       });
       if (!response.ok) throw new Error("standing_revoke_failed");
+      returnIndex.current = grants?.findIndex((grant) => grant.id === id) ?? 0;
       setGrants((current) => current?.filter((grant) => grant.id !== id) ?? null);
       setNotice("اجازهٔ ماندگار لغو شد.");
     } catch {
@@ -84,7 +95,7 @@ export function AiStandingConsentSettings() {
   }
 
   return (
-    <div dir="rtl">
+    <div dir="rtl" role="region" aria-label="اجازه‌های ماندگار دستیار" ref={region} tabIndex={-1}>
       <SectionCard
         title="اجازه‌های ماندگار دستیار"
         description="تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید."
@@ -126,6 +137,7 @@ export function AiStandingConsentSettings() {
                     type="button"
                     size="sm"
                     variant="outline"
+                    data-revoke="true"
                     disabled={revokingId !== null}
                     aria-label={`${revokingId === grant.id ? "در حال لغو اجازه" : "لغو اجازه"}: ${action}، ${scope}`}
                     onClick={() => void revoke(grant.id)}

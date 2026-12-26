@@ -58,20 +58,28 @@ export const GET = withTenantScope(async (request: NextRequest) => {
   const actionType = request.nextUrl.searchParams.get("actionType");
   const auditId = request.nextUrl.searchParams.get("auditId") ?? "";
   const sessionId = sessionKey(guard.session);
+  let standingScope: { businessId: string; locationId: string | null; name: string | null } | undefined;
   if (canUseAction(actionType, guard.membership.permissions) && UUID.test(auditId)) {
     const scope = await standingConsentScope(guard.session, guard.membership);
     if (scope && await hasStandingConsent(scope, auditId, actionType, guard.membership.permissions)) {
       return NextResponse.json({ allowed: true, approval: "standing" });
     }
+    if (scope) {
+      const name = scope.locationId ? (await query<{ name: string }>(
+        `SELECT name FROM locations WHERE business_id = $1 AND id = $2 AND is_active`,
+        [scope.businessId, scope.locationId],
+      )).rows[0]?.name : null;
+      if (!scope.locationId || name) standingScope = { businessId: scope.businessId, locationId: scope.locationId, name };
+    }
   }
   if (!sessionId || !canUseAction(actionType, guard.membership.permissions)) {
-    return NextResponse.json({ allowed: false });
+    return NextResponse.json({ allowed: false, standingScope });
   }
   const allowed = await hasAiSessionConsent({
     businessId: guard.session.businessId, actorUserId: guard.session.sub,
     sessionId, auditId, permissions: guard.membership.permissions,
   });
-  return NextResponse.json({ allowed });
+  return NextResponse.json({ allowed, standingScope });
 });
 
 /** Explicit in-chat consent to one narrowly allowlisted action type. */
@@ -79,7 +87,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
   const sessionId = sessionKey(guard.session);
-  const body = (await request.json().catch(() => null)) as { auditId?: unknown; standing?: unknown; expiresAt?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { auditId?: unknown; standing?: unknown; expectedBusinessId?: unknown; expectedLocationId?: unknown; expiresAt?: unknown } | null;
   const auditId = typeof body?.auditId === "string" ? body.auditId.trim() : "";
   if (!UUID.test(auditId)) return NextResponse.json({ error: "invalid_audit_id" }, { status: 400 });
   if (body?.standing === true) {
@@ -89,6 +97,10 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     const target = scope && await standingConsentTarget(scope, auditId);
     const denied = () => NextResponse.json({ error: "consent_not_permitted" }, { status: 403 });
     if (!scope || !target || !permitsStandingConsent(target.action_type, target.proposal_payload, guard.membership.permissions)) return denied();
+    // A changed active branch must never widen the scope shown on the card.
+    if (body.expectedBusinessId !== scope.businessId || body.expectedLocationId !== scope.locationId) {
+      return NextResponse.json({ error: "consent_scope_changed" }, { status: 409 });
+    }
     // Same live mutation gate and project role as the destination PATCH.
     const access = await workspaceOwner(PERMISSIONS.workspaceManage, request);
     if (access.error) return access.error;

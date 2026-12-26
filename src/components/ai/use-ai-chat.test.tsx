@@ -118,12 +118,12 @@ describe("standing consent from the proposal card", () => {
     }));
     const { result } = setup();
     const message = {
-      id: "m1", role: "assistant" as const, content: "پیشنهاد", auditId: "audit-1",
+      id: "m1", role: "assistant" as const, content: "پیشنهاد", auditId: "audit-1", standingScope: { businessId: "b1", locationId: "l1", name: "مرکزی" },
       proposal: { type: "task.status" as const, title: "تغییر وضعیت", summary: "", payload: { taskId: TASK_ID, status: "done" } },
     };
     await act(async () => { await result.current.allowStandingProposal(message); });
     expect(calls).toEqual([
-      { url: "/api/ai/action-consent", method: "POST", body: { auditId: "audit-1", standing: true } },
+      { url: "/api/ai/action-consent", method: "POST", body: { auditId: "audit-1", standing: true, expectedBusinessId: "b1", expectedLocationId: "l1" } },
       { url: "/api/ai/proposals/apply", method: "POST", body: { auditId: "audit-1", approval: "standing" } },
     ]);
   });
@@ -135,6 +135,7 @@ describe("standing consent from the proposal card", () => {
     await act(async () => {
       await result.current.allowStandingProposal({
         id: "m2", role: "assistant", content: "", auditId: "audit-2",
+        standingScope: { businessId: "b1", locationId: null, name: null },
         proposal: { type: "task.status", title: "", summary: "", payload: { taskId: TASK_ID, status: "done", assigneeUserId: "u2" } },
       });
     });

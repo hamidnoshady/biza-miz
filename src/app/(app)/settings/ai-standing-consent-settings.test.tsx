@@ -39,6 +39,7 @@ describe("standing consent settings", () => {
     expect(fetchMock).toHaveBeenCalledWith(CONSENT, expect.objectContaining({
       method: "DELETE", body: JSON.stringify({ id: "grant-branch" }),
     }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /لغو اجازه/ }));
     expect(screen.queryByText("محدوده: شعبهٔ مرکزی")).toBeNull();
     expect(screen.getByText("بدون تاریخ انقضا")).toBeTruthy();
   });

@@ -88,6 +88,7 @@ export interface AiChatMessage {
   genUi?: GenUiBlock[];
   /** Phase E — a structured input request the assistant raised this turn. */
   inputRequest?: AiInputRequestState | null;
+  standingScope?: { businessId: string; locationId: string | null; name: string | null };
   auditId?: string | null;
   /** GH #1567 F7 — the approval hash of the payload this card shows (gated actions only). */
   payloadHash?: string | null;
@@ -603,8 +604,15 @@ export function useAiChat({
           void fetch(`/api/ai/action-consent?actionType=${encodeURIComponent(proposed.type)}&auditId=${encodeURIComponent(auditId)}`, {
             credentials: "same-origin", cache: "no-store",
           }).then(async (response) => response.ok ? response.json() : null)
-            .then((consent: { allowed?: boolean; approval?: unknown } | null) => {
-              if (consent?.allowed !== true || generationRef.current !== generation) return;
+            .then((consent: { allowed?: boolean; approval?: unknown; standingScope?: AiChatMessage["standingScope"] } | null) => {
+              if (generationRef.current !== generation) return;
+              if (consent?.allowed !== true) {
+                const scope = consent?.standingScope;
+                if (scope?.businessId && (scope.locationId === null || (scope.locationId && scope.name))) {
+                  setReply((current) => current.auditId === auditId ? { ...current, standingScope: scope } : current);
+                }
+                return;
+              }
               // The original session response carried only `allowed`.
               const approval = consent.approval === undefined ? "session" : consent.approval;
               if (approval === "standing") {
@@ -818,7 +826,7 @@ export function useAiChat({
 
   async function allowStandingProposal(message: AiChatMessage) {
     const { auditId, proposal, applied, proposalStatus } = message;
-    if (!canPropose || !auditId || !proposal || applied ||
+    if (!message.standingScope || !canPropose || !auditId || !proposal || applied ||
       (proposalStatus && proposalStatus !== "proposed") ||
       !canGrantStandingConsent(proposal.type, proposal.payload)) return;
 
@@ -828,7 +836,7 @@ export function useAiChat({
       const response = await fetch("/api/ai/action-consent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ auditId, standing: true }),
+        body: JSON.stringify({ auditId, standing: true, expectedBusinessId: message.standingScope.businessId, expectedLocationId: message.standingScope.locationId }),
       });
       const consent = await response.json().catch(() => null) as { allowed?: unknown; approval?: unknown; id?: unknown } | null;
       if (!response.ok || consent?.allowed !== true || consent.approval !== "standing" || typeof consent.id !== "string") {
