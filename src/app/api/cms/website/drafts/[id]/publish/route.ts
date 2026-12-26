@@ -6,10 +6,8 @@ import { publishWebsitePost, websiteStatusFor } from "@/lib/website/content-serv
 /**
  * `POST /api/cms/website/drafts/[id]/publish` — `website.post.publish`.
  *
- * The one website action with no executor: it is only ever reached from a
- * signed-in person's confirm click. A background tick, a coworker job and an
- * MCP client have no way to call this — `ACTION_CATALOG` marks the action
- * `alwaysConfirm` and the tests pin that.
+ * #1724 — the assistant can only reach this route through a signed-in person's
+ * confirm click. Its session-bound adapter is not an unattended or MCP executor.
  */
 export const POST = withTenantScope(async (_request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   const { session, error } = await requirePermission(PERMISSIONS.cmsPublish);

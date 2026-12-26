@@ -3,20 +3,23 @@
  * caller's business scope and never mutate data — mutations always go through the
  * confirmed-action flow (propose_action → human "Apply" → existing API endpoint).
  *
- * Phase 18b Wave 1 adds one `runReadTool` case per module below, each backed by
- * an existing reporting view/service function wherever one exists (never a new
- * mutation path). Four tools from the phase doc's Wave 1 list aren't implemented
- * yet because the data they'd need doesn't exist in the schema at all —
- * `get_expiring_batches` (no expiry/shelf-life column anywhere), `get_delivery_zone_heatmap`
- * (deliveries carry a free-text address, no zone/geo data), `get_shift_coverage_gaps`
- * and `get_overtime_summary` (no staff shift/clock-in entity — Phase 8's own doc
- * already notes there's no till/shift entity in the schema). Wiring those needs a
- * schema decision first, not just another read tool.
+ * #1724 / ESH-251 — retire the four Phase 18b proposal IDs, not runtime aliases:
+ * - get_expiring_batches → get_near_expiry_items: item_batches.expiry_date
+ *   (0078), via the cosmetics report, not a shelf-life guess for inventory_lots.
+ * - get_overtime_summary → get_payroll_summary: recorded payroll overtime
+ *   (0214, 0217), not time inferred from till sessions.
+ * - get_delivery_zone_heatmap: deliveries.address is free text (0001, 0011);
+ *   no delivery zone or coordinates. Never geocode customer addresses here.
+ * - get_shift_coverage_gaps: employee_shifts (0045, 0241) records actual
+ *   clock-ins, not planned staffing or required coverage. A gap needs both.
  */
 import { businessToday, locationBusinessToday } from "./business-day-service";
 import { shiftIsoDate } from "./business-day";
 import { phoneMatchKeys, phoneMatchSql } from "./parties-service";
 import { query } from "./db";
+import { getTenantScope } from "./tenant-context";
+import { loadMembership } from "./authorize";
+import type { SessionPayload } from "./auth-edge";
 import { WELL_KNOWN_CODES } from "./coa-template";
 import { reportShape, standardReportsFor } from "./reports";
 import { runTradeReport } from "./trade-reports-service";
@@ -52,6 +55,7 @@ import { summarizeVehicles, getVehicle, listVehiclePriceHistory, listVehicleTran
 import { redactVehicleCostSensitive } from "./automotive";
 import { getApAging } from "./ap-service";
 import { listPayrollRuns, listStaffWages } from "./payroll-service";
+import { resolvePayrollPeriodKey } from "./payroll-period";
 import { listBranches } from "./branch-service";
 import { getCustomer } from "./parties-service";
 import {
@@ -184,7 +188,9 @@ import { authorizedAiDestinations, findAuthorizedAiDestinations } from "./ai-nav
 import { AI_GUIDED_TOURS, resolveAuthorizedAiGuide } from "./ai-guided-tours";
 import { learningRecommendationsFor } from "./learning-recommendation-service";
 import { RECONCILABLE_ACCOUNT_LABELS, WASTE_REASON_LABELS, labelFor, moneyFields } from "./ai-labels";
-import { sumRialText } from "./money";
+import { formatMoneyText, moneyToExportText, sumRialText, type MoneyUnit } from "./money";
+import { resolveBusinessMoneyUnit } from "./ai-money-unit";
+import { formatJalali } from "./jalali";
 import {
   RECONCILABLE_ACCOUNTS,
   RECONCILABLE_ACCOUNT_CODES,
@@ -192,7 +198,7 @@ import {
 } from "./reconciliation-service";
 import { isFeatureEnabled } from "./features";
 import { INDUSTRY_LABELS, type Industry } from "./industries";
-import { industryProfile, labelFor as industryLabelFor } from "./industry-profile";
+import { hasModule, industryProfile, labelFor as industryLabelFor } from "./industry-profile";
 import { canUseAiTool, SYSTEM_AI_READ_PERMISSIONS } from "./ai-capabilities";
 import { callExternalMcpTool, isExternalMcpToolName } from "./mcp/outbound/service";
 import { PERMISSIONS, type Permission } from "./permissions";
@@ -312,6 +318,11 @@ export interface FloorReadScope {
   locationId: string;
   userId: string;
   role: "cashier" | "waiter";
+}
+
+/** Payroll totals can exceed Number.MAX_SAFE_INTEGER and corrections can be signed. */
+function exactMoneyFields(rial: string, unit: MoneyUnit) {
+  return { rial, toman: moneyToExportText(rial, "toman"), text: formatMoneyText(rial, unit) };
 }
 
 /** Cap rows/size so a big report can't blow the model's context window. */
@@ -3875,19 +3886,74 @@ export async function runReadTool(
       return { ok: true, data: await unreconciledBankLines(businessId) };
 
     case "get_payroll_summary": {
+      // Neither payroll register attributes overtime to a branch. Never treat a
+      // cost allocation or a till clock-in as the location of the hours worked.
+      // MCP always passes the credential's active location, even when its
+      // stored consent explicitly covers all branches. A lone pin isn't that.
+      if (!businessWideOk || (mcpScope && !actorUserId) || (!mcpScope && pinnedLocationId !== undefined) || floorScope) {
+        return businessWideRefusal("حقوق و اضافه‌کاری");
+      }
+      const scope = getTenantScope();
+      if (!permissions || scope.kind !== "business" || scope.businessId !== businessId ||
+          (scope.locationId && (!mcpScope || scope.locationId !== pinnedLocationId)) ||
+          (scope.userId && scope.userId !== actorUserId)) {
+        return { ok: false, data: { error: "دسترسی لازم برای این ابزار را ندارید." } };
+      }
+      if (actorUserId) {
+        const member = await loadMembership({ businessId, sub: actorUserId } as SessionPayload);
+        if (!member?.isActive || member.locationScope !== "all" || !canUseAiTool(name, member.permissions)) {
+          return businessWideRefusal("حقوق و اضافه‌کاری");
+        }
+      }
+      if (!(await isAppAvailable(businessId, "accounting"))) {
+        return { ok: false, data: { error: "app_unavailable", app: "accounting" } };
+      }
+      const industry = await getBusinessIndustry(businessId);
+      if (!industry || !hasModule(industry, "ledger") || !(await isFeatureEnabled(businessId, "ledger"))) {
+        return { ok: false, data: { error: "ledger_unavailable" } };
+      }
       // The six newest runs with their lines (a bounded read — the history is
       // paginated now), and the wage bill summed exactly: amounts are integer
       // Rial text, so a large payroll cannot round on its way to the model.
-      const [{ runs }, wages] = await Promise.all([
+      // #1724 — payroll-engine-runs.priorTotals: supplemental slips carry
+      // signed deltas. Sum once per standing period, never draft/cancelled
+      // runs, and don't multiply hours by the number of earning lines.
+      const [{ runs }, wages, overtime, unit] = await Promise.all([
         listPayrollRuns(businessId, { limit: 6, includeLines: true }),
         listStaffWages(businessId),
+        query<{ period_key: string; hours: string; amount: string }>(
+          `SELECT r.period_key, sum(p.overtime_hours)::text AS hours,
+                  COALESCE(sum((SELECT sum((entry->>'amount')::bigint)
+                                  FROM jsonb_array_elements(p.lines) entry
+                                 WHERE entry->>'systemKey' = 'overtime')), 0)::text AS amount
+             FROM payroll_engine_runs r
+             JOIN payroll_payslips p ON p.run_id = r.id AND p.business_id = r.business_id
+            WHERE r.business_id = $1 AND r.status IN ('approved', 'posted', 'paid', 'closed')
+            GROUP BY r.period_key ORDER BY r.period_key DESC LIMIT 6`,
+          [businessId],
+        ),
+        resolveBusinessMoneyUnit(businessId),
       ]);
       const staffWithWage = wages.filter((w) => w.monthlyWage !== null);
       return {
         ok: true,
         data: {
           scopeNote: "این خلاصهٔ حقوق، جمع کارکنان کل کسب‌وکار و همهٔ شعب است.",
-          recentRuns: runs,
+          recentRuns: runs.map((run) => ({
+            ...run,
+            overtime: run.status === "voided" || !run.lines?.length
+              ? null
+              : exactMoneyFields(sumRialText(run.lines.map((line) => line.overtimeRial)), unit),
+          })),
+          overtimeByPeriod: overtime.rows.map((row) => {
+            const period = resolvePayrollPeriodKey(row.period_key);
+            return {
+              period: period.ok ? period.period.label : row.period_key,
+              hours: row.hours,
+              amount: exactMoneyFields(row.amount, unit),
+            };
+          }),
+          overtimeNote: "اضافه‌کار ثبت‌شده در فیش‌های تأییدشدهٔ موتور حقوق با احتساب اصلاحات است، نه تخمین از شیفت‌ها. اجراهای قدیمی فقط مبلغ اضافه‌کار دارند و جداگانه گزارش می‌شوند.",
           staffCount: wages.length,
           staffWithWageCount: staffWithWage.length,
           totalMonthlyWageBill: sumRialText(staffWithWage.map((w) => w.monthlyWage as string)),
@@ -3927,14 +3993,39 @@ export async function runReadTool(
         : { ok: false, data: { error: "این ابزار فقط برای دستیار صندوق/گارسون مجاز است." } };
 
     case "get_near_expiry_items": {
+      const scope = getTenantScope();
+      if (floorScope || (mcpScope && !actorUserId) || scope.kind === "bypass" ||
+          (scope.kind === "business" && scope.locationId && pinnedLocationId !== undefined && pinnedLocationId !== scope.locationId) ||
+          (scope.kind === "business" && (scope.businessId !== businessId || (scope.userId && scope.userId !== actorUserId))) ||
+          ((actorUserId || mcpScope || pinnedLocationId !== undefined) && (!permissions || scope.kind !== "business"))) {
+        return { ok: false, data: { error: "دسترسی لازم برای این ابزار را ندارید." } };
+      }
+      if (!(await isAppAvailable(businessId, "accounting"))) {
+        return { ok: false, data: { error: "app_unavailable", app: "accounting" } };
+      }
       const industry = await getBusinessIndustry(businessId);
       if (industry !== "cosmetics") {
         return { ok: false, data: { error: "این ابزار فقط برای کسب‌وکارهای آرایشی و بهداشتی در دسترس است." } };
       }
-      const pinned = await consentedPin();
-      if (!pinned.ok) return { ok: false, data: { error: pinned.error } };
-      if (!pinned.locationId) return { ok: true, data: [] };
-      return { ok: true, data: await nearExpiryBatches(pinned.locationId) };
+      // Keep the caller's ambient RLS and actor scope. Resolve the live
+      // assignment before the report; a stale pin must not silently fall back
+      // to the member's default branch. MCP 'all' still uses its active branch.
+      const pin = pinnedLocationId ?? (scope.kind === "business" ? scope.locationId : null);
+      if (pin != null && (!pin.trim() || await branchOutOfScope(pin))) return noBranchAccess;
+      const locationId = pin ?? (await branchLocationForRead());
+      if (locationId === undefined) return noBranchAccess;
+      const branch = locationId ?? await primaryLocationId(businessId);
+      if (!branch) return { ok: true, data: [] };
+      const batches = await nearExpiryBatches(branch);
+      const bucketLabels = { expired: "منقضی", under30: "تا ۳۰ روز", under90: "کمتر از ۹۰ روز" };
+      return {
+        ok: true,
+        data: batches.map((batch) => ({
+          ...batch,
+          expiryDate: batch.expiryDate ? formatJalali(batch.expiryDate) : null,
+          bucketLabel: bucketLabels[batch.bucket],
+        })),
+      };
     }
 
     case "get_staff_commission": {

@@ -32,6 +32,8 @@ import {
   settleAiTurn,
 } from "./ai-wallet-billing";
 import { runAgentTurn, accruedUsageOf } from "./ai-service";
+import { promptAttribution, resolveSystemPrompt, type ResolvedPromptLayers } from "./ai-prompt-resolver";
+import { readBusinessName } from "./business-branding";
 import { runSystemReadTool } from "./ai-system-read";
 import { listCustomerBalances, UNKNOWN_CUSTOMER_KEY } from "./ar-service";
 import { query, withTenant, withoutTenantScope } from "./db";
@@ -84,11 +86,6 @@ async function businessTimezone(businessId: string): Promise<string> {
     [businessId],
   );
   return rows[0]?.timezone || DEFAULT_PROACTIVE_TIMEZONE;
-}
-
-async function businessName(businessId: string): Promise<string | null> {
-  const { rows } = await query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [businessId]);
-  return rows[0]?.name ?? null;
 }
 
 /** Background processing is deliberately opt-in because it can consume credits unattended. */
@@ -484,6 +481,7 @@ async function runDigest(input: {
 
   const requestId = newAiRequestId();
   let facts: unknown;
+  let layers: ResolvedPromptLayers | undefined;
   try {
     facts = await collectDigestFacts(input.businessId, input.clock, input.kind, input.inclusion);
     // Phase B — gate on the wallet before doing background work; a business
@@ -504,11 +502,20 @@ async function runDigest(input: {
       throw error;
     }
 
+    const promptContext = { mode: "proactive" as const, businessName: await readBusinessName(input.businessId) };
+    const resolved = await resolveSystemPrompt({
+      ...promptContext,
+      businessId: input.businessId,
+      // A digest summarizes only the facts already collected for this run.
+      loadMemory: false,
+    });
+    layers = resolved.layers;
     const reply = await runAgentTurn({
       config: input.config,
       mode: "proactive",
       businessId: input.businessId,
-      promptContext: { mode: "proactive", businessName: await businessName(input.businessId) },
+      promptContext,
+      systemPrompt: resolved.systemPrompt,
       messages: [{ role: "user", content: digestPrompt(input.kind, input.clock, facts) }],
     });
     await settleAiTurn({
@@ -521,6 +528,7 @@ async function runDigest(input: {
         requestType: "proactive",
         model: input.config.model,
         userId: null,
+        ...promptAttribution(layers),
         metadata: { source: "proactive", kind: input.kind, periodKey: claim.periodKey },
       },
     });
@@ -551,6 +559,7 @@ async function runDigest(input: {
             model: input.config.model,
             userId: null,
             note: "failed_turn",
+            ...promptAttribution(layers),
             metadata: { source: "proactive", kind: input.kind, periodKey: claim.periodKey, status: "failed" },
           },
         });

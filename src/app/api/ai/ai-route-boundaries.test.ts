@@ -126,13 +126,15 @@ vi.mock("@/lib/ai-service", () => ({
   accruedUsageOf: () => null,
 }));
 
-vi.mock("@/lib/ai", () => ({
+const query = vi.fn();
+vi.mock("@/lib/db", () => ({ query: (...args: unknown[]) => query(...args) }));
+vi.mock("@/lib/ai", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/ai")>(),
   toolDefinitions: () => [
     { type: "function", function: { name: "propose_action" } },
     { type: "function", function: { name: "get_ar_aging" } },
     { type: "function", function: { name: "run_report" } },
   ],
-  buildSystemPrompt: () => "system",
 }));
 
 vi.mock("@/lib/ai-runtime", () => ({
@@ -258,6 +260,17 @@ function widget(requiredPermissions: string[] = []) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  query.mockImplementation(async (sql: string, values: unknown[]) => {
+    if (sql.includes("SELECT name FROM businesses")) {
+      expect(values).toEqual([SESSION.businessId]);
+      return { rows: [{ name: "فروشگاه آفتاب" }] };
+    }
+    if (sql.includes("FROM ai_prompt_versions")) {
+      expect(sql).toContain("state = 'published'");
+      return { rows: [{ scope_key: "base", version: 3, text: "سیاست منتشرشده" }] };
+    }
+    throw new Error(`Unexpected widget lookup: ${sql}`);
+  });
   getProject.mockResolvedValue({ id: "proj-1", businessId: "biz-1", name: "پروژه" });
   getPlatformAiMode.mockResolvedValue(MODE);
   getResearchRun.mockResolvedValue({
@@ -423,8 +436,21 @@ describe("§12 — a widget run cannot widen its caller's permissions", () => {
       { params: Promise.resolve({ id: "w-1" }) },
     );
     expect(res.status).toBe(200);
-    const call = runAgentTurn.mock.calls.at(-1)?.[0] as { permissions: Set<string> };
+    const call = runAgentTurn.mock.calls.at(-1)?.[0];
     expect([...call.permissions].sort()).toEqual(["ai.manage", "ai.use"]);
+    expect(call.allowActions).toBe(false);
+    expect(call.promptContext).toMatchObject({ businessName: "فروشگاه آفتاب", currencyDisplay: "rial" });
+    expect(call.systemPrompt).toContain("سیاست منتشرشده");
+    expect(call.systemPrompt).toContain("نام کسب‌وکار: فروشگاه آفتاب.");
+    expect(call.systemPrompt).not.toContain("نام کسب‌وکار: ویجت");
+    expect(call.systemPrompt).toContain("ویجت «ویجت»");
+    expect(call.systemPrompt).toContain("قالب text");
+    expect(call.systemPrompt).not.toContain("payload:");
+    expect(settleAiTurn).toHaveBeenCalledWith(expect.objectContaining({
+      attribution: expect.objectContaining({
+        promptVersions: expect.arrayContaining([{ scope: "base", version: 3 }]),
+      }),
+    }));
   });
 
   it("strips a required permission the caller has lost since the widget was built", async () => {

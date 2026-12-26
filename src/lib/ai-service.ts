@@ -930,7 +930,9 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
    * lookup is not fatal — the turn proceeds with the built-in tools rather than
    * failing because a tenant's registered server is unreachable.
    */
-  const externalCatalogue = businessId
+  // Background runs have no live member to authorize an external call. In
+  // particular, a report-only messaging run must not gain a sending channel.
+  const externalCatalogue = businessId && mode !== "proactive" && mode !== "autopilot"
     ? await externalToolsForTurn(businessId, { toolAllowlist: opts.toolAllowlist }).catch(() => [])
     : [];
   const catalogue =

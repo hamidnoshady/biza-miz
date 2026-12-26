@@ -8,8 +8,8 @@
  * choice, the credential and the Rial conversion are all the adapter's
  * business; nothing here knows what a Lexical node is.
  *
- * `publishPost` is here because a human's click needs it. It has no executor
- * and no MCP tool — see `website.post.publish` in ACTION_CATALOG.
+ * Publishing is reached through the human-confirmed CMS route only, with no
+ * unattended executor or MCP tool — see `website.post.publish` in ACTION_CATALOG.
  */
 import { WebsiteAdapterError, type Post, type RemoteProduct, type WebsiteMedia } from "./adapter";
 import { adapterForBusiness, getWebsiteConnection, WebsiteNotConnectedError } from "./connection-service";

@@ -34,6 +34,12 @@ export interface BusinessDocumentBranding {
   logoDataUrl?: string | null;
 }
 
+/** Tenant-scoped display name for callers that do not need document branding. */
+export async function readBusinessName(businessId: string): Promise<string | null> {
+  const { rows } = await query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [businessId]);
+  return rows[0]?.name ?? null;
+}
+
 interface BusinessProfileSetting {
   legalName?: string;
   taxId?: string;
@@ -58,8 +64,8 @@ export async function resolveBusinessBranding(
   options: { includeLogo?: boolean } = {},
 ): Promise<BusinessDocumentBranding> {
   const includeLogo = options.includeLogo !== false;
-  const [{ rows: businessRows }, profile, logoRaw] = await Promise.all([
-    query<{ name: string }>("SELECT name FROM businesses WHERE id = $1", [businessId]),
+  const [businessName, profile, logoRaw] = await Promise.all([
+    readBusinessName(businessId),
     getSetting<BusinessProfileSetting>(businessId, SETTING_KEYS.businessProfile),
     includeLogo ? getSetting<BusinessLogo>(businessId, SETTING_KEYS.businessLogo) : Promise.resolve(null),
   ]);
@@ -82,7 +88,7 @@ export async function resolveBusinessBranding(
   const logo = isStoredLogo(logoRaw) ? logoRaw : null;
 
   return {
-    businessName: businessRows[0]?.name ?? "",
+    businessName: businessName ?? "",
     legalName: profile?.legalName ?? null,
     taxId: profile?.taxId ?? null,
     address: branch?.address ?? null,

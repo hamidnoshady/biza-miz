@@ -95,8 +95,8 @@ describe("validateConfigInput", () => {
 
 describe("action allowlist", () => {
   it("only recognises catalog types", () => {
-    expect(isKnownAction("setup.tax")).toBe(true);
-    expect(isKnownAction("setup.menu.item")).toBe(true);
+    expect(isKnownAction("setup.tax")).toBe(false);
+    expect(isKnownAction("setup.menu.item")).toBe(false);
     expect(isKnownAction("drop.table")).toBe(false);
     expect(isKnownAction(42)).toBe(false);
   });

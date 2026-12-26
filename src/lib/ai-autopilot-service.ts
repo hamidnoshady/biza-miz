@@ -28,6 +28,7 @@ import { runAiExecutor } from "./ai-human-approval";
 import { autopilotAmountContext } from "./ai-amount-context";
 import { createAiActionAudit } from "./ai-action-audit";
 import { runAgentTurn, accruedUsageOf } from "./ai-service";
+import { promptAttribution, resolveSystemPrompt, type ResolvedPromptLayers } from "./ai-prompt-resolver";
 import { isDeferrableDenial, verifyUnattendedAuthority } from "./ai-unattended-authority";
 import { runSystemReadTool } from "./ai-system-read";
 import { compactProactiveFacts, type LocalBusinessClock } from "./ai-proactive";
@@ -38,6 +39,21 @@ import {
   settleAiTurn,
 } from "./ai-wallet-billing";
 import type { PlatformAiConfig } from "./ai-config";
+import { getTenantScope } from "./tenant-context";
+import { loadMembership } from "./authorize";
+import type { SessionPayload } from "./auth-edge";
+import { PERMISSIONS } from "./permissions";
+import { appForModule } from "./apps";
+import { isAppAvailable } from "./app-availability-service";
+import { isAppServiceOperational } from "./service-activation/app-gate-service";
+import { isModuleEnabled } from "./industry-guard";
+import { isFeatureEnabled } from "./features";
+import { resolveCapability } from "./capabilities";
+import { readDeploymentProfile } from "./deployment-mode";
+import { deploymentRole } from "./deployment-role";
+import { listWebsitePostsTool } from "./website/content-service";
+import { summarizeWebsiteQueue } from "./website/catalog-service";
+import { wpQueueSummary } from "./integrations/wp-manager-service";
 
 export type AutopilotSettingsMap = Record<AutopilotCategory, AutopilotCategorySetting>;
 
@@ -264,18 +280,157 @@ async function appliedTodayInCategory(businessId: string, category: AutopilotCat
   return Number(rows[0]?.count ?? 0);
 }
 
-const NO_ROWS = Promise.resolve({ rows: [] as unknown[] });
+type CollectorCategory = "website" | "messaging";
+type CollectorSource = "cms" | "woo" | "campaigns" | "inbox";
+interface CollectedFacts {
+  facts: unknown;
+  interesting: boolean;
+  delegation?: { userId: string; sources: CollectorSource[]; mayDraftPost: boolean };
+}
 
-/**
- * Category-scoped facts, all from existing read tools and services — autopilot
- * adds no new query surface. Returning an empty-ish set is the signal that
- * this run has nothing to think about, so it never reaches the provider.
- */
+function isBusinessWideCollectorScope(businessId: string): boolean {
+  const scope = getTenantScope();
+  return scope.kind === "business" && scope.businessId === businessId && scope.locationId === null;
+}
+
+async function collectorModuleEnabled(businessId: string, module: "website" | "integrations" | "messaging" | "crm") {
+  const app = appForModule(module);
+  return !!app && await isAppAvailable(businessId, app) && await isAppServiceOperational(businessId, app)
+    && await isModuleEnabled(businessId, module)
+    && (module !== "integrations" || await isFeatureEnabled(businessId, "integrations"));
+}
+
+// These facts may aggregate across branches. Never upgrade a pinned caller or
+// a branch-restricted delegation to a system read. Re-use this gate before the
+// provider call: both the delegator and entitlements can change after a read.
+async function collectorAccess(businessId: string, category: CollectorCategory) {
+  if (!isBusinessWideCollectorScope(businessId)) return null;
+  const scope = getTenantScope();
+  const { rows } = await query<{ authorized_by: string | null }>(
+    `SELECT authorized_by FROM ai_autopilot_settings WHERE business_id = $1 AND category = $2 AND enabled`,
+    [businessId, category],
+  );
+  const userId = rows[0]?.authorized_by;
+  if (!userId || (scope.kind === "business" && scope.userId && scope.userId !== userId)) return null;
+  // The canonical membership lookup includes hybrid site restrictions.
+  const member = await loadMembership({ sub: userId, businessId } as SessionPayload);
+  if (!member?.isActive || member.businessStatus !== "active" || member.locationScope !== "all"
+      || !member.permissions.has(PERMISSIONS.aiManage) || !member.permissions.has(PERMISSIONS.aiUse)
+      || !(await isFeatureEnabled(businessId, "ai_assistant"))) return null;
+
+  const { profile } = await readDeploymentProfile(businessId);
+  const { permissions } = member;
+  const access = { permissions, deployment: profile, runtimeRole: deploymentRole() };
+  const sources: CollectorSource[] = [];
+  if (category === "website" && resolveCapability("app.website", access).available) {
+    if (permissions.has(PERMISSIONS.cmsView) && await collectorModuleEnabled(businessId, "website")) sources.push("cms");
+    if (permissions.has(PERMISSIONS.woocommerceView) && resolveCapability("cloud.integrations", access).available
+        && await collectorModuleEnabled(businessId, "integrations")) sources.push("woo");
+  } else if (category === "messaging" && permissions.has(PERMISSIONS.campaignsView)
+      && resolveCapability("cloud.messaging", access).available && await collectorModuleEnabled(businessId, "messaging")) {
+    sources.push("campaigns");
+    if (permissions.has(PERMISSIONS.crmView) && await collectorModuleEnabled(businessId, "crm")) sources.push("inbox");
+  }
+  return sources.length > 0 ? {
+    userId,
+    sources,
+    mayDraftPost: sources.includes("cms") && permissions.has(PERMISSIONS.cmsContentManage),
+  } : null;
+}
+
+// Return only counts and opaque IDs. Never put message bodies, provider errors,
+// queue payloads, recipient addresses or CMS-authored markup into the prompt.
+export async function collectWebsiteFacts(businessId: string): Promise<CollectedFacts> {
+  const access = await collectorAccess(businessId, "website");
+  const facts: Record<string, unknown> = {};
+  if (!access) return { facts, interesting: false };
+  if (access.sources.includes("cms")) {
+    const queue = await summarizeWebsiteQueue(businessId);
+    if (queue.failed || queue.dead) facts.cmsSync = { failed: queue.failed, dead: queue.dead };
+    const orders = await query<{ id: string }>(
+      `SELECT id FROM cms_store_order_inbox WHERE business_id = $1 AND status = 'failed'
+        ORDER BY created_at DESC, id LIMIT 10`,
+      [businessId],
+    );
+    if (orders.rows.length) facts.failedCmsImports = orders.rows.map(({ id }) => id);
+    // Drafts live on the remote CMS, not in a local posts table. A disconnected
+    // site is not an error signal and must not mask the local queue or Woo.
+    const drafts = await listWebsitePostsTool(businessId, { status: "draft", limit: 10 });
+    if (drafts.ok) {
+      const ids = drafts.data.posts.slice(0, 10).filter((post) => post.status === "draft")
+        .map((post) => post.id.slice(0, 100));
+      if (ids.length) facts.unpublishedDraftIds = ids;
+    }
+  }
+  if (access.sources.includes("woo")) {
+    // The reconciliation table is shared with other providers. Only inspect
+    // live Woo connections and distinguish reviewed differences from open ones.
+    const { rows } = await query<{ id: string; mismatch: boolean }>(
+      `SELECT c.id, EXISTS (
+         SELECT 1 FROM integration_reconciliations r
+          WHERE r.business_id = c.business_id AND r.connection_id = c.id AND r.status = 'open'
+            AND (r.remote_order_count <> r.local_order_count OR r.difference_rial <> 0)
+       ) AS mismatch FROM integration_connections c
+        WHERE c.business_id = $1 AND c.provider = 'woocommerce' AND c.deleted_at IS NULL
+        ORDER BY c.created_at DESC, c.id LIMIT 5`,
+      [businessId],
+    );
+    const woo = [];
+    for (const { id, mismatch } of rows) {
+      const { failed, dead, needsReview } = await wpQueueSummary(businessId, id);
+      if (failed || dead || needsReview || mismatch) woo.push({ connectionId: id, failed, dead, needsReview, mismatch });
+    }
+    if (woo.length) facts.woo = woo;
+  }
+  return Object.keys(facts).length ? { facts, interesting: true, delegation: access } : { facts, interesting: false };
+}
+
+export async function collectMessagingFacts(businessId: string): Promise<CollectedFacts> {
+  const access = await collectorAccess(businessId, "messaging");
+  const facts: Record<string, unknown> = {};
+  if (!access) return { facts, interesting: false };
+
+  // Bound the sample per signal, not per campaign list: a busy outbox must
+  // not crowd drafts out, and old completed campaigns are not new failures.
+  const { rows } = await query<{ queued: number; failed: number; drafts: number }>(
+    `SELECT (SELECT count(*)::int FROM (SELECT 1 FROM message_outbox o
+                JOIN message_campaigns c ON c.business_id = o.business_id AND c.id = o.campaign_id
+               WHERE o.business_id = $1 AND o.status = 'queued' AND o.next_attempt_at <= now()
+                 AND c.status = 'sending' LIMIT 20) q) AS queued,
+            (SELECT count(*)::int FROM (SELECT 1 FROM message_outbox
+               WHERE business_id = $1 AND status = 'failed' AND updated_at >= now() - interval '7 days' LIMIT 20) f) AS failed,
+            (SELECT count(*)::int FROM (SELECT 1 FROM message_campaigns
+               WHERE business_id = $1 AND status = 'draft' LIMIT 20) d) AS drafts`,
+    [businessId],
+  );
+  const counts = rows[0];
+  if (counts && (counts.queued || counts.failed || counts.drafts)) facts.campaignSample = counts;
+  if (access.sources.includes("inbox")) {
+    // Reading a thread or adding an internal note isn't a customer reply.
+    const inquiries = await query<{ id: string }>(
+      `SELECT c.id FROM crm_conversations c
+        WHERE c.business_id = $1 AND c.status <> 'resolved' AND c.last_inbound_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM crm_conversation_events e
+                       WHERE e.business_id = c.business_id AND e.conversation_id = c.id
+                         AND e.direction = 'inbound' AND e.kind = 'message' AND e.occurred_at = c.last_inbound_at)
+          AND NOT EXISTS (SELECT 1 FROM crm_conversation_events e
+                           WHERE e.business_id = c.business_id AND e.conversation_id = c.id
+                             AND e.direction = 'outbound' AND e.kind = 'message' AND e.occurred_at >= c.last_inbound_at
+                             AND e.delivery_state IN ('sent', 'delivered', 'read'))
+        ORDER BY c.last_inbound_at, c.id LIMIT 20`,
+      [businessId],
+    );
+    if (inquiries.rows.length) facts.unansweredInquiryIds = inquiries.rows.map(({ id }) => id);
+  }
+  return Object.keys(facts).length ? { facts, interesting: true, delegation: access } : { facts, interesting: false };
+}
+
+/** Quiet runs never reach the provider. */
 async function collectCategoryFacts(
   businessId: string,
   category: AutopilotCategory,
   clock: LocalBusinessClock,
-): Promise<{ facts: unknown; interesting: boolean }> {
+): Promise<CollectedFacts> {
   switch (category) {
     case "inventory": {
       const [lowStock, valuation] = await Promise.all([
@@ -372,9 +527,11 @@ async function collectCategoryFacts(
       return { facts: { waste: waste.rows }, interesting: waste.rows.length > 0 };
     }
 
-    default:
-      await NO_ROWS;
-      return { facts: {}, interesting: false };
+    case "website":
+      return collectWebsiteFacts(businessId);
+
+    case "messaging":
+      return collectMessagingFacts(businessId);
   }
 }
 
@@ -588,25 +745,36 @@ async function runCategory(input: {
   // Hoisted so the failure path can attribute the settlement of an already
   // incurred provider cost to the member whose delegation the run carried.
   let authorizedBy: string | null = null;
-  const actionTypes = actionTypesForCategory(category);
-  if (actionTypes.length === 0) return false;
+  const collectorCategory = category === "website" || category === "messaging" ? category : null;
+  const categoryActions = actionTypesForCategory(category);
+  if (!collectorCategory && categoryActions.length === 0) return false;
+  if (collectorCategory && !isBusinessWideCollectorScope(businessId)) return false;
 
   const runId = await claimAutopilotRun(businessId, `${clock.dateKey}:${category}`);
   if (!runId) return false;
 
   const requestId = newAiRequestId();
   let facts: unknown;
+  let layers: ResolvedPromptLayers | undefined;
   try {
     const collected = await collectCategoryFacts(businessId, category, clock);
-    facts = collected.facts;
     if (!collected.interesting) {
       // Nothing worth acting on: finish without ever reaching the provider, so
       // a quiet day costs the business no credit at all.
-      await finishAutopilotRun({ businessId, runId, status: "skipped", facts, error: "nothing_to_do" });
+      await finishAutopilotRun({ businessId, runId, status: "skipped", facts: collected.facts, error: "nothing_to_do" });
       return false;
     }
 
-    authorizedBy = await authorizingUser(businessId, category);
+    // The scheduled website turn must never edit live content, price or stock.
+    // The draft action is the only website verb guaranteed to stay unpublished.
+    // Messaging is report-only even if the action catalogue changes later.
+    const actionTypes = collectorCategory
+      ? categoryActions.filter((type) => category === "website" && collected.delegation?.mayDraftPost && type === "website.post.draft")
+      : categoryActions;
+    if (!collectorCategory) {
+      authorizedBy = await authorizingUser(businessId, category);
+      facts = collected.facts;
+    }
     // Phase B — gate on the wallet; an unaffordable business is skipped, not
     // reserved against.
     try {
@@ -619,13 +787,40 @@ async function runCategory(input: {
       throw error;
     }
 
-    const prompt = autopilotPrompt(category, clock, facts);
+    const reportOnly = actionTypes.length === 0;
+    const prompt = autopilotPrompt(category, clock, collected.facts);
+    const promptContext = { mode: "autopilot" as const, autopilotCategory: category, allowedActionTypes: actionTypes };
+    const resolved = await resolveSystemPrompt({
+      ...promptContext,
+      businessId,
+      loadMemory: false,
+      taskContext: reportOnly
+        ? "این نوبت فقط برای گزارش خصوصیِ انسانی است و هیچ ابزار یا اقدام مجازی ندارد؛ از داده‌های واقعی همین نوبت یک گزارش کوتاه بنویس، هیچ پیشنهاد اجرایی، ارسال یا انتشار انجام نده."
+        : undefined,
+    });
+    layers = resolved.layers;
+    if (collectorCategory) {
+      // Recheck immediately before disclosing the collected facts, not just at
+      // read time. A new delegate cannot inherit the previous one's snapshot.
+      const current = await collectorAccess(businessId, collectorCategory);
+      const prior = collected.delegation;
+      if (!current || !prior || current.userId !== prior.userId
+          || !prior.sources.every((source) => current.sources.includes(source))
+          || (!reportOnly && !current.mayDraftPost)) {
+        await finishAutopilotRun({ businessId, runId, status: "skipped", error: "authority_denied" });
+        return false;
+      }
+      authorizedBy = current.userId;
+      facts = collected.facts;
+    }
     const reply = await runAgentTurn({
       config,
       mode: "autopilot",
       businessId,
       actionTypes,
-      promptContext: { mode: "autopilot", autopilotCategory: category, allowedActionTypes: actionTypes },
+      allowActions: !reportOnly,
+      promptContext,
+      systemPrompt: resolved.systemPrompt,
       messages: [{ role: "user", content: prompt }],
     });
 
@@ -641,11 +836,12 @@ async function runCategory(input: {
         requestType: "autopilot",
         model: config.model,
         userId: authorizedBy,
+        ...promptAttribution(layers),
         metadata: { source: "autopilot", kind: category, periodKey: `${clock.dateKey}:${category}` },
       },
     });
 
-    if (!reply.proposedAction) {
+    if (!reply.proposedAction || (collectorCategory && !actionTypes.includes(reply.proposedAction.type))) {
       await finishAutopilotRun({
         businessId,
         runId,
@@ -697,6 +893,7 @@ async function runCategory(input: {
             model: config.model,
             userId: authorizedBy,
             note: "failed_turn",
+            ...promptAttribution(layers),
             metadata: { source: "autopilot", kind: category, periodKey: `${clock.dateKey}:${category}`, status: "failed" },
           },
         });

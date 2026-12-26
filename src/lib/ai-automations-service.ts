@@ -30,7 +30,7 @@ import {
   type AutomationEventKind,
   type AutomationTriggerKind,
 } from "./ai-automations";
-import { ACTION_CATALOG, type ActionType, type ProposedAction } from "./ai";
+import { ACTION_CATALOG, isKnownAction, type ActionType, type ProposedAction } from "./ai";
 import { aiActionServiceGate } from "./ai-service-activation";
 import {
   evaluateUnattendedAction,
@@ -457,6 +457,18 @@ async function executeAutomationRun(input: {
 }): Promise<AutomationRunOutcome> {
   const { businessId, automation, runId, now } = input;
   try {
+    // Stored rules can predate an action retirement. Preserve their history,
+    // but do not generate a new audit proposal for an unavailable verb.
+    if (!isKnownAction(automation.actionType)) {
+      await finishAutomationRun({
+        businessId, runId, status: "failed", conditionsMet: false,
+        actionType: automation.actionType, auditId: null, facts: null,
+        summary: `«${automation.name}»: این نوع اقدام دیگر قابل اجرا نیست.`,
+        error: "unknown_action",
+      });
+      return "failed";
+    }
+
     const facts = await gatherAutomationFacts(businessId, now);
     const conditionsMet = evaluateConditions(automation.conditions, facts);
 

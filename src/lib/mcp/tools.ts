@@ -146,7 +146,7 @@ export const MCP_READ_TOOL_SUMMARIES: Record<string, string> = {
   get_ar_aging: "Accounts receivable aged by customer into current / 30 / 60 / 90+ day buckets.",
   get_ap_upcoming: "Open supplier invoices, oldest first, for payment prioritisation.",
   get_unreconciled_bank_lines: "Ledger lines in cash and bank-in-transit not yet matched in any reconciliation.",
-  get_payroll_summary: "Recent payroll runs and the monthly wage total for active staff.",
+  get_payroll_summary: "Business-wide payroll runs, wages, and recorded overtime.",
   // Accounting module (issue #883 package 2, batch A).
   list_accounts: "The full chart of accounts, optionally filtered by type, text and active flag.",
   list_journal_entries: "Posted journal entries with the ledger's own filters and keyset pagination.",
@@ -5641,8 +5641,8 @@ export interface McpCatalogueOptions {
   /**
    * ESH-249 — apps whose operational parity reads must not be offered or
    * answered right now (the same `isAppAvailable` axis the API guard uses).
-   * Only the operational catalogue/stock reads consult this set, so existing
-   * read tools keep their historical behaviour.
+   * The operational catalogue/stock reads and #1724's canonical payroll and
+   * near-expiry reads consult this set to match their execute-time guards.
    */
   unavailableApps?: ReadonlySet<string>;
 }
@@ -5712,8 +5712,11 @@ export function mcpToolCatalogue(
       const entry = mcpReadRegistryEntry(tool.binding.readToolName);
       if (!entry || !mcpCanReadApp(grants, entry.app)) return false;
       if (
-        OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) &&
-        options?.unavailableApps?.has(entry.app)
+        (OPERATIONAL_READ_TOOLS.has(tool.binding.readToolName) ||
+          tool.binding.readToolName === "get_near_expiry_items" ||
+          tool.binding.readToolName === "get_payroll_summary") &&
+        (options?.unavailableApps?.has(entry.app) ||
+          (tool.binding.readToolName === "get_near_expiry_items" && options?.unavailableApps?.has("accounting")))
       ) {
         return false;
       }
