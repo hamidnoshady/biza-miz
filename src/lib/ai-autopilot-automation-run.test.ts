@@ -121,7 +121,7 @@ describe("ai.automation.run executor owner boundary", () => {
     const calls: string[] = [];
     mocks.query.mockImplementation(async (sql: string) => {
       calls.push(sql);
-      if (sql.includes("SELECT m.role FROM memberships")) return { rows: [{ role: "manager" }] };
+      if (sql.includes("SELECT role, is_active FROM users")) return { rows: [{ role: "manager", is_active: true }] };
       if (sql.includes("FROM ai_automations WHERE business_id = $1 AND id = $2")) {
         return { rows: [automationRow()] };
       }
@@ -146,7 +146,7 @@ describe("ai.automation.run executor owner boundary", () => {
 
   it("executes an owner's business-fact rule through the shared guarded run path", async () => {
     mocks.query.mockImplementation(async (sql: string) => {
-      if (sql.includes("SELECT m.role FROM memberships")) return { rows: [{ role: "owner" }] };
+      if (sql.includes("SELECT role, is_active FROM users")) return { rows: [{ role: "owner", is_active: true }] };
       if (sql.includes("FROM ai_automations WHERE business_id = $1 AND id = $2")) {
         return { rows: [automationRow()] };
       }
@@ -168,5 +168,50 @@ describe("ai.automation.run executor owner boundary", () => {
     expect(mocks.getArAging).toHaveBeenCalledWith("biz-1");
     expect(mocks.audit).toHaveBeenCalledTimes(1);
     expect(mocks.unattended).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an inactive owner on a business-fact rule with fact_access_required", async () => {
+    const calls: string[] = [];
+    mocks.query.mockImplementation(async (sql: string) => {
+      calls.push(sql);
+      if (sql.includes("SELECT role, is_active FROM users")) return { rows: [{ role: "owner", is_active: false }] };
+      if (sql.includes("FROM ai_automations WHERE business_id = $1 AND id = $2")) {
+        return { rows: [automationRow()] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await AUTOPILOT_EXECUTORS.aiAutomationRun({
+      ...CONTEXT,
+      payload: { id: "automation-1" },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      result: { error: "fact_access_required" },
+      errorCode: "fact_access_required",
+    });
+    expect(calls.some((sql) => sql.includes("INSERT INTO ai_automation_runs"))).toBe(false);
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.executor).not.toHaveBeenCalled();
+    expect(mocks.notification).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without querying when authorizedByUserId is null", async () => {
+    const result = await AUTOPILOT_EXECUTORS.aiAutomationRun({
+      ...CONTEXT,
+      authorizedByUserId: null,
+      payload: { id: "automation-1" },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      result: { error: "unauthenticated" },
+      errorCode: "unauthenticated",
+    });
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.executor).not.toHaveBeenCalled();
+    expect(mocks.notification).not.toHaveBeenCalled();
   });
 });
