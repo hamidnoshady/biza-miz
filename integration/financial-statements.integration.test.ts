@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../scripts/migrate";
-import { BUSINESS_WIDE_SCOPE } from "../src/lib/report-scope";
+import { BUSINESS_WIDE_SCOPE, branchScope } from "../src/lib/report-scope";
 
 const rootDatabaseUrl = process.env.DATABASE_URL;
 if (!rootDatabaseUrl) {
@@ -20,6 +20,7 @@ if (!rootDatabaseUrl) {
 let databaseName: string;
 let db: Client;
 let dbLib: typeof import("../src/lib/db");
+let readIncomeRegister: typeof import("../src/lib/income-register")["readIncomeRegister"];
 let reportsService: typeof import("../src/lib/reports-service");
 
 const biz = { id: "" };
@@ -53,6 +54,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL = urlFor(databaseName);
   dbLib = await import("../src/lib/db");
   reportsService = await import("../src/lib/reports-service");
+  ({ readIncomeRegister } = await import("../src/lib/income-register"));
 
   db = new Client({ connectionString: urlFor(databaseName) });
   await db.connect();
@@ -380,5 +382,59 @@ describe("getBalanceSheet's جاری/غیرجاری split", () => {
     expect(sheet.currentAssets + sheet.nonCurrentAssets).toBe(sheet.totalAssets);
     expect(sheet.currentLiabilities + sheet.nonCurrentLiabilities).toBe(sheet.totalLiabilities);
     expect(sheet.balanced).toBe(true);
+  });
+});
+
+// Income is not a second sales report: reconcile real split, contra and
+// non-revenue movements to the standard branch statement, not receipt totals.
+describe("read-only income register (#1331)", () => {
+  it("reconciles all pages to branch P&L without collecting the receivable twice", async () => {
+    const { rows: [branch] } = await db.query<{ id: string }>(
+      `INSERT INTO locations (business_id, name) VALUES ($1, 'Income branch') RETURNING id`,
+      [biz.id],
+    );
+    const { rows: extra } = await db.query<{ id: string; code: string }>(
+      `INSERT INTO accounts (business_id, code, name, type, is_contra) VALUES
+         ($1, '1200', 'Receivable', 'asset', false), ($1, '2101', 'VAT', 'liability', false),
+         ($1, '2400', 'Tip', 'liability', false), ($1, '4400', 'Returns', 'revenue', true),
+         ($1, '4900', 'Other', 'revenue', false), ($1, '4981', 'Custom', 'revenue', false)
+       RETURNING id, code`,
+      [biz.id],
+    );
+    const ids = Object.fromEntries(extra.map((a) => [a.code, a.id]));
+    async function entry(source: string, lines: [string, number, number][], location: string | null = branch.id) {
+      const { rows: [journal] } = await db.query<{ id: string }>(
+        `INSERT INTO journal_entries (business_id, location_id, entry_date, memo, source_type)
+         VALUES ($1, $2, '2025-04-04', 'income fixture', $3) RETURNING id`,
+        [biz.id, location, source],
+      );
+      for (const [account, debit, credit] of lines) {
+        await db.query(
+          `INSERT INTO journal_lines (entry_id, account_id, debit, credit) VALUES ($1, $2, $3, $4)`,
+          [journal.id, account, debit, credit],
+        );
+      }
+    }
+    await entry("order", [
+      [ids["1200"], 1120, 0], [acct.revenue, 0, 900], [ids["4981"], 0, 100],
+      [ids["2101"], 0, 100], [ids["2400"], 0, 20],
+    ]);
+    await entry("ar_receipt", [[acct.cash, 1120, 0], [ids["1200"], 0, 1120]]);
+    await entry("customer_return", [[ids["4400"], 200, 0], [acct.cash, 0, 200]]);
+    await entry("installment_interest", [[ids["1200"], 70, 0], [ids["4900"], 0, 70]]);
+    await entry("manual", [[acct.cash, 500, 0], [acct.revenue, 0, 500]], null);
+    const period = { dateFrom: "2025-04-04", dateTo: "2025-04-04" };
+    const scope = branchScope(branch.id);
+    const pnl = await reportsService.getProfitAndLoss(biz.id, period, scope);
+    expect(pnl.totalRevenue).toBe(870);
+    const result = await dbLib.withTenant(biz.id, () => readIncomeRegister(
+      biz.id, { mode: "branch", locationId: branch.id }, { from: period.dateFrom, to: period.dateTo, page: 1 }, false,
+    ));
+    expect(result.recognized).toBe(String(pnl.totalRevenue));
+    expect(result.contra).toBe("-200");
+    expect(result.lines.map((line) => [line.code, line.rial]).sort()).toEqual([
+      ["4300", "900"], ["4400", "-200"], ["4900", "70"], ["4981", "100"],
+    ]);
+    expect(result.lines.every((line) => line.orderId === null)).toBe(true);
   });
 });
