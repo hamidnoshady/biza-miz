@@ -121,6 +121,7 @@ class WorkflowFixtures(unittest.TestCase):
             {'GITHUB_REPOSITORY': 'someone/biza-miz'}, {'MODE': 'production'},
             {'REQUIRE_DESKTOP': '1'}, {'EXPECTED_TREE': 'bad'}, {'EXPECTED_TREE': MAIN},
             {'api_ref': {'ref': f'refs/heads/{BRANCH}', 'object': {'type': 'commit', 'sha': MAIN}}},
+            {'api_ref': {'ref': f'refs/heads/{BRANCH}', 'object': {'type': 'tag', 'sha': SHA}}},
             {'api_tree': None}, {'compare': False},
         )
         for case in cases:
@@ -140,11 +141,29 @@ class WorkflowFixtures(unittest.TestCase):
         self.assertNotIn('/compare/', calls)
         self.assertEqual(out['desktop'], 'false')
 
+    def test_desktop_gate_covers_packaging_and_posture_inputs_in_both_modes(self):
+        paths = (
+            'scripts/verify-windows-signatures.ps1',
+            'scripts/verify-packaged-electron-runtime.ps1',
+            'scripts/build-desktop-runtime.mjs',
+            'scripts/record-desktop-release.mjs',
+            'scripts/report-desktop-size.mjs',
+            'src/lib/chromium-executable.ts',
+            'src/lib/deployment-posture.ts',
+            '.github/workflows/build-desktop-installer.yml',
+            'migrations/9999_fixture.sql',
+        )
+        for mode in ('fast', 'gated'):
+            for path in paths:
+                with self.subTest(mode=mode, path=path):
+                    out, _ = self.resolve(files=[path], MODE=mode)
+                    self.assertEqual(out['desktop'], 'true')
+
     def test_desktop_diff_considers_scope_renames_and_truncation(self):
         cases = (
             (['src/app/home/page.tsx'], {}, 'false'),
             (['src/lib/native/runtime.test.ts', 'docs/desktop/setup.md', 'src/app/foo.spec.tsx',
-              'scripts/tests/desktop-release.test.mjs'], {}, 'false'),
+              'src/lib/deployment-posture.test.ts', 'scripts/tests/desktop-release.test.mjs'], {}, 'false'),
             (['src/lib/desktop-runtime-posture.test.ts'], {}, 'true'),
             (['electron/main.js'], {}, 'true'),
             (['src-tauri/src/main.rs'], {}, 'true'),
@@ -209,6 +228,7 @@ class WorkflowFixtures(unittest.TestCase):
         env = dict(SOURCE=SHA, TREE=TREE, MODE='fast', STAGING_TAG=f'staging-fast-{SHA}',
                    ARTIFACT_ID='123', ARCHIVE_SHA='a' * 64, IMAGE_ID=IMAGE_ID)
         self.run_step(HANDOFF, env=env)
+        self.run_step(HANDOFF, env=env | {'MODE': 'gated'}, ok=False)
         for changes in ({'STAGING_TAG': 'latest'}, {'STAGING_TAG': f'candidate-{SHA}'},
                         {'ARCHIVE_SHA': 'bad'}, {'IMAGE_ID': 'bad'}, {'ARTIFACT_ID': '0'}):
             with self.subTest(changes=changes):

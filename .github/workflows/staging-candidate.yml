@@ -97,7 +97,9 @@ jobs:
               def native:
                 test("(^|/)(electron|desktop|installer|tauri|src-tauri|native|windows|win32)(/|[._-]|$)"; "i") or
                 test("^(shared/|packages/(shared|desktop|native)/|package(-lock)?\\.json$|next\\.config\\.|tsconfig\\.json$|server\\.ts$)") or
-                test("^scripts/.*(pg-tools|postgresql-tools|packaged-restore|physical-printer)");
+                test("^scripts/.*(pg-tools|postgresql-tools|packaged-restore|physical-printer)") or
+                test("^scripts/(verify-windows-signatures\\.ps1|verify-packaged-electron-runtime\\.ps1|build-desktop-runtime\\.mjs|record-desktop-release\\.mjs|report-desktop-size\\.mjs)$") or
+                test("^(src/lib/(chromium-executable|deployment-posture)\\.ts$|\\.github/workflows/build-desktop-installer\\.yml$|migrations/)");
               def desktop_test:
                 test("^src/lib/(desktop-runtime-posture|desktop-network-interfaces|chromium-executable)\\.test\\.ts$");
               def shipped:
