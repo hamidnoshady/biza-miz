@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AiStandingConsentSettings } from "./ai-standing-consent-settings";
+
+const CONSENT = "/api/ai/action-consent";
+const grants = [
+  { id: "grant-branch", action_type: "task.status", location_id: "branch-1", expires_at: "2024-03-20T12:00:00Z" },
+  { id: "grant-business", action_type: "task.status", location_id: null, expires_at: null },
+];
+
+const ok = (body: unknown) => ({ ok: true, json: async () => body });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("standing consent settings", () => {
+  it("shows branch and business grants in RTL with Jalali expiry, and revokes only the selected grant", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === `${CONSENT}?standing=true`) return ok({ grants });
+      if (url === "/api/locations/active") return ok({ locations: [{ id: "branch-1", name: "شعبهٔ مرکزی" }] });
+      if (url === CONSENT && init?.method === "DELETE") return ok({ revoked: true });
+      throw new Error("unexpected request");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AiStandingConsentSettings />);
+
+    const branch = await screen.findByText("محدوده: شعبهٔ مرکزی");
+    expect(branch.closest("[dir=rtl]")).not.toBeNull();
+    const row = within(branch.closest("li")!);
+    expect(row.getByText("۱ فروردین ۱۴۰۳، ۱۵:۳۰")).toBeTruthy();
+    expect(screen.getByText("بدون تاریخ انقضا")).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: /لغو اجازه/ }));
+
+    await screen.findByText("اجازهٔ ماندگار لغو شد.");
+    expect(fetchMock).toHaveBeenCalledWith(CONSENT, expect.objectContaining({
+      method: "DELETE", body: JSON.stringify({ id: "grant-branch" }),
+    }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /لغو اجازه/ }));
+    expect(screen.queryByText("محدوده: شعبهٔ مرکزی")).toBeNull();
+    expect(screen.getByText("بدون تاریخ انقضا")).toBeTruthy();
+  });
+
+  it("keeps a grant visible when revocation fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === `${CONSENT}?standing=true` ? ok({ grants: [grants[1]] }) : { ok: false },
+    ));
+    render(<AiStandingConsentSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: /لغو اجازه/ }));
+    expect(await screen.findByText("لغو اجازه انجام نشد. دوباره تلاش کنید.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /لغو اجازه/ })).toBeTruthy();
+  });
+
+  it("shows an empty state and retries after a failed load", async () => {
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === `${CONSENT}?standing=true`
+        ? fail ? { ok: false } : ok({ grants: [] })
+        : ok({ locations: [] }),
+    ));
+    render(<AiStandingConsentSettings />);
+    expect(await screen.findByText("فهرست اجازه‌ها بارگیری نشد.")).toBeTruthy();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره" }));
+    expect(await screen.findByText("هیچ اجازهٔ ماندگار فعالی ندارید.")).toBeTruthy();
+  });
+});

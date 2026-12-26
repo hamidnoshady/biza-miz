@@ -20,6 +20,7 @@ import {
   PrinterIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
+  SparklesIcon,
   StoreIcon,
   TagsIcon,
   UsersRoundIcon,
@@ -38,6 +39,7 @@ import { BackupManager } from "@/app/dashboard/backup/backup-manager";
 import { BranchManagementSettings } from "./branch-management-settings";
 import { TeamManager } from "@/app/dashboard/team/team-manager";
 import { AccountsSettings } from "./accounts-settings";
+import { AiStandingConsentSettings } from "./ai-standing-consent-settings";
 import { AuditLogSettings } from "./audit-log-settings";
 import { BusinessSettings } from "./business-settings";
 import { UiInteractionSettingsPanel } from "./ui-interaction-settings";
@@ -111,6 +113,7 @@ const TAB_ICONS: Record<SettingsTabKey, LucideIcon> = {
   shifts: CalendarClockIcon,
   "audit-log": ClipboardCheckIcon,
   "security-center": ShieldCheckIcon,
+  "ai-consents": SparklesIcon,
   backup: CloudCogIcon,
   logs: FileTextIcon,
   "data-transfer": DatabaseIcon,
@@ -126,7 +129,7 @@ const SETTINGS_GROUPS: Array<{ label: string; keys: SettingsTabKey[] }> = [
   // owners scan past management and security sections to find it.
   { label: "فروش آنلاین", keys: ["online-platforms"] },
   { label: "مدیریت", keys: ["team", "printers", "ui", "devices", "notifications", "shifts"] },
-  { label: "امنیت و اتصال", keys: ["audit-log", "security-center", "backup", "logs"] },
+  { label: "امنیت و اتصال", keys: ["audit-log", "security-center", "ai-consents", "backup", "logs"] },
   // «ورود و خروج داده» reaches every app's records, so it is its own group
   // rather than a line inside «مدیریت»: it is neither a business setting nor a
   // security one, and burying it under either is how people fail to find it.
@@ -321,6 +324,7 @@ export function SettingsManager({
           <SecurityCenterSettings />
         </div>
       ) : null}
+      {activeTab === "ai-consents" ? <AiStandingConsentSettings /> : null}
       {activeTab === "backup" ? <BackupManager isOwner={isOwner} /> : null}
       {activeTab === "logs" ? <LogsPanel /> : null}
       {activeTab === "services" ? (

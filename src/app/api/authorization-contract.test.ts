@@ -40,11 +40,6 @@ const read = (relative: string) => readFileSync(join(API_DIR, relative), "utf8")
  * justified choice rather than a habit.
  */
 const JUSTIFIED_ROLE_CHECKS: Record<string, string> = {
-  "ai/automations/route.ts":
-    "an automation set to run without human approval acts with the tenant's authority and " +
-    "nobody's supervision; committing the business to that is ownership, not a delegable capability",
-  "ai/automations/[id]/route.ts": "the autonomous-approval rule of ai/automations, on one record",
-  "ai/automations/[id]/run/route.ts": "the autonomous-approval rule of ai/automations, on one run",
   "ai/coworker/jobs/route.ts": "the autonomous-approval rule of ai/automations, for coworker jobs",
   "ai/coworker/jobs/[id]/route.ts": "the autonomous-approval rule of ai/automations, on one job",
   "ai/chat/route.ts":
