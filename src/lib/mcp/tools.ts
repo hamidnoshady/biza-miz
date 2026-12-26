@@ -739,7 +739,7 @@ const WRITE_TOOL_SPECS: WriteToolSpec[] = [
     name: "write_website_product",
     actionType: "website.product.upsert",
     english:
-      "Create or update a product on the business's website. Price is an integer in Rial; the adapter converts to the site's unit. Give remoteId (from list_website_products) to update, omit it to create.",
+      "Upsert a website product. Use integer Rial prices; the adapter converts to site units. Supply remoteId from list_website_products to update; omit it to create.",
     destructive: false,
     inputSchema: {
       type: "object",

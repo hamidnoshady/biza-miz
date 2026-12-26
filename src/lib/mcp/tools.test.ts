@@ -424,6 +424,17 @@ describe("P4: write tool descriptions and annotations match approval semantics",
     }
   });
 
+  it("queues catalogue writes and existing post edits on apply-mode connections", () => {
+    const names = ["write_website_product_create", "write_website_product_update", "write_website_product", "write_website_post_update"];
+    const catalogue = mcpToolCatalogue(["pos.write"], undefined, LEGACY_GRANTS, { writeMode: "apply" });
+    for (const name of names) {
+      expect(catalogue.find((tool) => tool.descriptor.name === name)?.descriptor).toMatchObject({
+        description: expect.stringContaining("Always awaits human approval"),
+        annotations: expect.objectContaining({ destructiveHint: false }),
+      });
+    }
+  });
+
   it("distinguishes immediate apply writes from always_approve step-up writes on apply-mode connections", () => {
     const applyTools = mcpToolCatalogue(
       ["pos.write"],

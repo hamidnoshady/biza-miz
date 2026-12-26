@@ -48,6 +48,47 @@ describe("agent catalogue and configuration", () => {
     expect(() => readAgentPatch({ [field]: value })).toThrow(expect.objectContaining({ code: "agent_invalid", field }));
   });
 
+  it.each([["name", 120], ["description", 2_000], ["icon", 128], ["instructions", 40_000]] as const)(
+    "accepts and enforces the %s length limit", (field, limit) => {
+      expect(readAgentPatch({ [field]: "x".repeat(limit) })).toEqual({ [field]: "x".repeat(limit) });
+      expect(() => readAgentPatch({ [field]: "x".repeat(limit + 1) }))
+        .toThrow(expect.objectContaining({ code: "agent_invalid", field }));
+    },
+  );
+
+  it("keeps only declared suggestion fields and deduplicates valid registry keys", () => {
+    const suggestion = {
+      id: "sales-card", prompt: "فروش", appFocus: "workspace", requiredPermissions: ["ai.use", "ai.use"],
+      preferredMode: "instant", uiOnly: { ignored: true },
+    };
+    expect(readAgentPatch({ suggestionCards: [suggestion] }).suggestionCards).toEqual([{
+      id: "sales-card", prompt: "فروش", appFocus: "workspace", requiredPermissions: ["ai.use"], preferredMode: "instant",
+    }]);
+  });
+
+  it("caps suggestion count, card text and serialized UTF-8 size", () => {
+    const card = { id: "card", prompt: "فروش" };
+    for (const suggestionCards of [
+      Array(17).fill(card), [{ ...card, id: "a".repeat(129) }], [{ ...card, prompt: "x".repeat(2_001) }],
+      Array(16).fill({ ...card, prompt: "界".repeat(2_000) }),
+    ]) {
+      expect(() => readAgentPatch({ suggestionCards }))
+        .toThrow(expect.objectContaining({ code: "agent_invalid", field: "suggestionCards" }));
+    }
+  });
+
+  it("retains bounded public policy metadata and rejects oversized or reserved keys", () => {
+    const confirmationPolicy = { requireConfirmationForWrites: true, maxToolRounds: 6, options: { labels: ["فروش"] } };
+    expect(readAgentPatch({ confirmationPolicy })).toEqual({ confirmationPolicy });
+    for (const policy of [
+      { text: "界".repeat(1_500) }, { ["k".repeat(65)]: true }, Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`k${index}`, true])),
+      { nested: { [AGENT_VERSION_POLICY_KEY]: true } }, { nested: { ["__proto__"]: {} } }, { a: { b: { c: { d: 1 } } } },
+    ]) {
+      expect(() => readAgentPatch({ confirmationPolicy: policy }))
+        .toThrow(expect.objectContaining({ code: "agent_invalid", field: "confirmationPolicy" }));
+    }
+  });
+
   it("rejects retired modes, mismatched defaults and assignment requirements", () => {
     expect(() => readAgentPatch({ allowedModes: ["deep_research"] })).toThrow(expect.objectContaining({ code: "mode_retired" }));
     expect(() => assertAgentInput({ ...INPUT, allowedModes: ["auto"], defaultMode: "instant" }))
@@ -87,6 +128,15 @@ describe("agent lifecycle", () => {
     expect(rollback.versions.draft).toMatchObject({ version: 4, name: "پیشنهاد تازه" });
     expect(() => step(rollback.versions, { id: DRAFT_ID, expectedVersion: 3 }))
       .toThrow(expect.objectContaining({ code: "agent_conflict" }));
+  });
+
+  it("strips unknown suggestion fields from direct draft edits before publishing", () => {
+    const card = { id: "sales", prompt: "فروش", unexpected: true };
+    const first = step(initial, {}).versions;
+    const staged = step(first, { action: "update", patch: { suggestionCards: [card] } });
+    const expected = [{ id: card.id, prompt: card.prompt }];
+    expect(staged.versions.draft?.suggestionCards).toEqual(expected);
+    expect(step(staged.versions, { id: DRAFT_ID }).selected.suggestionCards).toEqual(expected);
   });
 
   it("rejects stale changes and refuses publication with a now-unavailable registry key", () => {
