@@ -1,0 +1,276 @@
+import { useState, type ReactNode } from "react";
+import { formatPersianNumber } from "@/lib/digits";
+import { Button, Card, ErrorBox, Field, inputClass } from "../../ui";
+import {
+  historicalModeLabel, MODE_OPTIONS, STATE_LABELS,
+  type AgentDraft, type AgentRegistry, type AssignmentDraft, type FieldErrors, type RegistryOption, type SystemAgent,
+} from "./agent-console-model";
+
+function groupOptions(options: RegistryOption[]) {
+  const groups = new Map<string, RegistryOption[]>();
+  for (const option of options) {
+    const group = option.group || "سایر";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)?.push(option);
+  }
+  return [...groups];
+}
+
+const checkboxClass = "size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const textareaClass = `${inputClass} h-auto py-2`;
+const riskLabels: Record<string, string> = { low: "کم", medium: "متوسط", high: "زیاد", critical: "بحرانی" };
+const AGENT_KEY_HINT = "کلید بین نسخه‌ها ثابت است.";
+
+function invalidField(id: string, error?: string, hasHint = false) {
+  return {
+    id,
+    "aria-invalid": Boolean(error),
+    "aria-describedby": [hasHint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined,
+  };
+}
+
+function FieldError({ id, error }: { id: string; error?: string }) {
+  return error ? <span id={`${id}-error`} className="mt-1 block text-sm text-destructive" role="alert">{error}</span> : null;
+}
+
+function FormField({ id, label, error, hint, children }: {
+  id: string; label: string; error?: string; hint?: string; children: ReactNode;
+}) {
+  return <div>
+    <Field label={label}>{children}</Field>
+    {(hint || error) && <div className="-mt-3 mb-4">
+      {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
+      <FieldError id={id} error={error} />
+    </div>}
+  </div>;
+}
+
+function RegistrySelect({ id, label, error, options, value, onChange, emptyLabel }: {
+  id: string; label: string; error?: string; options: RegistryOption[];
+  value: string; onChange: (value: string) => void; emptyLabel: string;
+}) {
+  return <FormField id={id} label={label} error={error}>
+    <select {...invalidField(id, error)} className={inputClass} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{emptyLabel}</option>
+      {groupOptions(options).map(([group, entries]) => <optgroup key={group} label={group}>
+        {entries.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
+      </optgroup>)}
+    </select>
+  </FormField>;
+}
+
+function RegistryPicker({ id, label, options, value, onChange, hint, error, prerequisites, legacyLabel }: {
+  id: string; label: string; options: RegistryOption[]; value: string[]; onChange: (value: string[]) => void;
+  hint?: string; error?: string; prerequisites?: boolean; legacyLabel?: (key: string) => string;
+}) {
+  const [query, setQuery] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const selected = new Set(value);
+  const search = query.trim().toLowerCase();
+  const registered = new Set(options.map((entry) => entry.key));
+  const legacy = [...selected].filter((key) => !registered.has(key));
+  const visible = options.filter((entry) => (!selectedOnly || selected.has(entry.key)) &&
+    `${entry.label} ${entry.key} ${entry.group} ${entry.description}`.toLowerCase().includes(search));
+
+  function toggle(key: string) {
+    onChange(selected.has(key) ? value.filter((entry) => entry !== key) : [...value, key]);
+  }
+
+  return <fieldset {...invalidField(id, error, Boolean(hint))} tabIndex={-1} className="min-w-0 rounded-lg border border-border p-3">
+    <legend className="px-1 text-sm font-medium">{label}</legend>
+    {hint && <p id={`${id}-hint`} className="mb-2 text-sm text-muted-foreground">{hint}</p>}
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span>{formatPersianNumber(selected.size)} انتخاب‌شده</span>
+      {options.length > 8 && <label className="flex items-center gap-2">
+        <input type="checkbox" className={checkboxClass} checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />
+        فقط انتخاب‌شده‌ها
+      </label>}
+    </div>
+    {options.length > 8 && <input aria-label={`جست‌وجو در ${label}`} type="search" className={`${inputClass} mb-2`}
+      placeholder="جست‌وجو با نام یا کلید" value={query} onChange={(event) => setQuery(event.target.value)} />}
+    {legacy.length > 0 && <div className="mb-2 space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
+      <p className="text-amber-700 dark:text-amber-300">این موارد دیگر قابل انتخاب نیستند؛ برای ذخیره، آن‌ها را حذف کنید.</p>
+      {legacy.map((key) => <label key={key} className="flex items-center gap-2 py-1">
+        <input type="checkbox" className={checkboxClass} checked onChange={() => toggle(key)} />
+        <bdi className="wrap-anywhere">{legacyLabel?.(key) ?? key}</bdi>
+      </label>)}
+    </div>}
+    <div className="max-h-64 space-y-2 overflow-y-auto pe-1">
+      {visible.length === 0 && <p className="py-2 text-sm text-muted-foreground">{selectedOnly ? "گزینهٔ انتخاب‌شده‌ای با این جست‌وجو پیدا نشد." : "گزینه‌ای پیدا نشد."}</p>}
+      {groupOptions(visible).map(([group, entries]) => <fieldset key={group} className="min-w-0">
+        <legend className="pb-1 text-xs font-semibold text-muted-foreground">{group}</legend>
+        <div className="divide-y divide-border/60">
+          {entries.map((entry) => {
+            const optionId = `${id}-${entry.key}`;
+            const showDetails = Boolean(entry.description || entry.risk || prerequisites);
+            return <label key={entry.key} className="flex cursor-pointer items-start gap-2 rounded-md p-2 hover:bg-muted/50">
+              <input type="checkbox" className={`${checkboxClass} mt-0.5`} checked={selected.has(entry.key)}
+                onChange={() => toggle(entry.key)} aria-labelledby={`${optionId}-label`} aria-describedby={showDetails ? `${optionId}-details` : undefined} />
+              <span className="min-w-0 flex-1 text-xs leading-relaxed wrap-anywhere">
+                <bdi id={`${optionId}-label`} className="block text-sm font-medium">{entry.label}</bdi>
+                {showDetails && <span id={`${optionId}-details`} className="block text-muted-foreground">
+                  {entry.description && <bdi className="block">{entry.description}</bdi>}
+                  {entry.risk && <span className="block">ریسک: {Object.hasOwn(riskLabels, entry.risk) ? riskLabels[entry.risk] : entry.risk}</span>}
+                  {prerequisites && <span className="block">برنامه‌های لازم: {entry.apps?.join("، ") || "—"} · مجوزهای لازم: {entry.permissions?.join("، ") || "—"}</span>}
+                </span>}
+              </span>
+            </label>;
+          })}
+        </div>
+      </fieldset>)}
+    </div>
+    <FieldError id={id} error={error} />
+  </fieldset>;
+}
+
+interface FormProps<T> {
+  draft: T;
+  registry: AgentRegistry;
+  errors: FieldErrors<T>;
+  error: string;
+  disabled: boolean;
+  saving: boolean;
+  dirty: boolean;
+  onChange: <K extends keyof T>(field: K, value: T[K]) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}
+
+export function AgentEditor({ source, draft, registry, errors, error, disabled, saving, dirty, onChange, onSubmit, onCancel }:
+  FormProps<AgentDraft> & { source: SystemAgent | null }) {
+  const newVersion = source && source.state !== "draft";
+  const heading = !source ? "ایجنت جدید" : newVersion ? "ساخت پیش‌نویس از نسخهٔ موجود" : "ویرایش پیش‌نویس";
+  const defaultHint = "خالی یعنی بدون حالت پیش‌فرض اختصاصی. انتخاب حالت، محدودیت‌های سکو و ارائه‌دهنده را تغییر نمی‌دهد.";
+  return <Card>
+    <h2 id="agent-editor-heading" tabIndex={-1} className="mb-2 scroll-mt-24 text-sm font-semibold text-card-foreground">{heading}</h2>
+    {source && <p className="mb-4 text-sm text-muted-foreground">
+      {source.name} · نسخهٔ {formatPersianNumber(source.version)} · {STATE_LABELS[source.state]}
+      {newVersion && <span className="mt-1 block">با ذخیره، پیش‌نویس تازه‌ای با همین کلید ساخته می‌شود؛ نسخهٔ منتشرشده تا انتشار پیش‌نویس تغییر نمی‌کند.</span>}
+    </p>}
+    {error && <div role="alert"><ErrorBox>{error}</ErrorBox></div>}
+    <form aria-labelledby="agent-editor-heading" noValidate onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+      <fieldset disabled={disabled} className="min-w-0 space-y-4">
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          <FormField id="agent-agentKey" label="کلید ایجنت" error={errors.agentKey} hint={source ? AGENT_KEY_HINT : undefined}>
+            <input {...invalidField("agent-agentKey", errors.agentKey, Boolean(source))} className={inputClass} dir="ltr"
+              placeholder="monthly-close-review" autoComplete="off" required readOnly={Boolean(source)} maxLength={64}
+              value={draft.agentKey} onChange={(event) => onChange("agentKey", event.target.value)} />
+          </FormField>
+          <FormField id="agent-name" label="نام" error={errors.name}>
+            <input {...invalidField("agent-name", errors.name)} className={inputClass} value={draft.name} required onChange={(event) => onChange("name", event.target.value)} />
+          </FormField>
+          <div className="sm:col-span-2">
+            <FormField id="agent-description" label="توضیح" error={errors.description}>
+              <input {...invalidField("agent-description", errors.description)} className={inputClass} value={draft.description}
+                onChange={(event) => onChange("description", event.target.value)} />
+            </FormField>
+            <FormField id="agent-instructions" label="دستورالعمل ایجنت" error={errors.instructions}>
+              <textarea {...invalidField("agent-instructions", errors.instructions)} className={textareaClass} rows={5} dir="auto" value={draft.instructions}
+                onChange={(event) => onChange("instructions", event.target.value)} />
+            </FormField>
+          </div>
+        </div>
+        <div className="space-y-2 border-t border-border pt-3">
+          <h3 className="text-sm font-semibold">مخاطبان و مجوزهای لازم</h3>
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            <RegistryPicker id="agent-businessTypes" label="نوع‌های کسب‌وکار" options={registry.industries} value={draft.businessTypes}
+              onChange={(value) => onChange("businessTypes", value)} error={errors.businessTypes} />
+            <RegistryPicker id="agent-relevantApps" label="برنامه‌های مرتبط" options={registry.apps} value={draft.relevantApps}
+              onChange={(value) => onChange("relevantApps", value)} error={errors.relevantApps} />
+          </div>
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            <RegistryPicker id="agent-requiredFeatures" label="ویژگی‌های لازم" options={registry.features} value={draft.requiredFeatures}
+              onChange={(value) => onChange("requiredFeatures", value)} error={errors.requiredFeatures} />
+            <RegistryPicker id="agent-requiredPermissions" label="مجوزهای لازم از عضو" options={registry.permissions} value={draft.requiredPermissions}
+              onChange={(value) => onChange("requiredPermissions", value)} error={errors.requiredPermissions} />
+          </div>
+        </div>
+        <div className="space-y-2 border-t border-border pt-3">
+          <h3 className="text-sm font-semibold">ابزارها و عملیات</h3>
+          <p className="text-sm text-muted-foreground">فهرست خالی محدودیت اضافه‌ای نمی‌گذارد و مجوز جدیدی به عضو نمی‌دهد.</p>
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            <RegistryPicker id="agent-allowedTools" label="ابزارهای مجاز" options={registry.tools} value={draft.allowedTools}
+              onChange={(value) => onChange("allowedTools", value)} error={errors.allowedTools} prerequisites />
+            <RegistryPicker id="agent-allowedActions" label="عملیات مجاز" options={registry.actions} value={draft.allowedActions}
+              onChange={(value) => onChange("allowedActions", value)} error={errors.allowedActions} prerequisites />
+          </div>
+        </div>
+        <div className="grid items-start gap-3 border-t border-border pt-3 sm:grid-cols-2">
+          <RegistryPicker id="agent-allowedModes" label="حالت‌های مجاز گفتگو" options={MODE_OPTIONS} value={draft.allowedModes}
+            onChange={(value) => onChange("allowedModes", value)} error={errors.allowedModes} legacyLabel={historicalModeLabel} />
+          <FormField id="agent-defaultMode" label="حالت پیش‌فرض" error={errors.defaultMode} hint={defaultHint}>
+            <select {...invalidField("agent-defaultMode", errors.defaultMode, true)} className={inputClass} value={draft.defaultMode ?? ""}
+              onChange={(event) => onChange("defaultMode", event.target.value || null)}>
+              <option value="">بدون حالت پیش‌فرض</option>
+              {MODE_OPTIONS.map((mode) => <option key={mode.key} value={mode.key} disabled={!draft.allowedModes.includes(mode.key)}>{mode.label}</option>)}
+              {draft.defaultMode && !MODE_OPTIONS.some((mode) => mode.key === draft.defaultMode) &&
+                <option value={draft.defaultMode} disabled>{historicalModeLabel(draft.defaultMode)}</option>}
+            </select>
+          </FormField>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <Button type="submit" disabled={Boolean(source) && !dirty}>{saving ? "در حال ذخیره…" : "ذخیرهٔ پیش‌نویس"}</Button>
+          <Button variant="ghost" onClick={onCancel}>انصراف</Button>
+          {dirty && <span className="text-sm text-amber-700 dark:text-amber-300">تغییرات ذخیره نشده‌اند.</span>}
+        </div>
+      </fieldset>
+    </form>
+  </Card>;
+}
+
+export function AssignmentEditor({ agents, draft, registry, errors, error, disabled, saving, dirty, onChange, onSubmit, onCancel }:
+  FormProps<AssignmentDraft> & { agents: SystemAgent[] }) {
+  const focusOptions = [{ key: "workspace", label: "فضای کار", group: "عمومی", description: "" }, ...registry.apps];
+  return <Card title="تخصیص پرسش پیشنهادی">
+    <p className="mb-3 text-sm text-muted-foreground">پرسش فقط پس از انتشار ایجنت، فعال بودن تخصیص و برآورده شدن پیش‌نیازهای مخاطب نمایش داده می‌شود.</p>
+    {error && <div role="alert"><ErrorBox>{error}</ErrorBox></div>}
+    <form aria-label="تخصیص پرسش پیشنهادی" noValidate onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+      <fieldset disabled={disabled} className="min-w-0 space-y-3">
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          <FormField id="assignment-agentId" label="ایجنت" error={errors.agentId}>
+            <select {...invalidField("assignment-agentId", errors.agentId)} className={inputClass} value={draft.agentId} required
+              onChange={(event) => onChange("agentId", event.target.value)}>
+              <option value="">یک ایجنت انتخاب کنید</option>
+              {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {STATE_LABELS[agent.state]}</option>)}
+            </select>
+          </FormField>
+          <Field label="مخاطب تخصیص">
+            <select className={inputClass} value={draft.audience} onChange={(event) => onChange("audience", event.target.value === "business" ? "business" : "industry")}>
+              <option value="industry">یک نوع کسب‌وکار</option>
+              <option value="business">یک کسب‌وکار مشخص</option>
+            </select>
+          </Field>
+          {draft.audience === "industry" ? <RegistrySelect id="assignment-businessType" label="نوع کسب‌وکار" error={errors.businessType}
+            options={registry.industries} value={draft.businessType} onChange={(value) => onChange("businessType", value)} emptyLabel="نوع کسب‌وکار را انتخاب کنید" /> :
+            <FormField id="assignment-businessId" label="شناسهٔ کسب‌وکار" error={errors.businessId}>
+              <input {...invalidField("assignment-businessId", errors.businessId)} className={inputClass} dir="ltr" value={draft.businessId} required
+                onChange={(event) => onChange("businessId", event.target.value)} />
+            </FormField>}
+          <RegistrySelect id="assignment-appFocus" label="برنامهٔ مقصد" options={focusOptions} value={draft.appFocus === "all" ? "" : draft.appFocus} error={errors.appFocus}
+            onChange={(value) => onChange("appFocus", value || "all")} emptyLabel="بدون تمرکز روی برنامه‌ای خاص" />
+          <RegistrySelect id="assignment-preferredMode" label="حالت ترجیحی" options={MODE_OPTIONS} value={draft.preferredMode} error={errors.preferredMode}
+            onChange={(value) => onChange("preferredMode", value)} emptyLabel="بدون حالت ترجیحی" />
+          <div className="sm:col-span-2">
+            <FormField id="assignment-prompt" label="پرسش پیشنهادی که کاربر می‌بیند" error={errors.prompt}>
+              <textarea {...invalidField("assignment-prompt", errors.prompt)} className={textareaClass} rows={3} dir="auto" required value={draft.prompt}
+                onChange={(event) => onChange("prompt", event.target.value)} />
+            </FormField>
+          </div>
+        </div>
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          <RegistryPicker id="assignment-requiredApps" label="برنامه‌های لازم" options={registry.apps} value={draft.requiredApps}
+            onChange={(value) => onChange("requiredApps", value)} error={errors.requiredApps} />
+          <RegistryPicker id="assignment-requiredPermissions" label="مجوزهای لازم از عضو" options={registry.permissions} value={draft.requiredPermissions}
+            onChange={(value) => onChange("requiredPermissions", value)} error={errors.requiredPermissions} />
+          <RegistryPicker id="assignment-requiredFeatures" label="ویژگی‌های لازم" options={registry.features} value={draft.requiredFeatures}
+            onChange={(value) => onChange("requiredFeatures", value)} error={errors.requiredFeatures} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <Button type="submit" disabled={!agents.length}>{saving ? "در حال ثبت…" : "ثبت تخصیص"}</Button>
+          {dirty && <><Button variant="ghost" onClick={onCancel}>پاک کردن فرم</Button>
+            <span className="text-sm text-amber-700 dark:text-amber-300">تخصیص هنوز ثبت نشده است.</span></>}
+        </div>
+      </fieldset>
+    </form>
+  </Card>;
+}

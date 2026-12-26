@@ -1,198 +1,122 @@
-import { NextRequest, NextResponse } from "next/server";
-import { requirePlatformCapability } from "@/lib/platform-auth";
+import { NextResponse, type NextRequest } from "next/server";
+import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
+import type { PoolClient } from "@/lib/db";
+import { agentAdminRegistry } from "@/lib/ai-agent-admin-registry";
 import {
-  firstRetiredAiRuntimeMode,
-  type AiRuntimeMode,
-} from "@/lib/ai-runtime-modes-shared";
+  AgentAdminError,
+  assertAgentAssignment,
+  isAgentId,
+  readAgentPatch,
+} from "@/lib/ai-agent-admin-validation";
+import { isAiChatMode } from "@/lib/ai-runtime-modes-shared";
 import {
+  changeSystemAgentVersion,
   createAgentAssignment,
   createSystemAgent,
+  listAdminSystemAgents,
   listAgentAssignments,
-  listSystemAgents,
-  publishSystemAgent,
-  retireSystemAgent,
-  updateSystemAgent,
-  validateAgentInput,
-  type AgentSuggestionCard,
+  setAgentAssignmentEnabled,
+  type AgentAssignment,
+  type SystemAgent,
 } from "@/lib/ai-system-agents";
 
-/**
- * Issue #812 §9 — the Superadmin system-agent console.
- *
- * This is the only place an agent may be built or versioned. There is no
- * tenant-side agent builder any more, so a business meets an agent exclusively
- * through an assignment made here, and an assignment's requirements are
- * re-checked on every read (`eligibleAgentCards`), so a revoked permission or
- * a disabled app takes a card away immediately.
- *
- * Writes take `ai.config.manage` — the same capability the prompt and mode
- * writes take, because all three change what every business's assistant does.
- */
-export const GET = async () => {
+// Only platform admins may manage versions or assign them to businesses. A live
+// row is not a permission grant; the tenant runtime still checks every scope.
+export const GET = withPlatformScope(async () => {
   const guard = await requirePlatformCapability("ai.read");
   if (guard.error) return guard.error;
-  const agents = await listSystemAgents();
-  const assignments = await listAgentAssignments();
-  return NextResponse.json({ agents, assignments });
-};
+  const [agents, assignments] = await Promise.all([listAdminSystemAgents(), listAgentAssignments()]);
+  return NextResponse.json({ agents, assignments, registry: agentAdminRegistry }, {
+    headers: { "Cache-Control": "no-store" },
+  });
+});
 
-export const POST = async (request: NextRequest) => {
+export const POST = withPlatformScope(async (request: NextRequest) => {
   const guard = await requirePlatformCapability("ai.config.manage");
   if (guard.error) return guard.error;
+  const payload: unknown = await request.json().catch(() => null);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+  const body = payload as Record<string, unknown>;
+  const action = body.action;
+  const actor = guard.session.email;
+  const auditAgent = (event: string) => (agent: SystemAgent, client: PoolClient, sourceVersion?: number) => platformAudit({
+    adminId: guard.session.padmin,
+    action: `ai.agent.${event}`,
+    entity: "ai_system_agents",
+    entityId: agent.stableId ?? agent.id,
+    payload: { agentKey: agent.agentKey, version: agent.version, state: agent.state, sourceVersion },
+  }, client);
+  const auditAssignment = (event: string) => (assignment: AgentAssignment, client: PoolClient) => platformAudit({
+    adminId: guard.session.padmin,
+    action: `ai.agent.${event}`,
+    entity: "ai_agent_assignments",
+    entityId: assignment.id,
+    businessId: assignment.businessId,
+    payload: { agentId: assignment.agentId, businessType: assignment.businessType, enabled: assignment.enabled },
+  }, client);
 
-  const body = (await request.json().catch(() => null)) as
-    | { action?: unknown } & Record<string, unknown>
-    | null;
-  const action = body?.action;
-
-  if (action === "create") {
-    // Issue #1367 — Deep Research is retired: a new agent may not be configured
-    // to run in it. The refusal is explicit, not a silent filter, so the
-    // operator knows the value was not saved.
-    if (firstRetiredAiRuntimeMode([...asStringArray(body?.allowedModes), body?.defaultMode])) {
-      return retiredModeRefused();
+  try {
+    if (action === "create") {
+      const config = readAgentPatch(body);
+      const agent = await createSystemAgent({
+        ...config, agentKey: typeof body.agentKey === "string" ? body.agentKey : "", name: config.name ?? "", createdBy: actor,
+      }, auditAgent("created"));
+      return NextResponse.json({ agent }, { status: 201 });
     }
-    const input = {
-      agentKey: String(body?.agentKey ?? ""),
-      name: String(body?.name ?? ""),
-      description: typeof body?.description === "string" ? body.description : "",
-      icon: typeof body?.icon === "string" ? body.icon : "",
-      instructions: typeof body?.instructions === "string" ? body.instructions : "",
-      relevantApps: asStringArray(body?.relevantApps),
-      businessTypes: asStringArray(body?.businessTypes),
-      requiredFeatures: asStringArray(body?.requiredFeatures),
-      requiredPermissions: asStringArray(body?.requiredPermissions),
-      allowedTools: asStringArray(body?.allowedTools),
-      allowedActions: asStringArray(body?.allowedActions),
-      allowedModes: asStringArray(body?.allowedModes) as AiRuntimeMode[],
-      defaultMode: (typeof body?.defaultMode === "string" ? body.defaultMode : null) as
-        | AiRuntimeMode
-        | null,
-      suggestionCards: Array.isArray(body?.suggestionCards)
-        ? (body.suggestionCards as AgentSuggestionCard[])
-        : [],
-      memoryScopes: asStringArray(body?.memoryScopes),
-      confirmationPolicy:
-        body?.confirmationPolicy && typeof body.confirmationPolicy === "object"
-          ? (body.confirmationPolicy as Record<string, unknown>)
-          : {},
-      createdBy: guard.session.email,
-    };
-    const invalid = validateAgentInput(input);
-    if (invalid) return NextResponse.json({ error: "agent_invalid", message: invalid }, { status: 400 });
-    const agent = await createSystemAgent(input);
-    return NextResponse.json({ agent }, { status: 201 });
-  }
 
-  if (action === "update") {
-    if (typeof body?.id !== "string") return NextResponse.json({ error: "id_required" }, { status: 400 });
-    // Only an explicit attempt to store the retired mode is refused. An update
-    // that does not touch the mode fields leaves an older agent's stored values
-    // exactly as they are — history is preserved, not rewritten.
-    if (
-      firstRetiredAiRuntimeMode([
-        ...(Array.isArray(body?.allowedModes) ? asStringArray(body.allowedModes) : []),
-        ...(typeof body?.defaultMode === "string" ? [body.defaultMode] : []),
-      ])
-    ) {
-      return retiredModeRefused();
+    if (action === "update" || action === "publish" || action === "retire" || action === "rollback") {
+      if (!isAgentId(body.id)) throw new AgentAdminError("id_required", 400);
+      const { expectedVersion, expectedUpdatedAt } = body;
+      if (expectedVersion !== undefined && (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1)) {
+        throw new AgentAdminError("invalid_request", 400);
+      }
+      if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== "string" || !Number.isFinite(Date.parse(expectedUpdatedAt)))) {
+        throw new AgentAdminError("invalid_request", 400);
+      }
+      const event = { update: "edited", publish: "published", retire: "retired", rollback: "rolled_back" }[action];
+      const agent = await changeSystemAgentVersion({
+        id: body.id, action, actor, expectedVersion, expectedUpdatedAt,
+        patch: action === "update" ? readAgentPatch(body) : undefined,
+        audit: auditAgent(event),
+      });
+      if (!agent) throw new AgentAdminError("agent_not_found", 404);
+      return NextResponse.json({ agent });
     }
-    const agent = await updateSystemAgent({
-      id: body.id,
-      patch: {
-        name: typeof body?.name === "string" ? body.name : undefined,
-        description: typeof body?.description === "string" ? body.description : undefined,
-        icon: typeof body?.icon === "string" ? body.icon : undefined,
-        instructions: typeof body?.instructions === "string" ? body.instructions : undefined,
-        relevantApps: body?.relevantApps ? asStringArray(body.relevantApps) : undefined,
-        businessTypes: body?.businessTypes ? asStringArray(body.businessTypes) : undefined,
-        requiredFeatures: body?.requiredFeatures ? asStringArray(body.requiredFeatures) : undefined,
-        requiredPermissions: body?.requiredPermissions ? asStringArray(body.requiredPermissions) : undefined,
-        allowedTools: body?.allowedTools ? asStringArray(body.allowedTools) : undefined,
-        allowedActions: body?.allowedActions ? asStringArray(body.allowedActions) : undefined,
-        allowedModes: body?.allowedModes
-          ? (asStringArray(body.allowedModes) as AiRuntimeMode[])
-          : undefined,
-        defaultMode: (typeof body?.defaultMode === "string" ? body.defaultMode : undefined) as
-          | AiRuntimeMode
-          | undefined,
-        suggestionCards: Array.isArray(body?.suggestionCards)
-          ? (body.suggestionCards as AgentSuggestionCard[])
-          : undefined,
-        memoryScopes: body?.memoryScopes ? asStringArray(body.memoryScopes) : undefined,
-        confirmationPolicy:
-          body?.confirmationPolicy && typeof body.confirmationPolicy === "object"
-            ? (body.confirmationPolicy as Record<string, unknown>)
-            : undefined,
-      },
-      updatedBy: guard.session.email,
-    });
-    if (!agent) return NextResponse.json({ error: "agent_not_found" }, { status: 404 });
-    return NextResponse.json({ agent });
-  }
 
-  if (action === "publish") {
-    if (typeof body?.id !== "string") return NextResponse.json({ error: "id_required" }, { status: 400 });
-    const agent = await publishSystemAgent({ id: body.id, publishedBy: guard.session.email });
-    if (!agent) return NextResponse.json({ error: "agent_not_found" }, { status: 404 });
-    return NextResponse.json({ agent });
-  }
-
-  if (action === "retire") {
-    if (typeof body?.id !== "string") return NextResponse.json({ error: "id_required" }, { status: 400 });
-    const agent = await retireSystemAgent(body.id, guard.session.email);
-    if (!agent) return NextResponse.json({ error: "agent_not_found" }, { status: 404 });
-    return NextResponse.json({ agent });
-  }
-
-  if (action === "assign") {
-    // Issue #1367 — an assignment's preferred mode is how a suggestion card
-    // reaches the composer, so it may not name a retired workflow.
-    if (firstRetiredAiRuntimeMode([body?.preferredMode])) {
-      return retiredModeRefused();
+    if (action === "assign") {
+      assertAgentAssignment(body);
+      const assignment = await createAgentAssignment({
+        agentId: body.agentId as string,
+        businessId: typeof body.businessId === "string" ? body.businessId : null,
+        businessType: typeof body.businessType === "string" ? body.businessType : null,
+        prompt: body.prompt as string,
+        appFocus: typeof body.appFocus === "string" ? body.appFocus : undefined,
+        requiredPermissions: body.requiredPermissions as string[] | undefined,
+        requiredApps: body.requiredApps as string[] | undefined,
+        requiredFeatures: body.requiredFeatures as string[] | undefined,
+        preferredMode: isAiChatMode(body.preferredMode) ? body.preferredMode : null,
+        createdBy: actor,
+      }, auditAssignment("assigned"));
+      return NextResponse.json({ assignment }, { status: 201 });
     }
-    const assignment = await createAgentAssignment({
-      agentId: String(body?.agentId ?? ""),
-      businessId: typeof body?.businessId === "string" ? body.businessId : null,
-      businessType: typeof body?.businessType === "string" ? body.businessType : null,
-      prompt: String(body?.prompt ?? ""),
-      appFocus: typeof body?.appFocus === "string" ? body.appFocus : "all",
-      requiredPermissions: asStringArray(body?.requiredPermissions),
-      requiredApps: asStringArray(body?.requiredApps),
-      requiredFeatures: asStringArray(body?.requiredFeatures),
-      preferredMode: (typeof body?.preferredMode === "string" ? body.preferredMode : null) as
-        | AiRuntimeMode
-        | null,
-      createdBy: guard.session.email,
-    });
-    return NextResponse.json({ assignment }, { status: 201 });
-  }
 
-  if (action === "assignment-enabled") {
-    if (typeof body?.id !== "string" || typeof body?.enabled !== "boolean") {
-      return NextResponse.json({ error: "assignment_invalid" }, { status: 400 });
+    if (action === "assignment-enabled") {
+      if (!isAgentId(body.id) || typeof body.enabled !== "boolean") throw new AgentAdminError("assignment_invalid", 400);
+      const assignment = await setAgentAssignmentEnabled({ id: body.id, enabled: body.enabled }, auditAssignment("assignment_toggled"));
+      if (!assignment) throw new AgentAdminError("assignment_not_found", 404);
+      return NextResponse.json({ assignment });
     }
-    const { setAgentAssignmentEnabled } = await import("@/lib/ai-system-agents");
-    const assignment = await setAgentAssignmentEnabled({ id: body.id, enabled: body.enabled });
-    if (!assignment) return NextResponse.json({ error: "assignment_not_found" }, { status: 404 });
-    return NextResponse.json({ assignment });
+
+    throw new AgentAdminError("action_unknown", 400);
+  } catch (error) {
+    if (error instanceof AgentAdminError) {
+      return NextResponse.json({ error: error.code, field: error.field, message: error.message || undefined }, { status: error.status });
+    }
+    if (error && typeof error === "object" && "constraint" in error && error.constraint === "ai_agent_assignments_business_id_fkey") {
+      return NextResponse.json({ error: "agent_invalid", field: "businessId", message: "این کسب‌وکار پیدا نشد." }, { status: 400 });
+    }
+    throw error;
   }
-
-  return NextResponse.json({ error: "action_unknown" }, { status: 400 });
-};
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
-}
-
-/** Issue #1367 — the single answer for a configuration that names the retired mode. */
-function retiredModeRefused(): NextResponse {
-  return NextResponse.json(
-    {
-      error: "mode_retired",
-      message:
-        "حالت پژوهش عمیق بازنشسته شده است؛ برای پیکربندی تازه از حالت‌های خودکار، سریع یا تفکر عمیق استفاده کنید.",
-    },
-    { status: 400 },
-  );
-}
+});

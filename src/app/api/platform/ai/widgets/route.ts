@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   listAiWidgetTemplates,
   saveAiWidgetTemplate,
-  widgetTemplateIndustryOptions,
 } from "@/lib/ai-widget-admin";
+import { isWidgetTemplateId, widgetTemplateIndustryOptions } from "@/lib/ai-widget-template-policy";
 import {
   platformAudit,
-  requirePlatformAdmin,
   requirePlatformCapability,
   withPlatformScope,
 } from "@/lib/platform-auth";
@@ -25,43 +24,46 @@ import {
  * is §22's second sentence and the reason this route has no tenant branch at
  * all.
  */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export const GET = withPlatformScope(async () => {
-  const { error } = await requirePlatformAdmin();
+  const { error } = await requirePlatformCapability("ai.read");
   if (error) return error;
-  const [templates, industries] = [await listAiWidgetTemplates(), widgetTemplateIndustryOptions()];
-  return NextResponse.json({ templates, industries });
+  const templates = await listAiWidgetTemplates();
+  return NextResponse.json({ templates, industries: widgetTemplateIndustryOptions() }, { headers: { "Cache-Control": "no-store" } });
 });
 
 export const POST = withPlatformScope(async (request: NextRequest) => {
   const { session, error } = await requirePlatformCapability("ai.config.manage");
   if (error) return error;
 
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  if (typeof body?.id === "string" && !UUID.test(body.id)) {
+  const body: unknown = await request.json().catch(() => null);
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+  const input = body as Record<string, unknown>;
+  if (input.id != null && !isWidgetTemplateId(input.id)) {
     return NextResponse.json({ error: "template_not_found" }, { status: 404 });
   }
-  const result = await saveAiWidgetTemplate(session.padmin, body ?? {});
+  const result = await saveAiWidgetTemplate(session.padmin, input);
   if (!result.ok) {
     return NextResponse.json(
-      { error: result.error },
+      { error: result.error, fields: result.fields },
       { status: result.error === "template_not_found" ? 404 : 400 },
     );
   }
 
   await platformAudit({
     adminId: session.padmin,
-    action: body?.id ? "ai_widget_template.update" : "ai_widget_template.create",
+    action: input.id ? "ai_widget_template.update" : "ai_widget_template.create",
     entity: "ai_widget_templates",
     entityId: result.template.id,
     payload: {
       name: result.template.name,
       industry: result.template.industry,
+      sourceApp: result.template.sourceApp,
       enabled: result.template.enabled,
       requiredPermissions: result.template.requiredPermissions,
     },
   });
 
-  return NextResponse.json({ template: result.template }, { status: body?.id ? 200 : 201 });
+  return NextResponse.json({ template: result.template }, { status: input.id ? 200 : 201 });
 });

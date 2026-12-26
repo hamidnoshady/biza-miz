@@ -10,16 +10,15 @@
  * it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { GET, POST } from "./route";
 import { PATCH } from "./[id]/route";
 import { listAiWidgetTemplates, saveAiWidgetTemplate, setAiWidgetTemplateEnabled } from "@/lib/ai-widget-admin";
-import { requirePlatformAdmin, requirePlatformCapability } from "@/lib/platform-auth";
+import { platformAudit, requirePlatformCapability } from "@/lib/platform-auth";
 
 vi.mock("@/lib/platform-auth", () => ({
-  requirePlatformAdmin: vi.fn(async () => ({ session: { padmin: "admin-1", role: "owner" } })),
   requirePlatformCapability: vi.fn(async (cap: string) => {
-    if (cap === "ai.config.manage") {
+    if (cap === "ai.config.manage" || cap === "ai.read") {
       return { session: { padmin: "admin-1", role: "owner" } };
     }
     return { error: new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }) };
@@ -82,13 +81,7 @@ vi.mock("@/lib/ai-widget-admin", () => ({
     createdAt: "2026-10-04T00:00:00.000Z",
     updatedAt: "2026-10-04T00:00:00.000Z",
   })),
-  widgetTemplateIndustryOptions: () => [
-    { value: "all", label: "همهٔ کسب‌وکارها" },
-    { value: "architecture_construction", label: "مهندسی عمران، معماری و پیمانکاری" },
-  ],
 }));
-
-import { platformAudit } from "@/lib/platform-auth";
 
 beforeEach(() => {
   // Call counts, not implementations: every test asserts what *it* triggered,
@@ -105,13 +98,39 @@ function jsonRequest(body: unknown): NextRequest {
 }
 
 describe("the platform recommended-widgets route", () => {
-  it("lists the catalogue for any admin, with the industry labels", async () => {
+  it("lists the catalogue with industry labels for ai.read", async () => {
     const response = await GET();
     const body = (await response.json()) as { templates: unknown[]; industries: unknown[] };
     expect(response.status).toBe(200);
     expect(body.templates).toHaveLength(1);
     expect(body.industries.length).toBeGreaterThan(0);
-    expect(requirePlatformAdmin).toHaveBeenCalled();
+    expect(requirePlatformCapability).toHaveBeenCalledWith("ai.read");
+  });
+
+  it("denies the catalogue before data access and writes before validation or audit", async () => {
+    const denied = () => ({ session: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) });
+    vi.mocked(requirePlatformCapability).mockResolvedValueOnce(denied()).mockResolvedValueOnce(denied());
+    expect((await GET()).status).toBe(403);
+    expect((await POST(jsonRequest({ name: "نام", prompt: "پرسش" }))).status).toBe(403);
+    expect(listAiWidgetTemplates).not.toHaveBeenCalled();
+    expect(saveAiWidgetTemplate).not.toHaveBeenCalled();
+    expect(platformAudit).not.toHaveBeenCalled();
+  });
+
+  it("returns field-level registry errors without auditing a write", async () => {
+    const failure = { ok: false, error: "unknown_permission", fields: { requiredPermissions: "مجوز ناشناخته" } } as const;
+    vi.mocked(saveAiWidgetTemplate).mockResolvedValueOnce(failure);
+    const response = await POST(jsonRequest({ name: "نام", prompt: "پرسش", requiredPermissions: ["no.such.permission"] }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: failure.error, fields: failure.fields });
+    expect(platformAudit).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed bodies and non-string ids without saving or auditing", async () => {
+    for (const body of [null, "hello", []]) expect((await POST(jsonRequest(body))).status).toBe(400);
+    expect((await POST(jsonRequest({ id: 123, name: "x", prompt: "y" }))).status).toBe(404);
+    expect(saveAiWidgetTemplate).not.toHaveBeenCalled();
+    expect(platformAudit).not.toHaveBeenCalled();
   });
 
   it("writes only with ai.config.manage, and audits the create", async () => {
@@ -158,5 +177,16 @@ describe("the platform recommended-widgets route", () => {
       { params: Promise.resolve({ id: "11111111-1111-1111-1111-111111111111" }) },
     );
     expect(bad.status).toBe(400);
+
+    const smuggled = await PATCH(
+      new NextRequest(new URL("http://localhost:3000/api/platform/ai/widgets/11111111-1111-1111-1111-111111111111"), {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: true, sourceApp: "not.a.real.app" }),
+      }),
+      { params: Promise.resolve({ id: "11111111-1111-1111-1111-111111111111" }) },
+    );
+    expect(smuggled.status).toBe(400);
+    expect(setAiWidgetTemplateEnabled).toHaveBeenCalledTimes(1);
+    expect(platformAudit).toHaveBeenCalledTimes(1);
   });
 });
