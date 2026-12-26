@@ -1,0 +1,345 @@
+/*
+ * Growth overview («میز کار رشد») — V18/V19 skin.
+ * Colours, radii and spacing come from the shared V18 tokens; this module
+ * owns only the page layout (command header, KPI grid, hairline rows).
+ */
+
+/* ------------------------------------------------------- command header */
+
+.command {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v18-s3);
+  margin-bottom: var(--v18-s5);
+  padding-bottom: var(--v18-s4);
+  border-bottom: 1px solid var(--v18-border);
+}
+
+.commandTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v18-s4);
+  flex-wrap: wrap;
+}
+
+.commandTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--v18-s3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.commandTitle h1 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  color: var(--v18-text);
+}
+
+.syncPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius-pill);
+  background: var(--v18-surface);
+  color: var(--v18-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  border-radius: var(--v18-radius-pill);
+  background: var(--v18-primary);
+  box-shadow: 0 0 0 3px var(--v18-primary-soft);
+}
+
+.commandActions {
+  display: flex;
+  align-items: center;
+  gap: var(--v18-s2);
+  flex-wrap: wrap;
+}
+
+.commandBottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--v18-s3);
+  flex-wrap: wrap;
+}
+
+.windowLabel {
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.windowLabel strong {
+  color: var(--v18-text);
+  font-weight: 600;
+}
+
+.unitPill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius-pill);
+  background: var(--v18-surface);
+  color: var(--v18-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------- layout */
+
+.pageStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v18-s5);
+  min-width: 0;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: var(--v18-s4);
+  min-width: 0;
+}
+
+.kpiHint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+}
+
+.panelsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v18-s4);
+  min-width: 0;
+}
+
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v18-s3);
+}
+
+.quickGrid button {
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+}
+
+/* ---------------------------------------------------------------- rows */
+
+.rowList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v18-s3);
+  padding: var(--v18-s3) 0;
+  border-bottom: 1px solid var(--v18-border);
+  min-width: 0;
+}
+
+.row:first-child {
+  padding-top: 0;
+}
+
+.row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.rowMain {
+  min-width: 0;
+}
+
+.rowTitle {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--v18-text);
+  overflow-wrap: anywhere;
+}
+
+.rowSub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rowAmount {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v18-text);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.rowAmountWarn {
+  color: var(--v18-warn);
+}
+
+.rowAmountPositive {
+  color: var(--v18-primary);
+}
+
+.rowAmountDanger {
+  color: var(--v18-danger);
+}
+
+.note {
+  margin-top: var(--v18-s3);
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+}
+
+.empty {
+  padding: var(--v18-s5) var(--v18-s4);
+  border: 1px dashed var(--v18-border-strong);
+  border-radius: var(--v18-radius-lg);
+  background: var(--v18-surface);
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+}
+
+.pillRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v18-s2);
+  margin-bottom: var(--v18-s3);
+}
+
+.recommendationRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v18-s3);
+  padding: var(--v18-s3) 0;
+  border-bottom: 1px solid var(--v18-border);
+  min-width: 0;
+}
+
+.recommendationRow:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.recommendationRow:first-child {
+  padding-top: 0;
+}
+
+.recommendationMain {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.recommendationTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v18-s2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--v18-text);
+}
+
+.recommendationDetail {
+  margin-top: var(--v18-s1);
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+}
+
+.activityText {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--v18-text);
+  overflow-wrap: anywhere;
+}
+
+.activityMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v18-s2);
+  margin-top: var(--v18-s1);
+  font-size: 11.5px;
+  color: var(--v18-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------ skeleton */
+
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v18-s4);
+}
+
+.skeletonKpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: var(--v18-s4);
+}
+
+.commandTitle h1:focus-visible {
+  outline: 2px solid var(--v18-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 960px) {
+  .panelsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quickGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .commandActions {
+    width: 100%;
+  }
+
+  .recommendationRow button {
+    width: 100%;
+  }
+}

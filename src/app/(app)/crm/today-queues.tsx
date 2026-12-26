@@ -41,11 +41,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { RefreshCwIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { formatPersianNumber, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
-import { EmptyState, SectionCard, SectionCardSkeleton, StatusBadge } from "@/app/dashboard/page-chrome";
-import { api, ErrorBox } from "@/app/dashboard/ui";
+import { api } from "@/app/dashboard/ui";
+import { V18Alert, V18IconButton, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import styles from "./today-queues.module.css";
 
 interface QueueItem {
   id: string;
@@ -111,107 +112,122 @@ export function CrmTodayQueues({
     return () => controller.abort();
   }, [load]);
 
-  if (loading && !queues) return <SectionCardSkeleton rows={3} />;
+  if (loading && !queues) {
+    return (
+      <div className="v18-surface-root">
+        <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال بارگذاری صف‌های امروز">
+          <div className="v18-panel" aria-hidden="true">
+            <div className="v18-panel-head">
+              <V18Skeleton style={{ width: 120, height: 18 }} />
+            </div>
+            <div className="v18-panel-body">
+              <div style={{ display: "grid", gap: 12 }}>
+                <V18Skeleton style={{ height: 72 }} />
+                <V18Skeleton style={{ height: 72 }} />
+                <V18Skeleton style={{ height: 72 }} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const waiting = (queues ?? []).filter((queue) => queue.count > 0);
   const total = waiting.reduce((sum, queue) => sum + queue.count, 0);
 
   return (
-    <SectionCard
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          <span>{title}</span>
-          {waiting.length > 0 ? (
-            <StatusBadge tone="active">{formatPersianNumber(total)} مورد نیازمند توجه</StatusBadge>
-          ) : null}
-        </span>
-      }
-      description={
-        section
-          ? "کارهای باز این بخش، بر پایهٔ قاعده: هر ردیف می‌گوید چرا اینجاست و از کدام صفحه رسیدگی می‌شود."
-          : "صف‌هایی بر پایهٔ قاعده، نه فهرست دستی: هر ردیف می‌گوید چرا اینجاست و از کدام صفحه رسیدگی می‌شود."
-      }
-      actions={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => load()}
-          disabled={refreshing}
-          aria-label="بازخوانی صف‌ها"
-          aria-busy={refreshing}
-        >
-          <RefreshCwIcon aria-hidden="true" className="size-4" />
-        </Button>
-      }
-    >
-      <ErrorBox>{error}</ErrorBox>
-      {queues === null ? (
-        <EmptyState>صف‌های امروز دریافت نشد.</EmptyState>
-      ) : waiting.length === 0 ? (
-        <EmptyState>
-          {section
-            ? "در این بخش کاری بیرون از قاعده یا عقب‌افتاده نیست؛ وقتی چیزی به توجه نیاز پیدا کند، همین‌جا بالای صفحه می‌آید."
-            : "همین حالا کار سرگردانی نیست: نه پیگیری عقب‌افتاده‌ای، نه تیکتی بیرون از مهلت، نه معاملهٔ راکدی. وقتی چیزی به توجه نیاز پیدا کند، همین‌جا بالای صفحه می‌آید."}
-        </EmptyState>
-      ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {waiting.map((queue) => (
-            <div
-              // Anchored so a command-field match can open this screen *at*
-              // this queue. `scroll-mt` keeps the heading clear of the sticky
-              // page header after the jump.
-              id={`crm-queue-${queue.key}`}
-              key={queue.key}
-              className="min-w-0 scroll-mt-24 rounded-2xl border border-border/80 p-3"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{queue.label}</p>
-                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{queue.why}</p>
+    <div className="v18-surface-root">
+      <V18Panel
+        title={
+          <span className={styles.titleWithBadge}>
+            <span>{title}</span>
+            {waiting.length > 0 ? (
+              <V18Pill tone="warn">{formatPersianNumber(total)} مورد نیازمند توجه</V18Pill>
+            ) : null}
+          </span>
+        }
+        description={
+          section
+            ? "کارهای باز این بخش، بر پایهٔ قاعده: هر ردیف می‌گوید چرا اینجاست و از کدام صفحه رسیدگی می‌شود."
+            : "صف‌هایی بر پایهٔ قاعده، نه فهرست دستی: هر ردیف می‌گوید چرا اینجاست و از کدام صفحه رسیدگی می‌شود."
+        }
+        actions={
+          <V18IconButton
+            label="بازخوانی صف‌ها"
+            icon={RefreshCwIcon}
+            onClick={() => load()}
+            disabled={refreshing}
+            aria-busy={refreshing}
+          />
+        }
+      >
+        {error ? (
+          <div style={{ marginBottom: 16 }}>
+            <V18Alert tone="danger" title="صف‌های امروز کامل بارگذاری نشد">
+              {error}
+            </V18Alert>
+          </div>
+        ) : null}
+        {queues === null ? (
+          <div className={styles.empty}>صف‌های امروز دریافت نشد.</div>
+        ) : waiting.length === 0 ? (
+          <div className={styles.empty}>
+            {section
+              ? "در این بخش کاری بیرون از قاعده یا عقب‌افتاده نیست؛ وقتی چیزی به توجه نیاز پیدا کند، همین‌جا بالای صفحه می‌آید."
+              : "همین حالا کار سرگردانی نیست: نه پیگیری عقب‌افتاده‌ای، نه تیکتی بیرون از مهلت، نه معاملهٔ راکدی. وقتی چیزی به توجه نیاز پیدا کند، همین‌جا بالای صفحه می‌آید."}
+          </div>
+        ) : (
+          <div className={styles.grid}>
+            {waiting.map((queue) => (
+              <div
+                // Anchored so a command-field match can open this screen *at*
+                // this queue. `scroll-margin-top` keeps the heading clear of
+                // the sticky page header after the jump.
+                id={`crm-queue-${queue.key}`}
+                key={queue.key}
+                className={styles.queueCard}
+              >
+                <div className={styles.queueHead}>
+                  <div className="min-w-0">
+                    <p className={styles.queueLabel}>{queue.label}</p>
+                    <p className={styles.queueWhy}>{queue.why}</p>
+                  </div>
+                  <span className={styles.countChip}>{formatPersianNumber(queue.count)}</span>
                 </div>
-                <span className="shrink-0 rounded-xl bg-amber-100 px-2 py-0.5 text-sm font-bold tabular-nums text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
-                  {formatPersianNumber(queue.count)}
-                </span>
+                <ul className={styles.itemList}>
+                  {queue.items.map((item) => (
+                    <li key={`${queue.key}-${item.id}`} className={styles.item}>
+                      <Link href={item.href} className={styles.itemLink}>
+                        <span className={styles.itemTitle}>{item.title}</span>
+                        <span className={styles.itemSub}>
+                          {item.subtitle}
+                          {item.at ? ` · ${toPersianDigits(formatJalali(item.at, { withTime: false }))}` : ""}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                {queue.count > queue.items.length ? (
+                  <p className={styles.moreNote}>
+                    {formatPersianNumber(queue.count - queue.items.length)} مورد دیگر در این صف است.
+                  </p>
+                ) : null}
+                {/* The count is a promise about rows; this is the link that keeps
+                    it. Without it «۲ مورد دیگر» is a number a person can only
+                    trust — the section opens unfiltered, so the two rows they
+                    cannot see are unreachable from here. */}
+                {queue.view ? (
+                  <Link href={queue.view.href} className={styles.viewAllLink}>
+                    دیدن همهٔ {formatPersianNumber(queue.count)} مورد در فهرست
+                  </Link>
+                ) : null}
+                <p className={styles.actionText}>{queue.action}</p>
               </div>
-              <ul className="mt-2 divide-y divide-border/70">
-                {queue.items.map((item) => (
-                  <li key={`${queue.key}-${item.id}`} className="py-2">
-                    <Link
-                      href={item.href}
-                      className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
-                    >
-                      <span className="block truncate text-sm font-medium text-foreground">{item.title}</span>
-                      <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                        {item.subtitle}
-                        {item.at ? ` · ${toPersianDigits(formatJalali(item.at, { withTime: false }))}` : ""}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              {queue.count > queue.items.length ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {formatPersianNumber(queue.count - queue.items.length)} مورد دیگر در این صف است.
-                </p>
-              ) : null}
-              {/* The count is a promise about rows; this is the link that keeps
-                  it. Without it «۲ مورد دیگر» is a number a person can only
-                  trust — the section opens unfiltered, so the two rows they
-                  cannot see are unreachable from here. */}
-              {queue.view ? (
-                <Link
-                  href={queue.view.href}
-                  className="mt-2 inline-flex text-xs font-medium text-amber-700 hover:underline dark:text-amber-300"
-                >
-                  دیدن همهٔ {formatPersianNumber(queue.count)} مورد در فهرست
-                </Link>
-              ) : null}
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">{queue.action}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </SectionCard>
+            ))}
+          </div>
+        )}
+      </V18Panel>
+    </div>
   );
 }
