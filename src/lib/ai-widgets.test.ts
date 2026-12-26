@@ -3,7 +3,7 @@
  * permission gates as Workspace itself (issue #1110).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listRecommendedAiWidgets } from "./ai-widgets";
+import { listRecommendedAiWidgets, normalizeWidgetInput, updateAiWidget } from "./ai-widgets";
 import { PERMISSIONS, type Permission } from "./permissions";
 import { resolveWorkspaceAccessDecision } from "./workspace-access";
 
@@ -43,6 +43,18 @@ beforeEach(() => {
   mocks.tenant.mockReturnValue("business-a");
   mocks.query.mockResolvedValue({ rows: [universalWorkspaceOffer] });
   mocks.apps.mockResolvedValue({});
+});
+
+it("updates the widget by id, business and actor in that bind order", async () => {
+  const patch = normalizeWidgetInput({ name: "Widget", prompt: "Summarize pending work" });
+  mocks.query.mockResolvedValueOnce({ rows: [{ id: "widget-a", name: "Widget" }] });
+
+  await expect(updateAiWidget("business-a", "actor-a", "widget-a", patch, permissions))
+    .resolves.toMatchObject({ id: "widget-a", name: "Widget" });
+  expect(mocks.query).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("WHERE id = $1 AND business_id = $2 AND actor_user_id = $3 AND archived_at IS NULL"),
+    ["widget-a", "business-a", "actor-a", "Widget", "", "all", null, "Summarize pending work", "summary", [], 1, 1, null, null],
+  );
 });
 
 describe("recommended widgets with the real Workspace access decision", () => {

@@ -207,7 +207,7 @@ async function agentTransaction<T>(work: (client: PoolClient) => Promise<T>): Pr
 }
 
 export async function createSystemAgent(input: CreateAgentInput, audit?: AgentAudit): Promise<SystemAgent> {
-  assertAgentInput(input);
+  const { suggestionCards, confirmationPolicy } = assertAgentInput(input);
   return agentTransaction(async (client) => {
     const { rows } = await client.query<Record<string, unknown>>(
       `INSERT INTO ai_system_agents (
@@ -222,8 +222,8 @@ export async function createSystemAgent(input: CreateAgentInput, audit?: AgentAu
         input.instructions ?? "", input.relevantApps ?? [], input.businessTypes ?? [], input.requiredFeatures ?? [],
         input.requiredPermissions ?? [], input.allowedTools ?? [], input.allowedActions ?? [],
         input.allowedModes?.length ? input.allowedModes : ["auto"], input.defaultMode ?? null,
-        JSON.stringify(input.suggestionCards ?? []), input.memoryScopes ?? ["tenant"],
-        JSON.stringify(input.confirmationPolicy ?? {}), input.createdBy,
+        JSON.stringify(suggestionCards ?? []), input.memoryScopes ?? ["tenant"],
+        JSON.stringify(confirmationPolicy ?? {}), input.createdBy,
       ],
     );
     if (!rows[0]) throw new AgentAdminError("agent_key_taken", 409, "agentKey", "این کلید قبلاً ثبت شده است.");

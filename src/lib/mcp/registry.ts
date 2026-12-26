@@ -508,8 +508,8 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
   { actionType: "website.design.theme.save", kind: "write", app: "website", risk: "low", approval: "mode" },
   { actionType: "website.cdn.purge", kind: "write", app: "website", risk: "low", approval: "mode" },
   // Batch BD — content-record verbs: saves mode/low, public-surface deletes step up.
-  { actionType: "website.product.create", kind: "write", app: "website", risk: "low", approval: "mode" },
-  { actionType: "website.product.update", kind: "write", app: "website", risk: "low", approval: "mode" },
+  { actionType: "website.product.create", kind: "write", app: "website", risk: "high", approval: "always_approve" },
+  { actionType: "website.product.update", kind: "write", app: "website", risk: "high", approval: "always_approve" },
   { actionType: "website.product.delete", kind: "write", app: "website", risk: "high", approval: "always_approve" },
   { actionType: "website.post.delete", kind: "write", app: "website", risk: "high", approval: "always_approve" },
   { actionType: "website.media.update", kind: "write", app: "website", risk: "low", approval: "mode" },
@@ -618,8 +618,8 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
   { actionType: "crm.customer.tag", kind: "write", app: "crm", risk: "low", approval: "mode" },
   // Website
   { actionType: "website.post.draft", kind: "write", app: "website", risk: "low", approval: "mode" },
-  { actionType: "website.post.update", kind: "write", app: "website", risk: "low", approval: "mode" },
-  { actionType: "website.product.upsert", kind: "write", app: "website", risk: "low", approval: "mode" },
+  { actionType: "website.post.update", kind: "write", app: "website", risk: "high", approval: "always_approve" },
+  { actionType: "website.product.upsert", kind: "write", app: "website", risk: "high", approval: "always_approve" },
   // Batch Q — voiding a settled receipt reverses ledger postings, restores
   // batches and unwinds loyalty/commission. Explicit human approval each
   // time; the mandatory reason is enforced by the service, not the parser.
