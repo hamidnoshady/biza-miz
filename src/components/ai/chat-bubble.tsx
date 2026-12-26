@@ -6,7 +6,9 @@
  *
  * ChatGPT-style: the assistant speaks from the start side (the right, in
  * RTL) under a name and avatar, the user answers from the end side in a
- * filled gradient bubble, and each bubble arrives with a GSAP entrance.
+ * soft-primary tinted bubble, and each bubble arrives with a GSAP entrance.
+ * Radii and colours are the V18 hairline tokens (`--v18-radius-lg`, surface
+ * and border variables), so the pair keeps clear contrast in light and dark.
  */
 import { useRef } from "react";
 import { AlertTriangleIcon, BotIcon, CheckIcon, CopyIcon, SquareIcon } from "lucide-react";
@@ -24,12 +26,13 @@ import {
   animateTypingDots,
   reducedMotion,
 } from "./chat-animations";
+import { toPersianDigits } from "@/lib/digits";
 import type { AiChatMessage, AiMessageStatus } from "./use-ai-chat";
 
 export function formatAttachmentSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} بایت`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} کیلوبایت`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} مگابایت`;
+  if (bytes < 1024) return `${toPersianDigits(bytes)} بایت`;
+  if (bytes < 1024 * 1024) return `${toPersianDigits(Math.round(bytes / 1024))} کیلوبایت`;
+  return `${toPersianDigits((bytes / (1024 * 1024)).toFixed(1)).replace(".", "٫")} مگابایت`;
 }
 
 /** Three dots, not a sentence — a chat says "typing", it does not narrate. */
@@ -51,8 +54,11 @@ export function TypingDots() {
         <span
           key={index}
           data-typing-dot
-          className="size-1.5 rounded-full bg-current opacity-60"
-          style={reducedMotion() ? undefined : { animation: "none" }}
+          className="size-1.5 bg-current opacity-60"
+          style={{
+            borderRadius: "var(--v18-radius-pill)",
+            ...(reducedMotion() ? undefined : { animation: "none" }),
+          }}
         />
       ))}
     </span>
@@ -65,20 +71,20 @@ export function TypingDots() {
  * text arrived and is visibly marked rather than being passed off as a normal
  * complete answer. `undefined` (an older transcript) reads as complete.
  */
-const STATUS_LABELS: Partial<Record<AiMessageStatus, { text: string; className: string; Icon: typeof AlertTriangleIcon }>> = {
+const STATUS_LABELS: Partial<Record<AiMessageStatus, { text: string; color: string; Icon: typeof AlertTriangleIcon }>> = {
   incomplete: {
     text: "پاسخ کامل نشد",
-    className: "text-amber-700 dark:text-amber-300",
+    color: "var(--v18-warn)",
     Icon: AlertTriangleIcon,
   },
   cancelled: {
     text: "پاسخ‌گویی متوقف شد",
-    className: "text-muted-foreground",
+    color: "var(--v18-muted)",
     Icon: SquareIcon,
   },
   error: {
     text: "پاسخ با خطا پایان یافت",
-    className: "text-red-600 dark:text-red-400",
+    color: "var(--v18-danger)",
     Icon: AlertTriangleIcon,
   },
 };
@@ -157,10 +163,15 @@ export function ChatBubble({
       {!isUser ? (
         <span
           aria-hidden="true"
-          className={cn(
-            "mt-6 grid size-7 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground ring-1 ring-primary/20",
-            busy && "animate-pulse",
-          )}
+          className={cn("mt-1 grid shrink-0 place-items-center motion-reduce:animate-none", busy && "animate-pulse")}
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: "var(--v18-radius)",
+            background: "var(--v18-primary-soft)",
+            color: "var(--v18-primary)",
+            border: "1px solid var(--v18-primary-border)",
+          }}
         >
           <BotIcon className="size-4" />
         </span>
@@ -174,22 +185,32 @@ export function ChatBubble({
       >
         {!isUser ? (
           <div className="flex items-center gap-2 px-1">
-            <span className="text-[11px] font-semibold text-foreground/80">
+            <span className="text-[11px] font-semibold" style={{ color: "var(--v18-text)" }}>
               دستیار هوشمند
             </span>
             {time ? (
-              <span className="text-[10px] text-muted-foreground">{time}</span>
+              <span className="text-[10px]" style={{ color: "var(--v18-muted)" }}>{time}</span>
             ) : null}
           </div>
         ) : null}
 
         <div
-          className={cn(
-            "min-w-0 overflow-hidden text-sm leading-7 shadow-[0_1px_2px_rgb(41_37_36/0.04)]",
+          className="min-w-0 overflow-hidden px-4 py-2.5 text-sm leading-7"
+          style={
             isUser
-              ? "rounded-2xl rounded-tl-md bg-primary px-4 py-2.5 text-primary-foreground"
-              : "rounded-2xl rounded-tr-md border border-border/70 bg-card px-4 py-2.5 text-foreground",
-          )}
+              ? {
+                  borderRadius: "var(--v18-radius-lg)",
+                  background: "var(--v18-primary-soft)",
+                  border: "1px solid var(--v18-primary-border)",
+                  color: "var(--v18-text)",
+                }
+              : {
+                  borderRadius: "var(--v18-radius-lg)",
+                  background: "var(--v18-elevated)",
+                  border: "1px solid var(--v18-border)",
+                  color: "var(--v18-text)",
+                }
+          }
         >
           {isUser ? (
             <>
@@ -201,14 +222,21 @@ export function ChatBubble({
                         key={attachment.id}
                         src={attachment.dataUrl}
                         alt={attachment.name}
-                        className="h-20 w-auto max-w-full rounded-xl border border-white/30 object-cover"
+                        className="h-20 w-auto max-w-full object-cover"
+                        style={{ borderRadius: "var(--v18-radius)", border: "1px solid var(--v18-primary-border)" }}
                       />
                     ) : (
                       <span
                         key={attachment.id}
-                        className="flex max-w-full items-center gap-1.5 rounded-xl bg-white/15 px-2 py-1 text-[11px] ring-1 ring-white/25"
+                        className="flex max-w-full items-center gap-1.5 px-2 py-1 text-[11px]"
+                        style={{
+                          borderRadius: "var(--v18-radius)",
+                          background: "var(--v18-elevated)",
+                          border: "1px solid var(--v18-border)",
+                          color: "var(--v18-text)",
+                        }}
                       >
-                        <span className="font-black">{attachment.kind === "pdf" ? "PDF" : attachment.kind === "office" ? "DOC" : "TXT"}</span>
+                        <span className="font-black">{attachment.kind === "pdf" ? "پی‌دی‌اف" : attachment.kind === "office" ? "سند" : "متن"}</span>
                         <span className="truncate">{attachment.name}</span>
                       </span>
                     ),
@@ -234,17 +262,17 @@ export function ChatBubble({
           <p
             role="status"
             aria-live="polite"
-            className={cn(
-              "flex items-center gap-1.5 px-1 text-[10px]",
-              message.toolProgress.status === "failed"
-                ? "text-amber-700 dark:text-amber-300"
-                : "text-muted-foreground",
-            )}
+            className="flex items-center gap-1.5 px-1 text-[10px]"
+            style={{ color: message.toolProgress.status === "failed" ? "var(--v18-warn)" : "var(--v18-muted)" }}
           >
             {message.toolProgress.status === "running" ? (
               // The design system uses a busy indicator, not a spinner: a quiet
               // pulsing dot beside the label.
-              <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-current" />
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 animate-pulse bg-current motion-reduce:animate-none"
+                style={{ borderRadius: "var(--v18-radius-pill)" }}
+              />
             ) : null}
             <span className="truncate">{message.toolProgress.label}</span>
             <span aria-hidden="true">
@@ -262,7 +290,7 @@ export function ChatBubble({
         {!isUser &&
         typeof message.costRial === "number" &&
         message.costRial > 0 ? (
-          <p className="px-1 text-[10px] text-muted-foreground">
+          <p className="px-1 text-[10px]" style={{ color: "var(--v18-muted)" }}>
             هزینهٔ این پاسخ: {cost(message.costRial)}
           </p>
         ) : null}
@@ -270,10 +298,8 @@ export function ChatBubble({
         {/* Issue #812 §19 — an unfinished reply says so, right under the text. */}
         {!isUser && message.status && STATUS_LABELS[message.status] ? (
           <p
-            className={cn(
-              "flex items-center gap-1 px-1 text-[10px]",
-              STATUS_LABELS[message.status]!.className,
-            )}
+            className="flex items-center gap-1 px-1 text-[10px]"
+            style={{ color: STATUS_LABELS[message.status]!.color }}
           >
             {(() => {
               const { Icon } = STATUS_LABELS[message.status]!;
@@ -284,18 +310,19 @@ export function ChatBubble({
         ) : null}
 
         {!isUser && message.content && !busy ? (
-          <div className="flex items-center gap-1 px-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <div className="flex items-center gap-1 px-1 opacity-100 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none sm:opacity-0">
             <button
               type="button"
               onClick={() => void copyContent()}
               aria-label="کپی پاسخ"
               title="کپی پاسخ"
-              className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground outline-none focus-visible:ring focus-visible:ring-ring/50"
+              className="grid size-11 place-items-center transition-colors outline-none hover:bg-[var(--v18-hover)] focus-visible:ring-2 motion-reduce:transition-none"
+              style={{ borderRadius: "var(--v18-radius)", color: "var(--v18-muted)" }}
             >
-              <CopyIcon className="size-3.5" />
+              <CopyIcon className="size-4" />
             </button>
             {message.applied ? (
-              <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400">
+              <span className="flex items-center gap-1 text-[10px]" style={{ color: "var(--v18-primary)" }}>
                 <CheckIcon className="size-3" /> انجام شد
               </span>
             ) : null}
@@ -303,7 +330,7 @@ export function ChatBubble({
         ) : null}
 
         {isUser && time ? (
-          <p className="px-1 text-start text-[10px] text-muted-foreground">
+          <p className="px-1 text-start text-[10px]" style={{ color: "var(--v18-muted)" }}>
             {time}
           </p>
         ) : null}

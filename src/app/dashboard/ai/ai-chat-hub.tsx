@@ -23,18 +23,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   ArrowDownIcon,
+  CheckIcon,
   HistoryIcon,
   LayoutGridIcon,
   Maximize2Icon,
   PanelLeftOpenIcon,
   Settings2Icon,
   SparklesIcon,
+  XIcon,
 } from "lucide-react";
 import { useGSAP } from "@gsap/react";
-import { LoadingSkeleton, cardClass } from "../page-chrome";
-import { supportingTextClass } from "../typography";
 import { useMoney } from "@/components/money/money-context";
-import { Button } from "@/components/ui/button";
+import { V18Alert, V18Button, V18IconButton, V18Panel, V18Pill } from "../v18/v18-ui";
+import { V18Skeleton } from "../v18/v18-skeleton";
 import {
   Sheet,
   SheetContent,
@@ -168,6 +169,16 @@ export function AiChatHub({
   const [historyCollapsed, setHistoryCollapsed] = useState<boolean>(false);
   const [historySheetOpen, setHistorySheetOpen] = useState<boolean>(false);
   const [historyRefresh, setHistoryRefresh] = useState<number>(0);
+
+  // V18/V19/V20 surface: the shell mounts this hub either inside `.v18-root`
+  // (tokens inherited) or in the legacy shell (no token carrier at all). Start
+  // by carrying the tokens ourselves, then drop the duplicate carrier once we
+  // know an ancestor `.v18-root` already provides them — no unstyled frame.
+  const rootRef = useRef<HTMLElement | null>(null);
+  const [insideV18Root, setInsideV18Root] = useState(false);
+  useEffect(() => {
+    if (rootRef.current?.closest(".v18-root")) setInsideV18Root(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -445,7 +456,13 @@ export function AiChatHub({
   ]);
 
   const handleNewConversation = useCallback(() => {
+    // State integrity (UX R3): starting a new conversation resets the draft
+    // thread, never the member's permission restriction. `actionsAllowed` is
+    // re-asserted explicitly so a future hook reset cannot silently widen
+    // access back to the default.
+    const preserveActionsAllowed = actionsAllowed;
     startNewConversation();
+    setActionsAllowed(preserveActionsAllowed);
     setActiveProjectId(canSelectProject ? projectFromUrl : null);
     replaceParams((params) => {
       params.delete("conversation");
@@ -454,7 +471,7 @@ export function AiChatHub({
     window.requestAnimationFrame(() => {
       composerInputRef.current?.focus();
     });
-  }, [canSelectProject, projectFromUrl, replaceParams, startNewConversation]);
+  }, [actionsAllowed, canSelectProject, projectFromUrl, replaceParams, setActionsAllowed, startNewConversation]);
 
   const changeProject = useCallback(
     (nextProjectId: string | null) => {
@@ -533,7 +550,9 @@ export function AiChatHub({
     if (conversationFromUrl && conversationFromUrl !== conversationId && !locked) {
       void loadConversation(conversationFromUrl);
     } else if (!conversationFromUrl && conversationId) {
-      startNewConversation();
+      // Back/forward to the new-chat URL is a thread reset, not permission to
+      // discard an unsent draft: keep the typed text (and attachments).
+      startNewConversation(true);
     }
   }, [
     conversationFromUrl,
@@ -668,14 +687,24 @@ export function AiChatHub({
 
   return (
     <section
+      ref={rootRef}
       aria-label="محیط گفتگوی دستیار هوشمند"
-      className="flex h-full min-h-0 w-full flex-1 flex-row overflow-hidden bg-background text-foreground rtl:flex-row-reverse [&:dir(ltr)]:flex-row [&:dir(rtl)]:flex-row-reverse"
+      className={`ai3b-scope flex h-full min-h-0 w-full flex-1 flex-row overflow-hidden rtl:flex-row-reverse [&:dir(ltr)]:flex-row [&:dir(rtl)]:flex-row-reverse ${insideV18Root ? "" : "v18-surface-root"}`}
+      style={{ background: "var(--v18-bg)", color: "var(--v18-text)" }}
     >
+      {/* Scoped V18 fixes kept out of tokens.css: in dark mode the primary
+          #3ea654 must pair with #0a0a0a text (6.40:1, not white 3.09:1), and
+          the surface-root outside `.v18-root` needs the same focus ring. */}
+      <style>
+        {".dark .ai3b-scope .v18-btn.is-primary{color:#0a0a0a}" +
+          ".ai3b-scope button:focus-visible,.ai3b-scope a:focus-visible,.ai3b-scope input:focus-visible,.ai3b-scope textarea:focus-visible,.ai3b-scope select:focus-visible,.ai3b-scope summary:focus-visible,.ai3b-scope [tabindex]:focus-visible{outline:2px solid var(--v18-primary);outline-offset:2px}"}
+      </style>
       {/* Physical LEFT collapsible history panel on desktop (~260–288px, releases full width on collapse) */}
       {showDesktopHistoryPanel ? (
         <aside
           aria-label="تاریخچهٔ گفتگوها"
-          className="flex h-full w-[clamp(260px,20vw,288px)] shrink-0 flex-col border-r border-border/80 bg-card/60"
+          className="flex h-full w-[clamp(260px,20vw,288px)] shrink-0 flex-col border-r"
+          style={{ borderColor: "var(--v18-border)", background: "var(--v18-surface)" }}
         >
           <AiConversationsSidebar
             collapsible
@@ -703,88 +732,118 @@ export function AiChatHub({
 
       {/* Main chat column */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Minimal header: assistant/conversation title, on-demand Widgets & Management, and minimal History reopen/drawer control */}
-        <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-card/85 px-3 py-1.5 backdrop-blur sm:px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-              <SparklesIcon className="size-4" aria-hidden="true" />
-            </span>
-            <p className="truncate text-sm font-semibold text-foreground">
-              {conversationTitle || "دستیار هوشمند"}
-            </p>
+        {/*
+          Canonical 2-row command header (V18/V19): row 1 carries the `<h1>`
+          title with the live status pill inline beside it (it wraps with the
+          title at 375px/360px instead of floating above it) and the actions
+          at the inline end; row 2 is the quiet status strip. No internal
+          conversation/project identifiers are ever rendered here, and the
+          task/focus/mode/project controls stay in the composer's `+` menu.
+        */}
+        <header
+          className="shrink-0 border-b px-3 py-2 backdrop-blur sm:px-4"
+          style={{ borderColor: "var(--v18-border)", background: "var(--v18-elevated)" }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="grid shrink-0 place-items-center"
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: "var(--v18-radius)",
+                  background: "var(--v18-primary-soft)",
+                  border: "1px solid var(--v18-primary-border)",
+                  color: "var(--v18-primary)",
+                }}
+              >
+                <SparklesIcon className="size-4" aria-hidden="true" />
+              </span>
+              <h1 className="min-w-0 flex-1 truncate text-base font-semibold sm:flex-none" style={{ color: "var(--v18-text)" }}>
+                {conversationTitle || "دستیار هوشمند"}
+              </h1>
+              <V18Pill
+                tone={loadingConversation ? "warn" : busy ? "warn" : "positive"}
+                icon={busy || loadingConversation ? undefined : CheckIcon}
+              >
+                {loadingConversation ? "در حال بازکردن مکالمه" : busy ? "در حال پاسخ‌گویی" : "آمادهٔ گفتگو"}
+              </V18Pill>
+            </div>
+
+            <div className="ms-auto flex shrink-0 items-center gap-1.5">
+              {compact ? (
+                <V18IconButton
+                  label="باز کردن صفحهٔ دستیار"
+                  icon={Maximize2Icon}
+                  onClick={() => router.push("/dashboard")}
+                />
+              ) : null}
+              {!compact ? (
+                <V18Button
+                  type="button"
+                  variant={widgetsSheetOpen ? "soft" : "default"}
+                  size="sm"
+                  icon={LayoutGridIcon}
+                  onClick={() => handleWidgetsOpenChange(true)}
+                  aria-label="ویجت‌های دستیار"
+                  title="ویجت‌های دستیار"
+                >
+                  <span className="hidden md:inline">ویجت‌ها</span>
+                </V18Button>
+              ) : null}
+
+              {!compact && canOpenManagement ? (
+                <V18Button
+                  type="button"
+                  variant={panelSection ? "soft" : "default"}
+                  size="sm"
+                  icon={Settings2Icon}
+                  onClick={() => openPanel(panelSection ?? defaultPanelSection)}
+                  aria-expanded={panelSection !== null}
+                  aria-label="مدیریت دستیار"
+                  title="مدیریت دستیار: حافظه، همکاران، اتوماسیون‌ها، تاریخچهٔ پژوهش و مصرف"
+                >
+                  <span className="hidden sm:inline">مدیریت دستیار</span>
+                </V18Button>
+              ) : null}
+
+              {!isDesktopViewport || compact ? (
+                <V18Button
+                  type="button"
+                  size="sm"
+                  icon={HistoryIcon}
+                  onClick={() => setHistorySheetOpen(true)}
+                  aria-expanded={historySheetOpen}
+                  aria-label="باز کردن تاریخچهٔ گفتگوها"
+                  title="گفتگوهای اخیر"
+                >
+                  <span className="hidden sm:inline">گفتگوها</span>
+                </V18Button>
+              ) : historyCollapsed ? (
+                <V18Button
+                  type="button"
+                  size="sm"
+                  icon={PanelLeftOpenIcon}
+                  onClick={() => setDesktopHistoryCollapsed(false)}
+                  aria-expanded={false}
+                  aria-label="باز کردن تاریخچهٔ گفتگوها"
+                  title="باز کردن تاریخچهٔ گفتگوها"
+                >
+                  <span className="hidden sm:inline">گفتگوها</span>
+                </V18Button>
+              ) : null}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {compact ? (
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                onClick={() => router.push("/dashboard")}
-                aria-label="باز کردن صفحهٔ دستیار"
-                title="باز کردن صفحهٔ دستیار"
-              >
-                <Maximize2Icon className="size-4" aria-hidden="true" />
-              </Button>
-            ) : null}
-            {!compact ? <Button
-              type="button"
-              variant={widgetsSheetOpen ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => handleWidgetsOpenChange(true)}
-              aria-label="ویجت‌های دستیار"
-              title="ویجت‌های دستیار"
-              className="gap-1.5 px-2.5 text-foreground"
-            >
-              <LayoutGridIcon className="size-4 shrink-0" aria-hidden="true" />
-              <span className="hidden md:inline">ویجت‌ها</span>
-            </Button> : null}
-
-            {!compact && canOpenManagement ? (
-              <Button
-                type="button"
-                variant={panelSection ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => openPanel(panelSection ?? defaultPanelSection)}
-                aria-expanded={panelSection !== null}
-                aria-label="مدیریت دستیار"
-                title="مدیریت دستیار: حافظه، همکاران، اتوماسیون‌ها، تاریخچهٔ پژوهش و مصرف"
-                className="gap-1.5 px-2.5 text-foreground sm:px-3"
-              >
-                <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">مدیریت دستیار</span>
-              </Button>
-            ) : null}
-
-            {(!isDesktopViewport || compact) ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setHistorySheetOpen(true)}
-                aria-expanded={historySheetOpen}
-                aria-label="باز کردن تاریخچهٔ گفتگوها"
-                title="گفتگوهای اخیر"
-                className="gap-1.5 px-2.5 text-foreground"
-              >
-                <HistoryIcon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">گفتگوها</span>
-              </Button>
-            ) : historyCollapsed ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setDesktopHistoryCollapsed(false)}
-                aria-expanded={false}
-                aria-label="باز کردن تاریخچهٔ گفتگوها"
-                title="باز کردن تاریخچهٔ گفتگوها"
-                className="gap-1.5 px-2.5 text-foreground"
-              >
-                <PanelLeftOpenIcon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">گفتگوها</span>
-              </Button>
-            ) : null}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="وضعیت و مجوز گفتگو">
+            <V18Pill tone={actionsAllowed ? "positive" : "warn"} icon={actionsAllowed ? CheckIcon : XIcon}>
+              {actionsAllowed ? "اقدامات مجاز است" : "اقدامات مجاز نیست"}
+            </V18Pill>
+            <V18Pill tone="neutral">{conversationId ? "گفتگوی ذخیره‌شده" : "گفتگوی جدید"}</V18Pill>
+            <span className="text-[11px] leading-5" style={{ color: "var(--v18-muted)" }}>
+              پاسخ‌ها بر اساس داده‌های ثبت‌شدهٔ کسب‌وکار شما ارائه می‌شوند.
+            </span>
           </div>
         </header>
 
@@ -805,6 +864,7 @@ export function AiChatHub({
               showCloseButton={false}
               aria-label="تاریخچهٔ گفتگوها"
               className="flex w-[min(18rem,86vw)] flex-col gap-0 p-0 sm:max-w-xs"
+              style={{ background: "var(--v18-elevated)", color: "var(--v18-text)", borderColor: "var(--v18-border)" }}
             >
               <SheetHeader className="sr-only">
                 <SheetTitle>گفتگوهای اخیر</SheetTitle>
@@ -843,6 +903,7 @@ export function AiChatHub({
             side="left"
             aria-label="ویجت‌های دستیار"
             className="w-full max-w-none gap-0 overflow-y-auto p-4 sm:w-[36rem] sm:max-w-[36rem]"
+            style={{ background: "var(--v18-elevated)", color: "var(--v18-text)", borderColor: "var(--v18-border)" }}
           >
             <SheetHeader className="sr-only">
               <SheetTitle>ویجت‌های دستیار</SheetTitle>
@@ -861,17 +922,40 @@ export function AiChatHub({
           className={cn(
             "ai-chat-scroll relative flex min-h-0 flex-1 flex-col overflow-y-auto px-3",
             compact ? "py-2.5" : "sm:px-6",
-            !compact && (isWelcome ? "py-3 sm:py-5" : "pt-4 pb-2"),
+            !compact && (isWelcome ? "py-3 sm:py-5" : "pt-4"),
           )}
+          style={{
+            borderRadius: "var(--v18-radius-lg)",
+            background: "var(--v18-bg)",
+            color: "var(--v18-text)",
+            /* Dock clearance: the floating AI dock must never cover the
+               composer, the last message, or a starter card. */
+            paddingBottom: "144px",
+          }}
         >
           {loadingConversation ? (
-            <LoadingSkeleton
-              rows={6}
-              className="mx-auto w-full max-w-3xl py-6"
-              label="در حال بازکردن مکالمه"
-            />
+            <div
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+              aria-label="در حال بازکردن مکالمه"
+              className="mx-auto w-full max-w-3xl space-y-3 py-6"
+            >
+              <div aria-hidden="true" className="space-y-3">
+                {[0, 1, 2, 3, 4, 5].map((index) => (
+                  <V18Skeleton
+                    key={index}
+                    style={{
+                      height: index % 3 === 0 ? 56 : 44,
+                      borderRadius: "var(--v18-radius-lg)",
+                      border: "1px solid var(--v18-border)",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
           ) : isWelcome && compact ? (
-            <p className="mt-auto text-sm font-medium text-foreground">
+            <p className="mt-auto text-sm font-medium" style={{ color: "var(--v18-text)" }}>
               چطور می‌توانم کمکتان کنم؟
             </p>
           ) : isWelcome ? (
@@ -881,21 +965,31 @@ export function AiChatHub({
             >
               <div
                 data-hero
-                className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary"
+                aria-hidden="true"
+                className="grid size-11 place-items-center"
+                style={{
+                  borderRadius: "var(--v18-radius-lg)",
+                  background: "var(--v18-primary-soft)",
+                  border: "1px solid var(--v18-primary-border)",
+                  color: "var(--v18-primary)",
+                  boxShadow: "var(--v18-shadow-card)",
+                }}
               >
                 <SparklesIcon className="size-5" aria-hidden="true" />
               </div>
-              <h1
+              <h2
                 data-hero
-                className="mt-3 text-xl font-bold tracking-tight text-foreground sm:text-2xl"
+                className="mt-3 text-xl font-bold tracking-tight sm:text-2xl"
+                style={{ color: "var(--v18-text)" }}
               >
                 امروز چطور می‌توانم کمکتان کنم؟
-              </h1>
+              </h2>
               <p
                 data-hero
-                className={cn("mt-1.5 max-w-xl text-muted-foreground", supportingTextClass)}
+                className="mt-1.5 max-w-xl text-sm leading-relaxed wrap-anywhere"
+                style={{ color: "var(--v18-muted)" }}
               >
-                پرسش خود را بنویسید، تصویر یا سند PDF پیوست کنید، یا یکی از پیشنهادهای زیر را انتخاب کنید.
+                پرسش خود را بنویسید، تصویر یا سند پی‌دی‌اف پیوست کنید، یا یکی از پیشنهادهای زیر را انتخاب کنید.
               </p>
             </div>
           ) : (
@@ -926,16 +1020,22 @@ export function AiChatHub({
 
           {!atThreadBottom && !isWelcome && messages.length > 1 ? (
             <div className="pointer-events-none sticky bottom-20 z-10 flex justify-center">
-              <Button
+              <V18Button
                 type="button"
                 size="sm"
-                variant="outline"
+                icon={ArrowDownIcon}
                 onClick={jumpToLatest}
-                className="pointer-events-auto gap-1.5 rounded-full border-border bg-card/95 shadow-[0_1px_2px_rgb(41_37_36/0.035)] backdrop-blur"
+                className="pointer-events-auto min-h-11 backdrop-blur"
+                style={{
+                  borderRadius: "var(--v18-radius)",
+                  background: "var(--v18-elevated)",
+                  color: "var(--v18-text)",
+                  border: "1px solid var(--v18-border)",
+                  boxShadow: "var(--v18-shadow-card)",
+                }}
               >
-                <ArrowDownIcon className="size-3.5" aria-hidden="true" />
                 برو به آخرین پیام
-              </Button>
+              </V18Button>
             </div>
           ) : null}
 
@@ -945,8 +1045,13 @@ export function AiChatHub({
               "mx-auto w-full max-w-3xl shrink-0",
               isWelcome
                 ? compact ? "mt-2" : "mt-4 sm:mt-5"
-                : "sticky bottom-0 z-10 mt-auto border-t border-border/70 bg-background/95 pb-2 pt-2.5 backdrop-blur",
+                : "sticky bottom-0 z-10 mt-auto border-t pb-2 pt-2.5 backdrop-blur",
             )}
+            style={
+              isWelcome
+                ? undefined
+                : { borderColor: "var(--v18-border)", background: "var(--v18-bg)", borderRadius: "var(--v18-radius-lg)" }
+            }
           >
             <ChatComposer
               mode="dashboard"
@@ -983,8 +1088,18 @@ export function AiChatHub({
               onCancelGeneration={cancelGeneration}
               cancellable={busy}
               footer={
-                !isWelcome ? (
-                  <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+                busy || loadingConversation ? (
+                  /* Empty/blocked state integrity: Enter cannot send while a
+                     turn is streaming or a conversation is loading. The
+                     composer therefore stays disabled for sending, the
+                     typed text is kept, and this explains why in Persian
+                     instead of silently swallowing the keypress. */
+                  <V18Alert tone="info" title="ارسال پیام موقتاً متوقف است">
+                    متن نوشته‌شدهٔ شما حفظ می‌شود؛ پس از پایان پاسخ یا آماده‌شدن مکالمه
+                    می‌توانید آن را با کلید Enter ارسال کنید.
+                  </V18Alert>
+                ) : !isWelcome ? (
+                  <p className="mt-1.5 text-center text-[11px]" style={{ color: "var(--v18-muted)" }}>
                     پاسخ‌ها بر اساس داده‌های ثبت‌شده کسب‌وکار شما ارائه می‌شوند.
                   </p>
                 ) : null
@@ -998,26 +1113,43 @@ export function AiChatHub({
               aria-label="پیشنهادهای شروع گفتگو"
               className="mx-auto mb-auto mt-3 w-full max-w-3xl shrink-0 sm:mt-4"
             >
-              <div className={cn("grid w-full", compact ? "grid-cols-1 gap-1.5" : "gap-2.5 sm:grid-cols-3")}>
-                {suggestions.slice(0, 3).map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    onClick={() => handleStarterSelect(suggestion)}
-                    className={cn(
-                      cardClass,
-                      "flex gap-2.5 text-start text-xs leading-5 text-foreground/85 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      compact ? "items-center p-2" : "min-h-16 items-start p-3 sm:text-[13px]",
-                    )}
-                  >
-                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-amber-100/80 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                      <SparklesIcon className="size-3.5" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">{suggestion}</span>
-                  </button>
-                ))}
-              </div>
-              <p className={cn("mt-3 text-center text-muted-foreground", supportingTextClass)}>
+              <V18Panel as="div">
+                <div className={cn("grid w-full", compact ? "grid-cols-1 gap-1.5" : "gap-2.5 sm:grid-cols-3")}>
+                  {suggestions.slice(0, 3).map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => handleStarterSelect(suggestion)}
+                      className={cn(
+                        "flex min-h-11 gap-2.5 text-start text-xs leading-5 transition-colors hover:bg-[var(--v18-hover)] focus-visible:outline-none motion-reduce:transition-none",
+                        compact ? "items-center p-2" : "min-h-16 items-start p-3 sm:text-[13px]",
+                      )}
+                      style={{
+                        borderRadius: "var(--v18-radius-lg)",
+                        border: "1px solid var(--v18-border)",
+                        background: "var(--v18-elevated)",
+                        color: "var(--v18-text)",
+                        boxShadow: "var(--v18-shadow-card)",
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 grid size-6 shrink-0 place-items-center"
+                        style={{
+                          borderRadius: "var(--v18-radius)",
+                          border: "1px solid var(--v18-warn-border)",
+                          background: "var(--v18-warn-soft)",
+                          color: "var(--v18-warn)",
+                        }}
+                      >
+                        <SparklesIcon className="size-3.5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">{suggestion}</span>
+                    </button>
+                  ))}
+                </div>
+              </V18Panel>
+              <p className="mt-3 text-center text-sm leading-relaxed wrap-anywhere" style={{ color: "var(--v18-muted)" }}>
                 پاسخ‌ها بر اساس داده‌های ثبت‌شده کسب‌وکار شما ارائه می‌شوند و هر تغییر فقط با تأیید شما اعمال خواهد شد.
               </p>
             </div>
