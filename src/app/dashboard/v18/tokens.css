@@ -127,7 +127,10 @@
   --v18-primary-hover: #4dbb64;
   --v18-primary-soft: rgba(62, 166, 84, 0.14);
   --v18-primary-border: rgba(62, 166, 84, 0.34);
-  --v18-on-primary: #ffffff;
+  /* #3ea654 with white text is 3.09:1; with #0a0a0a it is 6.40:1 — every
+     primary fill in dark mode (buttons, selected states, sends) pairs with
+     near-black ink, never white. Light mode keeps #ffffff on #297a3a. */
+  --v18-on-primary: #0a0a0a;
 
   --v18-bg: #0a0a0a;
   --v18-surface: #111111;
@@ -1603,7 +1606,7 @@
 .v18-hero-btn.is-primary {
   background: var(--v18-primary);
   border-color: var(--v18-primary);
-  color: #ffffff;
+  color: var(--v18-on-primary);
 }
 
 .v18-hero-btn.is-primary:hover {
@@ -1853,6 +1856,7 @@
   flex-wrap: wrap;
 }
 
+.v18-panel-head h2,
 .v18-panel-head h3 {
   font-size: 14.5px;
   font-weight: 600;

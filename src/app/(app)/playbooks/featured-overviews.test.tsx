@@ -7,6 +7,13 @@ import type { GrowthOverview } from "@/lib/growth-overview";
 import { CrmOverviewSection } from "../crm/overview-section";
 import { OverviewSection as GrowthOverviewSection } from "../growth/overview-section";
 
+// The migrated command headers render `KnowledgeHelpButton`, which reads the
+// current route; the homes under test sit at their overview routes.
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/crm/overview",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+}));
+
 const windowRange = { from: "2026-01-01", to: "2026-01-30" };
 const crm: CrmOverview = {
   window: windowRange,
@@ -175,6 +182,12 @@ describe("featured playbooks on app homes", () => {
     expect(screen.getByRole("heading", { level: 2, name: "قالب‌های آماده" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "قالب‌های آماده" }).contains(trigger)).toBe(true);
 
+    // The shared V18 slide-over is mounted but inert/aria-hidden while closed —
+    // a closed drawer must say so, not merely be absent by accident.
+    const overlay = document.querySelector(".v18-slideover-overlay");
+    expect(overlay?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
@@ -198,6 +211,7 @@ describe("featured playbooks on app homes", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".v18-slideover-overlay")?.getAttribute("aria-hidden")).toBe("true");
     expect(document.activeElement).toBe(trigger);
   });
 });

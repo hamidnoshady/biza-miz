@@ -1,0 +1,162 @@
+/*
+ * CRM attention queues («امروز») — V18 skin. Tokens from the shared V18
+ * stylesheet; this module owns only the queue-card layout.
+ */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v18-s3);
+  min-width: 0;
+}
+
+.queueCard {
+  min-width: 0;
+  scroll-margin-top: 96px;
+  padding: var(--v18-s4);
+  border: 1px solid var(--v18-border);
+  border-radius: var(--v18-radius-lg);
+  background: var(--v18-surface);
+}
+
+.queueHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--v18-s2);
+}
+
+.queueLabel {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--v18-text);
+}
+
+.queueWhy {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+}
+
+.countChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--v18-warn-border);
+  border-radius: var(--v18-radius-pill);
+  background: var(--v18-warn-soft);
+  color: var(--v18-warn);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.itemList {
+  display: flex;
+  flex-direction: column;
+  margin: var(--v18-s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: var(--v18-s2) 0;
+  border-bottom: 1px solid var(--v18-border);
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.itemLink {
+  display: block;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 0;
+  border-radius: var(--v18-radius);
+}
+
+.itemTitle {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--v18-text);
+  overflow-wrap: anywhere;
+}
+
+.itemLink:hover .itemTitle {
+  color: var(--v18-primary);
+}
+
+.itemSub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.moreNote {
+  margin-top: var(--v18-s2);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--v18-muted);
+}
+
+.viewAllLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--v18-s1);
+  color: var(--v18-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.viewAllLink:hover {
+  text-decoration: underline;
+}
+
+.actionText {
+  margin-top: var(--v18-s2);
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+}
+
+.empty {
+  padding: var(--v18-s5) var(--v18-s4);
+  border: 1px dashed var(--v18-border-strong);
+  border-radius: var(--v18-radius-lg);
+  background: var(--v18-surface);
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--v18-muted);
+}
+
+.titleWithBadge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v18-s2);
+}
+
+.itemLink:focus-visible,
+.viewAllLink:focus-visible {
+  outline: 2px solid var(--v18-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 960px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

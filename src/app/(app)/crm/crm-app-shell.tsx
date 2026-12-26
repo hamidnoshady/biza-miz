@@ -46,6 +46,15 @@ export function CrmAppShell({
   permissions?: readonly string[];
 }) {
   const pathname = usePathname();
+  // `/crm/overview` is migrated to the V18 command header, which the overview
+  // section owns itself (h1 + sync pill + actions, then the page content in
+  // `.v18-page-content`). Rendering the legacy app heading above it would put
+  // two competing `<h1>`s on the app's home, so this route renders bare —
+  // the same arrangement as the V19 accounting home. Every other CRM route
+  // keeps this shell unchanged until it migrates.
+  if (pathname === "/crm/overview") {
+    return <div className="min-w-0">{children}</div>;
+  }
   const heading = pathname === CRM_SETTINGS_HREF ? SETTINGS_HEADING : APP_HEADING;
 
   return (
