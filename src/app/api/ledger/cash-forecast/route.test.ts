@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET, POST } from './route';
 
 const mocks = vi.hoisted(() => ({ auth:vi.fn(), scope:vi.fn(), read:vi.fn(), query:vi.fn() }));
-vi.mock('@/lib/auth',()=>({requirePermissions:mocks.auth,withTenantScope:(fn:unknown)=>fn}));
+vi.mock('@/lib/auth',()=>({requirePermission:mocks.auth,withTenantScope:(fn:unknown)=>fn}));
 vi.mock('@/lib/report-scope-service',()=>({authorizedReportBranchScope:mocks.scope,
   reportScopeDenialResponse:()=>new Response(null,{status:403})}));
 vi.mock('@/lib/cash-forecast-service',()=>({readCashForecast:mocks.read}));
@@ -31,6 +31,7 @@ describe('forecast route scope',()=>{
   });
   it('reads only the authorized tenant and branch',async()=>{
     const response=await GET(new Request(`${url}?days=7`));
+    expect(mocks.auth.mock.calls).toEqual([['ledger.view']]);
     expect(mocks.read).toHaveBeenCalledWith('tenant','b1');
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect((await response.json()).minimum).toBe('-10');
@@ -41,9 +42,18 @@ describe('forecast route scope',()=>{
       expect((await POST(edit(change))).ok).toBe(false);
     expect(mocks.query).not.toHaveBeenCalled();
   });
-  it('writes a planning event only when edit permission is granted',async()=>{
+  it.each(['ledger.view','ledger.post'])('rejects edits missing %s before touching forecast data',async permission=>{
+    const denial=new Response(null,{status:403});
+    const allowed={session:{businessId:'tenant',locationId:'b1',sub:'actor'}};
+    mocks.auth.mockImplementation(async requested=>requested===permission ? {error:denial} : allowed);
+    expect(await POST(edit())).toBe(denial);
+    expect(mocks.scope).not.toHaveBeenCalled();
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+  it('writes a planning event only when both permissions are granted',async()=>{
     expect((await POST(edit())).ok).toBe(true);
-    expect(mocks.auth).toHaveBeenCalledWith('ledger.view','ledger.post');
+    expect(mocks.auth.mock.calls).toEqual([['ledger.view'],['ledger.post']]);
     expect(mocks.query.mock.calls[0][0]).toMatch(/INSERT INTO audit_log/);
     expect(mocks.query.mock.calls[0][1].slice(0,4)).toEqual(['tenant','b1','actor','ap:20']);
   });
