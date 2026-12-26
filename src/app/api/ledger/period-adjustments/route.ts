@@ -1,0 +1,128 @@
+import { NextRequest, NextResponse } from "next/server";
+import { withTenantScope, requirePermission } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
+import {
+  createPeriodAdjustment,
+  listPeriodAdjustments,
+  previewPeriodAdjustment,
+  PeriodAdjustmentError,
+  type AdjustmentScheduleInput,
+  type AdjustmentType,
+  type AdjustmentScheduleStatus,
+} from "@/lib/period-adjustments-service";
+import {
+  ADJUSTMENT_TYPES,
+  ADJUSTMENT_SCHEDULE_STATUSES,
+} from "@/lib/period-adjustments";
+
+/**
+ * «تسویه‌های پایان دوره» — the period-end adjustment register.
+ *
+ * Reading is `ledger.view` — the same door every other ledger read uses, so
+ * an auditor can see what the business has scheduled. Creating a schedule is
+ * `ledger.propose`: a schedule proposes recognitions, it does not post them,
+ * and the approval capability (`ledger.approve`) still decides whether any
+ * recognition reaches the ledger.
+ */
+export const GET = withTenantScope(async (request: NextRequest) => {
+  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  if (error) return error;
+
+  const typeParam = request.nextUrl.searchParams.get("type");
+  const statusParam = request.nextUrl.searchParams.get("status");
+  const limit = request.nextUrl.searchParams.get("limit");
+  const offset = request.nextUrl.searchParams.get("offset");
+
+  const type =
+    typeParam && (ADJUSTMENT_TYPES as readonly string[]).includes(typeParam)
+      ? (typeParam as AdjustmentType)
+      : null;
+  const status =
+    statusParam &&
+    (ADJUSTMENT_SCHEDULE_STATUSES as readonly string[]).includes(statusParam)
+      ? (statusParam as AdjustmentScheduleStatus)
+      : null;
+
+  const result = await listPeriodAdjustments({
+    businessId: session.businessId,
+    type,
+    status,
+    limit: limit ? Number(limit) : undefined,
+    offset: offset ? Number(offset) : undefined,
+  });
+  return NextResponse.json(result);
+});
+
+/**
+ * Create a new period-end adjustment schedule.
+ *
+ * The body is the schedule input (type, name, frequency, dates, approved
+ * total, resolved GL account ids). The plan is computed and returned with
+ * the created schedule so the client can show the recognition preview.
+ */
+export const POST = withTenantScope(async (request: NextRequest) => {
+  const { session, error } = await requirePermission(PERMISSIONS.ledgerPropose);
+  if (error) return error;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  const input = body as unknown as AdjustmentScheduleInput;
+
+  try {
+    const schedule = await createPeriodAdjustment({
+      businessId: session.businessId,
+      input,
+      createdBy: session.sub,
+    });
+    const preview = await previewPeriodAdjustment({
+      businessId: session.businessId,
+      input,
+    });
+    return NextResponse.json({ schedule, plan: preview }, { status: 201 });
+  } catch (err) {
+    if (err instanceof PeriodAdjustmentError) {
+      return NextResponse.json({ error: err.code }, { status: err.status });
+    }
+    throw err;
+  }
+});
+
+/**
+ * Preview a schedule's plan without creating it. The recognition preview the
+ * create/edit wizard shows before the accountant commits.
+ */
+export const PUT = withTenantScope(async (request: NextRequest) => {
+  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  if (error) return error;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  try {
+    const plan = await previewPeriodAdjustment({
+      businessId: session.businessId,
+      input: body as unknown as AdjustmentScheduleInput,
+    });
+    return NextResponse.json({ plan });
+  } catch (err) {
+    if (err instanceof PeriodAdjustmentError) {
+      return NextResponse.json({ error: err.code }, { status: err.status });
+    }
+    throw err;
+  }
+});

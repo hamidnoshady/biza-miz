@@ -38,7 +38,11 @@ const ACCOUNTING_HEADINGS: Record<AccountingSectionKey, { title?: string; descri
   "recurring-vouchers": {
     description:
       "قالب اسناد تکرارشونده (اجاره، بیمه، اشتراک) با سررسید هفتگی، ماهانه، فصلی یا سالانه؛ هر رخداد فقط پیش‌نویس می‌سازد و پس از تأیید در صف بازبینی به دفتر می‌رود.",
+  },  "period-adjustments": {
+    description:
+      "استراحت، پیش‌پرداخت، درآمد مندرج و هزینه مندرج: برنامه‌های تسویه پایان دوره و رویش‌های ثبت‌شونده بر اساس کالیندر جلالی.",
   },
+
   expenses: { description: "ثبت هزینه‌های جاری کسب‌وکار و حساب پرداخت آن‌ها." },
   "fiscal-periods": {
     title: "سال‌ها و دوره‌های مالی",

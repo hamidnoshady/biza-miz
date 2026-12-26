@@ -38,6 +38,10 @@ export const ACCOUNTING_SECTION_KEYS = [
   // manual-journal draft, so the section sits beside «ثبت سند دستی» rather than
   // beside the journal itself (issue #1323).
   "recurring-vouchers",
+  // «تسویه‌های پایان دوره» — period-end adjustments (issue #1321 / ESH-158):
+  // accruals, prepayments and deferred revenue, recognized on a Jalali
+  // schedule through the existing postJournalEntry() path.
+  "period-adjustments",
   "expenses",
   "fiscal-periods",
   // «ترازات افتتاحیه» — the accountant's opening-balance workspace, beside
