@@ -686,7 +686,7 @@ export async function WorkspaceShell({
         <SessionExpiryListener />
         <TenantAiIdentity account={`${session.businessId}:${session.sub}`} enabled={aiEnabled} />
         <OfflineQueueProvider businessId={session.businessId}>
-        <KitchenDispatchAgentLoader enabled={permissions.has(PERMISSIONS.printingExecute)} />
+        <KitchenDispatchAgentLoader enabled={hasModule(industry, "kitchen") && permissions.has(PERMISSIONS.printingExecute)} />
         <BugReportProvider>
         {/*
           A *definite* height, not `min-h-screen` — this is the fix for "the app

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { isUuid } from "@/lib/uuid";
 import { query } from "@/lib/db";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { authorize, denialResponse } from "@/lib/authorize";
@@ -47,6 +48,8 @@ export const GET = withTenantScope(async (request: NextRequest) => {
   if (!locationId) {
     return NextResponse.json(page === null ? { items: [] } : { items: [], pagination: describeRetailInventoryPage(page, 0) });
   }
+
+  if (!isUuid(locationId)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
   const decision = await authorize(session, { locationId });
   if (!decision.ok) return denialResponse(decision);

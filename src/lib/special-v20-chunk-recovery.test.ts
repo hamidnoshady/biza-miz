@@ -21,6 +21,16 @@ describe("Special V20 chunk recovery", () => {
     expect(specialChunkRecoveryPath("/accounting/jewelry", new Error("Failed to fetch"))).toBeNull();
   });
 
+  it("allows cheque chunk recovery only once per minute", () => {
+    const tab = createStorage();
+    const path = "/accounting/cheques";
+    expect(specialChunkRecoveryPath(path, observed)).toBe(path);
+    expect(specialChunkRecoveryPath(path, new Error("Failed to fetch"))).toBeNull();
+    expect(claimSpecialChunkReload(path, tab, 100)).toBe("reload");
+    expect(claimSpecialChunkReload(path, tab, 60_099)).toBe("cooldown");
+    expect(claimSpecialChunkReload(path, tab, 60_100)).toBe("reload");
+  });
+
   it("limits retries across remounts but leaves other routes and tabs independent", () => {
     const tab = createStorage();
     const path = "/accounting/jewelry";

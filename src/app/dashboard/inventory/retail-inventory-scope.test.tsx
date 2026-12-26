@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
 import { api } from "@/app/dashboard/ui";
+import { describeRetailInventoryPage, parseRetailInventoryPage } from "@/lib/retail-inventory-page";
 import { RetailInventoryManager } from "./retail-inventory-manager";
 
 vi.mock("next/navigation", () => ({
@@ -144,12 +145,18 @@ beforeEach(() => {
       return { ok: true, status: 200, aborted: false, data: { warehouses: WAREHOUSES } } as never;
     }
     if (url.startsWith("/api/stock/stock-levels")) {
-      const locationId = new URL(url, "http://localhost").searchParams.get("locationId") ?? "";
+      const params = new URL(url, "http://localhost").searchParams;
+      const levels = levelsFor(params.get("locationId") ?? "");
+      const page = parseRetailInventoryPage(params);
+      if (page === undefined) throw new Error("Invalid stock page");
+      const status = params.get("status") || "all";
+      // Status narrows the page, not the warehouse totals used by the filter chips.
+      const items = levels.items.filter((item) => status === "all" || item.level === status);
       return {
         ok: true,
         status: 200,
         aborted: false,
-        data: levelsFor(locationId),
+        data: page === null ? levels : { ...levels, items, pagination: describeRetailInventoryPage(page, items.length) },
       } as never;
     }
     if (url === "/api/business-day") {
