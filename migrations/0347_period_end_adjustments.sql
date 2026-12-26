@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS period_adjustment_schedules (
     idempotency_key    text NOT NULL,
     FOREIGN KEY (location_id, business_id) REFERENCES locations(id, business_id) ON DELETE CASCADE,
     UNIQUE (business_id, location_id, id),
+    UNIQUE (business_id, id),
     CONSTRAINT uq_period_adjustment_schedules_idempotency
         UNIQUE (business_id, idempotency_key)
 );
@@ -149,6 +150,7 @@ CREATE TABLE IF NOT EXISTS period_adjustment_occurrences (
     idempotency_key    text NOT NULL,
     FOREIGN KEY (business_id, location_id, schedule_id)
         REFERENCES period_adjustment_schedules(business_id, location_id, id) ON DELETE CASCADE,
+    UNIQUE (schedule_id, id),
     CONSTRAINT uq_period_adjustment_occurrences_idempotency
         UNIQUE (business_id, idempotency_key),
     CONSTRAINT uq_period_adjustment_occurrences_plan
@@ -166,12 +168,16 @@ COMMENT ON TABLE period_adjustment_occurrences IS
 CREATE TABLE IF NOT EXISTS period_adjustment_events (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     business_id     uuid NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
-    schedule_id     uuid REFERENCES period_adjustment_schedules(id) ON DELETE CASCADE,
-    occurrence_id   uuid REFERENCES period_adjustment_occurrences(id) ON DELETE SET NULL,
+    schedule_id     uuid NOT NULL,
+    occurrence_id   uuid,
     action          text NOT NULL,
     actor_user_id   uuid REFERENCES users(id) ON DELETE SET NULL,
     detail          jsonb NULL CHECK (detail IS NULL OR jsonb_typeof(detail) = 'object'),
-    created_at      timestamptz NOT NULL DEFAULT now()
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (business_id, schedule_id)
+        REFERENCES period_adjustment_schedules(business_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (schedule_id, occurrence_id)
+        REFERENCES period_adjustment_occurrences(schedule_id, id) ON DELETE SET NULL (occurrence_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_period_adjustment_events_schedule

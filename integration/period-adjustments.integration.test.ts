@@ -288,6 +288,13 @@ describe("period adjustments against PostgreSQL", () => {
       expect(await service.getPeriodAdjustment({ businessId, id: draft.id, locationIds: [otherBranch] })).toBeNull();
       expect((await service.listPeriodAdjustments({ businessId, locationIds: [otherBranch] })).total).toBe(0);
       expect((await service.listPeriodAdjustments({ businessId, locationIds: [locationId] })).total).toBe(1);
+      const [occurrence] = await occurrences(draft.id);
+      const otherSchedule = await create(input());
+      await expect(db.query(
+        `INSERT INTO period_adjustment_events (business_id, schedule_id, occurrence_id, action)
+         VALUES ($1, $2, $3, 'test_mismatched_occurrence')`,
+        [businessId, otherSchedule.id, occurrence.id],
+      )).rejects.toMatchObject({ code: "23503" });
       return draft.id;
     });
     for (const table of ["period_adjustment_schedules", "period_adjustment_occurrences", "period_adjustment_events"]) {
@@ -297,7 +304,13 @@ describe("period adjustments against PostgreSQL", () => {
       const theirs = await db.withTenant(other, () => db.query<{ n: number }>(sql));
       expect(theirs.rows[0].n).toBe(0);
     }
-    expect(await db.withTenant(other, () => service.getPeriodAdjustment({ businessId: other, id }))).toBeNull();
+    await db.withTenant(other, async () => {
+      expect(await service.getPeriodAdjustment({ businessId: other, id })).toBeNull();
+      await expect(db.query(
+        `INSERT INTO period_adjustment_events (business_id, schedule_id, action)
+         VALUES ($1, $2, 'test_foreign_schedule')`, [other, id],
+      )).rejects.toMatchObject({ code: "23503" });
+    });
   });
 
   it("only completes a drained plan and preserves posted history on cancellation", () =>
