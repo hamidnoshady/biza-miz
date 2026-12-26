@@ -24,6 +24,10 @@ The examples below are **defaults, not a filter or a tenant classification migra
 | Inventory, asset and FX gains | `retail-stock-posting-rules.ts`, `fixed-assets-service.ts`, `multicurrency-service.ts`: distinguish count gain (4910), disposal gain (4920), settlement (4930) and revaluation (4935). Do not use gross sale proceeds or translate foreign amounts again. |
 | VAT, tips, advances, owner contributions, loans, bank transfers, platform settlement and A/R collections | `coa-template.ts`, `ledger-service.ts`, `ar-service.ts`: non-revenue legs do not enter the register. In particular 2400 is tips payable, 1230 a platform receivable and 5650 commission expense. Neither cash collected nor profit is a synonym for revenue. |
 
+## First release boundary
+
+The read-only register sits behind the Accounting `ledger` entitlement and requires both `ledger.view` and `reports.view`. It is not the standalone Reporting workspace. The range is at most 366 inclusive days; totals always cover the selected branch and range, not just the current page. Company-wide closing entries without a branch are outside this register and the standard branch P&L. Source links are supplemental: an order link is shown only when the user can open the orders workspace and the order belongs to the same branch and tenant.
+
 ## Repeatable preflight (isolated test database only)
 
 Use a tenant-scoped fixture session with the same authorized branch and reporting period as the register. The following is a read-only, parameterized control query, not a migration or a production command. Bind `$1` to the authenticated business, `$2` to the verified location, and `$3` / `$4` to the first and last document dates.

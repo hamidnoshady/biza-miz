@@ -29,16 +29,26 @@ type IncomeRegister = {
   more: boolean;
 };
 
+export function parseIncomeDates(
+  input: Record<string, string | string[] | undefined>,
+  defaults: { from: string; to: string },
+): Pick<IncomeFilters, "from" | "to"> | null {
+  const from = input.from ?? defaults.from;
+  const to = input.to ?? defaults.to;
+  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return null;
+  // At most one leap year's worth of dates, including both endpoints.
+  if (Date.parse(to) - Date.parse(from) >= 366 * 86_400_000) return null;
+  return { from, to };
+}
+
 export function parseIncomeFilters(
   input: Record<string, string | string[] | undefined>,
   defaults: { from: string; to: string },
 ): IncomeFilters | null {
-  const from = input.from ?? defaults.from;
-  const to = input.to ?? defaults.to;
+  const dates = parseIncomeDates(input, defaults);
   const page = input.page ?? "1";
-  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to ||
-    typeof page !== "string" || !/^[1-9]\d{0,4}$/.test(page) || Number(page) > MAX_PAGE) return null;
-  return { from, to, page: Number(page) };
+  if (!dates || typeof page !== "string" || !/^[1-9]\d{0,4}$/.test(page) || Number(page) > MAX_PAGE) return null;
+  return { ...dates, page: Number(page) };
 }
 
 /**
@@ -88,7 +98,8 @@ export async function readIncomeRegister(
        ) ORDER BY p.entry_date DESC, p.posted_at DESC, p.id DESC), '[]'::jsonb) AS lines
        FROM page p
        LEFT JOIN orders o ON $7 AND p.source_type = 'order' AND o.id = p.source_id
-         AND o.business_id = $1 AND o.location_id = $2
+         AND o.location_id = $2
+         AND EXISTS (SELECT 1 FROM locations l WHERE l.id = o.location_id AND l.business_id = $1)
      ), totals AS (
        SELECT COALESCE(SUM(rial), 0)::text AS recognized,
               COALESCE(SUM(rial) FILTER (WHERE kind = 'closing'), 0)::text AS closing,

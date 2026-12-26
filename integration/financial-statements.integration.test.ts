@@ -388,10 +388,22 @@ describe("getBalanceSheet's جاری/غیرجاری split", () => {
 // Income is not a second sales report: reconcile real split, contra and
 // non-revenue movements to the standard branch statement, not receipt totals.
 describe("read-only income register (#1331)", () => {
-  it("reconciles all pages to branch P&L without collecting the receivable twice", async () => {
+  it("reconciles to branch P&L and only links permitted in-branch orders", async () => {
     const { rows: [branch] } = await db.query<{ id: string }>(
       `INSERT INTO locations (business_id, name) VALUES ($1, 'Income branch') RETURNING id`,
       [biz.id],
+    );
+    const { rows: [otherBiz] } = await db.query<{ id: string }>(
+      `INSERT INTO businesses (name, slug) VALUES ('Other income tenant', $1) RETURNING id`,
+      [`other-income-${randomUUID().slice(0, 8)}`],
+    );
+    const { rows: [otherBranch, foreignBranch] } = await db.query<{ id: string }>(
+      `INSERT INTO locations (business_id, name) VALUES ($1, 'Second branch'), ($2, 'Foreign branch') RETURNING id`,
+      [biz.id, otherBiz.id],
+    );
+    const { rows: [order, otherOrder, foreignOrder] } = await db.query<{ id: string }>(
+      `INSERT INTO orders (location_id, order_number) VALUES ($1, 1), ($2, 1), ($3, 1) RETURNING id`,
+      [branch.id, otherBranch.id, foreignBranch.id],
     );
     const { rows: extra } = await db.query<{ id: string; code: string }>(
       `INSERT INTO accounts (business_id, code, name, type, is_contra) VALUES
@@ -402,11 +414,17 @@ describe("read-only income register (#1331)", () => {
       [biz.id],
     );
     const ids = Object.fromEntries(extra.map((a) => [a.code, a.id]));
-    async function entry(source: string, lines: [string, number, number][], location: string | null = branch.id) {
+    async function entry(
+      source: string,
+      lines: [string, number | string, number | string][],
+      { location = branch.id, sourceId = null, date = "2025-04-04", reverses = null }: {
+        location?: string | null; sourceId?: string | null; date?: string; reverses?: string | null;
+      } = {},
+    ) {
       const { rows: [journal] } = await db.query<{ id: string }>(
-        `INSERT INTO journal_entries (business_id, location_id, entry_date, memo, source_type)
-         VALUES ($1, $2, '2025-04-04', 'income fixture', $3) RETURNING id`,
-        [biz.id, location, source],
+        `INSERT INTO journal_entries (business_id, location_id, entry_date, memo, source_type, source_id, reverses_entry_id)
+         VALUES ($1, $2, $3, 'income fixture', $4, $5, $6) RETURNING id`,
+        [biz.id, location, date, source, sourceId, reverses],
       );
       for (const [account, debit, credit] of lines) {
         await db.query(
@@ -414,27 +432,70 @@ describe("read-only income register (#1331)", () => {
           [journal.id, account, debit, credit],
         );
       }
+      return journal.id;
     }
     await entry("order", [
       [ids["1200"], 1120, 0], [acct.revenue, 0, 900], [ids["4981"], 0, 100],
       [ids["2101"], 0, 100], [ids["2400"], 0, 20],
-    ]);
+    ], { sourceId: order.id });
     await entry("ar_receipt", [[acct.cash, 1120, 0], [ids["1200"], 0, 1120]]);
-    await entry("customer_return", [[ids["4400"], 200, 0], [acct.cash, 0, 200]]);
+    const returned = await entry("customer_return", [[ids["4400"], 200, 0], [acct.cash, 0, 200]]);
     await entry("installment_interest", [[ids["1200"], 70, 0], [ids["4900"], 0, 70]]);
-    await entry("manual", [[acct.cash, 500, 0], [acct.revenue, 0, 500]], null);
+    const otherLink = await entry("order", [[acct.cash, 1, 0], [acct.revenue, 0, 1]], { sourceId: otherOrder.id });
+    const foreignLink = await entry("order", [[acct.cash, 2, 0], [acct.revenue, 0, 2]], { sourceId: foreignOrder.id });
+    await entry("manual", [[acct.cash, 500, 0], [acct.revenue, 0, 500]], { location: null });
+    await entry("manual", [[acct.cash, 700, 0], [acct.revenue, 0, 700]], { location: otherBranch.id });
     const period = { dateFrom: "2025-04-04", dateTo: "2025-04-04" };
     const scope = branchScope(branch.id);
     const pnl = await reportsService.getProfitAndLoss(biz.id, period, scope);
-    expect(pnl.totalRevenue).toBe(870);
-    const result = await dbLib.withTenant(biz.id, () => readIncomeRegister(
-      biz.id, { mode: "branch", locationId: branch.id }, { from: period.dateFrom, to: period.dateTo, page: 1 }, false,
+    expect(pnl.totalRevenue).toBe(873);
+    const read = (canLink: boolean, page = 1, date = period.dateFrom) => dbLib.withTenant(biz.id, () => readIncomeRegister(
+      biz.id, { mode: "branch", locationId: branch.id }, { from: date, to: date, page }, canLink,
     ));
+    const result = await read(false);
     expect(result.recognized).toBe(String(pnl.totalRevenue));
     expect(result.contra).toBe("-200");
     expect(result.lines.map((line) => [line.code, line.rial]).sort()).toEqual([
-      ["4300", "900"], ["4400", "-200"], ["4900", "70"], ["4981", "100"],
+      ["4300", "1"], ["4300", "2"], ["4300", "900"], ["4400", "-200"], ["4900", "70"], ["4981", "100"],
     ]);
     expect(result.lines.every((line) => line.orderId === null)).toBe(true);
+    const linked = await read(true);
+    expect(linked.lines.filter((line) => line.orderId !== null).map((line) => line.orderId)).toEqual([order.id, order.id]);
+    for (const id of [otherLink, foreignLink]) {
+      expect(linked.lines.find((line) => line.journalId === id)?.orderId).toBeNull();
+    }
+
+    const date = "2025-04-05";
+    const large = "9007199254740993";
+    await entry("manual", [[acct.cash, large, 0], [ids["4981"], 0, large]], { date });
+    await db.query(`UPDATE accounts SET is_active = false WHERE id = $1`, [ids["4981"]]);
+    await entry("closing", [[acct.revenue, 10, 0], [acct.cash, 0, 10]], { date });
+    for (let i = 0; i < 30; i++) {
+      await entry("manual", [[acct.cash, 1, 0], [acct.revenue, 0, 1]], { date });
+    }
+    const first = await read(false, 1, date);
+    const second = await read(false, 2, date);
+    expect(first.lines).toHaveLength(30);
+    expect(second.lines).toHaveLength(2);
+    expect(first.more).toBe(true);
+    expect(second.more).toBe(false);
+    const allLines = [...first.lines, ...second.lines];
+    expect(new Set(allLines.map((line) => line.id)).size).toBe(32);
+    expect(allLines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "4981", rial: large }),
+      expect.objectContaining({ kind: "closing", rial: "-10" }),
+    ]));
+    for (const response of [first, second]) {
+      expect(response.recognized).toBe("9007199254741013");
+      expect(response.closing).toBe("-10");
+      expect(response.contra).toBe("0");
+    }
+    expect(await read(false, 1, "2025-04-06")).toEqual({ lines: [], recognized: "0", contra: "0", closing: "0", more: false });
+    const reversalDate = "2025-04-07";
+    await entry("reversal", [[acct.cash, 200, 0], [ids["4400"], 0, 200]], { date: reversalDate, reverses: returned });
+    const reversal = await read(false, 1, reversalDate);
+    expect(reversal.recognized).toBe("200");
+    expect(reversal.contra).toBe("200");
+    expect(reversal.lines).toEqual([expect.objectContaining({ reversal: true, rial: "200" })]);
   });
 });

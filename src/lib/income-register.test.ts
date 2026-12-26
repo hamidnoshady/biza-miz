@@ -13,6 +13,11 @@ describe("income register filters", () => {
     expect(parseIncomeFilters({ from: "2026-04-21" }, period)).toBeNull();
     expect(parseIncomeFilters({ page: ["1", "2"] }, period)).toBeNull();
     expect(parseIncomeFilters({ page: "10001" }, period)).toBeNull();
+    expect(parseIncomeFilters({ page: "0" }, period)).toBeNull();
+    expect(parseIncomeFilters({ page: "01" }, period)).toBeNull();
+    expect(parseIncomeFilters({ to: [period.to] }, period)).toBeNull();
+    expect(parseIncomeFilters({ from: "2024-01-01", to: "2024-12-31" }, period)).not.toBeNull();
+    expect(parseIncomeFilters({ from: "2024-01-01", to: "2025-01-01" }, period)).toBeNull();
   });
 });
 
@@ -33,5 +38,8 @@ describe("income register ledger boundary", () => {
     expect(sql).toContain("je.business_id = $1 AND je.location_id = $2");
     expect(sql).toContain("NOT is_carry_forward_snapshot(je)");
     expect(sql).not.toContain("is_active");
+    expect(sql).not.toContain("o.business_id");
+    expect(sql).toContain("AND o.location_id = $2");
+    expect(sql).toContain("l.id = o.location_id AND l.business_id = $1");
   });
 });
