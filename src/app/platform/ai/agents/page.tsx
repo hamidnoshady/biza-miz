@@ -295,7 +295,6 @@ export default function PlatformAiAgentsPage() {
   const disabled = Boolean(busy || loadError);
   const lifecycle = dialog?.kind === "lifecycle" ? dialog : null;
   const currentLive = lifecycle && agents.find((row) => row.agentKey === lifecycle.row.agentKey && row.state === "published");
-  const previous = lifecycle && agents.find((row) => row.agentKey === lifecycle.row.agentKey && row.version === lifecycle.row.previousVersion);
 
   return <div dir="rtl" className="space-y-4">
     <AiConsoleNav />
@@ -471,7 +470,10 @@ export default function PlatformAiAgentsPage() {
               <p>مقصد بازگردانی: پیکربندی نسخهٔ {formatPersianNumber(lifecycle.row.previousVersion)}</p>}
             {lifecycle.action === "rollback" && lifecycle.row.draftVersion != null &&
               <p>پیش‌نویس موجود بدون تغییر محتوا، با شمارهٔ نسخهٔ بعدی حفظ می‌شود.</p>}
-            <div className="text-xs text-muted-foreground"><AuditContext row={previous && lifecycle.action === "rollback" ? previous : lifecycle.row} /></div>
+            <div className="text-xs text-muted-foreground">
+              {lifecycle.action === "rollback" && <p>اطلاعات نسخهٔ فعلی (نسخهٔ {formatPersianNumber(lifecycle.row.version)})</p>}
+              <AuditContext row={lifecycle.row} />
+            </div>
             <p className="text-xs text-muted-foreground">این تغییر با حساب کاربری شما ثبت می‌شود.</p>
           </div>}
           {dialogError && <div role="alert"><ErrorBox>{dialogError}</ErrorBox></div>}

@@ -240,7 +240,7 @@ export async function listRecommendedAiWidgets(
     `SELECT id, name, description, industry, source_app, prompt, output_format,
             required_permissions, default_width, default_height
        FROM ai_widget_templates
-      WHERE enabled AND (industry = 'all' OR industry = $1)
+      WHERE enabled AND business_id IS NULL AND (industry = 'all' OR industry = $1)
       ORDER BY CASE WHEN industry = $1 THEN 0 ELSE 1 END, created_at ASC`,
     [industry ?? "all"],
   );

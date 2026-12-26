@@ -41,7 +41,8 @@ function PermissionPicker({ selected, error, onChange }: { selected: string[]; e
         {selected.length ? `${formatPersianNumber(selected.length)} مجوز انتخاب شده است. کاربر باید همهٔ این مجوزها را داشته باشد.` : "مجوز اضافه‌ای لازم نیست؛ دسترسی‌های خود کاربر همچنان اعمال می‌شود."}
       </p>
       <Field label="جست‌وجوی مجوز">
-        <input type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="نام یا کلید مجوز" />
+        <input type="search" className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} placeholder="نام یا کلید مجوز" />
       </Field>
       {error && <p id="widget-permission-error" className="text-sm text-destructive">{error}</p>}
       {selected.length > 0 && <div className="space-y-2">

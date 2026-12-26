@@ -87,6 +87,7 @@ function RegistryPicker({ id, label, options, value, onChange, hint, error, prer
       </label>}
     </div>
     {options.length > 8 && <input aria-label={`جست‌وجو در ${label}`} type="search" className={`${inputClass} mb-2`}
+      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
       placeholder="جست‌وجو با نام یا کلید" value={query} onChange={(event) => setQuery(event.target.value)} />}
     {legacy.length > 0 && <div className="mb-2 space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
       <p className="text-amber-700 dark:text-amber-300">این موارد دیگر قابل انتخاب نیستند؛ برای ذخیره، آن‌ها را حذف کنید.</p>

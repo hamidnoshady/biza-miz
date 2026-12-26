@@ -505,10 +505,10 @@ function readAgentVersions(row: Record<string, unknown>): AgentVersionState {
   const state = metadata as { schema?: unknown; draft?: SystemAgent; previous?: SystemAgent } | null;
   const draft = state?.schema === 1 && state.draft?.agentKey === current.agentKey && state.draft.state === "draft" &&
     isAgentId(state.draft.id) && state.draft.id !== current.id && state.draft.version === current.version + 1
-    ? state.draft : null;
+    ? { ...state.draft, confirmationPolicy: publicAgentPolicy(state.draft.confirmationPolicy) } : null;
   const previous = state?.schema === 1 && state.previous?.agentKey === current.agentKey &&
-    state.previous.id === current.id && state.previous.publishedAt && state.previous.version < current.version
-    ? state.previous : null;
+    state.previous.state === "published" && state.previous.id === current.id && state.previous.publishedAt && state.previous.version < current.version
+    ? { ...state.previous, confirmationPolicy: publicAgentPolicy(state.previous.confirmationPolicy) } : null;
   return { current, draft, previous };
 }
 

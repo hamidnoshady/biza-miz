@@ -33,6 +33,7 @@ describe("recommendation filtering under tenant scope", () => {
   it("checks live prerequisites once, rejecting unknown stored keys instead of silently dropping them", async () => {
     const rows = await listRecommendedAiWidgets("architecture_construction", permissions);
     expect(rows.map((row) => row.id)).toEqual(["general", "app", "feature"]);
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining("business_id IS NULL"), ["architecture_construction"]);
     expect(mocks.apps).toHaveBeenCalledWith("business-a");
     expect(mocks.workspace).toHaveBeenCalledWith("business-a", permissions);
   });

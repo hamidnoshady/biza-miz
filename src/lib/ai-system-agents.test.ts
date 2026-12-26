@@ -81,6 +81,9 @@ describe("agent lifecycle", () => {
     const rollback = step(pending.versions, { action: "rollback" });
     expect(rollback.sourceVersion).toBe(1);
     expect(rollback.selected).toMatchObject({ id: ID, version: 3, state: "published", name: INPUT.name, publishedBy: ACTOR });
+    expect(rollback.selected.previousVersion).toBeNull();
+    expect(() => step(rollback.versions, { action: "rollback" }))
+      .toThrow(expect.objectContaining({ code: "agent_rollback_unavailable" }));
     expect(rollback.versions.draft).toMatchObject({ version: 4, name: "پیشنهاد تازه" });
     expect(() => step(rollback.versions, { id: DRAFT_ID, expectedVersion: 3 }))
       .toThrow(expect.objectContaining({ code: "agent_conflict" }));
@@ -115,11 +118,13 @@ it("writes the draft separately from live columns and rolls back if the audit wr
   expect(values?.[0]).toBe(ID);
   const policy = JSON.parse(String(values?.[1]));
   expect(policy[AGENT_VERSION_POLICY_KEY].draft).toMatchObject({ name: "فروش تازه", state: "draft", version: 2 });
+  policy[AGENT_VERSION_POLICY_KEY].draft.confirmationPolicy[AGENT_VERSION_POLICY_KEY] = { schema: 1 };
   database.query.mockResolvedValueOnce({ rows: [{ ...row, confirmation_policy: policy }] });
   const [live, pending] = await listAdminSystemAgents();
   expect(live).toMatchObject({ state: "published", draftVersion: 2, confirmationPolicy: { requireConfirmationForWrites: true } });
   expect(live.confirmationPolicy).not.toHaveProperty(AGENT_VERSION_POLICY_KEY);
   expect(pending).toMatchObject({ stableId: live.id, state: "draft", name: "فروش تازه" });
+  expect(pending.confirmationPolicy).not.toHaveProperty(AGENT_VERSION_POLICY_KEY);
 });
 
 it("intersects fresh agent and assignment requirements rather than granting permissions", async () => {

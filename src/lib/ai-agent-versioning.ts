@@ -71,7 +71,7 @@ export function transitionAgentVersion(input: {
       next = {
         current: { ...target, ...audit, id: current.id, state: "published", publishedAt: now, publishedBy: actor },
         draft: null,
-        previous: current.publishedAt ? current : previous,
+        previous: current.state === "published" ? current : previous,
       };
       break;
     }
@@ -81,7 +81,7 @@ export function transitionAgentVersion(input: {
       break;
     }
     case "rollback": {
-      if (target !== current || !previous || current.state === "draft") {
+      if (target !== current || previous?.state !== "published" || current.state === "draft") {
         throw new AgentAdminError("agent_rollback_unavailable", 409);
       }
       assertAgentInput({ ...previous, createdBy: actor });
@@ -90,7 +90,7 @@ export function transitionAgentVersion(input: {
           ...previous, ...audit, id: current.id, version: current.version + 1,
           state: "published", publishedAt: now, publishedBy: actor,
         },
-        previous: current,
+        previous: current.state === "published" ? current : null,
         draft: draft ? { ...draft, version: current.version + 2 } : null,
       };
       break;
