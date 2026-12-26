@@ -169,6 +169,21 @@ export async function getAutomation(businessId: string, id: string): Promise<Aut
  * under. The route sets it to the acting owner's id for an `auto` automation
  * and refuses `auto` without an owner, mirroring the coworker and autopilot.
  */
+async function actorMayUseBusinessFacts(
+  businessId: string,
+  actor: { userId?: string | null; authorizedBy: string | null; canUseBusinessFacts?: boolean },
+): Promise<boolean> {
+  if (actor.canUseBusinessFacts !== undefined) return actor.canUseBusinessFacts;
+  const actorId = actor.userId ?? actor.authorizedBy;
+  // Trusted server/background callers without a member identity are internal.
+  if (!actorId) return true;
+  const { rows } = await query<{ role: string; is_active: boolean }>(
+    `SELECT role, is_active FROM users WHERE business_id = $1 AND id = $2`,
+    [businessId, actorId],
+  );
+  return Boolean(rows[0]?.is_active && rows[0].role === "owner");
+}
+
 export async function createAutomation(
   businessId: string,
   input: AutomationInput,
@@ -177,7 +192,7 @@ export async function createAutomation(
   const validation = validateAutomation(input);
   if (!validation.ok) return validation;
   const v = validation.value;
-  if (actor.canUseBusinessFacts === false && hasBusinessConditions(v.conditions)) {
+  if (hasBusinessConditions(v.conditions) && !(await actorMayUseBusinessFacts(businessId, actor))) {
     return { ok: false, errors: ["fact_access_required"] };
   }
 
@@ -230,7 +245,7 @@ export async function updateAutomation(
   const validation = validateAutomation(input);
   if (!validation.ok) return validation;
   const v = validation.value;
-  if (actor.canUseBusinessFacts === false && hasBusinessConditions(v.conditions)) {
+  if (hasBusinessConditions(v.conditions) && !(await actorMayUseBusinessFacts(businessId, actor))) {
     return { ok: false, errors: ["fact_access_required"] };
   }
 

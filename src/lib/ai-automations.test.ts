@@ -82,6 +82,23 @@ describe("Phase D — automation condition evaluator", () => {
     expect(isAutomationBusinessFact("hour")).toBe(false);
   });
 
+  it("lets any-of pass when one branch holds even if another fact was not read", () => {
+    const doc = {
+      any: [
+        { field: "lowStockSkuCount" as const, op: "gt" as const, value: 2 },
+        { field: "hour" as const, op: "eq" as const, value: 9 },
+      ],
+    };
+    expect(evaluateConditions(doc, { hour: 9 })).toBe(true);
+    const explained = explainAutomationConditions(doc, { hour: 9 });
+    expect(explained.any[0]).toMatchObject({ actual: null, matched: false });
+    expect(explained.any[1]).toMatchObject({ actual: 9, matched: true });
+    expect(evaluateConditions({
+      all: [{ field: "lowStockSkuCount", op: "gt", value: 2 }],
+      any: [{ field: "hour", op: "eq", value: 9 }],
+    }, { hour: 9 })).toBe(false);
+  });
+
   it("all-of AND any-of together", () => {
     expect(
       evaluateConditions(

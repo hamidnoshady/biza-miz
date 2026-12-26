@@ -65,7 +65,11 @@ function displayValue(value: ConditionValue): string {
 }
 
 function parseValueList(raw: string): number[] {
-  return raw.split(/[,،\s]+/).filter(Boolean).map((part) => Number(normalizeNumericText(part, { allowDecimal: false })));
+  return raw.split(/[,،\s]+/).filter(Boolean).flatMap((part) => {
+    const normalized = normalizeNumericText(part, { allowDecimal: false });
+    const value = Number(normalized);
+    return normalized !== "" && Number.isSafeInteger(value) ? [value] : [];
+  });
 }
 
 interface AutomationView {
@@ -176,6 +180,15 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
 
   const fieldLabels: Record<string, string> = { ...AUTOMATION_FIELD_LABELS };
 
+  function clearPreview(id: string) {
+    setPreviews((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
   async function toggle(a: AutomationView) {
     setBusyId(a.id);
     const { ok, data } = await api<{ error?: string }>(`/api/ai/automations/${a.id}`, {
@@ -199,6 +212,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       toast.error(automationErrorMessage(data.error ?? ""));
       return;
     }
+    clearPreview(a.id);
     toast.success(a.enabled ? "غیرفعال شد" : "فعال شد");
     void load();
   }
@@ -243,6 +257,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       default: toast.info("نتیجهٔ اجرا هنوز تأیید نشده است"); return;
     }
     clearPendingIdempotencyKey(window.sessionStorage, runKeyScope(a.id));
+    clearPreview(a.id);
     void load();
   }
 
@@ -255,6 +270,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       toast.error("حذف نشد");
       return;
     }
+    clearPreview(a.id);
     toast.success("حذف شد");
     void load();
   }
@@ -317,6 +333,14 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                       <dt className="text-muted-foreground">هر وقت:</dt>
                       <dd className="font-medium text-foreground">{coworkerTriggerSummary(a)}</dd>
                     </div>
+                    {a.cooldownMinutes > 0 ? (
+                      <div className="flex gap-2">
+                        <dt className="text-muted-foreground">حداقل فاصله:</dt>
+                        <dd className="font-medium text-foreground">
+                          {a.cooldownMinutes.toLocaleString("fa-IR")} دقیقه
+                        </dd>
+                      </div>
+                    ) : null}
                     <div className="flex gap-2">
                       <dt className="text-muted-foreground">آنگاه:</dt>
                       <dd className="font-medium text-foreground">{actionLabel(a.actionType)}</dd>

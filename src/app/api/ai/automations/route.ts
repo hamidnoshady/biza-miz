@@ -57,13 +57,14 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     canUseBusinessFacts: isOwner,
   });
   if (!created.ok) {
+    const status = created.errors.includes("fact_access_required") ? 403 : 400;
     return NextResponse.json(
       {
         error: created.errors[0],
         errors: created.errors,
         messages: created.errors.map(automationErrorMessage),
       },
-      { status: 400 },
+      { status },
     );
   }
   return NextResponse.json({ automation: created.automation }, { status: 201 });

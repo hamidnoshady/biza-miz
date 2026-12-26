@@ -60,6 +60,7 @@ vi.mock("./features", () => ({ isFeatureEnabled: mocks.feature }));
 vi.mock("./website/catalog-service", () => ({ summarizeWebsiteQueue: mocks.summarizeWebsiteQueue }));
 
 import {
+  createAutomation,
   fireEventAutomations,
   previewAutomation,
   runAutomationForMember,
@@ -118,6 +119,45 @@ beforeEach(() => {
   mocks.actionGate.mockResolvedValue({ allowed: true });
   mocks.unattended.mockReturnValue({
     decision: "needs_confirmation", reasonCode: "approval_requested", reasonFa: "در انتظار تأیید",
+  });
+});
+
+const authoringInput = {
+  name: "قاعدهٔ دسترسی",
+  triggerKind: "manual" as const,
+  conditions: {
+    all: [{ field: "receivableTotalRial" as const, op: "gte" as const, value: 1 }],
+  },
+  actionType: "journal.manual.propose" as const,
+  approvalMode: "ask" as const,
+};
+
+describe("automation authoring fact access", () => {
+  it("derives owner fact permission server-side when the caller omitted it", async () => {
+    mocks.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("SELECT role, is_active FROM users")) {
+        return { rows: [{ role: "owner", is_active: true }] };
+      }
+      if (sql.includes("INSERT INTO ai_automations")) {
+        return { rows: [row({ conditions: authoringInput.conditions })] };
+      }
+      throw new Error(`unexpected authoring query: ${sql}`);
+    });
+
+    const result = await createAutomation("biz-1", authoringInput, {
+      userId: "owner-1", authorizedBy: "owner-1",
+    });
+    expect(result.ok).toBe(true);
+    expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO ai_automations"))).toBe(true);
+  });
+
+  it("denies business facts to a non-owner even when the caller omitted the flag", async () => {
+    mocks.query.mockResolvedValue({ rows: [{ role: "manager", is_active: true }] });
+    await expect(createAutomation("biz-1", authoringInput, {
+      userId: "member-1", authorizedBy: "member-1",
+    })).resolves.toEqual({ ok: false, errors: ["fact_access_required"] });
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+    expect(mocks.query.mock.calls[0][0]).toContain("SELECT role, is_active FROM users");
   });
 });
 

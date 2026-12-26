@@ -179,8 +179,10 @@ export function explainAutomationConditions(doc: AutomationConditionDoc, facts: 
   }
   const all = (doc.all ?? []).map(explain);
   const any = (doc.any ?? []).map(explain);
-  const conditionsMet = [...all, ...any].every((c) => c.actual !== null) &&
-    all.every((c) => c.matched) && (any.length === 0 || any.some((c) => c.matched));
+  // A condition whose fact was not read is never matched. OR still passes
+  // when another branch holds, exactly as it did before selective reads.
+  const conditionsMet = all.every((c) => c.matched) &&
+    (any.length === 0 || any.some((c) => c.matched));
   return { all, any, conditionsMet };
 }
 
