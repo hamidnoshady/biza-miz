@@ -265,15 +265,11 @@ export async function listRecommendedAiWidgets(
       ? workspaceAccessFor(businessId, effectivePermissions).catch(() => null) : null,
   ]);
   const enabledApps = new Set<AppKey>(APP_KEYS.filter((app) => availability?.[app]?.usable === true));
-  // Eligibility for offers follows the industry feature and the tenant's
-  // Workspace service state. Deployment capability is enforced by the
-  // Workspace routes and tools themselves; an inferred site/local runtime
-  // (as in integration tests) must not hide offers from eligible tenants.
   const audience = {
     industry,
     permissions: effectivePermissions,
     enabledApps,
-    workspaceEnabled: Boolean(workspace?.eligible && workspace.serviceEnabled),
+    workspaceEnabled: Boolean(workspace?.eligible && workspace.serviceEnabled && workspace.deploymentSupported),
     assistantEnabled: true,
   };
   return candidates.flatMap((template) => widgetEligibilityBlockers({ ...template, enabled: true }, audience).length

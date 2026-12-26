@@ -1,9 +1,6 @@
 /**
- * Regression coverage for the real `workspaceAccessFor` decision shape on a
- * site/local test runtime: the deployment axis is false while the industry
- * and service axes are true. Recommendations must still reach an eligible
- * Workspace tenant, while universal Workspace offers stay withheld from an
- * ineligible industry or a caller without `workspace.view`.
+ * Workspace recommendations follow the same deployment, industry, service and
+ * permission gates as Workspace itself (issue #1110).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listRecommendedAiWidgets } from "./ai-widgets";
@@ -49,7 +46,7 @@ beforeEach(() => {
 });
 
 describe("recommended widgets with the real Workspace access decision", () => {
-  it("offers a universal Workspace widget when only the deployment axis is false", async () => {
+  it("withholds a universal Workspace widget on a local site even when industry and service are eligible", async () => {
     const decision = resolveWorkspaceAccessDecision({
       industry: "architecture_construction",
       deploymentProfile: "local",
@@ -66,29 +63,39 @@ describe("recommended widgets with the real Workspace access decision", () => {
     });
     mocks.workspace.mockResolvedValue(decision);
 
-    const rows = await listRecommendedAiWidgets("architecture_construction", permissions);
-    expect(rows.map((row) => row.id)).toEqual([universalWorkspaceOffer.id]);
+    expect(await listRecommendedAiWidgets("architecture_construction", permissions)).toEqual([]);
     expect(mocks.workspace).toHaveBeenCalledWith("business-a", permissions);
   });
 
-  it("still withholds it for an ineligible industry or a caller without workspace.view", async () => {
-    mocks.workspace.mockResolvedValue(resolveWorkspaceAccessDecision({
-      industry: "food_service",
-      deploymentProfile: "local",
-      runtimeRole: "site",
+  it("offers a universal Workspace widget on a central cloud deployment", async () => {
+    const decision = resolveWorkspaceAccessDecision({
+      industry: "architecture_construction",
+      deploymentProfile: "cloud",
+      runtimeRole: "central",
       serviceEnabled: true,
       permissions,
-    }));
+    });
+    expect(decision).toMatchObject({ deploymentSupported: true, available: true, reason: null });
+    mocks.workspace.mockResolvedValue(decision);
+
+    const rows = await listRecommendedAiWidgets("architecture_construction", permissions);
+    expect(rows.map((row) => row.id)).toEqual([universalWorkspaceOffer.id]);
+  });
+
+  it("withholds the widget for an ineligible industry", async () => {
     expect(await listRecommendedAiWidgets("food_service", permissions)).toEqual([]);
     expect(mocks.workspace).not.toHaveBeenCalled();
+  });
 
+  it("withholds the widget without workspace.view even on a supported deployment", async () => {
+    const withoutWorkspaceView = new Set([PERMISSIONS.aiUse]);
     mocks.workspace.mockResolvedValue(resolveWorkspaceAccessDecision({
       industry: "architecture_construction",
-      deploymentProfile: "local",
-      runtimeRole: "site",
+      deploymentProfile: "cloud",
+      runtimeRole: "central",
       serviceEnabled: true,
-      permissions,
+      permissions: withoutWorkspaceView,
     }));
-    expect(await listRecommendedAiWidgets("architecture_construction", new Set([PERMISSIONS.aiUse]))).toEqual([]);
+    expect(await listRecommendedAiWidgets("architecture_construction", withoutWorkspaceView)).toEqual([]);
   });
 });
