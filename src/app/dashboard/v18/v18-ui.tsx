@@ -422,7 +422,7 @@ export function V18SlideOver({
             <h2 id={titleId}>{title}</h2>
             {description ? <p className="v18-slideover-sub">{description}</p> : null}
           </div>
-          <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost" onClick={onClose} />
+          <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost platform-touch" onClick={onClose} />
         </header>
         {tabs ? <div className="v18-slideover-tabs">{tabs}</div> : null}
         <div className="v18-slideover-body">{children}</div>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { formatPersianNumber } from "@/lib/digits";
 import { V18Alert, V18Button, V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
 import {
@@ -104,6 +104,8 @@ function RegistryPicker({ id, label, options, value, onChange, hint, error, prer
           {entries.map((entry) => {
             const optionId = `${id}-${entry.key}`;
             const showDetails = Boolean(entry.description || entry.risk || prerequisites);
+            const prerequisiteApps = entry.apps ?? [];
+            const prerequisitePermissions = entry.permissions ?? [];
             return <label key={entry.key} className="platform-option-row">
               <input type="checkbox" className={`${checkboxClass} mt-0.5`} checked={selected.has(entry.key)}
                 onChange={() => toggle(entry.key)} aria-labelledby={`${optionId}-label`} aria-describedby={showDetails ? `${optionId}-details` : undefined} />
@@ -112,7 +114,7 @@ function RegistryPicker({ id, label, options, value, onChange, hint, error, prer
                 {showDetails && <span id={`${optionId}-details`} className="platform-muted block">
                   {entry.description && <bdi className="block">{entry.description}</bdi>}
                   {entry.risk && <span className="block">ریسک: {Object.hasOwn(riskLabels, entry.risk) ? riskLabels[entry.risk] : entry.risk}</span>}
-                  {prerequisites && <span className="block">برنامه‌های لازم: {entry.apps?.join("، ") || "—"} · مجوزهای لازم: {entry.permissions?.join("، ") || "—"}</span>}
+                  {prerequisites && <span className="block">برنامه‌های لازم: {prerequisiteApps.length ? prerequisiteApps.map((appKey, index) => <Fragment key={appKey}>{index > 0 ? "، " : ""}<bdi dir="ltr">{appKey}</bdi></Fragment>) : "—"} · مجوزهای لازم: {prerequisitePermissions.length ? prerequisitePermissions.map((permissionKey, index) => <Fragment key={permissionKey}>{index > 0 ? "، " : ""}<bdi dir="ltr">{permissionKey}</bdi></Fragment>) : "—"}</span>}
                 </span>}
               </span>
             </label>;
@@ -229,7 +231,7 @@ export function AssignmentEditor({ agents, draft, registry, errors, error, disab
       <fieldset disabled={disabled} className="min-w-0 space-y-3">
         <div className="grid gap-x-3 sm:grid-cols-2">
           <FormField id="assignment-agentId" label="ایجنت" error={errors.agentId}>
-            <select {...invalidField("assignment-agentId", errors.agentId)} className={v18InputClass} value={draft.agentId} required
+            <select {...invalidField("assignment-agentId", errors.agentId)} className={selectClass} value={draft.agentId} required
               onChange={(event) => onChange("agentId", event.target.value)}>
               <option value="">یک ایجنت انتخاب کنید</option>
               {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {STATE_LABELS[agent.state]}</option>)}

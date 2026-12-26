@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { V18Alert, V18Button, V18Field, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
@@ -79,6 +79,7 @@ export default function PlatformAiAgentsPage() {
   const [assignmentError, setAssignmentError] = useState("");
   const [dialog, setDialog] = useState<PendingDialog | null>(null);
   const [dialogError, setDialogError] = useState("");
+  const afterDiscard = useRef<(() => void) | null>(null);
 
   const agentDirty = Boolean(editor && !sameDraft(editor.draft, editor.baseline));
   const assignmentDirty = !sameDraft(assignmentDraft, EMPTY_ASSIGNMENT);
@@ -122,6 +123,16 @@ export default function PlatformAiAgentsPage() {
     setDialogError("");
     setDialog(next);
   }, []);
+
+  // A discard's proceed() runs only after the dialog has closed, so the
+  // SlideOver's own focus-restore cleanup cannot steal focus from the
+  // heading focus / navigation proceed() performs.
+  useEffect(() => {
+    if (dialog || !afterDiscard.current) return;
+    const proceed = afterDiscard.current;
+    afterDiscard.current = null;
+    proceed();
+  }, [dialog]);
 
   useEffect(() => {
     if (!hasChanges) return;
@@ -468,9 +479,8 @@ export default function PlatformAiAgentsPage() {
           onClick={() => {
             if (!dialog) return;
             if (dialog.kind === "discard") {
-              const proceed = dialog.proceed;
+              afterDiscard.current = dialog.proceed;
               setDialog(null);
-              proceed();
             } else changeLifecycle(dialog.action, dialog.row);
           }}
         >

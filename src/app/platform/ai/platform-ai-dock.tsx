@@ -69,8 +69,7 @@ export function PlatformAiDock() {
       <PlatformAiChatPanel compact />
       <div role="separator" aria-label="تغییر عرض دستیار مدیر پلتفرم" tabIndex={0} aria-orientation="vertical"
         aria-valuemin={320} aria-valuemax={720} aria-valuenow={width}
-        className="absolute inset-y-0 right-0 w-2 translate-x-1/2 cursor-col-resize touch-none focus-visible:outline"
-        style={{ background: "transparent" }}
+        className="platform-resize-handle absolute inset-y-0 right-0 w-2 translate-x-1/2 cursor-col-resize touch-none"
         onPointerDown={(e) => { if (!panel.current || e.button !== 0) return; e.preventDefault(); drag.current = { x: e.clientX, width: panel.current.getBoundingClientRect().width }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (drag.current) setBoundedWidth(drag.current.width + e.clientX - drag.current.x); }}
         onPointerUp={(e) => { drag.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}

@@ -31,6 +31,7 @@
   --v18-primary-soft: rgba(41, 122, 58, 0.08);
   --v18-primary-border: rgba(41, 122, 58, 0.24);
   --v18-on-primary: #ffffff;
+  --v18-on-dark: #ffffff;
 
   --v18-bg: #ffffff;
   --v18-surface: #fafafa;
@@ -130,6 +131,7 @@
   /* #3ea654 paired with #0a0a0a text is 6.40:1; white text on it is only
      3.09:1, so every primary surface in dark mode must use this ink. */
   --v18-on-primary: #0a0a0a;
+  --v18-on-dark: #ffffff;
 
   --v18-bg: #0a0a0a;
   --v18-surface: #111111;
@@ -2776,7 +2778,7 @@
 .v18-btn.is-danger {
   background: var(--v18-danger);
   border-color: var(--v18-danger);
-  color: #ffffff;
+  color: var(--v18-on-primary);
 }
 
 .v18-btn.is-danger:hover {
@@ -4377,6 +4379,20 @@ html[data-pos-fullscreen="1"] .v18-mobile-shade {
 
 .platform-fab:hover {
   background: var(--v18-primary-hover);
+}
+
+.platform-resize-handle {
+  background: transparent;
+}
+
+.platform-resize-handle:hover {
+  background: var(--v18-primary-soft);
+}
+
+.platform-resize-handle:focus-visible {
+  background: var(--v18-primary-soft);
+  outline: 2px solid var(--v18-primary);
+  outline-offset: -2px;
 }
 
 .platform-link {

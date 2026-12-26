@@ -564,7 +564,7 @@ export default function PlatformAiPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{PROBE_STAGE_FA[stage.key] ?? stage.label}</strong>
                     <span className={stage.ok ? "platform-success-text" : "platform-danger-text"}>{stageText(stage)}</span>
-                    {stage.status ? <span>کد وضعیت: <bdi dir="ltr">{formatPersianNumber(stage.status)}</bdi></span> : null}
+                    {stage.status ? <span>کد وضعیت: {formatPersianNumber(stage.status)}</span> : null}
                     {stage.model ? <span>مدل: <bdi dir="ltr" className="inline-block">{stage.model}</bdi></span> : null}
                   </div>
                   {stage.message ? <p className="platform-muted mt-1 text-xs">{stage.ok ? stage.message : gatewayErrorFa(stage.message, true)}</p> : null}
