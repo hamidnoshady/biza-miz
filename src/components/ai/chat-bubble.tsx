@@ -15,6 +15,7 @@ import { useGSAP } from "@gsap/react";
 import { cn } from "@/lib/utils";
 import { AiMarkdown } from "./ai-markdown";
 import { AiProposalCard } from "./ai-proposal-card";
+import { AiPlanCard } from "./ai-plan-card";
 import { AiInputRequestCard } from "./ai-input-request-card";
 import { GenUiBlocks } from "./genui-blocks";
 import type { InputResponse } from "@/lib/ai-input-protocol";
@@ -306,6 +307,8 @@ export function ChatBubble({
         ) : null}
 
         {!isUser && message.genUi?.length ? <GenUiBlocks blocks={message.genUi} /> : null}
+
+        {!isUser && canPropose && message.proposedPlan ? <AiPlanCard plan={message.proposedPlan} canApply={!busy} /> : null}
 
         {canPropose && message.proposal ? (
           <AiProposalCard

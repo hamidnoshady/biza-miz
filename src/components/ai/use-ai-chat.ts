@@ -31,6 +31,7 @@ import { AI_GUIDED_TOUR_EVENT } from "@/lib/ai-guided-tour-events";
 import { parseReceiptImageDataUrl } from "@/lib/ai-receipt";
 import { parseGenUiBlocks, type GenUiBlock } from "@/lib/ai-genui";
 import type { AiToolProgressEvent } from "@/lib/ai-tool-progress";
+import type { ProposedPlan } from "@/lib/ai-plan-shared";
 
 export type AssistantMode = "wizard" | "dashboard" | "floor";
 export type AiAppFocus = "all" | "accounting" | "growth" | "crm" | "website" | "workspace";
@@ -84,6 +85,7 @@ export interface AiChatMessage {
    */
   status?: AiMessageStatus;
   proposal?: ProposedAction | null;
+  proposedPlan?: ProposedPlan | null;
   /** Issue #1140 §A4 — validated report blocks; drawn by `GenUiBlocks`, never persisted. */
   genUi?: GenUiBlock[];
   /** Phase E — a structured input request the assistant raised this turn. */
@@ -172,6 +174,7 @@ interface ConversationMessagePayload {
   role: "user" | "assistant";
   content: string;
   proposal: ProposedAction | null;
+  proposedPlan?: ProposedPlan | null;
   inputRequest?: { id: string; spec: InputRequestSpec; status: string } | null;
   auditId?: string | null;
   /** GH #1567 F7 — the approval hash of the payload this card shows (gated actions only). */
@@ -437,6 +440,7 @@ export function useAiChat({
           // turn; only the live stream marks its own states.
           status: (message.role === "assistant" ? "complete" : undefined) as AiMessageStatus | undefined,
           proposal: canPropose ? message.proposal : null,
+          proposedPlan: canPropose ? message.proposedPlan ?? null : null,
           auditId: message.auditId ?? null,
           payloadHash: message.payloadHash ?? null,
           proposalStatus: message.proposalStatus ?? (message.proposal ? "proposed" : null),
@@ -584,6 +588,7 @@ export function useAiChat({
             ? ((payload.proposedAction as ProposedAction | null | undefined) ??
               null)
             : null,
+          proposedPlan: canPropose ? (payload.proposedPlan as ProposedPlan | undefined) ?? null : null,
           inputRequest: parseInputRequestPayload(payload.inputRequest),
           // Re-validated here: the browser draws only what the allowlist parse keeps.
           genUi: mode === "dashboard" ? parseGenUiBlocks(payload.genUi) : [],

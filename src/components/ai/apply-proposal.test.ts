@@ -51,4 +51,25 @@ describe("applyProposalRequest (GH #1567 F7)", () => {
     expect(outcome).toMatchObject({ ok: false, detail: "صفحه را تازه کنید" });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+
+  it("reports only explicit audit status to plans without changing single-proposal outcomes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "forbidden", status: "failed" }), { status: 403 })));
+    const legacy = await applyProposalRequest(proposal, "audit-1", undefined, "c".repeat(64));
+    expect(legacy).not.toHaveProperty("auditStatus");
+    const plan = await applyProposalRequest(proposal, "audit-2", undefined, "c".repeat(64), { verifyOutcome: true });
+    expect(plan).toMatchObject({ ok: false, auditStatus: "failed" });
+  });
+
+  it.each([undefined, "unrecognized", "failed"])("does not resolve a plan after a 502, even with status %s", async (status) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "destination_failed", status }), { status: 502 })));
+    const outcome = await applyProposalRequest(proposal, "audit-1", undefined, "c".repeat(64), { verifyOutcome: true });
+    expect(outcome).toMatchObject({ ok: false });
+    expect(outcome).not.toHaveProperty("auditStatus");
+  });
+
+  it("rejects an unconfirmed 2xx for plans, while retaining the legacy status response", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ endpoint: "/api/ar/receipts" }))));
+    expect(await applyProposalRequest(proposal, "audit-1", undefined, "c".repeat(64))).toMatchObject({ ok: true, status: 200 });
+    expect(await applyProposalRequest(proposal, "audit-2", undefined, "c".repeat(64), { verifyOutcome: true })).toMatchObject({ ok: false });
+  });
 });

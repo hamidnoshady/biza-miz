@@ -18,7 +18,10 @@
 import { aiApprovalClass } from "./ai-approval-policy";
 import { aiApprovalPayloadHash } from "./ai-approval-hash";
 import { query } from "./db";
-import type { AgentMode, ProposedAction } from "./ai";
+import { isKnownAction, type AgentMode, type ProposedAction } from "./ai";
+import type { AiActionAuditStatus } from "./ai-action-audit";
+import { aiPlanStepRisk } from "./ai-plan-policy";
+import { MAX_AI_PLAN_STEPS, type ProposedPlan, type ProposedPlanStep } from "./ai-plan-shared";
 
 const TITLE_MAX_LENGTH = 60;
 const DEFAULT_TITLE = "مکالمه جدید";
@@ -47,6 +50,7 @@ export interface AiConversationMessage {
   content: string;
   toolCalls: unknown;
   proposal: ProposedAction | null;
+  proposedPlan?: ProposedPlan;
   createdAt: string;
   /** Phase E — the input request attached to this turn, when there was one. */
   inputRequest?: { id: string; spec: unknown; status: string | null } | null;
@@ -256,6 +260,56 @@ export async function getConversationMode(
   return rows[0]?.mode ?? null;
 }
 
+type StoredPlan = Pick<ProposedPlan, "title" | "summary"> & {
+  version: 1;
+  planId: string;
+  steps: Pick<ProposedPlanStep, "id" | "auditId" | "dependsOn" | "evidence">[];
+};
+
+function messagePlan(toolCalls: unknown): StoredPlan | null {
+  const plan = (toolCalls as { proposedPlan?: Partial<StoredPlan> } | null)?.proposedPlan;
+  // This versioned envelope is written only by persistAiPlan, never by the client.
+  if (plan?.version !== 1 || typeof plan.title !== "string" || typeof plan.planId !== "string" ||
+    !UUID_RE.test(plan.planId) || !Array.isArray(plan.steps) || plan.steps.length < 2 || plan.steps.length > MAX_AI_PLAN_STEPS ||
+    plan.steps.some((step, index) => !step || step.id !== index + 1 || typeof step.auditId !== "string" || !UUID_RE.test(step.auditId))) return null;
+  return { version: 1, planId: plan.planId, title: plan.title, summary: plan.summary, steps: plan.steps };
+}
+
+interface PlanAuditRow {
+  id: string;
+  plan_id: string;
+  plan_step_id: string;
+  action_type: string;
+  action_title: string;
+  action_summary: string;
+  proposal_payload: Record<string, unknown>;
+  proposal_payload_hash: string | null;
+  status: AiActionAuditStatus;
+}
+
+function hydratePlan(plan: StoredPlan | null, auditById: ReadonlyMap<string, PlanAuditRow>): ProposedPlan | undefined {
+  if (!plan) return undefined;
+  const steps: ProposedPlanStep[] = [];
+  for (const step of plan.steps) {
+    const row = auditById.get(step.auditId);
+    if (!row || row.plan_id !== plan.planId || row.plan_step_id !== String(step.id) ||
+      !isKnownAction(row.action_type) || !row.proposal_payload_hash) return undefined;
+    steps.push({
+      ...step,
+      proposedAction: {
+        type: row.action_type,
+        title: row.action_title,
+        summary: row.action_summary,
+        payload: row.proposal_payload,
+      },
+      ...aiPlanStepRisk({ type: row.action_type, payload: row.proposal_payload }),
+      payloadHash: row.proposal_payload_hash,
+      status: row.status,
+    });
+  }
+  return { title: plan.title, summary: plan.summary, steps };
+}
+
 export async function getConversationMessages(
   owner: Owner & { conversationId: string },
 ): Promise<{ conversation: AiConversationSummary; messages: AiConversationMessage[] } | null> {
@@ -307,6 +361,20 @@ export async function getConversationMessages(
     [owner.conversationId],
   );
 
+  const storedPlans = messageRows.map((row) => row.role === "assistant" ? messagePlan(row.tool_calls) : null);
+  const planAuditIds = [...new Set(storedPlans.flatMap((plan) => plan?.steps.map((step) => step.auditId) ?? []))];
+  const planAudits = planAuditIds.length
+    ? await query<PlanAuditRow>(
+        `SELECT id, action_type, action_title, action_summary, proposal_payload, proposal_payload_hash, status,
+                result->'planStep'->>'planId' AS plan_id, result->'planStep'->>'stepId' AS plan_step_id
+           FROM ai_action_audit
+          WHERE id = ANY($1::uuid[]) AND business_id = $2 AND actor_user_id = $3
+            AND conversation_id = $4 AND source = 'manual'`,
+        [planAuditIds, owner.businessId, owner.actorUserId, owner.conversationId],
+      )
+    : null;
+  const auditById = new Map(planAudits?.rows.map((row) => [row.id, row]));
+
   return {
     conversation: {
       id: conversation.id,
@@ -316,11 +384,12 @@ export async function getConversationMessages(
       createdAt: conversation.created_at,
       projectId: conversation.project_id,
     },
-    messages: messageRows.map((row) => ({
+    messages: messageRows.map((row, index) => ({
       id: row.id,
       role: row.role,
       content: row.content,
-      toolCalls: row.tool_calls,
+      toolCalls: storedPlans[index] ? null : row.tool_calls,
+      proposedPlan: hydratePlan(storedPlans[index], auditById),
       // GH #1567 F7 — a reloaded card shows the payload its audit row will
       // run and carries the hash an approval of it must present.
       proposal: row.proposal && row.audit_payload ? { ...row.proposal, payload: row.audit_payload } : row.proposal,
