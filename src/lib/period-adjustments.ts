@@ -203,8 +203,9 @@ export function allocateRemainder(total: number, parts: number): number[] {
   if (!Number.isInteger(parts) || parts <= 0) {
     throw new Error(`allocateRemainder: parts must be a positive integer, got ${parts}`);
   }
-  const base = Math.floor(total / parts);
-  const remainder = total - base * parts;
+  const divisor = BigInt(parts);
+  const base = Number(BigInt(total) / divisor);
+  const remainder = Number(BigInt(total) % divisor);
   const amounts = new Array<number>(parts).fill(base);
   for (let i = 0; i < remainder; i++) amounts[i] += 1;
   return amounts;
@@ -478,6 +479,7 @@ export function computeFuturePlan(input: {
       approvedTotal: input.approvedTotal,
     });
   }
+  if (input.frequency === "one_time") return { occurrences: [], total: 0 };
   const step = input.frequency === "monthly" ? 1 : 3;
   const anchors = planAnchors(input.startDate, input.endDate, step);
   const futureAnchors = anchors.slice(input.recognizedSequence);

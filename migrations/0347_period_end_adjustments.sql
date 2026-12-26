@@ -49,7 +49,7 @@
 CREATE TABLE IF NOT EXISTS period_adjustment_schedules (
     id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     business_id        uuid NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
-    location_id        uuid NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+    location_id        uuid NOT NULL,
     adjustment_type    text NOT NULL CHECK (adjustment_type IN
                          ('accrued_expense', 'accrued_revenue', 'prepaid_expense', 'deferred_revenue')),
     name               text NOT NULL CHECK (char_length(name) > 0 AND char_length(name) <= 200),
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS period_adjustment_schedules (
     -- The approved total, integer Rial. Recognition posts must sum exactly
     -- to this number; the deterministic remainder allocation in
     -- src/lib/period-adjustments.ts guarantees it.
-    approved_total     bigint NOT NULL CHECK (approved_total > 0),
+    approved_total     bigint NOT NULL CHECK (approved_total BETWEEN 1 AND 9007199254740991),
     -- Schedule, aligned to the Jalali fiscal calendar. `frequency` is
     -- one_time / monthly / quarterly; monthly and quarterly step through
     -- Jalali months so a posting never drifts across fiscal periods.
@@ -81,8 +81,11 @@ CREATE TABLE IF NOT EXISTS period_adjustment_schedules (
     status             text NOT NULL DEFAULT 'draft' CHECK (status IN
                          ('draft', 'active', 'paused', 'completed', 'cancelled')),
     current_version    integer NOT NULL DEFAULT 1,
+    currency_code      text NOT NULL DEFAULT 'IRR' CHECK (currency_code = 'IRR'),
+    initial_entry_id   uuid REFERENCES journal_entries(id) ON DELETE RESTRICT,
     next_date          date NULL,
     last_recognized_at timestamptz NULL,
+    -- The posting approver, never implicitly the draft creator.
     owner_user_id      uuid REFERENCES users(id) ON DELETE SET NULL,
     created_by         uuid REFERENCES users(id) ON DELETE SET NULL,
     created_at         timestamptz NOT NULL DEFAULT now(),
@@ -90,6 +93,8 @@ CREATE TABLE IF NOT EXISTS period_adjustment_schedules (
     -- Client-supplied creation idempotency key; unique per business so a
     -- retried create request returns the same schedule instead of a second.
     idempotency_key    text NOT NULL,
+    FOREIGN KEY (location_id, business_id) REFERENCES locations(id, business_id) ON DELETE CASCADE,
+    UNIQUE (business_id, location_id, id),
     CONSTRAINT uq_period_adjustment_schedules_idempotency
         UNIQUE (business_id, idempotency_key)
 );
@@ -115,13 +120,17 @@ CREATE TABLE IF NOT EXISTS period_adjustment_occurrences (
     -- The fiscal period this posting lands in, as the fiscal calendar
     -- labels it (e.g. "1404-01"). Denormalised so the register can group
     -- and filter without re-deriving the calendar on every read.
-    fiscal_period_label text NULL,
-    amount             bigint NOT NULL CHECK (amount > 0),
+    fiscal_period_label text NOT NULL,
+    is_partial         boolean NOT NULL DEFAULT false,
+    memo               text NULL,
+    location_id        uuid NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+    updated_at         timestamptz NOT NULL DEFAULT now(),
+    amount             bigint NOT NULL CHECK (amount BETWEEN 1 AND 9007199254740991),
     status             text NOT NULL DEFAULT 'pending' CHECK (status IN
                          ('pending', 'recognized', 'failed', 'skipped')),
     -- Populated once recognition has posted the journal entry through
     -- postJournalEntry(); the entry is the ledger record, this id is the link.
-    entry_id           uuid REFERENCES journal_entries(id) ON DELETE SET NULL,
+    entry_id           uuid REFERENCES journal_entries(id) ON DELETE RESTRICT,
     attempt_count      integer NOT NULL DEFAULT 0,
     last_error         text NULL CHECK (last_error IS NULL OR char_length(last_error) <= 500),
     recognized_at      timestamptz NULL,
@@ -138,6 +147,8 @@ CREATE TABLE IF NOT EXISTS period_adjustment_occurrences (
     -- no-op, so retries and duplicate requests create zero duplicate
     -- journals.
     idempotency_key    text NOT NULL,
+    FOREIGN KEY (business_id, location_id, schedule_id)
+        REFERENCES period_adjustment_schedules(business_id, location_id, id) ON DELETE CASCADE,
     CONSTRAINT uq_period_adjustment_occurrences_idempotency
         UNIQUE (business_id, idempotency_key),
     CONSTRAINT uq_period_adjustment_occurrences_plan
@@ -156,7 +167,7 @@ CREATE TABLE IF NOT EXISTS period_adjustment_events (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     business_id     uuid NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
     schedule_id     uuid REFERENCES period_adjustment_schedules(id) ON DELETE CASCADE,
-    occurrence_id   uuid REFERENCES period_adjustment_occurrences(id) ON DELETE CASCADE,
+    occurrence_id   uuid REFERENCES period_adjustment_occurrences(id) ON DELETE SET NULL,
     action          text NOT NULL,
     actor_user_id   uuid REFERENCES users(id) ON DELETE SET NULL,
     detail          jsonb NULL CHECK (detail IS NULL OR jsonb_typeof(detail) = 'object'),
@@ -178,7 +189,6 @@ ALTER TABLE period_adjustment_schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_schedules FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_schedules;
 CREATE POLICY tenant_isolation ON period_adjustment_schedules FOR ALL
-    TO CURRENT_USER
     USING (app_rls_bypass() OR business_id = app_current_business())
     WITH CHECK (app_rls_bypass() OR business_id = app_current_business());
 
@@ -186,7 +196,6 @@ ALTER TABLE period_adjustment_occurrences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_occurrences FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_occurrences;
 CREATE POLICY tenant_isolation ON period_adjustment_occurrences FOR ALL
-    TO CURRENT_USER
     USING (app_rls_bypass() OR business_id = app_current_business())
     WITH CHECK (app_rls_bypass() OR business_id = app_current_business());
 
@@ -194,6 +203,5 @@ ALTER TABLE period_adjustment_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE period_adjustment_events FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON period_adjustment_events;
 CREATE POLICY tenant_isolation ON period_adjustment_events FOR ALL
-    TO CURRENT_USER
     USING (app_rls_bypass() OR business_id = app_current_business())
     WITH CHECK (app_rls_bypass() OR business_id = app_current_business());

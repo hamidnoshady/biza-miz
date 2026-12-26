@@ -50,6 +50,17 @@ describe("allocateRemainder", () => {
     expect(allocateRemainder(120, 4)).toEqual([30, 30, 30, 30]);
   });
 
+  it("splits the largest supported Rial amount without rounding a share", () => {
+    const total = Number.MAX_SAFE_INTEGER;
+    for (const parts of [3, 7, 33, 120]) {
+      const shares = allocateRemainder(total, parts).map(BigInt);
+      const divisor = BigInt(parts);
+      const base = BigInt(total) / divisor;
+      expect(shares).toEqual(Array.from({ length: parts }, (_, index) =>
+        base + (BigInt(index) < BigInt(total) % divisor ? 1n : 0n)));
+    }
+  });
+
   it("is stable across repeated calls", () => {
     expect(allocateRemainder(999_999, 12)).toEqual(allocateRemainder(999_999, 12));
   });

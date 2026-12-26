@@ -581,6 +581,7 @@ export function AccountingManager({
               run={run}
               refreshKey={refreshKey}
               canPropose={canProposeLedger}
+              canPost={permissions.includes(PERMISSIONS.ledgerPost)}
             />
           ) : null}
           {section === "expenses" ? (

@@ -21,10 +21,19 @@ idempotency key.
 
 ### Schedule & recognition lifecycle
 
-`draft → active → (paused ⇄ active) → completed | cancelled`, with
-prospective amendments: an amendment to an active schedule does not touch
-occurrences already recognized; the remainder is re-allocated over the future
-periods by `computeFuturePlan()`.
+`draft → active → (paused ⇄ active) → completed | cancelled`. Saving a draft
+has no ledger effect. Activation seeds the plan in one transaction. For a
+prepayment or deferred receipt it also posts and links the initial journal in
+that same transaction. Activating twice or pausing and resuming does not
+seed another plan or post another initial journal.
+
+Draft edits use `edit`; a paused or active schedule uses `amend`. Amendments
+leave recognized dates, amounts and journals untouched, re-allocate only the
+remaining total via `computeFuturePlan()`, and reject changes that leave no
+valid future period or alter the posted initial journal. Cancellation skips
+the unposted slots; it does not reverse posted entries or close an outstanding
+prepayment balance. Completion requires no pending or failed slots. These
+transitions and posting attempts are recorded in the event trail.
 
 One-time, monthly and quarterly schedules. Monthly posts on the last day of
 each Jalali month; quarterly posts on the last day of each quarter (months 3,
@@ -33,14 +42,26 @@ amount allocation — the scheduled postings always sum **exactly** to the
 approved total, because `allocateRemainder()` is a deterministic base-share +
 leftover-rials-to-earliest-periods allocation.
 
-Locked periods reject postings (`fiscal_period_locked`); soft-closed periods
-respect the permission policy. Retries and duplicates create **zero** duplicate
-journals via a three-layer exactly-once design:
+The canonical fiscal trigger rejects locked and unauthorized soft-closed
+postings. A rejected recognition is held with its error and the next automatic
+run does not pass it; a posting-authorized actor can retry after resolving the
+period. The journal, occurrence link and audit event commit together under a
+`FOR UPDATE` schedule lock. `UNIQUE (schedule_id, sequence)` prevents duplicate
+plan rows, and the ledger's unique idempotency key
+`period_adjustment:<scheduleId>:<sequence>` prevents duplicate journals.
 
-1. `FOR UPDATE` + transaction-scoped advisory lock on the schedule row;
-2. `UNIQUE (schedule_id, sequence)` on occurrences;
-3. deterministic idempotency key `period_adjustment:<scheduleId>:<sequence>`
-   enforced by `UNIQUE (business_id, idempotency_key)` on `journal_entries`.
+### Posting authorization and branch scope
+
+- `ledger.view`: register and detail, restricted to the member's allowed branches.
+- `ledger.propose`: create/edit drafts, pause, cancel, complete a drained plan,
+  or record a settlement reference without touching the ledger.
+- `ledger.post`: activate, resume, amend future postings, generate or retry.
+  The service checks the current tenant membership and the schedule's branch
+  as well as the route guard. The original draft author is not the posting actor.
+- The default-off tick (`PERIOD_ADJUSTMENTS_TICK_ENABLED=1` opts in) runs under
+  each schedule's most recent activation/resume approver. It rechecks active
+  membership, posting permission and branch scope, pauses if that authority
+  has been revoked, and cannot use a fiscal-close grant.
 
 ## Files changed
 
@@ -104,70 +125,26 @@ tables. No production mutations are performed by this migration.
 - RBAC / tenant isolation / RLS — the new tables follow the existing
   `tenant_isolation` policy.
 - Audit trail — `period_adjustment_events` plus the existing `audit_log`.
-- Integer Rial / minor-unit-safe arithmetic — `allocateRemainder` operates on
-  integer Rial.
+- Exact Rial arithmetic. The database uses `bigint`, bounded to the ledger's
+  existing safe integer Rial interface. Allocation and amendment totals use
+  integer arithmetic; dates and timestamps cross the repository boundary as text.
+- Settlement records the posted invoice/payment reference only. The original
+  document workflow must clear the accrual control account, or use the existing
+  journal reversal workflow if the document posts ordinary expense/revenue.
+  This endpoint cannot create another expense or revenue journal.
 
-## Local verification
+## Verification
 
-### Typecheck
-
-```
-tsc --noEmit -p tsconfig.period-adjustments.json
-```
-
-**Result:** pass (0 errors).
-
-### ESLint
-
-```
-eslint --max-warnings=0 <all changed files>
-```
-
-**Result:** pass (0 warnings, 0 errors).
-
-### Vitest (pure-core unit tests)
-
-```
-vitest run src/lib/period-adjustments.test.ts
-```
-
-**Result:** **32 passed, 0 failed**.
-
-Coverage:
-- `allocateRemainder`: exact-sum property across many totals/parts,
-  remainder-to-earliest, determinism, rejection of invalid inputs.
-- `computePlan`: 12-month exact sum, Jalali month-end posting dates,
-  quarterly quarter-end labels, one-time single posting, partial first/last
-  boundaries, early termination, 120-period bound, fiscal-period labels.
-- `computeFuturePlan`: prospective amendment re-allocation, empty plan when
-  fully recognized.
-- Line builders: all four types' `recognitionLines`, `initialLines`,
-  `reversalLines` with reversal symmetry (exact debit/credit mirror, no
-  double-count).
-- Validation: `periodAdjustmentProblem` for each failure mode.
-- Status transitions: documented lifecycle and nothing else.
-- Idempotency keys: deterministic per schedule and sequence.
-
-### Not run here
-
-DB-backed integration tests require a live Postgres (`DATABASE_URL`); this
-sandbox has no Postgres. The pure-core unit tests cover the recognition math,
-idempotency and lock-rejection logic; the service layer's DB interactions
-follow the proven `recurring-voucher-service.ts` pattern exactly.
+- Arithmetic, lifecycle and reversal line symmetry: `src/lib/period-adjustments.test.ts`.
+- API permission dispatch: `src/app/api/ledger/period-adjustments/route-authorization.test.ts`.
+- Real database: `npm run test:db -- integration/period-adjustments.integration.test.ts`.
+  This covers the four adjustments, concurrent recognition, exact remaining
+  amount, fiscal locks and retry, settlement reference replay, and branch and
+  tenant boundaries using the restricted application role.
 
 ## Remaining gaps
 
-- **DB integration tests** (`integration/period-adjustments.integration.test.ts`):
-  not written/executed — require a live Postgres. The pure-core tests cover the
-  deterministic math; the service-layer DB interactions mirror
-  `recurring-voucher-service.ts` exactly.
-- **Background recognition**: `server.ts` registers the tick in the central
-  scheduler only when `PERIOD_ADJUSTMENTS_TICK_ENABLED=1`; leave it unset.
-  First align the service queries with the migration (for example,
-  `next_occurrence_date` vs. `next_date`), seed occurrences on activation,
-  and verify with DB-backed tests that only authorized actors can activate or
-  amend a schedule that automatically posts journal entries.
-- **GL control reconciliation check** (acceptance criterion 4): the UI
-  shows the schedule register, recognition preview and occurrence history. A
-  dedicated trial-balance reconciliation panel is a follow-up; the data it
-  needs (recognized vs. settled totals per schedule) is fully queryable.
+- The dedicated trial-balance reconciliation panel is a follow-up; the workspace
+  currently shows the schedule register, plan and occurrence history.
+- External invoice allocation and journal reversal are separate workflows. The
+  settlement endpoint does not itself reconcile or post the real document.

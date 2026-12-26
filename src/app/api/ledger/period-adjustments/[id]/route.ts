@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
+import { branchAccessForSession } from "@/lib/automotive-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import {
   amendPeriodAdjustment,
@@ -16,21 +17,24 @@ import {
  *
  *  - `GET` — the schedule, its full plan, and the occurrence register.
  *  - `PATCH` — one verb for every mutation, discriminated by `action`:
- *      - `edit` — prospective edit of a draft or paused schedule;
- *      - `amend` — prospective amendment of an active schedule (re-allocates
+ *      - `edit` — prospective edit of a draft schedule;
+ *      - `amend` — prospective amendment of a paused or active schedule (re-allocates
  *        the remainder over the future periods);
  *      - `activate` / `pause` / `resume` / `complete` / `cancel` — lifecycle.
  *
- *  Editing is `ledger.propose`; the recognitions an active schedule produces
- * are posted through the existing `postJournalEntry()` path, which is
- * `ledger.post`.
+ * Activating, resuming or amending authorizes automatic posting (`ledger.post`).
+ * Draft edits and non-posting transitions use `ledger.propose`.
  */
 export const GET = withTenantScope(
   async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
     if (error) return error;
     const { id } = await context.params;
-    const detail = await getPeriodAdjustment({ businessId: session.businessId, id });
+    const detail = await getPeriodAdjustment({
+      businessId: session.businessId,
+      id,
+      locationIds: (await branchAccessForSession(session)).allowedLocationIds,
+    });
     if (!detail) return NextResponse.json({ error: "schedule_not_found" }, { status: 404 });
     return NextResponse.json(detail);
   },
@@ -46,10 +50,6 @@ const STATUS_ACTIONS: Record<string, AdjustmentScheduleStatus> = {
 
 export const PATCH = withTenantScope(
   async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { session, error } = await requirePermission(PERMISSIONS.ledgerPropose);
-    if (error) return error;
-    const { id } = await context.params;
-
     let body: unknown;
     try {
       body = await request.json();
@@ -61,11 +61,22 @@ export const PATCH = withTenantScope(
     }
 
     const action = (body as Record<string, unknown>).action;
+    const target = typeof action === "string" && Object.hasOwn(STATUS_ACTIONS, action)
+      ? STATUS_ACTIONS[action]
+      : undefined;
+    if (!target && action !== "edit" && action !== "amend") {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+    // Authorize the requested effect, never a pre-read of mutable schedule state.
+    const { session, error } = await requirePermission(
+      target === "active" || action === "amend" ? PERMISSIONS.ledgerPost : PERMISSIONS.ledgerPropose,
+    );
+    if (error) return error;
+    const { id } = await context.params;
 
     try {
       // Lifecycle transitions.
-      if (typeof action === "string" && action in STATUS_ACTIONS) {
-        const target = STATUS_ACTIONS[action];
+      if (target) {
         const schedule = await setPeriodAdjustmentStatus({
           businessId: session.businessId,
           id,
@@ -75,7 +86,7 @@ export const PATCH = withTenantScope(
         return NextResponse.json({ schedule });
       }
 
-      // Prospective edit (draft / paused) or amendment (active).
+      // Draft edit or prospective amendment (paused / active).
       const input = (body as Record<string, unknown>).input as AdjustmentScheduleInput;
       if (!input || typeof input !== "object") {
         return NextResponse.json({ error: "input_required" }, { status: 400 });

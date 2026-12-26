@@ -14,8 +14,7 @@
  *
  * Three layers, mirroring `recurring-voucher-service.ts`:
  *
- *  1. the schedule row is locked (`FOR UPDATE` + a transaction-scoped
- *     advisory lock) while an occurrence is claimed, so two workers cannot
+ *  1. the schedule row is locked (`FOR UPDATE`) while an occurrence is claimed, so two workers cannot
  *     both post the same occurrence;
  *  2. `period_adjustment_occurrences (schedule_id, sequence)` is unique, so a
  *     replayed claim is a no-op;
@@ -41,14 +40,16 @@
  * ## Schedule lifecycle
  *
  * `draft → active → (paused ⇄ active) → completed | cancelled`, with
- * prospective amendments: an amendment to an active schedule does not touch
- * occurrences already recognized; the remainder is re-allocated over the
- * future periods by `computeFuturePlan()`.
+ * prospective amendments to paused and active schedules preserve recognized
+ * occurrences and re-allocate the remainder with `computeFuturePlan()`.
  */
 
 import type { PoolClient } from "pg";
+import { randomUUID } from "node:crypto";
+import { canActInLocation, loadMembership } from "./authorize";
+import { PERMISSIONS, type Permission } from "./permissions";
 import { query, withTenantTransaction } from "./db";
-import { postJournalEntry, accountIdsByCode } from "./ledger-service";
+import { postJournalEntry } from "./ledger-service";
 import type { PostJournalEntryInput } from "./ledger-service";
 import { WELL_KNOWN_CODES } from "./coa-template";
 import { businessToday } from "./business-day-service";
@@ -65,6 +66,7 @@ import {
   canTransitionAdjustmentSchedule,
   computePlan,
   computeFuturePlan,
+  initialPostingIdempotencyKey,
   initialLines,
   recognitionLines,
   reversalLines,
@@ -91,12 +93,12 @@ export class PeriodAdjustmentError extends Error {
 }
 
 /** Column set shared by every schedule read. */
-const SCHEDULE_ROW_COLUMNS = `id, business_id, location_id, type, name, memo, frequency,
-  start_date, end_date, approved_total, status, currency_code,
+const SCHEDULE_ROW_COLUMNS = `id, business_id, location_id, adjustment_type AS type, name, memo, frequency,
+  start_date::text, end_date::text, approved_total::text, status, currency_code,
   expense_account_id, liability_account_id, asset_account_id, revenue_account_id,
-  payment_account_id, counterparty_id, journal_posted_at, reversal_of_entry_id,
-  current_version, next_occurrence_date, last_generated_date,
-  created_by, created_at, updated_at`;
+  payment_account_id, party_id AS counterparty_id, initial_entry_id, owner_user_id,
+  current_version, next_date::text AS next_occurrence_date, last_recognized_at::text,
+  created_by, created_at::text, updated_at::text`;
 
 interface ScheduleRow {
   [key: string]: unknown;
@@ -118,11 +120,11 @@ interface ScheduleRow {
   revenue_account_id: string | null;
   payment_account_id: string | null;
   counterparty_id: string | null;
-  journal_posted_at: string | null;
-  reversal_of_entry_id: string | null;
+  initial_entry_id: string | null;
+  owner_user_id: string | null;
   current_version: number;
   next_occurrence_date: string | null;
-  last_generated_date: string | null;
+  last_recognized_at: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -142,7 +144,6 @@ interface OccurrenceRow {
   idempotency_key: string;
   entry_id: string | null;
   settlement_reference: string | null;
-  settlement_occurrence_id: string | null;
   settled_at: string | null;
   attempt_count: number;
   last_error: string | null;
@@ -154,9 +155,6 @@ interface OccurrenceRow {
 
 interface AccountRow {
   id: string;
-  code: string;
-  name: string;
-  type: string;
   is_active: boolean;
   has_children: boolean;
 }
@@ -183,11 +181,10 @@ export interface AdjustmentScheduleRecord {
   currencyCode: string | null;
   accounts: AdjustmentAccounts;
   counterpartyId: string | null;
-  journalPostedAt: string | null;
-  reversalOfEntryId: string | null;
+  initialEntryId: string | null;
   currentVersion: number;
   nextOccurrenceDate: string | null;
-  lastGeneratedDate: string | null;
+  lastRecognizedAt: string | null;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -205,7 +202,6 @@ export interface PeriodAdjustmentOccurrenceRecord {
   idempotencyKey: string;
   entryId: string | null;
   settlementReference: string | null;
-  settlementOccurrenceId: string | null;
   settledAt: string | null;
   attemptCount: number;
   lastError: string | null;
@@ -236,16 +232,15 @@ function scheduleOf(row: ScheduleRow): AdjustmentScheduleRecord {
     frequency: row.frequency as AdjustmentFrequency,
     startDate: row.start_date,
     endDate: row.end_date,
-    approvedTotal: Number(row.approved_total),
+    approvedTotal: amountOf(row.approved_total),
     status: row.status as AdjustmentScheduleStatus,
     currencyCode: row.currency_code,
     accounts: accountIdsOf(row),
     counterpartyId: row.counterparty_id,
-    journalPostedAt: row.journal_posted_at,
-    reversalOfEntryId: row.reversal_of_entry_id,
+    initialEntryId: row.initial_entry_id,
     currentVersion: row.current_version,
     nextOccurrenceDate: row.next_occurrence_date,
-    lastGeneratedDate: row.last_generated_date,
+    lastRecognizedAt: row.last_recognized_at,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -259,13 +254,12 @@ function occurrenceOf(row: OccurrenceRow): PeriodAdjustmentOccurrenceRecord {
     sequence: row.sequence,
     scheduledDate: row.scheduled_date,
     status: row.status as AdjustmentOccurrenceStatus,
-    amount: Number(row.amount),
+    amount: amountOf(row.amount),
     fiscalPeriod: row.fiscal_period,
     partial: row.is_partial,
     idempotencyKey: row.idempotency_key,
     entryId: row.entry_id,
     settlementReference: row.settlement_reference,
-    settlementOccurrenceId: row.settlement_occurrence_id,
     settledAt: row.settled_at,
     attemptCount: row.attempt_count,
     lastError: row.last_error,
@@ -278,11 +272,10 @@ function occurrenceOf(row: OccurrenceRow): PeriodAdjustmentOccurrenceRecord {
 
 const SCHEDULE_SELECT = `SELECT ${SCHEDULE_ROW_COLUMNS} FROM period_adjustment_schedules`;
 
-const OCCURRENCE_SELECT = `SELECT id, schedule_id, business_id, sequence, scheduled_date::text AS scheduled_date,
-  status, amount::text AS amount, fiscal_period, is_partial, idempotency_key, entry_id,
-  settlement_reference, settlement_occurrence_id, settled_at::text AS settled_at,
-  attempt_count, last_error, memo, location_id, created_at::text AS created_at, updated_at::text AS updated_at
-  FROM period_adjustment_occurrences`;
+const OCCURRENCE_COLUMNS = `id, schedule_id, business_id, sequence, scheduled_date::text,
+  status, amount::text, fiscal_period_label AS fiscal_period, is_partial, idempotency_key, entry_id,
+  settlement_reference, settled_at::text, attempt_count, last_error, memo, location_id, created_at::text, updated_at::text`;
+const OCCURRENCE_SELECT = `SELECT ${OCCURRENCE_COLUMNS} FROM period_adjustment_occurrences`;
 
 /** Insert one row into the schedule's event trail. */
 async function insertEvent(
@@ -330,10 +323,10 @@ async function resolveAccounts(
   ];
   const ids = [...new Set(slots.map((s) => s.accountId).filter((id): id is string => !!id))];
   if (ids.some((id) => !isUuid(id))) {
-    throw new PeriodAdjustmentError("account_not_found", "حساب ไม่ یافت شد.", 400);
+    throw new PeriodAdjustmentError("account_not_found", "حساب یافت نشد.", 400);
   }
   const { rows } = await client.query<AccountRow>(
-    `SELECT a.id, a.code, a.name, a.type, a.is_active,
+    `SELECT a.id, a.is_active,
             EXISTS (SELECT 1 FROM accounts k WHERE k.parent_id = a.id) AS has_children
        FROM accounts a
       WHERE a.business_id = $1 AND a.id = ANY($2::uuid[])`,
@@ -393,29 +386,56 @@ async function validatedInput(params: {
     }
   }
   const accounts = await resolveAccounts(client, businessId, input.accounts ?? {});
+  if (input.currencyCode != null && input.currencyCode !== "IRR") {
+    throw new PeriodAdjustmentError("invalid_currency", "مبلغ باید به ریال باشد.");
+  }
+  checkedPlan(input);
   return { ...input, accounts };
 }
 
 function amountOf(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : Number(value);
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new PeriodAdjustmentError("invalid_amount", "مبلغ معتبر نیست.");
+  }
+  return amount;
+}
+
+function checkedPlan(input: AdjustmentScheduleInput): AdjustmentPlan {
+  const plan = computePlan({ ...input, endDate: input.endDate ?? null });
+  if (plan.occurrences.some((item) => item.amount < 1)) {
+    throw new PeriodAdjustmentError("invalid_amount", "مبلغ برای تعداد دوره‌ها کافی نیست.");
+  }
+  return plan;
+}
+
+/** Resolve privileges from live membership, not the role of the draft author.
+ * loadMembership reads the real role from users; no token role grants access. */
+async function requireActor(businessId: string, locationId: string, userId: string | null | undefined, permission: Permission) {
+  if (userId && isUuid(userId) && isUuid(locationId)) {
+    const member = await loadMembership({ sub: userId, businessId, locationId, role: "cashier", fullName: "" });
+    if (member?.isActive && member.businessStatus === "active" && member.permissions.has(permission)
+        && await canActInLocation(member, locationId)) return userId;
+  }
+  throw new PeriodAdjustmentError("forbidden", "دسترسی مجاز نیست.", 403);
 }
 
 export async function listPeriodAdjustments(params: {
   businessId: string;
+  locationIds?: readonly string[];
   type?: AdjustmentType | null;
   status?: AdjustmentScheduleStatus | null;
   limit?: number;
   offset?: number;
 }): Promise<{ schedules: AdjustmentScheduleRecord[]; total: number }> {
   const where: string[] = ["business_id = $1"];
-  const values: (string | number)[] = [params.businessId];
+  const values: (string | number | readonly string[])[] = [params.businessId];
+  if (params.locationIds) where.push(`location_id = ANY($${values.push(params.locationIds)}::uuid[])`);
   if (params.type) {
-    where.push("type = $2");
-    values.push(params.type);
+    where.push(`adjustment_type = $${values.push(params.type)}`);
   }
   if (params.status) {
-    where.push("status = $3");
-    values.push(params.status);
+    where.push(`status = $${values.push(params.status)}`);
   }
   const whereSql = where.join(" AND ");
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 200);
@@ -437,6 +457,7 @@ export async function listPeriodAdjustments(params: {
 export async function getPeriodAdjustment(params: {
   businessId: string;
   id: string;
+  locationIds?: readonly string[];
 }): Promise<PeriodAdjustmentScheduleDetail | null> {
   if (!isUuid(params.id)) return null;
   const { rows } = await query<ScheduleRow>(
@@ -444,7 +465,7 @@ export async function getPeriodAdjustment(params: {
     [params.businessId, params.id],
   );
   const row = rows[0];
-  if (!row) return null;
+  if (!row || (params.locationIds && !params.locationIds.includes(row.location_id))) return null;
   const schedule = scheduleOf(row);
   const plan = computePlan({
     frequency: schedule.frequency,
@@ -456,6 +477,12 @@ export async function getPeriodAdjustment(params: {
     `${OCCURRENCE_SELECT} WHERE business_id = $1 AND schedule_id = $2 ORDER BY sequence ASC`,
     [params.businessId, params.id],
   );
+  if (occRows.length) {
+    plan.occurrences = occRows.map((o) => ({
+      sequence: o.sequence, scheduledDate: o.scheduled_date, fiscalPeriodLabel: o.fiscal_period,
+      amount: amountOf(o.amount), partial: o.is_partial,
+    }));
+  }
   return { schedule, plan, occurrences: occRows.map(occurrenceOf) };
 }
 
@@ -475,12 +502,7 @@ export async function previewPeriodAdjustment(params: {
     accounts?: AdjustmentAccounts | null;
   });
   if (problem) throw new PeriodAdjustmentError("invalid_schedule", problem, 400);
-  return computePlan({
-    frequency: params.input.frequency,
-    startDate: params.input.startDate,
-    endDate: params.input.endDate,
-    approvedTotal: amountOf(params.input.approvedTotal),
-  });
+  return checkedPlan(params.input);
 }
 
 export async function createPeriodAdjustment(params: {
@@ -489,32 +511,21 @@ export async function createPeriodAdjustment(params: {
   createdBy?: string | null;
   idempotencyKey?: string | null;
 }): Promise<AdjustmentScheduleRecord> {
-  if (!params.idempotencyKey) {
-    // Deterministic key from the input so a replayed create is a no-op.
-    params.idempotencyKey = `period-adjustment:create:${params.businessId}:${params.input.type}:${params.input.startDate}:${params.input.approvedTotal}:${params.input.frequency}`;
-  }
-  // Hold the advisory lock and check for a duplicate create (idempotent
-  // replay). The actual insert happens in the write transaction below.
-  await withTenantTransaction(params.businessId, async (client) => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-      `period-adjustment:create:${params.idempotencyKey}`,
-    ]);
-    const existing = await client.query<{ id: string }>(
-      `SELECT id FROM period_adjustment_schedules WHERE business_id = $1 AND idempotency_key = $2`,
-      [params.businessId, params.idempotencyKey],
+  const key = params.idempotencyKey?.trim() || randomUUID();
+  if (key.length > 200) throw new PeriodAdjustmentError("invalid_key", "کلید نامعتبر است.");
+  return withTenantTransaction(params.businessId, async (client) => {
+    await requireActor(params.businessId, params.input.locationId, params.createdBy, PERMISSIONS.ledgerPropose);
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`period-adjustment:${params.businessId}:${key}`]);
+    const existing = await client.query<ScheduleRow>(
+      `${SCHEDULE_SELECT} WHERE business_id = $1 AND idempotency_key = $2`, [params.businessId, key],
     );
     if (existing.rows[0]) {
-      // Replayed create: return the existing schedule instead of inserting.
-      const { rows } = await client.query<ScheduleRow>(
-        `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2`,
-        [params.businessId, existing.rows[0].id],
-      );
-      if (rows[0]) return rows[0];
+      const previous = existing.rows[0];
+      if (previous.location_id !== params.input.locationId || previous.created_by !== params.createdBy) {
+        throw new PeriodAdjustmentError("key_conflict", "کلید تکراری است.", 409);
+      }
+      return scheduleOf(previous);
     }
-    return null;
-  });
-
-  const input = await withTenantTransaction(params.businessId, async (client) => {
     const finalInput = await validatedInput({
       businessId: params.businessId,
       input: params.input,
@@ -522,10 +533,10 @@ export async function createPeriodAdjustment(params: {
     });
     const { rows } = await client.query<ScheduleRow>(
       `INSERT INTO period_adjustment_schedules
-         (business_id, location_id, type, name, memo, frequency, start_date, end_date,
+         (business_id, location_id, adjustment_type, name, memo, frequency, start_date, end_date,
           approved_total, status, currency_code,
           expense_account_id, liability_account_id, asset_account_id, revenue_account_id,
-          payment_account_id, counterparty_id,
+          payment_account_id, party_id,
           idempotency_key, created_by, current_version)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft', $10,
                $11, $12, $13, $14, $15, $16, $17, $18, 1)
@@ -535,7 +546,7 @@ export async function createPeriodAdjustment(params: {
         finalInput.locationId,
         finalInput.type,
         finalInput.name,
-        finalInput.memo ?? null,
+        finalInput.memo ?? "",
         finalInput.frequency,
         finalInput.startDate,
         finalInput.endDate ?? null,
@@ -547,7 +558,7 @@ export async function createPeriodAdjustment(params: {
         finalInput.accounts.revenueAccountId ?? null,
         finalInput.accounts.paymentAccountId ?? null,
         finalInput.counterpartyId ?? null,
-        params.idempotencyKey,
+        key,
         params.createdBy ?? null,
       ],
     );
@@ -561,259 +572,191 @@ export async function createPeriodAdjustment(params: {
     });
     return scheduleOf(row);
   });
-
-  return input;
 }
 
-export async function updatePeriodAdjustment(params: {
-  businessId: string;
-  id: string;
-  input: AdjustmentScheduleInput;
-  actorUserId?: string | null;
-}): Promise<AdjustmentScheduleRecord> {
-  if (!isUuid(params.id)) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-  return withTenantTransaction(params.businessId, async (client) => {
-    const { rows: locked } = await client.query<ScheduleRow>(
-      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`,
-      [params.businessId, params.id],
-    );
-    const row = locked[0];
-    if (!row) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-    // Amendments are prospective: only `draft` and `paused` schedules may be
-    // edited. An `active` schedule is amended via a separate amendment call.
-    if (row.status !== "draft" && row.status !== "paused") {
-      throw new PeriodAdjustmentError("schedule_not_editable", "فقط برنامه‌های دسته یا متوقف قابل ویرایش است.", 409);
-    }
-    const finalInput = await validatedInput({
-      businessId: params.businessId,
-      input: params.input,
-      client,
-    });
-    const isAmend = row.status === "paused";
+type ScheduleMutation = { businessId: string; id: string; actorUserId?: string | null };
+
+async function lockSchedule(client: PoolClient, businessId: string, id: string): Promise<ScheduleRow> {
+  if (isUuid(id)) {
     const { rows } = await client.query<ScheduleRow>(
-      `UPDATE period_adjustment_schedules
-          SET name = $4, memo = $5, frequency = $6, start_date = $7, end_date = $8,
-              approved_total = $9, currency_code = $10,
-              expense_account_id = $11, liability_account_id = $12, asset_account_id = $13,
-              revenue_account_id = $14, payment_account_id = $15, counterparty_id = $16,
-              current_version = current_version + 1, updated_at = now()
-        WHERE business_id = $1 AND id = $2
-        RETURNING ${SCHEDULE_ROW_COLUMNS}`,
-      [
-        params.businessId,
-        params.id,
-        isAmend,
-        finalInput.name,
-        finalInput.memo ?? null,
-        finalInput.frequency,
-        finalInput.startDate,
-        finalInput.endDate ?? null,
-        finalInput.approvedTotal,
-        finalInput.currencyCode ?? "IRR",
-        finalInput.accounts.expenseAccountId ?? null,
-        finalInput.accounts.liabilityAccountId ?? null,
-        finalInput.accounts.assetAccountId ?? null,
-        finalInput.accounts.revenueAccountId ?? null,
-        finalInput.accounts.paymentAccountId ?? null,
-        finalInput.counterpartyId ?? null,
-      ],
+      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`, [businessId, id],
     );
-    const updated = rows[0];
-    await insertEvent(client, {
-      businessId: params.businessId,
-      scheduleId: params.id,
-      action: isAmend ? "amended" : "updated",
-      actorUserId: params.actorUserId ?? null,
-      detail: { version: updated.current_version },
-    });
-    return scheduleOf(updated);
-  });
-}
-
-/**
- * Amends an active schedule prospectively: the already-recognized occurrences
- * are untouched, and the remainder is re-allocated over the future periods
- * via `computeFuturePlan()`. The future occurrences are regenerated.
- */
-export async function amendPeriodAdjustment(params: {
-  businessId: string;
-  id: string;
-  input: AdjustmentScheduleInput;
-  actorUserId?: string | null;
-}): Promise<AdjustmentScheduleRecord> {
-  if (!isUuid(params.id)) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-  return withTenantTransaction(params.businessId, async (client) => {
-    const { rows: locked } = await client.query<ScheduleRow>(
-      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`,
-      [params.businessId, params.id],
-    );
-    const row = locked[0];
-    if (!row) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-    if (row.status !== "active") {
-      throw new PeriodAdjustmentError("schedule_not_active", "فقط برنامه‌های فعال قابل اصلاح آتی است.", 409);
-    }
-    const finalInput = await validatedInput({
-      businessId: params.businessId,
-      input: params.input,
-      client,
-    });
-
-    // Recompute the recognized total from the occurrences already posted.
-    const { rows: recognizedRows } = await client.query<{ sum: string | null }>(
-      `SELECT sum(amount::text)::text AS sum FROM period_adjustment_occurrences
-        WHERE business_id = $1 AND schedule_id = $2 AND status = 'recognized'`,
-      [params.businessId, params.id],
-    );
-    const recognizedTotal = Number(recognizedRows[0]?.sum ?? 0);
-    const { rows: maxSeqRows } = await client.query<{ max: number | null }>(
-      `SELECT max(sequence)::int AS max FROM period_adjustment_occurrences
-        WHERE business_id = $1 AND schedule_id = $2`,
-      [params.businessId, params.id],
-    );
-    const recognizedSequence = Number(maxSeqRows[0]?.max ?? 0);
-
-    const future = computeFuturePlan({
-      frequency: finalInput.frequency,
-      startDate: finalInput.startDate,
-      endDate: finalInput.endDate,
-      approvedTotal: amountOf(finalInput.approvedTotal),
-      recognizedTotal,
-      recognizedSequence,
-    });
-
-    // Replace the future occurrences: delete the un-recognized ones and
-    // re-insert the re-allocated plan.
-    await client.query(
-      `DELETE FROM period_adjustment_occurrences
-        WHERE business_id = $1 AND schedule_id = $2 AND status != 'recognized'`,
-      [params.businessId, params.id],
-    );
-    const memo = finalInput.memo ?? row.name;
-    for (const occurrence of future.occurrences) {
-      const key = occurrenceIdempotencyKey(params.id, occurrence.sequence);
-      await client.query(
-        `INSERT INTO period_adjustment_occurrences
-           (business_id, schedule_id, sequence, scheduled_date, status, amount, fiscal_period,
-            is_partial, idempotency_key, memo, location_id)
-         VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, $9, $10)
-         ON CONFLICT (schedule_id, sequence) DO NOTHING`,
-        [
-          params.businessId,
-          params.id,
-          occurrence.sequence,
-          occurrence.scheduledDate,
-          occurrence.amount,
-          occurrence.fiscalPeriodLabel,
-          occurrence.partial,
-          key,
-          memo,
-          finalInput.locationId,
-        ],
-      );
-    }
-    const nextDate = future.occurrences.length > 0 ? future.occurrences[0].scheduledDate : null;
-    const finished = future.occurrences.length === 0 && recognizedSequence > 0;
-    const { rows: updatedRows } = await client.query<ScheduleRow>(
-      `UPDATE period_adjustment_schedules
-          SET name = $4, memo = $5, frequency = $6, start_date = $7, end_date = $8,
-              approved_total = $9, currency_code = $10,
-              expense_account_id = $11, liability_account_id = $12, asset_account_id = $13,
-              revenue_account_id = $14, payment_account_id = $15, counterparty_id = $16,
-              next_occurrence_date = $17,
-              status = CASE WHEN $18 THEN 'completed' ELSE status END,
-              current_version = current_version + 1, updated_at = now()
-        WHERE business_id = $1 AND id = $2
-        RETURNING ${SCHEDULE_ROW_COLUMNS}`,
-      [
-        params.businessId,
-        params.id,
-        true,
-        finalInput.name,
-        finalInput.memo ?? null,
-        finalInput.frequency,
-        finalInput.startDate,
-        finalInput.endDate ?? null,
-        finalInput.approvedTotal,
-        finalInput.currencyCode ?? "IRR",
-        finalInput.accounts.expenseAccountId ?? null,
-        finalInput.accounts.liabilityAccountId ?? null,
-        finalInput.accounts.assetAccountId ?? null,
-        finalInput.accounts.revenueAccountId ?? null,
-        finalInput.accounts.paymentAccountId ?? null,
-        finalInput.counterpartyId ?? null,
-        nextDate,
-        finished,
-      ],
-    );
-    const updated = updatedRows[0];
-    await insertEvent(client, {
-      businessId: params.businessId,
-      scheduleId: params.id,
-      action: "amended",
-      actorUserId: params.actorUserId ?? null,
-      detail: {
-        version: updated.current_version,
-        recognizedTotal,
-        recognizedSequence,
-        futureOccurrences: future.occurrences.length,
-      },
-    });
-    return scheduleOf(updated);
-  });
-}
-
-const SCHEDULE_STATUS_TRANSITIONS: Record<AdjustmentScheduleStatus, readonly AdjustmentScheduleStatus[]> = {
-  draft: ["active", "cancelled"],
-  active: ["paused", "completed", "cancelled"],
-  paused: ["active", "cancelled"],
-  completed: [],
-  cancelled: [],
-};
-
-export async function setPeriodAdjustmentStatus(params: {
-  businessId: string;
-  id: string;
-  target: AdjustmentScheduleStatus;
-  actorUserId?: string | null;
-}): Promise<AdjustmentScheduleRecord> {
-  if (!isUuid(params.id)) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-  if (!(ADJUSTMENT_SCHEDULE_STATUSES as readonly string[]).includes(params.target)) {
-    throw new PeriodAdjustmentError("invalid_status", "وضعیت ناشناخته.", 400);
+    if (rows[0]) return rows[0];
   }
+  throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
+}
+
+async function writeScheduleInput(client: PoolClient, row: ScheduleRow, input: AdjustmentScheduleInput) {
+  if (input.locationId !== row.location_id || input.type !== row.type) {
+    throw new PeriodAdjustmentError("immutable_schedule_scope", "نوع و شعبه برنامه قابل تغییر نیست.", 409);
+  }
+  const valid = await validatedInput({ businessId: row.business_id, input, client });
+  const a = valid.accounts;
+  const { rows } = await client.query<ScheduleRow>(
+    `UPDATE period_adjustment_schedules
+        SET name = $3, memo = $4, frequency = $5, start_date = $6, end_date = $7,
+            approved_total = $8, expense_account_id = $9, liability_account_id = $10,
+            asset_account_id = $11, revenue_account_id = $12, payment_account_id = $13,
+            party_id = $14, current_version = current_version + 1, updated_at = now()
+      WHERE business_id = $1 AND id = $2 RETURNING ${SCHEDULE_ROW_COLUMNS}`,
+    [row.business_id, row.id, valid.name, valid.memo ?? "", valid.frequency, valid.startDate,
+      valid.endDate ?? null, valid.approvedTotal, a.expenseAccountId ?? null,
+      a.liabilityAccountId ?? null, a.assetAccountId ?? null, a.revenueAccountId ?? null,
+      a.paymentAccountId ?? null, valid.counterpartyId ?? null],
+  );
+  return rows[0];
+}
+
+export async function updatePeriodAdjustment(params: ScheduleMutation & { input: AdjustmentScheduleInput }): Promise<AdjustmentScheduleRecord> {
   return withTenantTransaction(params.businessId, async (client) => {
-    const { rows: locked } = await client.query<ScheduleRow>(
-      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`,
-      [params.businessId, params.id],
+    const row = await lockSchedule(client, params.businessId, params.id);
+    const actorUserId = await requireActor(params.businessId, row.location_id, params.actorUserId, PERMISSIONS.ledgerPropose);
+    if (row.status !== "draft") {
+      throw new PeriodAdjustmentError("schedule_not_editable", "فقط پیش‌نویس قابل ویرایش است.", 409);
+    }
+    const updated = await writeScheduleInput(client, row, params.input);
+    await insertEvent(client, { businessId: params.businessId, scheduleId: row.id, actorUserId,
+      action: "updated", detail: { version: updated.current_version } });
+    return scheduleOf(updated);
+  });
+}
+
+async function seedPlan(client: PoolClient, row: ScheduleRow, plan: AdjustmentPlan) {
+  for (const o of plan.occurrences) {
+    await client.query(
+      `INSERT INTO period_adjustment_occurrences
+         (business_id, location_id, schedule_id, schedule_version, sequence, scheduled_date,
+          fiscal_period_label, amount, is_partial, memo, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (schedule_id, sequence) DO NOTHING`,
+      [row.business_id, row.location_id, row.id, row.current_version, o.sequence, o.scheduledDate,
+        o.fiscalPeriodLabel, o.amount, o.partial, row.memo || row.name, occurrenceIdempotencyKey(row.id, o.sequence)],
     );
-    const row = locked[0];
-    if (!row) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-    const allowed = SCHEDULE_STATUS_TRANSITIONS[row.status as AdjustmentScheduleStatus] ?? [];
-    if (!allowed.includes(params.target as AdjustmentScheduleStatus)) {
+  }
+}
+
+/** A failed occurrence holds later slots, and only an empty open queue completes. */
+async function advanceSchedule(client: PoolClient, row: ScheduleRow, actorUserId: string | null): Promise<ScheduleRow> {
+  const { rows: [next] } = await client.query<Pick<OccurrenceRow, "scheduled_date" | "status">>(
+    `SELECT scheduled_date::text, status FROM period_adjustment_occurrences
+      WHERE business_id = $1 AND schedule_id = $2 AND status IN ('pending', 'failed')
+      ORDER BY sequence LIMIT 1`, [row.business_id, row.id],
+  );
+  const completed = !next && row.status === "active";
+  const { rows: [updated] } = await client.query<ScheduleRow>(
+    `UPDATE period_adjustment_schedules SET next_date = $3, status = $4, updated_at = now()
+      WHERE business_id = $1 AND id = $2 RETURNING ${SCHEDULE_ROW_COLUMNS}`,
+    [row.business_id, row.id, next?.status === "pending" ? next.scheduled_date : null, completed ? "completed" : row.status],
+  );
+  if (completed) {
+    await insertEvent(client, { businessId: row.business_id, scheduleId: row.id, action: "schedule_completed", actorUserId });
+  }
+  return updated;
+}
+
+/** Keep posted history immutable and replace only the unposted tail. */
+export async function amendPeriodAdjustment(params: ScheduleMutation & { input: AdjustmentScheduleInput }): Promise<AdjustmentScheduleRecord> {
+  return withTenantTransaction(params.businessId, async (client) => {
+    const row = await lockSchedule(client, params.businessId, params.id);
+    const actorUserId = await requireActor(params.businessId, row.location_id, params.actorUserId, PERMISSIONS.ledgerPost);
+    if (row.status !== "active" && row.status !== "paused") {
+      throw new PeriodAdjustmentError("schedule_not_amendable", "برنامه قابل اصلاح نیست.", 409);
+    }
+    const input = params.input;
+    if (row.initial_entry_id && (
+      input.startDate !== row.start_date || input.approvedTotal !== amountOf(row.approved_total) ||
+      (input.accounts?.assetAccountId ?? null) !== row.asset_account_id ||
+      (input.accounts?.liabilityAccountId ?? null) !== row.liability_account_id ||
+      (input.accounts?.paymentAccountId ?? null) !== row.payment_account_id
+    )) throw new PeriodAdjustmentError("initial_posting_immutable", "ثبت اولیه قابل تغییر نیست.", 409);
+
+    const { rows: [history] } = await client.query<{ total: string; sequence: number; last_date: string | null }>(
+      `SELECT COALESCE(sum(amount), 0)::text AS total, COALESCE(max(sequence), 0) AS sequence,
+              max(scheduled_date)::text AS last_date
+         FROM period_adjustment_occurrences
+        WHERE business_id = $1 AND schedule_id = $2 AND status = 'recognized'`, [row.business_id, row.id],
+    );
+    const updated = await writeScheduleInput(client, row, input);
+    const recognized = BigInt(history.total);
+    const remaining = BigInt(input.approvedTotal) - recognized;
+    if (remaining < 0n || (history.sequence > 0 && (input.startDate !== row.start_date || input.frequency !== row.frequency))) {
+      throw new PeriodAdjustmentError("invalid_amendment", "اصلاح نباید ثبت‌های قبلی را تغییر دهد.", 409);
+    }
+    const plan = computeFuturePlan({ ...input, endDate: input.endDate ?? null,
+      recognizedTotal: Number(recognized), recognizedSequence: history.sequence });
+    if (BigInt(plan.total) !== remaining || plan.occurrences.some((o) =>
+      o.amount < 1 || (history.last_date !== null && o.scheduledDate <= history.last_date))) {
+      throw new PeriodAdjustmentError("invalid_amendment", "مانده باید در دوره‌های بعد ثبت شود.", 409);
+    }
+    // Keep failed-attempt events. The occurrence IDs in the audit details
+    // identify the old version even if a sequence is reused by an amendment.
+    const { rows: replaced } = await client.query<{ id: string; sequence: number }>(
+      `DELETE FROM period_adjustment_occurrences
+        WHERE business_id = $1 AND schedule_id = $2 AND status IN ('pending', 'failed')
+        RETURNING id, sequence`, [row.business_id, row.id],
+    );
+    await seedPlan(client, updated, plan);
+    await insertEvent(client, { businessId: row.business_id, scheduleId: row.id, actorUserId, action: "amended",
+      detail: { version: updated.current_version, recognizedTotal: history.total, replaced, futureOccurrences: plan.occurrences.length } });
+    return scheduleOf(await advanceSchedule(client, updated, actorUserId));
+  });
+}
+
+export async function setPeriodAdjustmentStatus(params: ScheduleMutation & { target: AdjustmentScheduleStatus }): Promise<AdjustmentScheduleRecord> {
+  return withTenantTransaction(params.businessId, async (client) => {
+    const row = await lockSchedule(client, params.businessId, params.id);
+    const target = params.target;
+    const actorUserId = await requireActor(params.businessId, row.location_id, params.actorUserId,
+      target === "active" ? PERMISSIONS.ledgerPost : PERMISSIONS.ledgerPropose);
+    if (row.status === target) return scheduleOf(row);
+    if (!canTransitionAdjustmentSchedule(row.status as AdjustmentScheduleStatus, target)) {
       throw new PeriodAdjustmentError("invalid_transition", "انتقال وضعیت مجاز نیست.", 409);
     }
-    const finished = params.target === "completed" || params.target === "cancelled";
-    const { rows } = await client.query<ScheduleRow>(
+    let initialEntryId = row.initial_entry_id;
+    if (row.status === "draft" && target === "active") {
+      const schedule = scheduleOf(row);
+      await validatedInput({ businessId: row.business_id, input: schedule, client });
+      const plan = checkedPlan(schedule);
+      const lines = initialLines(schedule.type, schedule.accounts, schedule.approvedTotal);
+      if (lines.length) {
+        try {
+          initialEntryId = await postJournalEntry(client, {
+            businessId: row.business_id, locationId: row.location_id, entryDate: row.start_date,
+            memo: row.memo || row.name, sourceType: PERIOD_ADJUSTMENT_SOURCE_TYPE,
+            sourceId: row.id, lines, createdBy: actorUserId, postingKind: "period_adjustment_initial",
+            journalIdempotencyKey: initialPostingIdempotencyKey(row.id),
+          });
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "initial_posting_failed";
+          if (code.startsWith("fiscal_period_")) throw new PeriodAdjustmentError(code, "دوره مالی قابل ثبت نیست.", 409);
+          throw error;
+        }
+      }
+      await seedPlan(client, row, plan);
+    }
+    if (target === "cancelled") {
+      await client.query(`UPDATE period_adjustment_occurrences SET status = 'skipped', updated_at = now()
+        WHERE business_id = $1 AND schedule_id = $2 AND status IN ('pending', 'failed')`, [row.business_id, row.id]);
+    }
+    if (target === "completed") {
+      const { rowCount } = await client.query(`SELECT 1 FROM period_adjustment_occurrences
+        WHERE business_id = $1 AND schedule_id = $2 AND status IN ('pending', 'failed') LIMIT 1`, [row.business_id, row.id]);
+      if (rowCount) throw new PeriodAdjustmentError("schedule_has_unposted_occurrences", "دوره‌های ثبت‌نشده باقی مانده‌اند.", 409);
+    }
+    const { rows: [updated] } = await client.query<ScheduleRow>(
       `UPDATE period_adjustment_schedules
-          SET status = $3,
-              next_occurrence_date = CASE WHEN $4::boolean THEN NULL ELSE next_occurrence_date END,
-              updated_at = now()
-        WHERE business_id = $1 AND id = $2
-        RETURNING ${SCHEDULE_ROW_COLUMNS}`,
-      [params.businessId, params.id, params.target, finished],
+        SET status = $3, initial_entry_id = $4, next_date = NULL,
+            owner_user_id = CASE WHEN $3 = 'active' THEN $5::uuid ELSE owner_user_id END, updated_at = now()
+        WHERE business_id = $1 AND id = $2 RETURNING ${SCHEDULE_ROW_COLUMNS}`,
+      [row.business_id, row.id, target, initialEntryId, actorUserId],
     );
-    const updated = rows[0];
-    await insertEvent(client, {
-      businessId: params.businessId,
-      scheduleId: params.id,
-      action: `status_${params.target}`,
-      actorUserId: params.actorUserId ?? null,
-      detail: { from: row.status, to: params.target },
-    });
-    return scheduleOf(updated);
-  });
+    await insertEvent(client, { businessId: row.business_id, scheduleId: row.id, actorUserId,
+      action: `status_${target}`, detail: { from: row.status, to: target, initialEntryId } });
+    return scheduleOf(target === "active" ? await advanceSchedule(client, updated, actorUserId) : updated);
+  }, { userId: params.actorUserId });
 }
 
-/** Marks a single occurrence as settled by a real document (invoice, payment). */
+/** The actual invoice/payment owns its posting; this records only its reference. */
 export async function settleOccurrence(params: {
   businessId: string;
   scheduleId: string;
@@ -821,167 +764,31 @@ export async function settleOccurrence(params: {
   settlementReference: string;
   actorUserId?: string | null;
 }): Promise<PeriodAdjustmentOccurrenceRecord> {
-  if (!isUuid(params.scheduleId)) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
+  const reference = params.settlementReference.trim();
+  if (!reference || reference.length > 200) throw new PeriodAdjustmentError("invalid_settlement_reference", "مرجع تسویه معتبر نیست.");
   if (!isUuid(params.occurrenceId)) throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
   return withTenantTransaction(params.businessId, async (client) => {
-    const { rows } = await client.query<OccurrenceRow>(
+    const schedule = await lockSchedule(client, params.businessId, params.scheduleId);
+    const actorUserId = await requireActor(params.businessId, schedule.location_id, params.actorUserId, PERMISSIONS.ledgerPropose);
+    const { rows: [row] } = await client.query<OccurrenceRow>(
       `${OCCURRENCE_SELECT} WHERE business_id = $1 AND schedule_id = $2 AND id = $3 FOR UPDATE`,
-      [params.businessId, params.scheduleId, params.occurrenceId],
+      [params.businessId, schedule.id, params.occurrenceId],
     );
-    const row = rows[0];
     if (!row) throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
-    if (row.status !== "recognized") {
-      throw new PeriodAdjustmentError("occurrence_not_recognized", "دوره هنوز ثبت نشده است.", 409);
-    }
+    if (row.status !== "recognized") throw new PeriodAdjustmentError("occurrence_not_recognized", "دوره هنوز ثبت نشده است.", 409);
     if (row.settled_at) {
+      if (row.settlement_reference === reference) return occurrenceOf(row);
       throw new PeriodAdjustmentError("occurrence_already_settled", "دوره قبلاً تسویه شده است.", 409);
     }
-    // The settlement posting: the real document's entry clears the accrual /
-    // deferral side. We record the settlement reference; the actual ledger
-    // posting of the real document is done by its own module (invoice,
-    // payment). Here we only flip the occurrence to settled so the UI and the
-    // reconciliation view see it.
-    const { rows: updated } = await client.query<OccurrenceRow>(
-      `UPDATE period_adjustment_occurrences
-          SET settlement_reference = $4,
-              settled_at = now(),
-              updated_at = now()
-        WHERE business_id = $1 AND schedule_id = $2 AND id = $3
-        RETURNING ${OCCURRENCE_SELECT.replace("SELECT ", "SELECT ")}`,
-      [params.businessId, params.scheduleId, params.occurrenceId, params.settlementReference],
+    const { rows: [settled] } = await client.query<OccurrenceRow>(
+      `UPDATE period_adjustment_occurrences SET settlement_reference = $3, settled_at = now(), updated_at = now()
+        WHERE business_id = $1 AND id = $2 RETURNING ${OCCURRENCE_COLUMNS}`,
+      [params.businessId, row.id, reference],
     );
-    const settled = updated[0];
-    await insertEvent(client, {
-      businessId: params.businessId,
-      scheduleId: params.scheduleId,
-      occurrenceId: params.occurrenceId,
-      action: "settled",
-      actorUserId: params.actorUserId ?? null,
-      detail: { settlementReference: params.settlementReference },
-    });
+    await insertEvent(client, { businessId: params.businessId, scheduleId: schedule.id, occurrenceId: row.id,
+      actorUserId, action: "settled", detail: { settlementReference: reference } });
     return occurrenceOf(settled);
   });
-}
-
-/**
- * Posts one occurrence's recognition through `postJournalEntry()`.
- *
- * Safe to call repeatedly: the entry's deterministic idempotency key
- * (`period_adjustment:<scheduleId>:<sequence>`) makes a retry return the
- * existing entry rather than posting a second one. The three-layer
- * exactly-once design (row lock + unique occurrence + unique entry key) means
- * the recognition is idempotent even across a crash.
- *
- * `postJournalEntry()` runs inside a tenant transaction, so this opens one
- * (unless the caller already holds one via `client`). The recovery check, the
- * post, the occurrence-status update and the event insert all share it.
- */
-async function recognizeOccurrence(params: {
-  businessId: string;
-  occurrence: OccurrenceRow;
-  schedule: ScheduleRow;
-  createdBy: string | null;
-  /** When set, runs inside the caller's transaction (retry path). */
-  client?: PoolClient;
-}): Promise<{ status: "recognized" | "failed"; duplicate: boolean }> {
-  const { businessId, occurrence, schedule, createdBy } = params;
-
-  const run = async (client: PoolClient): Promise<{ status: "recognized" | "failed"; duplicate: boolean }> => {
-    // Recovery: the entry may already exist from an interrupted attempt.
-    const { rows: existing } = await client.query<{ id: string }>(
-      `SELECT id FROM journal_entries WHERE business_id = $1 AND idempotency_key = $2`,
-      [businessId, occurrence.idempotency_key],
-    );
-    if (existing[0]) {
-      await markOccurrence(businessId, occurrence.id, {
-        status: "recognized",
-        entryId: existing[0].id,
-      });
-      await insertEvent(client, {
-        businessId,
-        scheduleId: schedule.id,
-        occurrenceId: occurrence.id,
-        action: "recognized",
-        actorUserId: createdBy,
-        detail: { entryId: existing[0].id, duplicate: true },
-      });
-      return { status: "recognized", duplicate: true };
-    }
-
-    const accounts = accountIdsOf(schedule);
-    const lines: JournalLine[] = recognitionLines(
-      schedule.type as AdjustmentType,
-      accounts,
-      Number(occurrence.amount),
-    );
-
-    const input: PostJournalEntryInput = {
-      businessId,
-      locationId: schedule.location_id,
-      entryDate: occurrence.scheduled_date,
-      memo: occurrence.memo ?? schedule.name,
-      sourceType: PERIOD_ADJUSTMENT_SOURCE_TYPE,
-      sourceId: occurrence.id,
-      lines,
-      createdBy,
-      postingKind: "period_adjustment",
-      journalIdempotencyKey: occurrence.idempotency_key,
-    };
-
-    try {
-      const entryId = await postJournalEntry(client, input);
-      if (!entryId) {
-        throw new Error("post_journal_entry_no_entry");
-      }
-      await markOccurrence(businessId, occurrence.id, {
-        status: "recognized",
-        entryId,
-      });
-      await insertEvent(client, {
-        businessId,
-        scheduleId: schedule.id,
-        occurrenceId: occurrence.id,
-        action: "recognized",
-        actorUserId: createdBy,
-        detail: { entryId, scheduledDate: occurrence.scheduled_date },
-      });
-      return { status: "recognized", duplicate: false };
-    } catch (err) {
-      const code = err instanceof Error ? err.message : "recognition_failed";
-      await markOccurrence(businessId, occurrence.id, { status: "failed", lastError: code });
-      await insertEvent(client, {
-        businessId,
-        scheduleId: schedule.id,
-        occurrenceId: occurrence.id,
-        action: "recognition_failed",
-        actorUserId: createdBy,
-        detail: { code, scheduledDate: occurrence.scheduled_date },
-      });
-      return { status: "failed", duplicate: false };
-    }
-  };
-
-  if (params.client) {
-    return run(params.client);
-  }
-  return withTenantTransaction(businessId, (client) => run(client));
-}
-
-async function markOccurrence(
-  businessId: string,
-  occurrenceId: string,
-  patch: { status: AdjustmentOccurrenceStatus; entryId?: string | null; lastError?: string | null },
-): Promise<void> {
-  await query(
-    `UPDATE period_adjustment_occurrences
-        SET status = $3,
-            entry_id = coalesce($4::uuid, entry_id),
-            last_error = $5,
-            attempt_count = attempt_count + 1,
-            updated_at = now()
-      WHERE business_id = $1 AND id = $2`,
-    [businessId, occurrenceId, patch.status, patch.entryId ?? null, patch.lastError ?? null],
-  );
 }
 
 export interface PeriodAdjustmentGenerationResult {
@@ -991,131 +798,114 @@ export interface PeriodAdjustmentGenerationResult {
   occurrences: { id: string; scheduledDate: string; status: "recognized" | "failed" }[];
 }
 
-/**
- * Posts every due occurrence for one schedule up to `asOfDate`.
- *
- * The claim (select pending occurrences) happens in one locked transaction.
- * The recognition is posted *after* it commits, because
- * `postJournalEntry()` owns its own transaction and nesting two `BEGIN`s
- * on different connections would hold the schedule lock across a second
- * connection's work. The two-phase shape is what the idempotency key exists
- * for.
- */
+/** Hold the schedule lock through posting, linking and audit. A savepoint
+ * lets the transaction durably record a fiscal rejection without retaining
+ * any of the failed journal construction. */
+async function recognizeOccurrence(client: PoolClient, row: ScheduleRow, occurrence: OccurrenceRow, actorUserId: string): Promise<"recognized" | "failed"> {
+  const businessId = row.business_id;
+  let entryId: string | null = null;
+  let failure: string | null = null;
+  await client.query("SAVEPOINT period_adjustment_post");
+  try {
+    entryId = await postJournalEntry(client, {
+      businessId, locationId: row.location_id, entryDate: occurrence.scheduled_date,
+      memo: occurrence.memo || row.name, sourceType: PERIOD_ADJUSTMENT_SOURCE_TYPE,
+      sourceId: occurrence.id, createdBy: actorUserId, postingKind: "period_adjustment",
+      journalIdempotencyKey: occurrence.idempotency_key,
+      lines: recognitionLines(row.type as AdjustmentType, accountIdsOf(row), amountOf(occurrence.amount)),
+    });
+    if (!entryId) throw new Error("post_journal_entry_no_entry");
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT period_adjustment_post");
+    entryId = null;
+    failure = (error instanceof Error ? error.message : "recognition_failed").slice(0, 500);
+  }
+  await client.query("RELEASE SAVEPOINT period_adjustment_post");
+  const status = entryId ? "recognized" : "failed";
+  await client.query(
+    `UPDATE period_adjustment_occurrences SET status = $3, entry_id = $4, last_error = $5,
+        recognized_at = CASE WHEN $3 = 'recognized' THEN now() END,
+        attempt_count = attempt_count + 1, updated_at = now()
+      WHERE business_id = $1 AND id = $2`, [businessId, occurrence.id, status, entryId, failure],
+  );
+  if (entryId) {
+    await client.query(`UPDATE period_adjustment_schedules SET last_recognized_at = now()
+      WHERE business_id = $1 AND id = $2`, [businessId, row.id]);
+  }
+  await insertEvent(client, { businessId, scheduleId: row.id, occurrenceId: occurrence.id, actorUserId,
+    action: entryId ? "recognized" : "recognition_failed",
+    detail: { occurrenceId: occurrence.id, entryId, code: failure, scheduledDate: occurrence.scheduled_date } });
+  return status;
+}
+
+async function runGeneration(params: {
+  businessId: string;
+  scheduleId: string;
+  actorUserId?: string | null;
+  asOfDate: string;
+}, background: boolean): Promise<PeriodAdjustmentGenerationResult> {
+  const { businessId, scheduleId, asOfDate } = params;
+  return withTenantTransaction(businessId, async (client) => {
+    const total: PeriodAdjustmentGenerationResult = { schedules: 1, recognized: 0, failed: 0, occurrences: [] };
+    const schedule = await lockSchedule(client, businessId, scheduleId);
+    if (background && schedule.status !== "active") return total;
+    let actorUserId: string;
+    try {
+      actorUserId = await requireActor(businessId, schedule.location_id,
+        background ? schedule.owner_user_id : params.actorUserId, PERMISSIONS.ledgerPost);
+    } catch (error) {
+      // A revoked/moved approver cannot lend their old authority to the tick.
+      if (background && error instanceof PeriodAdjustmentError && error.status === 403) {
+        await client.query(`UPDATE period_adjustment_schedules SET status = 'paused', next_date = NULL, updated_at = now()
+          WHERE business_id = $1 AND id = $2`, [businessId, schedule.id]);
+        await insertEvent(client, { businessId, scheduleId, action: "approval_revoked", detail: { approverId: schedule.owner_user_id } });
+        return total;
+      }
+      throw error;
+    }
+    if (schedule.status !== "active") return total;
+    const { rows } = await client.query<OccurrenceRow>(
+      `${OCCURRENCE_SELECT} WHERE business_id = $1 AND schedule_id = $2
+        AND status IN ('pending', 'failed') AND scheduled_date <= $3::date ORDER BY sequence`,
+      [businessId, scheduleId, asOfDate],
+    );
+    for (const occurrence of rows) {
+      if (background && occurrence.status === "failed") break;
+      const status = await recognizeOccurrence(client, schedule, occurrence, actorUserId);
+      total.occurrences.push({ id: occurrence.id, scheduledDate: occurrence.scheduled_date, status });
+      if (status === "failed") { total.failed++; break; }
+      total.recognized++;
+    }
+    await advanceSchedule(client, schedule, actorUserId);
+    return total;
+  }, { userId: background ? null : params.actorUserId });
+}
+
+/** Manual generation always uses the requesting actor and may retry a held slot. */
 export async function generateForSchedule(params: {
   businessId: string;
   scheduleId: string;
   asOfDate?: string;
+  actorUserId?: string | null;
 }): Promise<PeriodAdjustmentGenerationResult> {
-  if (!isUuid(params.scheduleId)) {
-    throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-  }
-  const asOf = params.asOfDate ?? (await businessToday(params.businessId));
-  const claimed = await withTenantTransaction(params.businessId, async (client) => {
-    const { rows: locked } = await client.query<ScheduleRow>(
-      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`,
-      [params.businessId, params.scheduleId],
-    );
-    const row = locked[0];
-    if (!row) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-    if (row.status !== "active") {
-      return { pending: [] as OccurrenceRow[], schedule: row, createdBy: row.created_by };
-    }
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-      `period-adjustment:${params.scheduleId}`,
-    ]);
-    const { rows: pendingRows } = await client.query<OccurrenceRow>(
-      `${OCCURRENCE_SELECT}
-        WHERE business_id = $1 AND schedule_id = $2 AND status = 'pending'
-          AND scheduled_date <= $3
-        ORDER BY sequence ASC`,
-      [params.businessId, params.scheduleId, asOf],
-    );
-    return { pending: pendingRows, schedule: row, createdBy: row.created_by };
-  });
-
-  let recognized = 0;
-  let failed = 0;
-  const occurrences: PeriodAdjustmentGenerationResult["occurrences"] = [];
-  for (const occurrence of claimed.pending) {
-    const outcome = await recognizeOccurrence({
-      businessId: params.businessId,
-      occurrence,
-      schedule: claimed.schedule,
-      createdBy: claimed.createdBy,
-    });
-    if (outcome.status === "recognized" && !outcome.duplicate) recognized++;
-    if (outcome.status === "failed") failed++;
-    occurrences.push({
-      id: occurrence.id,
-      scheduledDate: occurrence.scheduled_date,
-      status: outcome.status,
-    });
-  }
-
-  // Advance / complete the schedule.
-  const { rows: remainingRows } = await query<OccurrenceRow>(
-    `SELECT id FROM period_adjustment_occurrences
-      WHERE business_id = $1 AND schedule_id = $2 AND status = 'pending'
-      ORDER BY sequence ASC LIMIT 1`,
-    [params.businessId, params.scheduleId],
-  );
-  const nextDate = remainingRows[0]?.scheduled_date ?? null;
-  const finished = nextDate === null;
-  await query(
-    `UPDATE period_adjustment_schedules
-        SET next_occurrence_date = $3,
-            status = CASE WHEN $4::boolean AND status = 'active' THEN 'completed' ELSE status END,
-            updated_at = now()
-      WHERE business_id = $1 AND id = $2`,
-    [params.businessId, params.scheduleId, nextDate, finished],
-  );
-  if (finished) {
-    await insertEvent(
-      { query: async (sql: string, args: unknown[]) => query(sql, args) } as Pick<PoolClient, "query">,
-      {
-        businessId: params.businessId,
-        scheduleId: params.scheduleId,
-        action: "schedule_completed",
-        actorUserId: null,
-        detail: {},
-      },
-    );
-  }
-
-  return {
-    schedules: 1,
-    recognized,
-    failed,
-    occurrences,
-  };
+  return runGeneration({ ...params, asOfDate: params.asOfDate ?? await businessToday(params.businessId) }, false);
 }
 
-/** Posts every due occurrence for a business — the tick's entry point. */
+/** Background recognition runs only under a live posting approver. No fiscal
+ * close grant is set by the tick, even if the approver can close a period. */
 export async function generateDueAdjustments(params: {
   businessId: string;
   asOfDate?: string;
 }): Promise<PeriodAdjustmentGenerationResult> {
-  const asOf = params.asOfDate ?? (await businessToday(params.businessId));
+  const asOfDate = params.asOfDate ?? await businessToday(params.businessId);
   const { rows } = await query<{ id: string }>(
     `SELECT id FROM period_adjustment_schedules
-      WHERE business_id = $1 AND status = 'active'
-        AND next_occurrence_date IS NOT NULL
-        AND next_occurrence_date <= $2::date
-      ORDER BY next_occurrence_date ASC, id ASC`,
-    [params.businessId, asOf],
+      WHERE business_id = $1 AND status = 'active' AND next_date <= $2::date
+      ORDER BY next_date, id`, [params.businessId, asOfDate],
   );
-  const total: PeriodAdjustmentGenerationResult = {
-    schedules: rows.length,
-    recognized: 0,
-    failed: 0,
-    occurrences: [],
-  };
-  for (const row of rows) {
-    const result = await generateForSchedule({
-      businessId: params.businessId,
-      scheduleId: row.id,
-      asOfDate: asOf,
-    });
+  const total: PeriodAdjustmentGenerationResult = { schedules: rows.length, recognized: 0, failed: 0, occurrences: [] };
+  for (const { id } of rows) {
+    const result = await runGeneration({ ...params, scheduleId: id, asOfDate }, true);
     total.recognized += result.recognized;
     total.failed += result.failed;
     total.occurrences.push(...result.occurrences);
@@ -1123,77 +913,49 @@ export async function generateDueAdjustments(params: {
   return total;
 }
 
-/** Retry a failed occurrence. A recognized one is immutable. */
+/** An explicit retry is limited to the first held slot in an active schedule. */
 export async function retryOccurrence(params: {
   businessId: string;
   occurrenceId: string;
+  actorUserId?: string | null;
 }): Promise<PeriodAdjustmentOccurrenceRecord> {
-  if (!isUuid(params.occurrenceId)) {
-    throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
-  }
-  return withTenantTransaction(params.businessId, async (client) => {
-    const { rows } = await client.query<OccurrenceRow>(
-      `${OCCURRENCE_SELECT} WHERE business_id = $1 AND id = $2 FOR UPDATE`,
-      [params.businessId, params.occurrenceId],
+  const { businessId, occurrenceId } = params;
+  if (!isUuid(occurrenceId)) throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
+  return withTenantTransaction(businessId, async (client) => {
+    const { rows: [found] } = await client.query<{ schedule_id: string }>(
+      `SELECT schedule_id FROM period_adjustment_occurrences WHERE business_id = $1 AND id = $2`, [businessId, occurrenceId],
     );
-    const row = rows[0];
-    if (!row) throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
-    if (row.status === "recognized") {
-      throw new PeriodAdjustmentError("occurrence_recognized", "دوره قبلاً ثبت شده است.", 409);
+    if (!found) throw new PeriodAdjustmentError("occurrence_not_found", "دوره یافت نشد.", 404);
+    const schedule = await lockSchedule(client, businessId, found.schedule_id);
+    const actorUserId = await requireActor(businessId, schedule.location_id, params.actorUserId, PERMISSIONS.ledgerPost);
+    const { rows: [next] } = await client.query<OccurrenceRow>(
+      `${OCCURRENCE_SELECT} WHERE business_id = $1 AND schedule_id = $2 AND status IN ('pending', 'failed')
+        ORDER BY sequence LIMIT 1`, [businessId, schedule.id],
+    );
+    if (schedule.status !== "active" || next?.id !== occurrenceId || next.status !== "failed") {
+      throw new PeriodAdjustmentError("occurrence_not_retryable", "دوره قابل تلاش دوباره نیست.", 409);
     }
-    const { rows: scheduleRows } = await client.query<ScheduleRow>(
-      `${SCHEDULE_SELECT} WHERE business_id = $1 AND id = $2`,
-      [params.businessId, row.schedule_id],
+    await recognizeOccurrence(client, schedule, next, actorUserId);
+    await advanceSchedule(client, schedule, actorUserId);
+    const { rows: [updated] } = await client.query<OccurrenceRow>(
+      `${OCCURRENCE_SELECT} WHERE business_id = $1 AND id = $2`, [businessId, occurrenceId],
     );
-    const schedule = scheduleRows[0];
-    if (!schedule) throw new PeriodAdjustmentError("schedule_not_found", "برنامه یافت نشد.", 404);
-    const outcome = await recognizeOccurrence({
-      businessId: params.businessId,
-      occurrence: row,
-      schedule,
-      createdBy: null,
-      client,
-    });
-    const { rows: updated } = await client.query<OccurrenceRow>(
-      `${OCCURRENCE_SELECT} WHERE business_id = $1 AND id = $2`,
-      [params.businessId, params.occurrenceId],
-    );
-    return occurrenceOf(updated[0]);
-  });
+    return occurrenceOf(updated);
+  }, { userId: params.actorUserId });
 }
 
-/** Reversal lines for an occurrence, for the reversal preview. */
-export function reversalLinesFor(
-  type: AdjustmentType,
-  accounts: AdjustmentAccounts,
-  amount: number,
-): JournalLine[] {
+/** Reversal preview only. Settlement does not post these lines. */
+export function reversalLinesFor(type: AdjustmentType, accounts: AdjustmentAccounts, amount: number): JournalLine[] {
   return reversalLines(type, accounts, amount);
 }
 
-/** Initial (settlement-triggered) lines for a type. */
-export function initialLinesFor(
-  type: AdjustmentType,
-  accounts: AdjustmentAccounts,
-  amount: number,
-): JournalLine[] {
+export function initialLinesFor(type: AdjustmentType, accounts: AdjustmentAccounts, amount: number): JournalLine[] {
   return initialLines(type, accounts, amount);
 }
 
 export {
-  canTransitionAdjustmentSchedule,
-  ADJUSTMENT_TYPES,
-  ADJUSTMENT_FREQUENCIES,
-  ADJUSTMENT_SCHEDULE_STATUSES,
-  WELL_KNOWN_CODES,
-  type AdjustmentType,
-  type AdjustmentFrequency,
-  type AdjustmentScheduleStatus,
-  type AdjustmentOccurrenceStatus,
-  type AdjustmentAccounts,
-  type AdjustmentScheduleInput,
-  type AdjustmentPlan,
-  type PlannedOccurrence,
-  PERIOD_ADJUSTMENT_SOURCE_TYPE,
-  occurrenceIdempotencyKey,
+  canTransitionAdjustmentSchedule, ADJUSTMENT_TYPES, ADJUSTMENT_FREQUENCIES, ADJUSTMENT_SCHEDULE_STATUSES,
+  WELL_KNOWN_CODES, PERIOD_ADJUSTMENT_SOURCE_TYPE, occurrenceIdempotencyKey,
+  type AdjustmentType, type AdjustmentFrequency, type AdjustmentScheduleStatus, type AdjustmentOccurrenceStatus,
+  type AdjustmentAccounts, type AdjustmentScheduleInput, type AdjustmentPlan, type PlannedOccurrence,
 };

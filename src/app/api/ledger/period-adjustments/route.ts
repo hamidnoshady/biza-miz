@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
+import { branchAccessForSession } from "@/lib/automotive-access";
 import { PERMISSIONS } from "@/lib/permissions";
 import {
   createPeriodAdjustment,
@@ -21,8 +22,7 @@ import {
  * Reading is `ledger.view` — the same door every other ledger read uses, so
  * an auditor can see what the business has scheduled. Creating a schedule is
  * `ledger.propose`: a schedule proposes recognitions, it does not post them,
- * and the approval capability (`ledger.approve`) still decides whether any
- * recognition reaches the ledger.
+ * and activation requires `ledger.post`.
  */
 export const GET = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
@@ -44,6 +44,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
       : null;
 
   const result = await listPeriodAdjustments({
+    locationIds: (await branchAccessForSession(session)).allowedLocationIds,
     businessId: session.businessId,
     type,
     status,
@@ -81,6 +82,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       businessId: session.businessId,
       input,
       createdBy: session.sub,
+      idempotencyKey: request.headers.get("Idempotency-Key")?.trim() || null,
     });
     const preview = await previewPeriodAdjustment({
       businessId: session.businessId,

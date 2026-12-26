@@ -41,6 +41,7 @@ export const POST = withTenantScope(
       const result = await generateForSchedule({
         businessId: session.businessId,
         scheduleId: id,
+        actorUserId: session.sub,
         asOfDate,
       });
       return NextResponse.json(result);

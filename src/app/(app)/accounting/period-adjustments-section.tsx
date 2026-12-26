@@ -80,6 +80,8 @@ import {
   ADJUSTMENT_NAME_MAX,
   ADJUSTMENT_MEMO_MAX,
   computePlan,
+  periodAdjustmentProblem,
+  type AdjustmentAccountSlot,
   type AdjustmentType,
   type AdjustmentFrequency,
   type AdjustmentScheduleStatus,
@@ -100,7 +102,7 @@ interface ScheduleRow {
   approvedTotal: number;
   status: AdjustmentScheduleStatus;
   nextOccurrenceDate: string | null;
-  lastGeneratedDate: string | null;
+  lastRecognizedAt: string | null;
   locationId: string;
   counterpartyId: string | null;
   counterpartyName: string | null;
@@ -197,9 +199,13 @@ function blankAccounts(): AdjustmentAccounts {
   };
 }
 
-function accountsForType(type: AdjustmentType): AdjustmentAccounts {
-  return blankAccounts();
-}
+const ACCOUNT_FIELDS = {
+  expense: "expenseAccountId",
+  liability: "liabilityAccountId",
+  asset: "assetAccountId",
+  revenue: "revenueAccountId",
+  payment: "paymentAccountId",
+} satisfies Record<AdjustmentAccountSlot, keyof AdjustmentAccounts>;
 
 export function PeriodAdjustmentsSection({
   accounts,
@@ -207,26 +213,34 @@ export function PeriodAdjustmentsSection({
   run,
   refreshKey,
   canPropose,
+  canPost,
 }: {
   accounts: AccountRow[];
   busy: boolean;
   run: Runner;
   refreshKey: number;
-  canPropose?: boolean;
+  canPropose: boolean;
+  canPost: boolean;
 }) {
   const money = useMoney();
-  const mayWrite = canPropose !== false;
+  function canEdit(status: AdjustmentScheduleStatus) {
+    return status === "draft" ? canPropose : (status === "paused" || status === "active") && canPost;
+  }
 
   const [schedules, setSchedules] = useState<ScheduleRow[] | null>(null);
   const [listError, setListError] = useState("");
   const [typeFilter, setTypeFilter] = useState<AdjustmentType | "">("");
   const [statusFilter, setStatusFilter] = useState<AdjustmentScheduleStatus | "">("");
 
+  const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
+  const [activeBranch, setActiveBranch] = useState("");
   const [detail, setDetail] = useState<ScheduleDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [notice, setNotice] = useState("");
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const createKey = useRef("");
+  const [editAction, setEditAction] = useState<"edit" | "amend">("edit");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     type: "accrued_expense" as AdjustmentType,
@@ -240,6 +254,7 @@ export function PeriodAdjustmentsSection({
   });
   const [accountSlots, setAccountSlots] = useState<AdjustmentAccounts>(blankAccounts());
   const [approvedTotal, setApprovedTotal] = useState("");
+  const [originalAmount, setOriginalAmount] = useState<{ display: string; rial: number } | null>(null);
   const [formError, setFormError] = useState("");
 
   const requestId = useRef(0);
@@ -280,6 +295,18 @@ export function PeriodAdjustmentsSection({
     void load();
   }, [load, refreshKey]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ active: { id: string } | null; locations: { id: string; name: string }[] }>(
+      "/api/locations/active",
+    ).then((result) => {
+      if (cancelled || !result.ok) return;
+      setBranches(result.data.locations.map(({ id, name }) => ({ value: id, label: name })));
+      setActiveBranch(result.data.active?.id ?? "");
+    });
+    return () => { cancelled = true; };
+  }, [refreshKey]);
+
   async function openDetail(id: string) {
     setDetailLoading(true);
     setNotice("");
@@ -301,6 +328,7 @@ export function PeriodAdjustmentsSection({
   }
 
   function resetForm() {
+    createKey.current = crypto.randomUUID();
     setEditingId(null);
     setForm({
       type: "accrued_expense",
@@ -312,8 +340,9 @@ export function PeriodAdjustmentsSection({
       locationId: "",
       counterpartyId: "",
     });
-    setAccountSlots(accountsForType("accrued_expense"));
+    setAccountSlots(blankAccounts());
     setApprovedTotal("");
+    setOriginalAmount(null);
     setFormError("");
   }
 
@@ -325,6 +354,7 @@ export function PeriodAdjustmentsSection({
 
   function startEdit(schedule: ScheduleRow) {
     setEditorOpen(true);
+    setEditAction(schedule.status === "draft" ? "edit" : "amend");
     setEditingId(schedule.id);
     setDetail((current) => (current && current.id === schedule.id ? current : null));
     setForm({
@@ -338,7 +368,9 @@ export function PeriodAdjustmentsSection({
       counterpartyId: schedule.counterpartyId ?? "",
     });
     setAccountSlots(schedule.accounts);
-    setApprovedTotal(String(schedule.approvedTotal));
+    const display = money.toInputText(String(schedule.approvedTotal));
+    setApprovedTotal(display);
+    setOriginalAmount({ display, rial: schedule.approvedTotal });
     setFormError("");
     if (!("plan" in schedule)) void openDetail(schedule.id);
   }
@@ -347,18 +379,21 @@ export function PeriodAdjustmentsSection({
   function changeType(type: AdjustmentType) {
     setForm((f) => ({ ...f, type }));
     const previous = accountSlots;
-    const fresh = accountsForType(type);
+    const fresh = blankAccounts();
     // Preserve any already-set account for a slot the new type also needs.
     const merged: AdjustmentAccounts = { ...fresh };
     for (const slot of ADJUSTMENT_REQUIRED_ACCOUNTS[type]) {
-      const key = slot as keyof AdjustmentAccounts;
+      const key = ACCOUNT_FIELDS[slot];
       if (previous[key]) merged[key] = previous[key];
     }
     setAccountSlots(merged);
   }
 
-  const currentPlan = useMemo((): { plan: PlanPreview | null; problem: string } => {
-    const total = money.parse(approvedTotal);
+  const currentPlan = useMemo((): { plan: PlanPreview | null; input?: AdjustmentScheduleInput; problem: string } => {
+    if (!editorOpen) return { plan: null, problem: "" };
+    const parsed = money.tryParse(approvedTotal);
+    if (!parsed.ok) return { plan: null, problem: approvedTotal ? money.problemMessage(parsed.problem) : "" };
+    const total = originalAmount?.display === approvedTotal ? originalAmount.rial : parsed.rial;
     const input: AdjustmentScheduleInput = {
       type: form.type,
       name: form.name,
@@ -368,9 +403,11 @@ export function PeriodAdjustmentsSection({
       endDate: form.endDate || null,
       approvedTotal: total,
       accounts: accountSlots,
-      locationId: form.locationId,
+      locationId: form.locationId || activeBranch,
       counterpartyId: form.counterpartyId || null,
     };
+    const problem = periodAdjustmentProblem(input);
+    if (problem) return { plan: null, problem };
     try {
       const plan = computePlan({
         frequency: form.frequency,
@@ -379,6 +416,7 @@ export function PeriodAdjustmentsSection({
         approvedTotal: total,
       });
       return {
+        input,
         plan: {
           occurrences: plan.occurrences,
           total: plan.total,
@@ -388,32 +426,25 @@ export function PeriodAdjustmentsSection({
     } catch (err) {
       return { plan: null, problem: err instanceof Error ? err.message : "برنامه معتبر نیست." };
     }
-  }, [form, accountSlots, approvedTotal, money]);
+  }, [form, accountSlots, approvedTotal, money, activeBranch, editorOpen, originalAmount]);
 
   async function saveSchedule() {
-    const total = money.parse(approvedTotal);
-    const input: AdjustmentScheduleInput = {
-      type: form.type,
-      name: form.name,
-      memo: form.memo || null,
-      frequency: form.frequency,
-      startDate: form.startDate,
-      endDate: form.endDate || null,
-      approvedTotal: total,
-      accounts: accountSlots,
-      locationId: form.locationId,
-      counterpartyId: form.counterpartyId || null,
-    };
+    const input = currentPlan.input;
+    if (!input?.locationId) return;
     const isEdit = editingId !== null;
     setFormError("");
     const result = isEdit
       ? await api<{ schedule: ScheduleRow }>(`/api/ledger/period-adjustments/${editingId}`, {
           method: "PATCH",
-          body: JSON.stringify({ action: "edit", input }),
+          body: JSON.stringify({ action: editAction, input }),
         })
       : await api<{ schedule: ScheduleRow; plan: PlanPreview }>(
           "/api/ledger/period-adjustments",
-          { method: "POST", body: JSON.stringify(input) },
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Idempotency-Key": createKey.current },
+            body: JSON.stringify(input),
+          },
         );
     if (!result.ok) {
       setFormError("ذخیره ناموفق بود.");
@@ -504,7 +535,7 @@ export function PeriodAdjustmentsSection({
         title="برنامه‌های تسویه پایان دوره"
         description="استراحت، پیش‌پرداخت، درآمد مندرج و هزینه مندرج: هر رویش یک سند حسابداری می‌سازد که با ثبت در دفتر روزنامه نهایی می‌شود."
         actions={
-          mayWrite ? (
+          canPropose ? (
             <PrimaryButton type="button" onClick={startNew}>
               <span className="inline-flex items-center gap-1">
                 <PlusIcon className="size-4" aria-hidden="true" />
@@ -601,10 +632,10 @@ export function PeriodAdjustmentsSection({
                         type="button"
                         onClick={() => {
                           void openDetail(schedule.id);
-                          if (mayWrite) startEdit(schedule);
+                          if (canEdit(schedule.status)) startEdit(schedule);
                         }}
                       >
-                        {mayWrite ? "مدیریت" : "جزئیات"}
+                        {canEdit(schedule.status) || (canPropose && schedule.status === "active") ? "مدیریت" : "جزئیات"}
                       </SecondaryButton>
                     </div>
                   </Td>
@@ -635,7 +666,7 @@ export function PeriodAdjustmentsSection({
         >
           <div className="space-y-4 p-4">
             <div className="flex flex-wrap items-center gap-2">
-              {mayWrite && detail.status === "active" ? (
+              {canPost && detail.status === "active" ? (
                 <>
                   <PrimaryButton
                     type="button"
@@ -647,6 +678,10 @@ export function PeriodAdjustmentsSection({
                       ثبت اکنون
                     </span>
                   </PrimaryButton>
+                </>
+              ) : null}
+              {canPropose && detail.status === "active" ? (
+                <>
                   <SecondaryButton type="button" onClick={() => void transition(detail.id, "pause")}>
                     توقف موقت
                   </SecondaryButton>
@@ -655,17 +690,17 @@ export function PeriodAdjustmentsSection({
                   </SecondaryButton>
                 </>
               ) : null}
-              {mayWrite && detail.status === "paused" ? (
+              {canPost && detail.status === "paused" ? (
                 <PrimaryButton type="button" onClick={() => void transition(detail.id, "resume")}>
                   melanjutkan
                 </PrimaryButton>
               ) : null}
-              {mayWrite && detail.status === "draft" ? (
+              {canPost && detail.status === "draft" ? (
                 <PrimaryButton type="button" onClick={() => void transition(detail.id, "activate")}>
                   فعال‌سازی
                 </PrimaryButton>
               ) : null}
-              {mayWrite && (detail.status === "draft" || detail.status === "active" || detail.status === "paused") ? (
+              {canPropose && (detail.status === "draft" || detail.status === "active" || detail.status === "paused") ? (
                 <SecondaryButton type="button" onClick={() => void transition(detail.id, "cancel")}>
                   انصراف
                 </SecondaryButton>
@@ -759,7 +794,7 @@ export function PeriodAdjustmentsSection({
         </SectionCard>
       ) : null}
 
-      {editorOpen ? (
+      {editorOpen && (editingId ? (editAction === "amend" ? canPost : canPropose) : canPropose) ? (
         <SectionCard
           title={editingId ? "ویرایش برنامهٔ تسویه" : "برنامهٔ تسویه جدید"}
           description="هر تغییر، رویش‌های آینده را تغییر می‌دهد؛ رویش‌های قبلی دست‌نخورده می‌مانند."
@@ -785,12 +820,21 @@ export function PeriodAdjustmentsSection({
                   <FilterChip
                     key={type}
                     selected={form.type === type}
+                    disabled={editingId !== null}
                     onClick={() => changeType(type)}
                   >
                     {ADJUSTMENT_TYPE_LABELS[type]}
                   </FilterChip>
                 ))}
               </div>
+            </Field>
+            <Field label="شعبه">
+              <SearchableSelect
+                value={form.locationId || activeBranch}
+                options={branches}
+                disabled={editingId !== null || branches.length === 0}
+                onChange={(locationId) => setForm((current) => ({ ...current, locationId }))}
+              />
             </Field>
             <Field label="نام برنامه">
               <input
@@ -833,10 +877,11 @@ export function PeriodAdjustmentsSection({
                 onChange={(value) => setForm((f) => ({ ...f, endDate: value }))}
               />
             </Field>
-            <Field label="مبلغ تصویب‌شده (ریال)">
+            <Field label={`مبلغ تصویب‌شده (${money.unitLabel})`}>
               <PersianNumberInput
                 className={inputClass}
                 value={approvedTotal}
+                allowDecimal={money.unit === "toman"}
                 onChange={(event) => setApprovedTotal(event.target.value)}
                 placeholder="مثلاً ۱۰۰۰۰۰۰"
               />
@@ -844,7 +889,7 @@ export function PeriodAdjustmentsSection({
 
             {/* Account selection */}
             {ADJUSTMENT_REQUIRED_ACCOUNTS[form.type].map((slot) => {
-              const slotKey = slot as keyof AdjustmentAccounts;
+              const slotKey = ACCOUNT_FIELDS[slot];
               return (
                 <Field
                   key={slot}
@@ -907,7 +952,7 @@ export function PeriodAdjustmentsSection({
             >
               انصراف
             </SecondaryButton>
-            <PrimaryButton type="button" onClick={() => void saveSchedule()} disabled={busy}>
+            <PrimaryButton type="button" onClick={() => void saveSchedule()} disabled={busy || !currentPlan.input?.locationId}>
               {editingId ? "ذخیره تغییرات" : "ساخت برنامه"}
             </PrimaryButton>
           </div>
