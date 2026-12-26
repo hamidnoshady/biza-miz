@@ -546,6 +546,40 @@ describe("approval and payout", () => {
     expect(await auditTrail(t, rest.payout.id)).toEqual(["commission.payout.recorded"]);
   });
 
+  it("replays a full payout after close and nets a later sale return only in the next run", async () => {
+    const t = await newTenant();
+    await accrue(t, t.sellerA, 100_000); // 5,000
+    const run = await approvedRun(t);
+    const input = { allocations: [{ employeeId: t.sellerA, amount: null }],
+      paymentAccountId: null, method: "cash" as const, paidDate: null, memo: null };
+    const key = "full-payout-before-return";
+    const paid = await settlement.recordCommissionPayout(t.id, t.paymaster, run.id, input, key);
+    expect(paid.run.status).toBe("paid");
+    await settlement.closeCommissionRun(t.id, t.paymaster, run.id, null);
+    const originalLines = await settlement.exportCommissionRunLines(t.id, run.id, null);
+    expect(originalLines).toEqual([expect.objectContaining({ amount: "5000", basisAmount: "100000",
+      accrualId: expect.any(String), ruleId: expect.any(String), sourceId: expect.any(String), entryId: expect.any(String) })]);
+
+    await giveBack(t, t.sellerA, 1251);
+    const afterReturn = await tieOut(t);
+    expect(afterReturn).toMatchObject({ accruedTotal: "3749", paidTotal: "5000", unclaimed: "-1251",
+      ledgerBalance: "-1251", unpaidCommission: "-1251", difference: "0", subledgerDifference: "0" });
+    expect(await settlement.exportCommissionRunLines(t.id, run.id, null)).toEqual(originalLines);
+
+    await expectRefusal(settlement.recordCommissionPayout(t.id, t.calculator, run.id, input, key), "permission_required", 403);
+    const replay = await settlement.recordCommissionPayout(t.id, t.paymaster, run.id, input, key);
+    expect(replay).toMatchObject({ replayed: true, payout: { id: paid.payout.id }, run: { status: "closed" } });
+    expect(await tieOut(t)).toEqual(afterReturn);
+
+    await accrue(t, t.sellerA, 40_000); // 2,000 less the 1,251 return
+    const next = await approvedRun(t);
+    const lines = await settlement.exportCommissionRunLines(t.id, next.id, t.sellerA);
+    expect(lines.map((line) => line.amount).sort()).toEqual(["-1251", "2000"]);
+    expect(lines.find((line) => line.amount === "-1251")).toMatchObject({ accrualId: expect.any(String), entryId: expect.any(String) });
+    expect(await tieOut(t)).toMatchObject({ unclaimed: "0", settlementOutstanding: "749", ledgerBalance: "749",
+      unpaidCommission: "749", difference: "0", subledgerDifference: "0" });
+  });
+
   it("reverses a payout: the member's outstanding returns, the entry is mirrored, and the reversal happens once", async () => {
     const t = await newTenant();
     await accrue(t, t.sellerA, 100_000); // 5,000
@@ -579,6 +613,7 @@ describe("approval and payout", () => {
     expect(await auditTrail(t, payout.payout.id)).toEqual(["commission.payout.recorded"]);
     expect(await auditTrail(t, reversed.reversal.id)).toEqual(["commission.payout.reversed"]);
 
+    await expectRefusal(settlement.reverseCommissionPayout(t.id, t.calculator, payout.payout.id, null), "permission_required", 403);
     const again = await settlement.reverseCommissionPayout(t.id, t.paymaster, payout.payout.id, null);
     expect(again.replayed).toBe(true);
     expect(again.reversal.id).toBe(reversed.reversal.id);
@@ -1028,7 +1063,37 @@ describe("the statement totals are sums over the whole history, not over the row
     expect(again.totals.paidThroughRuns).toBe("6980");
     await expectRefusal(settlement.getCommissionStatement(t.id, other.sellerA), "employee_not_found", 404);
   }, 120_000);
-  it("refuses an oversized CSV explicitly instead of returning only the first 20,000 rows", async () => {
+  it("refuses oversized run exports without clipping rows and still exports a narrowed selection", async () => {
+    const t = await newTenant();
+    const run = await newRun(t);
+    await settlement.voidCommissionRun(t.id, t.calculator, run.id, "export test");
+    await db.query(
+      `INSERT INTO commission_settlement_runs (business_id, run_number, period_from, period_to)
+       SELECT $1, n, $2, $2 FROM generate_series(2, 5001) AS n`,
+      [t.id, run.periodFrom],
+    );
+    await expectRefusal(settlement.exportCommissionRuns(t.id, null), "too_many_export_rows", 400);
+    expect(await settlement.exportCommissionRuns(t.id, "draft")).toHaveLength(5000);
+    expect(await settlement.exportCommissionRuns(t.id, "voided")).toEqual([expect.objectContaining({ runNumber: 1 })]);
+
+    const { rows: [draft] } = await db.query<{ id: string }>(
+      "SELECT id FROM commission_settlement_runs WHERE business_id = $1 AND run_number = 2", [t.id],
+    );
+    await db.query(
+      `INSERT INTO commission_settlement_lines
+         (business_id, run_id, ordinal, line_kind, accrual_id, employee_id, employee_name, source_type, sale_date, amount)
+       SELECT $1, $2, n, 'accrual', gen_random_uuid(), CASE WHEN n = 20001 THEN $3::uuid ELSE $4::uuid END,
+              'فروشنده', 'order_item', $5, 1 FROM generate_series(1, 20001) AS n`,
+      [t.id, draft.id, t.sellerB, t.sellerA, run.periodFrom],
+    );
+    await expectRefusal(settlement.exportCommissionRunLines(t.id, draft.id, null), "too_many_export_rows", 400);
+    expect(await settlement.exportCommissionRunLines(t.id, draft.id, t.sellerA)).toHaveLength(20000);
+    expect(await settlement.exportCommissionRunLines(t.id, draft.id, t.sellerB)).toEqual([
+      expect.objectContaining({ accrualId: expect.any(String), amount: "1" }),
+    ]);
+  });
+
+  it("refuses an oversized statement CSV explicitly instead of returning only the first 20,000 rows", async () => {
     const t = await newTenant();
     await db.query(`INSERT INTO commission_accruals (business_id, employee_id, source_type, amount, basis_amount)
       SELECT $1, $2, 'order_item', 1, 20 FROM generate_series(1, 20001)`, [t.id, t.sellerA]);

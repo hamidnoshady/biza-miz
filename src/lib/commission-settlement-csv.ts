@@ -28,6 +28,10 @@ export interface LineExportRow {
   amount: string;
   ruleVersion: string | null;
   entryId: string | null;
+  accrualId: string | null;
+  ruleId: string | null;
+  sourceId: string | null;
+  carriedFromRunId: string | null;
 }
 
 export interface RunExportRow {
@@ -74,6 +78,10 @@ export function runLinesToCsv(rows: readonly LineExportRow[], unit: MoneyUnit): 
     `پورسانت (${word})`,
     "نسخهٔ قانون",
     "شناسهٔ سند",
+    "شناسهٔ ثبت پورسانت",
+    "شناسهٔ قانون",
+    "شناسهٔ منبع",
+    "شناسهٔ دورهٔ مبدأ مانده",
   ];
   const body = rows.map((row) => [
     row.runNumber,
@@ -88,6 +96,10 @@ export function runLinesToCsv(rows: readonly LineExportRow[], unit: MoneyUnit): 
     displayAmount(row.amount, unit),
     row.ruleVersion ?? "",
     row.entryId ?? "",
+    row.accrualId ?? "",
+    row.ruleId ?? "",
+    row.sourceId ?? "",
+    row.carriedFromRunId ?? "",
   ]);
   return toCsv(headers, body);
 }

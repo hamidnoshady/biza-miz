@@ -14,6 +14,10 @@ const LINE = {
   amount: "100000",
   ruleVersion: "abcdef0123456789",
   entryId: "entry-1",
+  accrualId: "accrual-1",
+  ruleId: "rule-1",
+  sourceId: "source-1",
+  carriedFromRunId: null,
 };
 
 describe("the lines export", () => {
@@ -37,12 +41,20 @@ describe("the lines export", () => {
 
   it("writes the Shamsi date and the carry-forward wording for a carried line", () => {
     const csv = runLinesToCsv(
-      [{ ...LINE, lineKind: "carry_forward", saleDate: null, sourceLabel: "مانده دورهٔ شماره 2", orderNumber: null }],
+      [{ ...LINE, lineKind: "carry_forward", saleDate: null, sourceLabel: "مانده دورهٔ شماره 2", orderNumber: null,
+        accrualId: null, ruleId: null, sourceId: null, carriedFromRunId: "origin-run" }],
       "rial",
     );
     const row = csv.split("\r\n")[1];
     expect(row).toContain("مانده دورهٔ قبل");
     expect(row.startsWith("4,,")).toBe(true);
+    expect(row.endsWith(",,,,origin-run")).toBe(true);
+  });
+
+  it("exports snapshot identifiers to trace an accrual and its rule, sale and journal", () => {
+    const [header, row] = runLinesToCsv([LINE], "rial").split("\r\n");
+    expect(header.endsWith("شناسهٔ سند,شناسهٔ ثبت پورسانت,شناسهٔ قانون,شناسهٔ منبع,شناسهٔ دورهٔ مبدأ مانده")).toBe(true);
+    expect(row.endsWith(",entry-1,accrual-1,rule-1,source-1,")).toBe(true);
   });
 
   it("neutralises a cell that a spreadsheet would read as a formula", () => {
