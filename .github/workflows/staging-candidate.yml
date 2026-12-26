@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE: 63360834df8b7e54a8af5607e8918efee2e17456
-  TREE: 01ec18a34c431ac9b4353eb82b1ae2c4dc06e612
+  SOURCE: 04b103f4c26abb96e3d060b018d0d902da40fa44
+  TREE: 099d5bf7c810c09356c6faa5b816e1949c340873
   IMAGE: ghcr.io/hamidnoshady/biza-miz
 
 jobs:
@@ -194,8 +194,10 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           manifest_ref="$IMAGE@$digest"
           manifest=$(docker buildx imagetools inspect --raw "$manifest_ref")
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
           # An image index can also contain attestations; require one runnable platform match.
           if jq -e 'has("manifests")' <<< "$manifest" >/dev/null; then
+            [[ "$digest" == "$IMAGE_ID" ]]
             child=$(jq -er '.manifests | arrays |
               map(select(.platform.os == "linux" and .platform.architecture == "amd64")) |
               select(length == 1) | .[0].digest | strings' <<< "$manifest") || {
@@ -204,8 +206,10 @@ jobs:
             [[ "$child" =~ ^sha256:[0-9a-f]{64}$ ]]
             manifest_ref="$IMAGE@$child"
             manifest=$(docker buildx imagetools inspect --raw "$manifest_ref")
+            jq -e '.config.digest | strings | test("^sha256:[0-9a-f]{64}$")' <<< "$manifest" >/dev/null
+          else
+            jq -e --arg id "$IMAGE_ID" '.config.digest == $id' <<< "$manifest" >/dev/null
           fi
-          jq -e --arg id "$IMAGE_ID" '.config.digest == $id' <<< "$manifest" >/dev/null
           docker buildx imagetools inspect --format '{{json .Image}}' "$manifest_ref" |
             jq -e --arg sha "$SOURCE" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" '
               .os == "linux" and .architecture == "amd64" and
