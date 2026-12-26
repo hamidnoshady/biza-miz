@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { requireAnyPermission } from "@/lib/auth";
 import { replaceProductItemMedia } from "@/lib/product-item-edit-service";
 import { MAX_PRODUCT_GALLERY_MEDIA } from "@/lib/product-input";
 import { productItemEditContext } from "../edit-context";
 import { PUT } from "./route";
 
-vi.mock("@/lib/auth", () => ({ withTenantScope: (handler: unknown) => handler }));
+vi.mock("@/lib/auth", () => ({ withTenantScope: (handler: unknown) => handler, requireAnyPermission: vi.fn() }));
 vi.mock("../edit-context", () => ({ productItemEditContext: vi.fn() }));
 vi.mock("@/lib/product-item-edit-service", () => ({ replaceProductItemMedia: vi.fn() }));
 
@@ -19,6 +20,11 @@ const send = (body: unknown, headers?: Record<string, string>) => PUT(new NextRe
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(requireAnyPermission).mockResolvedValue({
+    session: { businessId: "business", sub: "user-1" },
+    membership: { permissions: new Set() },
+    error: null,
+  } as never);
   vi.mocked(productItemEditContext).mockResolvedValue({ id, scope });
   vi.mocked(replaceProductItemMedia).mockResolvedValue({ item: null, coverMediaId: null, galleryMediaIds: [] });
 });

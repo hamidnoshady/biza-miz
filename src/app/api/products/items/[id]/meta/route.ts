@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withTenantScope } from "@/lib/auth";
+import { requireAnyPermission, withTenantScope } from "@/lib/auth";
 import { barcodeEntryError, normalizeBarcode } from "@/lib/barcode";
 import { BarcodeConflictError } from "@/lib/item-barcodes-service";
 import type { ItemMetaPatch } from "@/lib/items-service";
 import { PRODUCT_ITEM_UUID } from "@/lib/product-item-edit";
+import { PERMISSIONS } from "@/lib/permissions";
 import { patchProductItem, type ProductVariantPatch } from "@/lib/product-item-edit-service";
 import { isProductWorkspaceIndustry } from "@/lib/product-workspace";
 import {
@@ -25,7 +26,9 @@ const embedded = (field: string) => NextResponse.json({ error: "embedded_media",
 
 /** Writes catalogue metadata only; price, stock and physical specialist records stay on their native audited paths. */
 export const PATCH = withTenantScope(async (request: NextRequest, context: ProductItemRouteContext) => {
-  const access = await productItemEditContext(context);
+  const { session, membership, error } = await requireAnyPermission(PERMISSIONS.menuEdit, PERMISSIONS.vehiclesEdit);
+  if (error) return error;
+  const access = await productItemEditContext(context, session, membership);
   if ("error" in access) return access.error;
   const expectedLocation = request.headers.get("x-product-location-id");
   if (expectedLocation !== null && expectedLocation !== access.scope.locationId) {

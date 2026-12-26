@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { withTenantScope } from "@/lib/auth";
+import { requirePermissions, withTenantScope } from "@/lib/auth";
+import { PERMISSIONS } from "@/lib/permissions";
 import { isServiceTemplateId } from "@/lib/product-service-template-input";
 import { getServiceTemplate, updateServiceTemplate } from "@/lib/product-service-templates";
 import { readServiceTemplateBody, serviceTemplateRouteScope } from "../route-context";
@@ -8,8 +9,10 @@ type Context = { params: Promise<{ id: string }> };
 const notFound = () => NextResponse.json({ error: "not_found" }, { status: 404 });
 
 export const GET = withTenantScope(async (request: Request, { params }: Context) => {
-  const { scope, error } = await serviceTemplateRouteScope(request);
+  const { session, error } = await requirePermissions(PERMISSIONS.ordersView);
   if (error) return error;
+  const { scope, error: scopeError } = await serviceTemplateRouteScope(request, session);
+  if (scopeError) return scopeError;
   const { id } = await params;
   if (!isServiceTemplateId(id)) return notFound();
   const template = await getServiceTemplate(scope, id);
@@ -17,8 +20,10 @@ export const GET = withTenantScope(async (request: Request, { params }: Context)
 });
 
 export const PUT = withTenantScope(async (request: Request, { params }: Context) => {
-  const { scope, error } = await serviceTemplateRouteScope(request, true);
+  const { session, error } = await requirePermissions(PERMISSIONS.ordersView, PERMISSIONS.ordersCreate);
   if (error) return error;
+  const { scope, error: scopeError } = await serviceTemplateRouteScope(request, session, true);
+  if (scopeError) return scopeError;
   const { id } = await params;
   if (!isServiceTemplateId(id)) return notFound();
   const { input, error: validationError } = await readServiceTemplateBody(request);

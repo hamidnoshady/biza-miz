@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withTenantScope } from "@/lib/auth";
+import { requireAnyPermission, withTenantScope } from "@/lib/auth";
 import { PRODUCT_ITEM_UUID } from "@/lib/product-item-edit";
+import { PERMISSIONS } from "@/lib/permissions";
 import { replaceProductItemMedia } from "@/lib/product-item-edit-service";
 import { MAX_PRODUCT_GALLERY_MEDIA } from "@/lib/product-input";
 import { readBoundedJson } from "@/lib/product-attributes";
@@ -10,7 +11,9 @@ const isMediaId = (value: unknown): value is string => typeof value === "string"
 
 /** Replaces both the cover and the ordered gallery, or leaves both unchanged. */
 export const PUT = withTenantScope(async (request: NextRequest, context: ProductItemRouteContext) => {
-  const access = await productItemEditContext(context);
+  const { session, membership, error } = await requireAnyPermission(PERMISSIONS.menuEdit, PERMISSIONS.vehiclesEdit);
+  if (error) return error;
+  const access = await productItemEditContext(context, session, membership);
   if ("error" in access) return access.error;
   const expectedLocation = request.headers.get("x-product-location-id");
   if (expectedLocation !== null && expectedLocation !== access.scope.locationId) {

@@ -1,18 +1,12 @@
 import { NextResponse } from "next/server";
-import { requirePermissions } from "@/lib/auth";
+import type { SessionPayload } from "@/lib/auth";
 import { getBusinessIndustry } from "@/lib/industry-guard";
-import { PERMISSIONS } from "@/lib/permissions";
 import { readBoundedJson } from "@/lib/product-attributes";
 import { parseServiceTemplateInput } from "@/lib/product-service-template-input";
 import { isServiceInvoiceIndustry } from "@/lib/service-invoice";
 import { resolveActiveLocation } from "@/lib/setup-state";
 
-export async function serviceTemplateRouteScope(request: Request, write = false) {
-  const { session, error } = await requirePermissions(
-    PERMISSIONS.ordersView,
-    ...(write ? [PERMISSIONS.ordersCreate] : []),
-  );
-  if (error) return { error };
+export async function serviceTemplateRouteScope(request: Request, session: SessionPayload, write = false) {
   const industry = await getBusinessIndustry(session.businessId);
   if (!industry || !isServiceInvoiceIndustry(industry)) {
     return { error: NextResponse.json({ error: "unsupported_industry" }, { status: 403 }) };

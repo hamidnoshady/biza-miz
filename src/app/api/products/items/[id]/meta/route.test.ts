@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest, NextResponse } from "next/server";
-import { requireMember, requirePermission } from "@/lib/auth";
+import { NextRequest } from "next/server";
+import { requireAnyPermission } from "@/lib/auth";
 import { getBusinessIndustry } from "@/lib/industry-guard";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { patchProductItem } from "@/lib/product-item-edit-service";
-import { PERMISSIONS } from "@/lib/permissions";
+import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { EMBEDDED_MEDIA_MESSAGE } from "@/lib/embedded-media-guard";
 import { PATCH } from "./route";
 
-vi.mock("@/lib/auth", () => ({ withTenantScope: (handler: unknown) => handler, requireMember: vi.fn(), requirePermission: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ withTenantScope: (handler: unknown) => handler, requireAnyPermission: vi.fn() }));
 vi.mock("@/lib/industry-guard", () => ({ getBusinessIndustry: vi.fn() }));
 vi.mock("@/lib/setup-state", () => ({ resolveActiveLocation: vi.fn() }));
 vi.mock("@/lib/product-item-edit-service", () => ({ patchProductItem: vi.fn() }));
@@ -20,10 +20,13 @@ const request = (body: unknown = { name: "کالا" }, headers?: Record<string, 
   method: "PATCH", body: JSON.stringify(body), headers,
 });
 
+const membership = (...permissions: Permission[]) => ({
+  permissions: new Set(permissions),
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(requireMember).mockResolvedValue({ session, error: null } as never);
-  vi.mocked(requirePermission).mockResolvedValue({ session, error: null } as never);
+  vi.mocked(requireAnyPermission).mockResolvedValue({ session, membership: membership(PERMISSIONS.menuEdit), error: null } as never);
   vi.mocked(getBusinessIndustry).mockResolvedValue("accessories");
   vi.mocked(resolveActiveLocation).mockResolvedValue({ id: "branch" } as never);
   vi.mocked(patchProductItem).mockResolvedValue({ item: { id } } as never);
@@ -32,7 +35,7 @@ beforeEach(() => {
 describe("product metadata mutation permissions", () => {
   it("requires menu.edit alone and never blanks omitted numeric fields on a quick edit", async () => {
     expect((await PATCH(request(), context)).status).toBe(200);
-    expect(vi.mocked(requirePermission).mock.calls.map(([permission]) => permission)).toEqual([PERMISSIONS.menuEdit]);
+    expect(requireAnyPermission).toHaveBeenCalledOnce();
     expect(patchProductItem).toHaveBeenCalledWith(
       { businessId: "business", locationId: "branch", industry: "accessories", userId: "user-1" }, id, { name: "کالا" }, [],
     );
@@ -52,10 +55,19 @@ describe("product metadata mutation permissions", () => {
   });
   it.each(["jewelry", "watch", "automotive"] as const)("allows %s model content but not stock-specific fields", async (industry) => {
     vi.mocked(getBusinessIndustry).mockResolvedValue(industry);
+    vi.mocked(requireAnyPermission).mockResolvedValue({
+      session,
+      membership: membership(industry === "automotive" ? PERMISSIONS.vehiclesEdit : PERMISSIONS.menuEdit),
+      error: null,
+    } as never);
     expect((await PATCH(request({ taxSalePercent: "9", shortDescription: "متن" }), context)).status).toBe(200);
-    expect(requirePermission).toHaveBeenCalledWith(industry === "automotive" ? PERMISSIONS.vehiclesEdit : PERMISSIONS.menuEdit);
     expect((await PATCH(request({ reorderReminderQty: 3 }), context)).status).toBe(400);
     expect(patchProductItem).toHaveBeenCalledOnce();
+  });
+  it("requires vehicles.edit rather than menu.edit for automotive edits", async () => {
+    vi.mocked(getBusinessIndustry).mockResolvedValue("automotive");
+    expect((await PATCH(request(), context)).status).toBe(403);
+    expect(patchProductItem).not.toHaveBeenCalled();
   });
   it("rejects a menu item or a product in another branch", async () => {
     vi.mocked(getBusinessIndustry).mockResolvedValueOnce("food_service");
@@ -65,7 +77,7 @@ describe("product metadata mutation permissions", () => {
     expect((await PATCH(request(), context)).status).toBe(404);
   });
   it("refuses a missing edit permission before reading or writing", async () => {
-    vi.mocked(requirePermission).mockResolvedValue({ session: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) } as never);
+    vi.mocked(requireAnyPermission).mockResolvedValue({ session, membership: membership(), error: null } as never);
     expect((await PATCH(request(), context)).status).toBe(403);
     expect(resolveActiveLocation).not.toHaveBeenCalled();
     expect(patchProductItem).not.toHaveBeenCalled();
