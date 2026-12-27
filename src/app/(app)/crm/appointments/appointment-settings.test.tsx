@@ -23,3 +23,26 @@ it("submits Persian appointment numbers as integers and distinguishes an empty p
   fireEvent.submit(duration.form!);
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ price_rial: null }));
 });
+
+it("keeps end-of-day distinct from 23:59 and submits localized time selections in minutes", () => {
+  const save = vi.fn();
+  const value = { id: "r1", revision: 1, label: "اتاق", capacity: 1, active: true,
+    weekdays: [1], closed_dates: [], opens: 547, closes: 1440 };
+  render(<AppointmentSettings item={{ kind: "resource", value }} zone="Asia/Tehran" resources={[]} saving={false} save={save} />);
+  const hour = screen.getByLabelText("ساعت آغاز کار") as HTMLSelectElement;
+  const minute = screen.getByLabelText("دقیقه آغاز کار") as HTMLSelectElement;
+  expect(hour.selectedOptions[0].textContent).toBe("۰۹");
+  expect(minute.selectedOptions[0].textContent).toBe("۰۷");
+  fireEvent.change(hour, { target: { value: "8" } });
+  fireEvent.change(minute, { target: { value: "59" } });
+  fireEvent.change(screen.getByLabelText("ظرفیت هم‌زمان"), { target: { value: "۱۲" } });
+  fireEvent.submit(hour.form!);
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ opens: 539, closes: 1440, capacity: 12 }));
+  fireEvent.click(screen.getByLabelText("تا پایان همین روز"));
+  fireEvent.submit(hour.form!);
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ closes: 1439 }));
+  fireEvent.change(screen.getByLabelText("ساعت پایان کار"), { target: { value: "17" } });
+  fireEvent.change(screen.getByLabelText("دقیقه پایان کار"), { target: { value: "1" } });
+  fireEvent.submit(hour.form!);
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ closes: 1021 }));
+});

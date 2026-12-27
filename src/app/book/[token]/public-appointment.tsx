@@ -1,10 +1,10 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { V18Panel } from "@/app/dashboard/v18/v18-ui";
+import { V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
 import { AppointmentErrorCard, AppointmentLoading, AppointmentHeader, SlotPicker, appointmentPost, button, control, errorText, primary, useAppointments, type DaySlots, type Receipt } from "@/app/appointment-ui";
 import { statuses, type Slot } from "@/lib/crm-appointments";
-import { toPersianDigits } from "@/lib/digits";
+import { formatPersianNumber, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 
 function subscribe(callback: () => void) {
@@ -66,7 +66,7 @@ export function PublicAppointment({token}:{token:string}) {
     catch { setNotice("لینک را از نوار نشانی مرورگر کپی کنید."); }
   }
   const duration = value ? `${toPersianDigits(value.service.duration)} دقیقه` : "";
-  const price = value?.service.price == null ? "" : ` · ${value.service.price.toLocaleString("fa-IR")} ریال`;
+  const price = value?.service.price == null ? "" : ` · ${formatPersianNumber(value.service.price)} ریال`;
   const canChange = booking && (booking.status === "requested" || booking.status === "confirmed") &&
     Date.parse(booking.startsAt) > Date.now() + (value?.service.cutoff ?? 0)*60000;
   return <main dir="rtl" className="v18-surface-root mx-auto min-h-screen max-w-xl space-y-4 p-4">
@@ -89,8 +89,8 @@ export function PublicAppointment({token}:{token:string}) {
         <form className="space-y-4" onSubmit={submit}>
           {mode !== "cancel" ? <SlotPicker day={day} data={value} onDay={d=>{setDay(d);setSlot(null);}} slot={slot} onSlot={setSlot} loading={loading}/> : <p>با تأیید، زمان برای دیگر مشتریان آزاد می‌شود.</p>}
           {!booking ? <>
-            <label className="block space-y-1 text-sm">نام و نام خانوادگی<input className={control} name="name" autoComplete="name" maxLength={70} value={name} onChange={e=>setName(e.target.value)} required/></label>
-            <label className="block space-y-1 text-sm">شمارهٔ همراه<input className={control} name="phone" dir="ltr" type="tel" autoComplete="tel" maxLength={32} value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
+            <V18Field label="نام و نام خانوادگی" htmlFor="appointment-name"><input id="appointment-name" className={control} name="name" autoComplete="name" maxLength={70} value={name} onChange={e=>setName(e.target.value)} required/></V18Field>
+            <V18Field label="شمارهٔ همراه" htmlFor="appointment-phone"><input id="appointment-phone" className={control} name="phone" dir="ltr" type="tel" autoComplete="tel" maxLength={32} value={phone} onChange={e=>setPhone(e.target.value)} required/></V18Field>
             <p className="text-sm text-muted-foreground">اطلاعات تماس برای ثبت و پیگیری نوبت استفاده می‌شود. ثبت نوبت به معنی رضایت دریافت پیامک نیست.</p>
           </> : null}
           <div className="flex flex-wrap gap-2">

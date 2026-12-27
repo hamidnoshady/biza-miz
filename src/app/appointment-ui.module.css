@@ -1,0 +1,7 @@
+/* V18's unlayered 40px defaults otherwise win over the min-h-11 utility. */
+.target:global(.v18-input),
+.target:global(.v18-select),
+.target:global(.v18-btn) {
+  min-height: 44px;
+  min-width: 44px;
+}

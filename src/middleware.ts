@@ -273,6 +273,9 @@ const PUBLIC_PATHS = [
   // request — the token names them — and the endpoints refuse a body that tries.
   "/sign",
   "/api/sign",
+  // Customers have no staff session: the opaque 64-hex service token is the
+  // credential. /api/book/ is rate-limited per IP before the public return;
+  // managing an existing booking additionally requires its private receipt.
   "/book",
   "/api/book",
   // The verification QR is a random, token-only locator for a hash record. Its

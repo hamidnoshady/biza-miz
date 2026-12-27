@@ -2,15 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
-import { V18Alert, V18Button } from "@/app/dashboard/v18/v18-ui";
+import { V18Alert, V18Button, V18Field } from "@/app/dashboard/v18/v18-ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import type { ReactNode } from "react";
 import "@/app/dashboard/v18/tokens.css";
+import styles from "./appointment-ui.module.css";
 import { toPersianDigits } from "@/lib/digits";
 import type { Slot, Status } from "@/lib/crm-appointments";
 
-export const control = "min-h-11 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-ring";
-export const button = "v18-btn min-h-11";
+export const control = `v18-input min-h-11 w-full ${styles.target}`;
+export const selectControl = `v18-select min-h-11 w-full ${styles.target}`;
+export const button = `v18-btn min-h-11 ${styles.target}`;
 export const primary = `${button} is-primary`;
 
 const errors: Record<string,string> = {
@@ -64,13 +66,13 @@ export function SlotPicker({day, data, onDay, slot, onSlot, loading}: {
     ? data.slots.filter(s => s.resourceId === actual)
     : [...new Map(data?.slots.map(s => [s.startsAt,s])).values()];
   return <div className="space-y-3">
-    <div><label className="mb-1 block text-sm" htmlFor="appointment-day">روز نوبت</label>
+    <V18Field label="روز نوبت" htmlFor="appointment-day">
       <JalaliDatePicker id="appointment-day" value={day || data?.day || ""} clearable={false} onChange={onDay}
-        className={control} timeZone={data?.zone}/></div>
-    {!loading && data?.service.requireResource ? <label className="block space-y-1 text-sm">ارائه‌دهنده
-      <select className={control} value={actual} onChange={event => {setResource(event.target.value);onSlot(null);}}>
+        className={control} timeZone={data?.zone}/></V18Field>
+    {!loading && data?.service.requireResource ? <V18Field label="ارائه‌دهنده" htmlFor="appointment-resource">
+      <select id="appointment-resource" className={selectControl} value={actual} onChange={event => {setResource(event.target.value);onSlot(null);}}>
         <option value="">انتخاب کنید</option>{data.choices.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
-      </select></label> : null}
+      </select></V18Field> : null}
     {loading ? <p role="status">در حال دریافت زمان‌های آزاد…</p> : data && !data.slots.length ?
       <p role="status">برای این روز زمان آزادی نیست. روز دیگری انتخاب کنید.</p> : data?.service.requireResource && !actual ?
       <p>برای دیدن ساعت‌ها ارائه‌دهنده را انتخاب کنید.</p> : data && !choices.length ?

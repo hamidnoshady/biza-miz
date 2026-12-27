@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
-import { V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
-import { AppointmentErrorCard, AppointmentLoading, AppointmentHeader, SlotPicker, appointmentPost, button, control, errorText, primary, useAppointments, type DaySlots, type Receipt } from "@/app/appointment-ui";
+import { V18Field, V18Modal, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { AppointmentErrorCard, AppointmentLoading, AppointmentHeader, SlotPicker, appointmentPost, button, control, selectControl, errorText, primary, useAppointments, type DaySlots, type Receipt } from "@/app/appointment-ui";
 import { actions, statuses, type Action, type Service, type Resource, type Status, type Slot } from "@/lib/crm-appointments";
 import { formatPersianNumber } from "@/lib/digits";
 import { formatJalali, isoDateInTimeZone } from "@/lib/jalali";
@@ -27,6 +27,7 @@ export function StaffAppointments({customer}:{customer?:string}) {
   const [selection,select] = useState("");
   const [creating,setCreating] = useState(false);
   const [settings,setSettings] = useState<SettingsItem|null>(null);
+  const [linkAction,setLinkAction] = useState<{kind:"publish"|"revoke"; service:Service} | null>(null);
   const [link,setLink] = useState("");
   const [notice,setNotice] = useState("");
   const [error,setError] = useState("");
@@ -34,14 +35,14 @@ export function StaffAppointments({customer}:{customer?:string}) {
   const query = new URLSearchParams({...(day ? {day} : {}),...(customer ? {customer} : {})});
   const {value,error:loadError,loading} = useAppointments<StaffDay>(`${api}?${query}`,revision);
   const selected = value?.agenda.find(r=>r.id===selection);
-  const dismiss = () => {select("");setCreating(false);setSettings(null);setError("");};
+  const dismiss = () => {setLinkAction(null);select("");setCreating(false);setSettings(null);setError("");};
   async function saveConfig(body:object) {
     if (!value || saving) return;
     setSaving(true);setError("");setNotice("");setLink("");
     try {
       const result = await appointmentPost<{token?:string}>(`${api}/settings`,{...body,locationId:value.locationId});
       if (result.token) setLink(`${location.origin}/book/${result.token}`);
-      setNotice("تنظیمات ذخیره شد."); setSettings(null); refresh(v=>v+1);
+      setNotice("تنظیمات ذخیره شد."); setLinkAction(null); setSettings(null); refresh(v=>v+1);
     } catch (e) {setError((e as Error).message);}
     finally {setSaving(false);}
   }
@@ -50,7 +51,7 @@ export function StaffAppointments({customer}:{customer?:string}) {
     catch {setNotice("لینک را از کادر زیر کپی کنید.");}
   }
   const mutationDone = () => {dismiss();refresh(v=>v+1);setNotice("نوبت به‌روز شد.");};
-  return <div dir="rtl" className="v18-surface-root min-w-0 space-y-4 p-3 sm:p-5">
+  return <div dir="rtl" className="v18-surface-root v18-page-content min-w-0 space-y-4">
     <AppointmentHeader title={customer ? "نوبت‌های مشتری" : "نوبت خدمات"} description={value ? `برنامهٔ شعبهٔ ${value.branch}` : "برنامهٔ شعبه، خدمات و درخواست‌های رزرو"}
       actions={value ? <div className="flex flex-wrap gap-2">
         {customer ? <Link className={button} href={crmCustomerHref(customer)}>پروندهٔ مشتری</Link> : null}
@@ -58,7 +59,9 @@ export function StaffAppointments({customer}:{customer?:string}) {
       </div> : null}/>
     {notice ? <p role="status" className="mb-4 rounded-lg bg-muted p-3">{notice}</p> : null}
     {link ? <V18Panel title="لینک عمومی خدمت" description="لینک قبلی دیگر معتبر نیست. این نشانی را اکنون کپی کنید.">
-      <input className={control} dir="ltr" aria-label="نشانی عمومی" value={link} readOnly/>
+      <V18Field label="نشانی عمومی" htmlFor="appointment-link">
+        <input id="appointment-link" className={control} dir="ltr" value={link} readOnly/>
+      </V18Field>
       <button className={`${button} mt-3`} onClick={copyLink} type="button">کپی لینک</button>
     </V18Panel> : null}
     {loadError ? <AppointmentErrorCard code={loadError} retry={()=>refresh(v=>v+1)}/> : null}
@@ -87,13 +90,17 @@ export function StaffAppointments({customer}:{customer?:string}) {
       {value.canConfigure && !customer ? <V18Panel className="xl:col-span-2" title="خدمات و ارائه‌دهندگان" description="ابتدا ارائه‌دهنده و ساعات کاری را تعریف کنید، سپس خدمت و لینک رزرو را بسازید."
         actions={<div className="flex flex-wrap gap-2"><button className={button} type="button" onClick={()=>{dismiss();setSettings({kind:"resource"});}}>ارائه‌دهندهٔ جدید</button>
           <button className={button} type="button" onClick={()=>{dismiss();setSettings({kind:"service"});}}>خدمت جدید</button></div>}>
-        {error && !settings ? <p role="alert" className="text-destructive">{errorText(error)}</p> : null}
+        {error && !settings && !linkAction ? <p role="alert" className="text-destructive">{errorText(error)}</p> : null}
         <div className="grid gap-4 md:grid-cols-2">
           <section><h3 className="font-medium">خدمات</h3>
             {value.services.map(s=><div key={s.id} className="flex flex-wrap gap-2 border-b border-border py-2">
               <button className={button} type="button" onClick={()=>{dismiss();setSettings({kind:"service",value:s});}}>{s.label} {s.active ? "" : "(غیرفعال)"}</button>
-              <button className={button} type="button" disabled={!s.active || saving} onClick={()=>{if(!s.published || window.confirm("آیا لینک قبلی باطل شود؟")) void saveConfig({kind:"publish",id:s.id,revision:s.revision});}}>{s.published ? "تعویض لینک" : "ساخت لینک"}</button>
-              {s.published ? <button className={button} type="button" disabled={saving} onClick={()=>{if(window.confirm("آیا این لینک رزرو باطل شود؟")) void saveConfig({kind:"revoke",id:s.id,revision:s.revision});}}>ابطال لینک</button> : null}
+              <button className={button} type="button" disabled={!s.active || saving} onClick={()=>{
+                dismiss();
+                if (s.published) setLinkAction({kind:"publish",service:s});
+                else void saveConfig({kind:"publish",id:s.id,revision:s.revision});
+              }}>{s.published ? "تعویض لینک" : "ساخت لینک"}</button>
+              {s.published ? <button className={button} type="button" disabled={saving} onClick={()=>{dismiss();setLinkAction({kind:"revoke",service:s});}}>ابطال لینک</button> : null}
             </div>)}
           </section>
           <section><h3 className="font-medium">ارائه‌دهندگان</h3>
@@ -102,6 +109,19 @@ export function StaffAppointments({customer}:{customer?:string}) {
         </div>
       </V18Panel> : null}
     </div> : null}
+    {value?.canConfigure && linkAction ? <V18Modal open size="sm"
+      title={linkAction.kind === "publish" ? "تعویض لینک رزرو" : "ابطال لینک رزرو"}
+      description={linkAction.service.label}
+      onClose={()=>{if (!saving) dismiss();}}
+      footer={<>
+        <button type="button" className={button} disabled={saving} onClick={dismiss}>بازگشت</button>
+        <button type="button" className={`${button} is-danger`} disabled={saving} onClick={()=>void saveConfig({
+          kind:linkAction.kind, id:linkAction.service.id, revision:linkAction.service.revision,
+        })}>{saving ? "در حال ثبت…" : linkAction.kind === "publish" ? "تأیید تعویض لینک" : "تأیید ابطال لینک"}</button>
+      </>}>
+      <p>لینک قبلی دیگر کار نخواهد کرد و مشتریان با آن نمی‌توانند نوبت‌های قبلی را تغییر دهند یا لغو کنند.</p>
+      {error ? <p role="alert" className="text-destructive">{errorText(error)}</p> : null}
+    </V18Modal> : null}
     {value && settings ? <V18SlideOver open title="تنظیمات نوبت" description={settings.kind === "service" ? "خدمت قابل رزرو" : "ارائه‌دهنده و ظرفیت"} onClose={dismiss}>
       {error ? <p role="alert" className="text-destructive">{errorText(error)}</p> : null}
       <AppointmentSettings key={`${settings.kind}:${settings.value?.id ?? "new"}`} item={settings} zone={value.zone} resources={value.resources} save={saveConfig} saving={saving}/>
@@ -154,21 +174,21 @@ function BookingDrawer({value,selected,customer,close,done}: {value:StaffDay;sel
           onClick={()=>{setAction(a);setSlot(null);setError("");}}>{actions[a]}</button>)}</div>
       </> : null}
       {action ? <form className="space-y-3" onSubmit={submit}>
-        {!selected ? <label className="block text-sm">خدمت <select className={control} value={serviceId} required onChange={e=>{setService(e.target.value);setSlot(null);}}>
-          <option value="">خدمت را انتخاب کنید</option>{value.services.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></label> : null}
+        {!selected ? <V18Field label="خدمت" htmlFor="appointment-service"><select id="appointment-service" className={selectControl} value={serviceId} required onChange={e=>{setService(e.target.value);setSlot(null);}}>
+          <option value="">خدمت را انتخاب کنید</option>{value.services.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></V18Field> : null}
         {selecting && serviceId ? <SlotPicker day={day} data={slots.value} onDay={d=>{setDay(d);setSlot(null);}} slot={slot} onSlot={setSlot} loading={slots.loading}/> : null}
         {slots.error ? <AppointmentErrorCard code={slots.error} retry={()=>setReload(n=>n+1)}/> : null}
         {!selected && !customer ? <>
-          <label className="block text-sm">جست‌وجوی پروندهٔ مشتری <input className={control} value={search} onChange={e=>{setSearch(e.target.value);chooseContact(null);}}/></label>
+          <V18Field label="جست‌وجوی پروندهٔ مشتری" htmlFor="appointment-search"><input id="appointment-search" className={control} value={search} onChange={e=>{setSearch(e.target.value);chooseContact(null);}}/></V18Field>
           {searching ? <AppointmentLoading/> : null}
           {contact ? <p role="status">مشتری: {contact.name}</p> : <ul className="space-y-1">{matches.slice(0,8).map(m=><li key={m.id}>
             <button className={button} type="button" onClick={()=>chooseContact(m)}>{m.name}</button></li>)}</ul>}
           {!contact ? <>
-            <label className="block text-sm">نام مشتری جدید <input className={control} name="name" maxLength={70} required/></label>
-            <label className="block text-sm">شمارهٔ همراه <input className={control} name="phone" dir="ltr" type="tel" maxLength={32} required/></label>
+            <V18Field label="نام مشتری جدید" htmlFor="appointment-name"><input id="appointment-name" className={control} name="name" maxLength={70} required/></V18Field>
+            <V18Field label="شمارهٔ همراه" htmlFor="appointment-phone"><input id="appointment-phone" className={control} name="phone" dir="ltr" type="tel" maxLength={32} required/></V18Field>
           </> : null}
         </> : null}
-        {selected ? <label className="block text-sm">دلیل اقدام <input className={control} name="reason" maxLength={250} required/></label> : null}
+        {selected ? <V18Field label="دلیل اقدام" htmlFor="appointment-reason"><input id="appointment-reason" className={control} name="reason" maxLength={250} required/></V18Field> : null}
         {error ? <p role="alert" className="text-destructive">{errorText(error)}</p> : null}
         <button className={primary} type="submit" disabled={saving || (selecting && !slot)}>{saving ? "در حال ثبت…" : actions[action]}</button>
       </form> : null}
