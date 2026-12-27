@@ -52,7 +52,12 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "bad_request" }, { status: 400 });
   const input = body as Record<string, unknown>;
+  if (typeof input.reviewVersion !== "string" || !/^[a-f0-9]{64}$/.test(input.reviewVersion) ||
+      typeof input.expiresAt !== "number" || !Number.isSafeInteger(input.expiresAt) || input.rateId != null || !input.idempotencyKey) {
+    return NextResponse.json({ error: "stale_revaluation_preview" }, { status: 409 });
+  }
   if (typeof input.currencyCode !== "string") {
     return NextResponse.json({ error: "invalid_currency" }, { status: 400 });
   }
@@ -71,7 +76,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       businessId: session.businessId,
       currencyCode: input.currencyCode,
       asOf: input.asOf,
-      rateId: typeof input.rateId === "string" ? input.rateId : null,
+      rateId: null,
+      reviewVersion: input.reviewVersion,
+      expiresAt: input.expiresAt,
       actorId: session.sub,
       idempotencyKey: typeof input.idempotencyKey === "string" ? input.idempotencyKey : null,
     });

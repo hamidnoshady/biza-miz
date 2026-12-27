@@ -700,13 +700,22 @@ function payloadHash(parts: unknown): string {
     .digest("hex");
 }
 
+// Database row order is not part of a reviewed valuation.
+function reviewVersion(businessId: string, currencyCode: string, asOf: string, rate: { id: string; rate: string }, precision: number, expiresAt: number, rows: RevaluationOutcomeRow[]) {
+  const lines = rows.map(({ accountId, foreignBalance, bookBase, outcome }) =>
+    [accountId, foreignBalance, bookBase, outcome.newValue, outcome.difference, outcome.gain, outcome.loss] as const,
+  ).sort(([a], [b]) => a.localeCompare(b));
+  return payloadHash({ businessId, currencyCode, asOf, rateId: rate.id, rate: rate.rate, precision, expiresAt, lines });
+}
+
 function revaluationHash(params: {
+  reviewVersion?: string;
   currencyCode?: string | null;
   asOf: string;
   rateId?: string | null;
   idempotencyKey?: string | null;
 }): string {
-  return payloadHash({ currencyCode: params.currencyCode, asOf: params.asOf, rateId: params.rateId ?? null });
+  return payloadHash({ currencyCode: params.currencyCode, asOf: params.asOf, rateId: params.rateId ?? null, reviewVersion: params.reviewVersion });
 }
 
 /**
@@ -1512,6 +1521,8 @@ export interface RevaluationResult {
 }
 
 export interface RevaluateParams {
+  expiresAt?: number;
+  reviewVersion?: string;
   businessId: string;
   currencyCode: string;
   asOf: string;
@@ -1615,6 +1626,8 @@ export async function previewFxRevaluation(params: {
 }): Promise<{
   currencyCode: string;
   asOf: string;
+  reviewVersion: string;
+  expiresAt: number;
   rateId: string;
   rate: string;
   totalGain: string;
@@ -1626,15 +1639,18 @@ export async function previewFxRevaluation(params: {
   }
   if (!isValidIsoDate(params.asOf)) throw new MulticurrencyError("invalid_as_of");
   return withTenantTransaction(params.businessId, async () => {
-    const { rate, effective } = await computeRevaluationOutcomes(
+    const { currency, rate, effective } = await computeRevaluationOutcomes(
       params.businessId,
       params.currencyCode.trim().toUpperCase(),
       params.asOf,
       params.rateId,
     );
+    const expiresAt = Date.now() + 300_000;
     return {
+      expiresAt,
       currencyCode: params.currencyCode.trim().toUpperCase(),
       asOf: params.asOf,
+      reviewVersion: reviewVersion(params.businessId, params.currencyCode.trim().toUpperCase(), params.asOf, rate, currency.precision, expiresAt, effective),
       rateId: rate.id,
       rate: rate.rate,
       totalGain: effective.reduce((s, o) => s + o.outcome.gain, 0n).toString(),
@@ -1703,6 +1719,14 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
       params.asOf,
       params.rateId,
     );
+
+    // After duplicate resolution, before any write, using the exact rows posted below.
+    if (params.reviewVersion !== undefined && (
+      !params.expiresAt || Date.now() >= params.expiresAt ||
+      params.reviewVersion !== reviewVersion(params.businessId, currencyCode, params.asOf, rate, currency.precision, params.expiresAt, effective)
+    )) {
+      throw new MulticurrencyError("stale_revaluation_preview", 409);
+    }
 
     const { rows: runRows } = await query<{ id: string }>(
       `INSERT INTO fx_revaluations

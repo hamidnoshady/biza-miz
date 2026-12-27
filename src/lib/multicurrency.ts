@@ -736,3 +736,9 @@ export function minorToMajorText(minor: bigint, precision: number): string {
   const major = precision === 0 ? text : `${text.slice(0, -precision)}.${text.slice(-precision)}`;
   return negative ? `-${major}` : major;
 }
+
+/** A reviewed run is retryable, but never transferable to another selection. */
+export function reviewedRevaluation(review: { currencyCode: string; asOf: string; reviewVersion: string; idempotencyKey: string; expiresAt: number }, currencyCode: string, asOf: string, now: number) {
+  if (review.currencyCode !== currencyCode || review.asOf !== asOf || now >= review.expiresAt) return null;
+  return { currencyCode: review.currencyCode, asOf: review.asOf, reviewVersion: review.reviewVersion, expiresAt: review.expiresAt, idempotencyKey: review.idempotencyKey };
+}

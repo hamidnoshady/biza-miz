@@ -141,6 +141,7 @@ export function errorMessage(code: string | undefined): string {
     reason_required: "ذکر دلیل الزامی است.",
     reason_too_long: "دلیل واردشده بیش از حد طولانی است.",
     // Multicurrency (issue #863) — rates, documents, settlements, revaluation.
+    stale_revaluation_preview: "پیش‌نمایش دیگر معتبر نیست. نرخ و مانده‌ها را دوباره بررسی کنید.",
     rate_not_configured: "برای این ارز نرخی ثبت نشده است.",
     rate_not_found: "نرخ یافت نشد.",
     rate_voided: "این نرخ باطل شده است.",

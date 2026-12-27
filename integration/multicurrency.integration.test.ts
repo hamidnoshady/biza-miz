@@ -1473,15 +1473,16 @@ describe("issue #863 — revaluation determinism", () => {
     expect(bankLine.newBaseValue).toBe("108000000");
     expect(bankLine.difference).toBe("13000000");
 
-    // Preview and run agree — one computation, two doors.
-    const run = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: day2,
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: `reval-${randomUUID()}`,
-    });
+    const reviewed = { businessId: biz.id, currencyCode: "USD", asOf: day2, rateId: null,
+      actorId: user.id, idempotencyKey: `review-${randomUUID()}`, reviewVersion: preview.reviewVersion, expiresAt: preview.expiresAt };
+    await expect(svc.runFxRevaluation({ ...reviewed, expiresAt: 1 })).rejects.toThrow("stale_revaluation_preview");
+    await expect(svc.runFxRevaluation({ ...reviewed, asOf: day1 })).rejects.toThrow("stale_revaluation_preview");
+    await expect(svc.runFxRevaluation({ ...reviewed, reviewVersion: "0".repeat(64) })).rejects.toThrow("stale_revaluation_preview");
+
+    const run = await svc.runFxRevaluation(reviewed);
+    // The booked balance changed. Only a retry of the original key may succeed.
+    await expect(svc.runFxRevaluation({ ...reviewed, idempotencyKey: `other-${randomUUID()}` })).rejects.toThrow("stale_revaluation_preview");
+    expect((await svc.runFxRevaluation(reviewed)).duplicate).toBe(true);
     expect(run.totalGain).toBe(preview.totalGain);
     expect(run.totalLoss).toBe(preview.totalLoss);
 

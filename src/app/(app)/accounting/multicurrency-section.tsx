@@ -20,9 +20,12 @@ import { LoadingSkeleton, StatusBadge, cardClass } from "@/app/dashboard/page-ch
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { api, ErrorBox, inputClass, PrimaryButton, SecondaryButton } from "@/app/dashboard/ui";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import { reviewedRevaluation } from "@/lib/multicurrency";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali, todayIsoDate } from "@/lib/jalali";
 import { journalMemoForDisplay } from "@/lib/journal-memo";
@@ -79,6 +82,8 @@ interface OpenLot {
 }
 
 interface RevaluationPreview {
+  expiresAt: number;
+  reviewVersion: string;
   currencyCode: string;
   asOf: string;
   rate: string;
@@ -132,7 +137,7 @@ function useCurrencyCatalogue() {
       alive = false;
     };
   }, []);
-  return { currencies, config, failed };
+  return { currencies, config, failed, setConfig };
 }
 
 /** The latest live rate for one currency, as state (null until loaded). */
@@ -169,32 +174,44 @@ export function MulticurrencySection({
   run: Runner;
 }) {
   const [tab, setTab] = useState<TabKey>("settings");
+  const [visited, setVisited] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const restore = () => {
+      const key = new URLSearchParams(window.location.search).get("fx");
+      const restored = TABS.find((item) => item.key === key)?.key ?? "settings";
+      setVisited((previous) => new Set([...previous, restored]));
+      setTab(restored);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  const panels = {
+    settings: <SettingsTab busy={busy} run={run} />,
+    documents: <DocumentsTab accounts={accounts} busy={busy} run={run} />,
+    settlement: <SettlementTab accounts={accounts} busy={busy} run={run} />,
+    revaluation: <RevaluationTab accounts={accounts} busy={busy} run={run} />,
+    reports: <ReportsTab accounts={accounts} />,
+  };
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="بخش‌های ارز و تسعیر" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-              tab === t.key
-                ? "bg-teal-600 text-white"
-                : "bg-black/5 text-stone-700 hover:bg-black/10 dark:bg-white/10 dark:text-stone-200"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+    <Tabs dir="rtl" value={tab} className="min-w-0 gap-4" onValueChange={(key) => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("fx", key);
+      window.history.pushState(null, "", url);
+      setVisited((previous) => new Set([...previous, key]));
+      setTab(key as TabKey);
+    }}>
+      <div className="overflow-x-auto p-1">
+        <TabsList aria-label="بخش‌های ارز و تسعیر">
+          {TABS.map(({ key, label }) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
+        </TabsList>
       </div>
-      {tab === "settings" ? <SettingsTab busy={busy} run={run} /> : null}
-      {tab === "documents" ? <DocumentsTab accounts={accounts} busy={busy} run={run} /> : null}
-      {tab === "settlement" ? <SettlementTab accounts={accounts} busy={busy} run={run} /> : null}
-      {tab === "revaluation" ? <RevaluationTab busy={busy} run={run} /> : null}
-      {tab === "reports" ? <ReportsTab accounts={accounts} /> : null}
-    </div>
+      {TABS.map(({ key }) => (
+        <TabsContent key={key} value={key} forceMount hidden={key !== tab} className="min-w-0">
+          {key === tab || (visited.has(key) && (key === "documents" || key === "settlement")) ? panels[key] : null}
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 }
 
@@ -257,26 +274,41 @@ function Notice({ children }: { children: React.ReactNode }) {
 // ---------------------------------------------------------------------------
 
 function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
-  const { config, failed } = useCurrencyCatalogue();
+  const { config, failed, setConfig } = useCurrencyCatalogue();
   const [ratesCurrency, setRatesCurrency] = useState("");
   const [rates, setRates] = useState<RateRecord[]>([]);
   const [newRate, setNewRate] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!ratesCurrency && config) {
+    if (config && !config.transactionCurrencies.some((c) => c.allowed && c.code === ratesCurrency)) {
       setRatesCurrency(config.transactionCurrencies.find((c) => c.allowed)?.code ?? "");
     }
   }, [config, ratesCurrency]);
 
+  const rateSequence = useRef(0);
+  const [ratesFailed, setRatesFailed] = useState(false);
+  const [loadingRates, setLoadingRates] = useState(false);
   const loadRates = useCallback(async (code: string) => {
+    const request = ++rateSequence.current;
+    setRates([]);
+    setRatesFailed(false);
+    setLoadingRates(Boolean(code));
     if (!code) return;
-    const res = await api<{ rates: RateRecord[] }>(`/api/currencies/rates?currency=${code}&limit=50`);
-    if (res.ok) setRates(res.data.rates);
+    try {
+      const res = await api<{ rates: RateRecord[] }>(`/api/currencies/rates?currency=${code}&limit=50`);
+      if (request !== rateSequence.current) return;
+      if (res.ok) setRates(res.data.rates);
+      else setRatesFailed(true);
+    } catch {
+      if (request === rateSequence.current) setRatesFailed(true);
+    } finally {
+      if (request === rateSequence.current) setLoadingRates(false);
+    }
   }, []);
 
   useEffect(() => {
-    loadRates(ratesCurrency).catch(() => setRates([]));
+    void loadRates(ratesCurrency);
   }, [ratesCurrency, loadRates]);
 
   if (failed) return <ErrorBox>تنظیمات ارز بارگیری نشد.</ErrorBox>;
@@ -288,11 +320,12 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
       .map((c) => c.code);
     setNotice(null);
     return run(async () => {
-      const res = await api<{ config: BusinessCurrencyConfig; error?: string }>("/api/currencies/settings", {
+      const res = await api<BusinessCurrencyConfig & { error?: string }>("/api/currencies/settings", {
         method: "PUT",
         body: JSON.stringify({ baseCurrencyCode: config.baseCurrencyCode, transactionCurrencyCodes: next }),
       });
       if (res.ok) {
+        setConfig(res.data);
         setNotice(allowed ? `${code} فعال شد.` : `${code} خاموش شد؛ سابقهٔ اسناد آن باقی می‌ماند.`);
       }
       return res;
@@ -337,7 +370,7 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
 
       <section className={cardClass}>
         <h3 className="mb-1 text-sm font-semibold">ارز پایه</h3>
-        <p className="text-sm text-stone-600 dark:text-stone-300">
+        <p className="text-sm text-muted-foreground">
           همهٔ دفاتر به <strong>{config.baseCurrency?.name ?? config.baseCurrencyCode}</strong> («
           {config.baseCurrencyCode}») نگه‌داری می‌شوند. با سابقهٔ اسناد ارزی، تغییر ارز پایه قفل است و تاریخ
           بازنویسی نمی‌شود.
@@ -346,7 +379,7 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
 
       <section className={cardClass}>
         <h3 className="mb-2 text-sm font-semibold">ارزهای معامله</h3>
-        <ul className="divide-y divide-black/5 dark:divide-white/10">
+        <ul className="divide-y divide-border">
           {config.transactionCurrencies.map((c) => (
             <li key={c.code} className="flex items-center justify-between gap-3 py-2">
               <span className="text-sm">
@@ -354,11 +387,10 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
                 <span className="ms-2 text-xs text-muted-foreground">دقت: {toPersianDigits(c.precision)} رقم اعشار</span>
               </span>
               <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Switch
                   checked={c.allowed}
                   disabled={busy}
-                  onChange={(e) => void toggleCurrency(c.code, e.target.checked)}
+                  onCheckedChange={(checked) => void toggleCurrency(c.code, checked)}
                   aria-label={`فعال بودن ${c.code}`}
                 />
                 {c.allowed ? "فعال" : "خاموش"}
@@ -373,20 +405,8 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="text-sm">
             <span className="mb-1 block">ارز</span>
-            <select
-              className={inputClass}
-              value={ratesCurrency}
-              onChange={(e) => setRatesCurrency(e.target.value)}
-              aria-label="ارز نرخ"
-            >
-              {config.transactionCurrencies
-                .filter((c) => c.allowed)
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-            </select>
+            <SearchableSelect ariaLabel="ارز نرخ" value={ratesCurrency} onChange={setRatesCurrency}
+              options={config.transactionCurrencies.filter((c) => c.allowed).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block">نرخ جدید (ریال به ازای هر واحد ارز)</span>
@@ -404,7 +424,8 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
             ثبت نرخ
           </PrimaryButton>
         </div>
-        <DataTable caption="نرخ‌های تسعیر ثبت‌شده">
+        {ratesFailed ? <div role="alert">دریافت نرخ‌ها ناموفق بود. <SecondaryButton onClick={() => void loadRates(ratesCurrency)}>تلاش دوباره</SecondaryButton></div>
+          : loadingRates ? <LoadingSkeleton rows={3} /> : <DataTable caption="نرخ‌های تسعیر ثبت‌شده">
           <DataTableHead>
             <Th>نرخ (ریال)</Th>
             <Th>از لحظه</Th>
@@ -440,7 +461,7 @@ function SettingsTab({ busy, run }: { busy: boolean; run: Runner }) {
               </DataTableRow>
             ) : null}
           </DataTableBody>
-        </DataTable>
+        </DataTable>}
       </section>
     </div>
   );
@@ -512,7 +533,8 @@ function DocumentsTab({
   }, [lines, currency, rate, rateLoading, precision]);
 
   const post = () => {
-    if (preview.state !== "ok") return;
+    if (preview.state !== "ok" || busy) return;
+    if (!window.confirm(`ثبت سند ${currencyCode} به مبلغ ${money.formatText(preview.value.baseTotal.toString(), { withUnit: true })} با نرخ ${preview.rate}؟`)) return;
     setPosted(null);
     return run(async () => {
       const res = await api<{ entryId: string; foreignTotal: string; baseTotal: string; error?: string }>(
@@ -579,13 +601,8 @@ function DocumentsTab({
         <div className="mb-3 flex flex-wrap gap-3">
           <label className="text-sm">
             <span className="mb-1 block">ارز سند</span>
-            <select className={inputClass} value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)}>
-              {currencies.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect ariaLabel="ارز سند" value={currencyCode} onChange={setCurrencyCode}
+              options={currencies.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block">تاریخ سند</span>
@@ -673,13 +690,13 @@ function DocumentsTab({
         </table>
         <button
           type="button"
-          className="mt-2 text-sm text-teal-700 underline dark:text-teal-300"
+          className="mt-2 text-sm text-primary underline"
           onClick={() => setLines((ls) => [...ls, { accountId: "", side: "credit", amount: "" }])}
         >
           افزودن سطر
         </button>
 
-        <div className="mt-3 rounded-lg bg-black/5 p-3 text-sm dark:bg-white/10" aria-live="polite">
+        <div className="mt-3 rounded-lg bg-muted p-3 text-sm" aria-live="polite">
           {preview.state === "waiting" ? (
             <span className="text-muted-foreground">ارز، نرخ و سطرها را کامل کنید تا پیش‌نمایش محاسبه شود.</span>
           ) : preview.state === "no_rate" ? (
@@ -736,6 +753,10 @@ function SettlementTab({
   const [bankAccountId, setBankAccountId] = useState("");
   const [memo, setMemo] = useState("");
   const [done, setDone] = useState<{ entryId: string; difference: string } | null>(null);
+  const lotsSequence = useRef(0);
+  const [lotsError, setLotsError] = useState(false);
+  const [loadedFor, setLoadedFor] = useState("");
+  const selection = `${direction}:${currencyCode}:${partyId}`;
   const [loadingLots, setLoadingLots] = useState(false);
 
   useEffect(() => {
@@ -749,7 +770,13 @@ function SettlementTab({
   const postable = accounts.filter((a) => a.is_postable !== false);
 
   const loadLots = useCallback(async () => {
+    const request = ++lotsSequence.current;
+    setLotsError(false);
+    setLoadedFor("");
+    setSelected(new Set());
+    setLots([]);
     if (!partyId || !currencyCode) {
+      setLoadingLots(false);
       setLots([]);
       return;
     }
@@ -758,14 +785,16 @@ function SettlementTab({
       const res = await api<{ lots: OpenLot[] }>(
         `/api/ledger/multicurrency/settlements/lots?direction=${direction}&currency=${currencyCode}&partyId=${partyId}`,
       );
-      setLots(res.ok ? res.data.lots : []);
-      setSelected(new Set());
+      if (request !== lotsSequence.current) return;
+      if (!res.ok) { setLotsError(true); return; }
+      setLots(res.data.lots);
+      setLoadedFor(selection);
     } catch {
-      setLots([]);
+      if (request === lotsSequence.current) setLotsError(true);
     } finally {
-      setLoadingLots(false);
+      if (request === lotsSequence.current) setLoadingLots(false);
     }
-  }, [direction, currencyCode, partyId]);
+  }, [direction, currencyCode, partyId, selection]);
 
   useEffect(() => {
     loadLots();
@@ -810,8 +839,9 @@ function SettlementTab({
   }, [amount, selected, lots, rate, rateLoading, precision, direction]);
 
   const submit = () => {
-    if (preview.state !== "ok" || !bankAccountId) return;
-            setDone(null);
+    if (preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots || rateLoading || busy) return;
+    if (!window.confirm(`ثبت تسویه ${currencyCode} برای ${toPersianDigits(selected.size)} قلم با نرخ ${rate}؟`)) return;
+    setDone(null);
     return run(async () => {
       /* Two submission modes, matching the API's XOR: an explicit amount goes
          as `autoAmount` (FIFO across the selection); an empty amount settles
@@ -883,7 +913,7 @@ function SettlementTab({
             <select
               className={inputClass}
               value={direction}
-              onChange={(e) => setDirection(e.target.value as "receivable" | "payable")}
+              onChange={(e) => { setPartyId(""); setDirection(e.target.value as "receivable" | "payable"); }}
             >
               <option value="receivable">دریافت از مشتری</option>
               <option value="payable">پرداخت به تأمین‌کننده</option>
@@ -891,17 +921,12 @@ function SettlementTab({
           </label>
           <label className="text-sm">
             <span className="mb-1 block">ارز</span>
-            <select className={inputClass} value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)}>
-              {currencies.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect ariaLabel="ارز تسویه" value={currencyCode} onChange={setCurrencyCode}
+              options={currencies.map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))} />
           </label>
           <div className="text-sm">
             <span className="mb-1 block">طرف حساب</span>
-            <PartyPicker onPick={setPartyId} direction={direction} />
+            <PartyPicker key={direction} onPick={setPartyId} direction={direction} />
           </div>
           <div className="text-sm">
             <span className="mb-1 block">حساب تسویه (بانک / صندوق)</span>
@@ -916,7 +941,12 @@ function SettlementTab({
         </div>
 
         {partyId && currencyCode ? (
-          loadingLots ? (
+          lotsError ? (
+            <div className="space-y-2">
+              <ErrorBox>دریافت اقلام باز ناموفق بود.</ErrorBox>
+              <SecondaryButton onClick={() => void loadLots()}>تلاش دوباره</SecondaryButton>
+            </div>
+          ) : loadingLots || loadedFor !== selection ? (
             <LoadingSkeleton rows={2} />
           ) : lots.length === 0 ? (
             <p className="text-sm text-muted-foreground">قلم باز ارزی برای این طرف حساب در این ارز وجود ندارد.</p>
@@ -980,7 +1010,7 @@ function SettlementTab({
                   aria-label="شرح تسویه"
                 />
               </label>
-              <div className="mt-3 rounded-lg bg-black/5 p-3 text-sm dark:bg-white/10" aria-live="polite">
+              <div className="mt-3 rounded-lg bg-muted p-3 text-sm" aria-live="polite">
                 {preview.state === "waiting" ? (
                   <span className="text-muted-foreground">انتخاب یا مبلغ را مشخص کنید.</span>
                 ) : preview.state === "no_rate" ? (
@@ -1073,12 +1103,12 @@ function PartyPicker({
 // Revaluation
 // ---------------------------------------------------------------------------
 
-function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
+function RevaluationTab({ accounts, busy, run }: { accounts: AccountRow[]; busy: boolean; run: Runner }) {
   const money = useMoney();
-  const { config } = useCurrencyCatalogue();
+  const { config, failed } = useCurrencyCatalogue();
   const [currencyCode, setCurrencyCode] = useState("");
   const [asOf, setAsOf] = useState(todayIsoDate());
-  const [preview, setPreview] = useState<RevaluationPreview | null>(null);
+  const [preview, setPreview] = useState<(RevaluationPreview & { idempotencyKey: string }) | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -1089,8 +1119,28 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
     }
   }, [config, currencyCode]);
 
+  const sequence = useRef(0);
+  const posting = useRef(false);
+  const invalidate = () => {
+    sequence.current++;
+    setPreview(null);
+    setError(null);
+    setDone(null);
+    setLoading(false);
+  };
+  useEffect(() => {
+    if (!preview) return;
+    const timeout = window.setTimeout(() => {
+      setPreview(null);
+      setError("مهلت بررسی پایان یافت. دوباره پیش‌نمایش بگیرید.");
+    }, Math.max(0, preview.expiresAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [preview]);
+
   const loadPreview = useCallback(async () => {
-    if (!currencyCode || !asOf) return;
+    if (!currencyCode || !asOf || busy || posting.current) return;
+    const request = ++sequence.current;
+    setDone(null);
     setLoading(true);
     setError(null);
     setPreview(null);
@@ -1098,31 +1148,39 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
       const res = await api<RevaluationPreview & { error?: string }>(
         `/api/ledger/multicurrency/revaluations/preview?currency=${currencyCode}&asOf=${asOf}`,
       );
-      if (res.ok) setPreview(res.data);
-      else setError(errorMessage((res.data as { error?: string }).error));
+      if (request !== sequence.current) return;
+      if (res.ok && res.data.currencyCode === currencyCode && res.data.asOf === asOf && res.data.reviewVersion && res.data.expiresAt > Date.now()) {
+        setPreview({ ...res.data, idempotencyKey: crypto.randomUUID() });
+      } else setError(res.ok ? "پیش‌نمایش با انتخاب فعلی سازگار نیست." : errorMessage(res.data.error));
     } catch {
-      setError(errorMessage("network_error"));
+      if (request === sequence.current) setError(errorMessage("network_error"));
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
-  }, [currencyCode, asOf]);
+  }, [currencyCode, asOf, busy]);
 
   const confirm = () => {
-    if (!preview) return;
+    if (!preview || busy || posting.current || loading) return;
+    const request = reviewedRevaluation(preview, currencyCode, asOf, Date.now());
+    if (!request) { invalidate(); return; }
+    if (!window.confirm(`ثبت سند ${preview.currencyCode} تا ${formatJalali(preview.asOf)} با نرخ ${preview.rate}؟`)) return;
+    if (Date.now() >= preview.expiresAt) { invalidate(); return; }
+    posting.current = true;
     setDone(null);
     return run(async () => {
       const res = await api<{ entryId: string | null; totalGain: string; totalLoss: string; error?: string }>(
         "/api/ledger/multicurrency/revaluations",
         {
           method: "POST",
-          body: JSON.stringify({
-            currencyCode,
-            asOf,
-            idempotencyKey: `reval-${currencyCode}-${asOf}-${Date.now()}`,
-          }),
+          body: JSON.stringify(request),
         },
       );
+      if (res.data?.error === "stale_revaluation_preview") {
+        setPreview(null);
+        setError("نرخ یا مانده‌ها تغییر کرده‌اند. دوباره پیش‌نمایش بگیرید.");
+      }
       if (res.ok) {
+        setError(null);
         setDone(
           res.data.entryId
             ? `تجدید ارزیابی ثبت شد — سود ${money.formatText(res.data.totalGain, { withUnit: true })}، زیان ${money.formatText(res.data.totalLoss, { withUnit: true })}.`
@@ -1131,37 +1189,37 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
         setPreview(null);
       }
       return res;
-    });
+    }).finally(() => { posting.current = false; });
   };
+
+  if (failed) return <ErrorBox>دریافت فهرست ارزها ناموفق بود.</ErrorBox>;
+  if (!config) return <LoadingSkeleton rows={3} />;
+  if (!config.transactionCurrencies.some((c) => c.allowed)) return <Notice>ابتدا یک ارز معامله را فعال کنید.</Notice>;
 
   return (
     <div className="space-y-4">
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {done ? <Notice>{done}</Notice> : null}
       <section className={cardClass}>
-        <p className="mb-3 text-sm text-stone-600 dark:text-stone-300">
+        <p className="mb-3 text-sm text-muted-foreground">
           ماندهٔ حساب‌های ارزی تا پایان تاریخ انتخاب‌شده به نرخ همان روز بازارزش‌گذاری می‌شود؛ تفاوت از طریق سود
           (۴۹۳۵) و زیان (۵۸۷۵) تسعیر تحقق‌نیافته ثبت می‌گردد. اسناد قبلی هرگز بازنویسی نمی‌شوند.
         </p>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm">
+        <fieldset disabled={busy} className="flex flex-wrap items-end gap-3">
+          <div className="text-sm">
             <span className="mb-1 block">ارز</span>
-            <select className={inputClass} value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)}>
-              {(config?.transactionCurrencies.filter((c) => c.allowed) ?? []).map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <SearchableSelect ariaLabel="ارز تجدید ارزیابی" value={currencyCode}
+              options={(config?.transactionCurrencies ?? []).filter((c) => c.allowed).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
+              onChange={(code) => { invalidate(); setCurrencyCode(code); }} />
+          </div>
           <label className="text-sm">
             <span className="mb-1 block">تا تاریخ</span>
-            <JalaliDatePicker value={asOf} onChange={setAsOf} />
+            <JalaliDatePicker value={asOf} onChange={(date) => { invalidate(); setAsOf(date); }} />
           </label>
-          <SecondaryButton onClick={() => void loadPreview()} disabled={loading || !currencyCode}>
+          <SecondaryButton onClick={() => void loadPreview()} disabled={busy || loading || !currencyCode || !asOf}>
             پیش‌نمایش
           </SecondaryButton>
-        </div>
+        </fieldset>
 
         {loading ? <LoadingSkeleton rows={3} /> : null}
         {preview ? (
@@ -1169,6 +1227,11 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
             <p className="mt-3 text-sm text-muted-foreground">در این تاریخ چیزی برای بازارزش‌گذاری نیست.</p>
           ) : (
             <>
+              <div className="my-3 grid gap-3 rounded-lg bg-muted p-3 text-sm sm:grid-cols-3">
+                <span>نرخ {preview.currencyCode} · <bdi>{toPersianDigits(preview.rate)}</bdi></span>
+                <span>جمع سود: {money.formatText(preview.totalGain, { withUnit: true })}</span>
+                <span>جمع زیان: {money.formatText(preview.totalLoss, { withUnit: true })}</span>
+              </div>
               <DataTable caption="پیش‌نمایش تجدید ارزیابی">
                 <DataTableHead>
                   <Th>حساب</Th>
@@ -1181,10 +1244,10 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
                   {preview.lines.map((l) => (
                     <DataTableRow key={l.accountId}>
                       <Td nowrap>
-                        <span dir="ltr">{l.accountId.slice(0, 8)}</span>
+                        {accounts.find((a) => a.id === l.accountId)?.code} · {accounts.find((a) => a.id === l.accountId)?.name ?? l.accountId}
                       </Td>
                       <Td numeric>
-                        <span dir="ltr">{toPersianDigits(l.foreignBalance)}</span>
+                        <span dir="ltr">{toPersianDigits(minorToMajorText(BigInt(l.foreignBalance), config?.transactionCurrencies.find((c) => c.code === preview.currencyCode)?.precision ?? 2))}</span>
                       </Td>
                       <Td numeric>{money.formatText(l.bookBaseBalance)}</Td>
                       <Td numeric>{money.formatText(l.newBaseValue)}</Td>
@@ -1204,7 +1267,7 @@ function RevaluationTab({ busy, run }: { busy: boolean; run: Runner }) {
                 </DataTableBody>
               </DataTable>
               <div className="mt-3">
-                <PrimaryButton onClick={confirm} disabled={busy}>
+                <PrimaryButton onClick={confirm} disabled={busy || loading || preview.currencyCode !== currencyCode || preview.asOf !== asOf}>
                   ثبت تجدید ارزیابی
                 </PrimaryButton>
               </div>
@@ -1229,7 +1292,12 @@ function ReportsTab({ accounts }: { accounts: AccountRow[] }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const reportSequence = useRef(0);
   const load = useCallback(async () => {
+    const request = ++reportSequence.current;
+    setError(null);
+    setLoading(false);
+    setRows([]);
     if (kind === "statement" && !accountId) {
       setRows([]);
       setColumns([]);
@@ -1241,6 +1309,7 @@ function ReportsTab({ accounts }: { accounts: AccountRow[] }) {
       const params = new URLSearchParams({ kind });
       if (kind === "statement" && accountId) params.set("accountId", accountId);
       const res = await api<Record<string, unknown> & { error?: string }>(`/api/ledger/multicurrency/reports?${params}`);
+      if (request !== reportSequence.current) return;
       if (!res.ok) {
         setError(errorMessage((res.data as { error?: string }).error));
         setRows([]);
@@ -1251,10 +1320,11 @@ function ReportsTab({ accounts }: { accounts: AccountRow[] }) {
       setColumns(shaped.columns);
       setRows(shaped.rows);
     } catch {
+      if (request !== reportSequence.current) return;
       setError(errorMessage("network_error"));
       setRows([]);
     } finally {
-      setLoading(false);
+      if (request === reportSequence.current) setLoading(false);
     }
   }, [kind, accountId]);
 
@@ -1283,13 +1353,8 @@ function ReportsTab({ accounts }: { accounts: AccountRow[] }) {
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <label className="text-sm">
             <span className="mb-1 block">گزارش</span>
-            <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value)}>
-              {REPORT_KINDS.map((k) => (
-                <option key={k.key} value={k.key}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect ariaLabel="گزارش ارزی" value={kind} onChange={setKind}
+              options={REPORT_KINDS.map((k) => ({ value: k.key, label: k.label }))} />
           </label>
           {kind === "statement" ? (
             <div className="text-sm">
@@ -1303,7 +1368,7 @@ function ReportsTab({ accounts }: { accounts: AccountRow[] }) {
               />
             </div>
           ) : null}
-          <SecondaryButton onClick={exportCsv} disabled={rows.length === 0}>
+          <SecondaryButton onClick={exportCsv} disabled={loading || rows.length === 0}>
             دریافت CSV
           </SecondaryButton>
         </div>

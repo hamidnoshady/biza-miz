@@ -30,7 +30,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
       asOf,
       rateId: null,
     });
-    return NextResponse.json(preview);
+    return NextResponse.json(preview, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     if (err instanceof MulticurrencyError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

@@ -7,6 +7,7 @@
  * base value exactly across however many settlements a lot takes, and a
  * revaluation's gain/loss flips with the account's normal side.
  */
+import { reviewedRevaluation } from "./multicurrency";
 import { describe, expect, it } from "vitest";
 import {
   buildMulticurrencyDocument,
@@ -521,4 +522,13 @@ describe("policy constants", () => {
   it("round-trips a rate that is itself the base (IRR when base is IRR)", () => {
     expect(convertToBaseMinor(1000n, IRR_RATE, 0)).toBe(1000n);
   });
+});
+
+it("binds revaluation retries to the reviewed selection and expires at the boundary", () => {
+  const review = { currencyCode: "USD", asOf: "2026-01-01", reviewVersion: "a".repeat(64), idempotencyKey: "retry", expiresAt: 100 };
+  expect(reviewedRevaluation(review, "EUR", review.asOf, 10)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", "2026-01-02", 10)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", review.asOf, 100)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", review.asOf, 99)).toEqual(reviewedRevaluation(review, "USD", review.asOf, 1));
+  expect(reviewedRevaluation(review, "USD", review.asOf, 1)?.idempotencyKey).toBe("retry");
 });
