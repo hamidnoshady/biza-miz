@@ -46,7 +46,8 @@ export function transitionAgentVersion(input: {
       const config = { ...target, ...patch, ...audit };
       config.name = config.name.trim();
       if (!config.allowedModes.length) config.allowedModes = ["auto"];
-      assertAgentInput({ ...config, createdBy: actor });
+      const { suggestionCards } = assertAgentInput({ ...config, createdBy: actor });
+      config.suggestionCards = suggestionCards ?? [];
       if (target === current && current.state === "draft") {
         next = { ...versions, current: config };
       } else {

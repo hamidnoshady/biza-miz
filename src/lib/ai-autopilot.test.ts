@@ -298,16 +298,20 @@ describe("Phase 38 — evaluateAutopilotProposal for the website", () => {
     expect(evaluate("website.post.draft", { title: "", body: "متن" }, fullyOpen)).toMatchObject({ reasonCode: "invalid_payload" });
   });
 
-  it("requires a post id and at least one field for an update", () => {
-    expect(evaluate("website.post.update", { postId: "p1", body: "متن تازه" }, fullyOpen)).toEqual({ decision: "auto_apply" });
-    expect(evaluate("website.post.update", { body: "متن تازه" }, fullyOpen)).toMatchObject({ reasonCode: "invalid_payload" });
-    expect(evaluate("website.post.update", { postId: "p1" }, fullyOpen)).toMatchObject({ reasonCode: "invalid_payload" });
+  it("gates edits to existing posts before checking any payload fields", () => {
+    const gated = { decision: "needs_confirmation", reasonCode: "human_approval_required" };
+    expect(evaluate("website.post.update", { postId: "p1", body: "متن تازه" }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.post.update", { body: "متن تازه" }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.post.update", { postId: "p1" }, fullyOpen)).toMatchObject(gated);
   });
 
-  it("requires a positive integer Rial price on a product upsert", () => {
-    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 850_000 }, fullyOpen)).toEqual({ decision: "auto_apply" });
-    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 85_000.5 }, fullyOpen)).toMatchObject({ reasonCode: "invalid_payload" });
-    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 0 }, fullyOpen)).toMatchObject({ reasonCode: "invalid_payload" });
+  it("gates catalogue writes before price checks, even with the category fully open", () => {
+    const gated = { decision: "needs_confirmation", reasonCode: "human_approval_required" };
+    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 850_000 }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 85_000.5 }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.product.upsert", { title: "لاته", priceRial: 0 }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.product.create", { title: "لاته", stock: 1 }, fullyOpen)).toMatchObject(gated);
+    expect(evaluate("website.product.update", { stock: 2 }, fullyOpen)).toMatchObject(gated);
   });
 
   it("still honours the switch and the daily limit", () => {

@@ -198,7 +198,7 @@ export async function updateAiWidget(
         height = $12, pinned = coalesce($13, pinned), sort_order = coalesce($14, sort_order), updated_at = now()
       WHERE id = $1 AND business_id = $2 AND actor_user_id = $3 AND archived_at IS NULL
       RETURNING ${COLUMNS}`,
-    [businessId, actorUserId, id, patch.name, patch.description, patch.sourceApp, patch.projectId, patch.prompt,
+    [id, businessId, actorUserId, patch.name, patch.description, patch.sourceApp, patch.projectId, patch.prompt,
       patch.outputFormat, patch.requiredPermissions, patch.width, patch.height,
       patch.pinned ?? null, patch.sortOrder ?? null],
   );

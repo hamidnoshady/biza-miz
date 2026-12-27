@@ -53,7 +53,7 @@ describe("simulated widget preview", () => {
 const first: AiWidgetTemplate = {
   id: "first", name: "فهرست پیگیری", description: "پاسخ‌های نمونه", prompt: "پرسش", industry: "food_service",
   sourceApp: "crm", requiredPermissions: ["crm.view"], defaultWidth: 1, defaultHeight: 2, outputFormat: "bullets",
-  enabled: true, createdAt: "", updatedAt: "", createdBy: null,
+  enabled: true, version: 1, createdAt: "", updatedAt: "", createdBy: null,
 };
 const second: AiWidgetTemplate = { ...first, id: "second", name: "تحلیل هفتگی", description: "", industry: "all",
   sourceApp: "reports", outputFormat: "metric", enabled: false, requiredPermissions: ["reports.view"] };

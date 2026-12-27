@@ -590,7 +590,7 @@ export const AI_ACTION_PERMISSION_MAP: Readonly<Partial<Record<ActionType, Permi
   "menu.item.create": PERMISSIONS.menuEdit,
   "website.post.draft": PERMISSIONS.cmsContentManage,
   "website.post.update": PERMISSIONS.cmsContentManage,
-  "website.product.upsert": PERMISSIONS.websiteManage,
+  "website.product.upsert": PERMISSIONS.cmsContentManage,
   "website.post.publish": PERMISSIONS.cmsPublish,
   "messaging.campaign.trigger": PERMISSIONS.campaignsManage,
   "party.customer.create": PERMISSIONS.partiesManage,

@@ -54,6 +54,7 @@ export interface AiWidgetTemplate {
   defaultWidth: number;
   defaultHeight: number;
   enabled: boolean;
+  version: number;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -71,6 +72,7 @@ interface TemplateRow extends Record<string, unknown> {
   default_width: number;
   default_height: number;
   enabled: boolean;
+  version: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -93,6 +95,7 @@ function toTemplate(row: TemplateRow): AiWidgetTemplate {
     defaultWidth: row.default_width,
     defaultHeight: row.default_height,
     enabled: row.enabled,
+    version: row.version,
     createdBy: row.created_by,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -101,7 +104,7 @@ function toTemplate(row: TemplateRow): AiWidgetTemplate {
 
 const TEMPLATE_COLUMNS = `id, name, description, industry, source_app, prompt, output_format,
                           required_permissions, default_width, default_height, enabled,
-                          created_by, created_at, updated_at`;
+                          version, created_by, created_at, updated_at`;
 
 /** Every platform recommendation, enabled or retired, industry by industry. */
 export async function listAiWidgetTemplates(): Promise<AiWidgetTemplate[]> {
@@ -115,16 +118,21 @@ export async function listAiWidgetTemplates(): Promise<AiWidgetTemplate[]> {
 
 export type WidgetTemplateSaveResult =
   | { ok: true; template: AiWidgetTemplate }
-  | { ok: false; error: WidgetInputError; fields?: WidgetFieldErrors };
+  | { ok: false; error: WidgetInputError | "version_conflict"; fields?: WidgetFieldErrors };
 
 /** Creates or updates a platform recommendation; omitted status preserves existing offers. */
 export async function saveAiWidgetTemplate(
   adminId: string,
-  input: WidgetTemplateInput,
+  input: WidgetTemplateInput & { expectedVersion?: unknown },
 ): Promise<WidgetTemplateSaveResult> {
   const validation = validateWidgetTemplateInput(input);
   if (!validation.ok) return validation;
   const normalized = validation.input;
+  const { expectedVersion } = input;
+  if (expectedVersion !== undefined && (!normalized.id || typeof expectedVersion !== "number" ||
+    !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || expectedVersion > 2_147_483_647)) {
+    return { ok: false, error: "invalid_request" };
+  }
 
   if (normalized.id) {
     const { rows } = await query<TemplateRow>(
@@ -132,7 +140,7 @@ export async function saveAiWidgetTemplate(
           SET name = $2, description = $3, industry = $4, source_app = $5, prompt = $6,
               output_format = $7, required_permissions = $8, default_width = $9,
               default_height = $10, enabled = coalesce($11, enabled), version = version + 1, updated_at = now()
-        WHERE id = $1 AND business_id IS NULL
+        WHERE id = $1 AND business_id IS NULL AND ($12::integer IS NULL OR version = $12)
         RETURNING ${TEMPLATE_COLUMNS}`,
       [
         normalized.id,
@@ -146,9 +154,17 @@ export async function saveAiWidgetTemplate(
         normalized.width,
         normalized.height,
         normalized.enabled ?? null,
+        expectedVersion ?? null,
       ],
     );
-    if (!rows[0]) return { ok: false, error: "template_not_found" };
+    if (!rows[0]) {
+      // The UPDATE is the atomic check. Only classify a miss, never disclose tenant rows.
+      if (expectedVersion !== undefined) {
+        const existing = await query("SELECT id FROM ai_widget_templates WHERE id = $1 AND business_id IS NULL", [normalized.id]);
+        if (existing.rows.length) return { ok: false, error: "version_conflict" };
+      }
+      return { ok: false, error: "template_not_found" };
+    }
     return { ok: true, template: toTemplate(rows[0]) };
   }
 

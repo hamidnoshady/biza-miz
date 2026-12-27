@@ -102,7 +102,17 @@ describe("write registry", () => {
     expect(extra).toEqual([]);
   });
 
-  it("only financial-poster writes are marked high-risk, and both of them step up", () => {
+  it.each(["website.product.create", "website.product.update", "website.product.upsert", "website.post.update"])(
+    "requires human approval for %s even in apply mode", (actionType) => {
+      expect(mcpWriteRegistryEntry(actionType)).toMatchObject({ risk: "high", approval: "always_approve" });
+    },
+  );
+
+  it("uses the catalogue route's CMS content permission for product upserts", () => {
+    expect(AI_ACTION_PERMISSION_MAP["website.product.upsert"]).toBe("cms.content_manage");
+  });
+
+  it("every high-risk write steps up and every low-risk write follows the connection mode", () => {
     const highRisk = MCP_WRITE_REGISTRY.filter((entry) => entry.risk === "high");
     for (const entry of highRisk) {
       expect(entry.approval).toBe("always_approve");

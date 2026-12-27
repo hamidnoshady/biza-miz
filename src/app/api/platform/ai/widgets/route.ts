@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutTenantScopeTransaction } from "@/lib/db";
 import {
   listAiWidgetTemplates,
   saveAiWidgetTemplate,
@@ -43,27 +44,28 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
   if (input.id != null && !isWidgetTemplateId(input.id)) {
     return NextResponse.json({ error: "template_not_found" }, { status: 404 });
   }
-  const result = await saveAiWidgetTemplate(session.padmin, input);
-  if (!result.ok) {
-    return NextResponse.json(
-      { error: result.error, fields: result.fields },
-      { status: result.error === "template_not_found" ? 404 : 400 },
-    );
-  }
+  // The store's query() is pinned to this platform transaction, including the audit.
+  return withoutTenantScopeTransaction("platform:ai-widget-template.save", async (client) => {
+    const result = await saveAiWidgetTemplate(session.padmin, input);
+    if (!result.ok) {
+      const status = result.error === "template_not_found" ? 404 : result.error === "version_conflict" ? 409 : 400;
+      return NextResponse.json({ error: result.error, fields: result.fields }, { status });
+    }
 
-  await platformAudit({
-    adminId: session.padmin,
-    action: input.id ? "ai_widget_template.update" : "ai_widget_template.create",
-    entity: "ai_widget_templates",
-    entityId: result.template.id,
-    payload: {
-      name: result.template.name,
-      industry: result.template.industry,
-      sourceApp: result.template.sourceApp,
-      enabled: result.template.enabled,
-      requiredPermissions: result.template.requiredPermissions,
-    },
+    await platformAudit({
+      adminId: session.padmin,
+      action: input.id ? "ai_widget_template.update" : "ai_widget_template.create",
+      entity: "ai_widget_templates",
+      entityId: result.template.id,
+      payload: {
+        name: result.template.name,
+        industry: result.template.industry,
+        sourceApp: result.template.sourceApp,
+        enabled: result.template.enabled,
+        requiredPermissions: result.template.requiredPermissions,
+      },
+    }, client);
+
+    return NextResponse.json({ template: result.template }, { status: input.id ? 200 : 201 });
   });
-
-  return NextResponse.json({ template: result.template }, { status: input.id ? 200 : 201 });
 });

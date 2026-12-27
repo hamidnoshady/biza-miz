@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutTenantScopeTransaction } from "@/lib/db";
 import { setAiWidgetTemplateEnabled } from "@/lib/ai-widget-admin";
 import { isWidgetTemplateId } from "@/lib/ai-widget-template-policy";
 import {
@@ -32,16 +33,19 @@ export const PATCH = withPlatformScope(async (request: NextRequest, ctx: Ctx) =>
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const template = await setAiWidgetTemplateEnabled(id, body.enabled);
-  if (!template) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
+  const { enabled } = body;
+  return withoutTenantScopeTransaction("platform:ai-widget-template.status", async (client) => {
+    const template = await setAiWidgetTemplateEnabled(id, enabled);
+    if (!template) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
 
-  await platformAudit({
-    adminId: session.padmin,
-    action: template.enabled ? "ai_widget_template.enable" : "ai_widget_template.disable",
-    entity: "ai_widget_templates",
-    entityId: template.id,
-    payload: { name: template.name, industry: template.industry },
+    await platformAudit({
+      adminId: session.padmin,
+      action: template.enabled ? "ai_widget_template.enable" : "ai_widget_template.disable",
+      entity: "ai_widget_templates",
+      entityId: template.id,
+      payload: { name: template.name, industry: template.industry },
+    }, client);
+
+    return NextResponse.json({ template });
   });
-
-  return NextResponse.json({ template });
 });
