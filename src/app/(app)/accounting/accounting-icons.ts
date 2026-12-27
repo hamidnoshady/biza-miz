@@ -46,8 +46,8 @@ export const ACCOUNTING_SECTION_ICONS: Record<AccountingSectionKey, LucideIcon> 
   entries: ClipboardListIcon,
   vouchers: HashIcon,
   manual: ClipboardListIcon,
-  "recurring-vouchers": CalendarClockIcon,  "period-adjustments": CalendarClockIcon,
-
+  "recurring-vouchers": CalendarClockIcon,
+  "period-adjustments": CalendarClockIcon,
   expenses: CircleIcon,
   "fiscal-periods": CalendarDaysIcon,
   "opening-balances": LandmarkIcon,

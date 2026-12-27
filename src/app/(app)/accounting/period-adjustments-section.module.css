@@ -1,0 +1,67 @@
+.workspace {
+  min-width: 0;
+}
+
+.workspace .desktopTable td {
+  overflow-wrap: anywhere;
+}
+
+.mobileCards {
+  display: none;
+}
+
+.cardFields {
+  margin: 0;
+}
+
+.cardFields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: baseline;
+  gap: var(--v18-s3);
+  padding-block: var(--v18-s2);
+  border-block-end: 1px solid var(--v18-border);
+}
+
+.cardFields > div:last-child {
+  border-block-end: 0;
+}
+
+.cardFields dt {
+  color: var(--v18-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.cardFields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 769px) {
+  .workspace .desktopTable {
+    display: none;
+  }
+
+  .mobileCards {
+    display: grid;
+    gap: var(--v18-s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mobileCards li {
+    min-width: 0;
+    border: 1px solid var(--v18-border);
+    border-radius: var(--v18-radius-lg);
+    background: var(--v18-elevated);
+    padding: var(--v18-s2) var(--v18-s3);
+  }
+
+  .mobileCards button,
+  .controls button {
+    min-height: 44px;
+  }
+}

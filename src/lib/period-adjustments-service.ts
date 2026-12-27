@@ -190,6 +190,40 @@ export interface AdjustmentScheduleRecord {
   updatedAt: string;
 }
 
+export interface PeriodAdjustmentListRow extends AdjustmentScheduleRecord {
+  /** Posted recognitions, including those with a settlement reference. */
+  recognizedTotal: Rial;
+  occurrenceCount: number;
+  failedCount: number;
+  counterpartyName: string | null;
+}
+
+export interface PeriodAdjustmentListResult {
+  schedules: PeriodAdjustmentListRow[];
+  total: number;
+  /** Across all matching schedules, not only the current page. */
+  summary: {
+    activeCount: number;
+    /** Exact integer Rial text: sums can exceed Number.MAX_SAFE_INTEGER. */
+    approvedTotal: string;
+    recognizedTotal: string;
+    failedCount: number;
+  };
+}
+
+type ScheduleListRow = {
+  total: string;
+  active_count: string;
+  approved_total_sum: string;
+  recognized_total_sum: string;
+  failed_count_sum: string;
+} & ({ id: null } | (ScheduleRow & {
+  recognized_total: string;
+  occurrence_count: string;
+  failed_count: string;
+  counterparty_name: string | null;
+}));
+
 export interface PeriodAdjustmentOccurrenceRecord {
   id: string;
   scheduleId: string;
@@ -427,10 +461,12 @@ export async function listPeriodAdjustments(params: {
   status?: AdjustmentScheduleStatus | null;
   limit?: number;
   offset?: number;
-}): Promise<{ schedules: AdjustmentScheduleRecord[]; total: number }> {
+  startDateOrder?: "asc" | "desc";
+}): Promise<PeriodAdjustmentListResult> {
   const where: string[] = ["business_id = $1"];
   const values: (string | number | readonly string[])[] = [params.businessId];
-  if (params.locationIds) where.push(`location_id = ANY($${values.push(params.locationIds)}::uuid[])`);
+  const locationScope = params.locationIds ? `$${values.push(params.locationIds)}::uuid[]` : null;
+  if (locationScope) where.push(`location_id = ANY(${locationScope})`);
   if (params.type) {
     where.push(`adjustment_type = $${values.push(params.type)}`);
   }
@@ -440,17 +476,58 @@ export async function listPeriodAdjustments(params: {
   const whereSql = where.join(" AND ");
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 200);
   const offset = Math.max(params.offset ?? 0, 0);
-  const { rows } = await query<ScheduleRow>(
-    `${SCHEDULE_SELECT} WHERE ${whereSql} ORDER BY start_date DESC, id DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+  const direction = params.startDateOrder === "asc" ? "ASC" : "DESC";
+  // Use one database snapshot for both the page and the full filtered summary.
+  // The summary always has a row, even when the requested page is empty.
+  const { rows } = await query<ScheduleListRow>(
+    `WITH filtered_schedules AS (
+       SELECT * FROM period_adjustment_schedules WHERE ${whereSql}
+     ), occurrence_totals AS (
+       SELECT o.schedule_id, count(*) AS occurrence_count,
+              count(*) FILTER (WHERE o.status = 'failed') AS failed_count,
+              sum(o.amount) FILTER (WHERE o.status = 'recognized') AS recognized_total
+         FROM period_adjustment_occurrences o
+         JOIN filtered_schedules s
+           ON s.id = o.schedule_id AND s.business_id = o.business_id AND s.location_id = o.location_id
+        GROUP BY o.schedule_id
+     ), summary AS (
+       SELECT count(*)::text AS total,
+              (count(*) FILTER (WHERE s.status = 'active'))::text AS active_count,
+              COALESCE(sum(s.approved_total), 0)::text AS approved_total_sum,
+              COALESCE(sum(o.recognized_total), 0)::text AS recognized_total_sum,
+              COALESCE(sum(o.failed_count), 0)::text AS failed_count_sum
+         FROM filtered_schedules s LEFT JOIN occurrence_totals o ON o.schedule_id = s.id
+     ), page AS (
+       SELECT ${SCHEDULE_ROW_COLUMNS}, start_date AS sort_date FROM filtered_schedules s
+        ORDER BY s.start_date ${direction}, s.id ${direction} LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+     )
+     SELECT page.*, summary.*, p.name AS counterparty_name,
+            COALESCE(o.recognized_total, 0)::text AS recognized_total,
+            COALESCE(o.occurrence_count, 0)::text AS occurrence_count,
+            COALESCE(o.failed_count, 0)::text AS failed_count
+       FROM summary LEFT JOIN page ON TRUE
+       LEFT JOIN occurrence_totals o ON o.schedule_id = page.id
+       LEFT JOIN parties p ON p.business_id = page.business_id AND p.id = page.counterparty_id
+         ${locationScope ? `AND (p.location_id IS NULL OR p.location_id = ANY(${locationScope}))` : ""}
+      ORDER BY page.sort_date ${direction}, page.id ${direction}`,
     [...values, limit, offset],
   );
-  const { rows: countRows } = await query<{ count: string }>(
-    `SELECT count(*)::text AS count FROM period_adjustment_schedules WHERE ${whereSql}`,
-    values,
-  );
+  const [summary] = rows;
   return {
-    schedules: rows.map(scheduleOf),
-    total: Number(countRows[0]?.count ?? 0),
+    schedules: rows.flatMap((row) => row.id === null ? [] : [{
+      ...scheduleOf(row),
+      recognizedTotal: Number(row.recognized_total),
+      occurrenceCount: Number(row.occurrence_count),
+      failedCount: Number(row.failed_count),
+      counterpartyName: row.counterparty_name,
+    }]),
+    total: Number(summary.total),
+    summary: {
+      activeCount: Number(summary.active_count),
+      approvedTotal: summary.approved_total_sum,
+      recognizedTotal: summary.recognized_total_sum,
+      failedCount: Number(summary.failed_count_sum),
+    },
   };
 }
 
@@ -643,10 +720,11 @@ async function advanceSchedule(client: PoolClient, row: ScheduleRow, actorUserId
       ORDER BY sequence LIMIT 1`, [row.business_id, row.id],
   );
   const completed = !next && row.status === "active";
+  const nextDate = row.status === "active" && next?.status === "pending" ? next.scheduled_date : null;
   const { rows: [updated] } = await client.query<ScheduleRow>(
     `UPDATE period_adjustment_schedules SET next_date = $3, status = $4, updated_at = now()
       WHERE business_id = $1 AND id = $2 RETURNING ${SCHEDULE_ROW_COLUMNS}`,
-    [row.business_id, row.id, next?.status === "pending" ? next.scheduled_date : null, completed ? "completed" : row.status],
+    [row.business_id, row.id, nextDate, completed ? "completed" : row.status],
   );
   if (completed) {
     await insertEvent(client, { businessId: row.business_id, scheduleId: row.id, action: "schedule_completed", actorUserId });

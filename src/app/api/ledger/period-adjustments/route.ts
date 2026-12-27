@@ -30,8 +30,18 @@ export const GET = withTenantScope(async (request: NextRequest) => {
 
   const typeParam = request.nextUrl.searchParams.get("type");
   const statusParam = request.nextUrl.searchParams.get("status");
-  const limit = request.nextUrl.searchParams.get("limit");
-  const offset = request.nextUrl.searchParams.get("offset");
+  const startDateOrder = request.nextUrl.searchParams.get("startDateOrder") ?? "desc";
+  if (startDateOrder !== "asc" && startDateOrder !== "desc") {
+    return NextResponse.json({ error: "invalid_sort" }, { status: 400 });
+  }
+  const limitParam = request.nextUrl.searchParams.get("limit") ?? "50";
+  const offsetParam = request.nextUrl.searchParams.get("offset") ?? "0";
+  const limit = Number(limitParam);
+  const offset = Number(offsetParam);
+  if (!/^\d+$/.test(limitParam) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200 ||
+      !/^\d+$/.test(offsetParam) || !Number.isSafeInteger(offset)) {
+    return NextResponse.json({ error: "invalid_pagination" }, { status: 400 });
+  }
 
   const type =
     typeParam && (ADJUSTMENT_TYPES as readonly string[]).includes(typeParam)
@@ -48,8 +58,9 @@ export const GET = withTenantScope(async (request: NextRequest) => {
     businessId: session.businessId,
     type,
     status,
-    limit: limit ? Number(limit) : undefined,
-    offset: offset ? Number(offset) : undefined,
+    limit,
+    offset,
+    startDateOrder,
   });
   return NextResponse.json(result);
 });

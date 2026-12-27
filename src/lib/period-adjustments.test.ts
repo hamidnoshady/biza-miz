@@ -7,8 +7,10 @@
  * symmetry that keeps an accrual settlement from double-counting.
  */
 import { describe, expect, it } from "vitest";
+import { jalaliMonthLength, jalaliToIsoDate } from "./jalali";
 import {
   allocateRemainder,
+  ADJUSTMENT_PLAN_MAX_PERIODS,
   ADJUSTMENT_REQUIRED_ACCOUNTS,
   canTransitionAdjustmentSchedule,
   computeFuturePlan,
@@ -17,6 +19,7 @@ import {
   initialLines,
   occurrenceIdempotencyKey,
   periodAdjustmentProblem,
+  planProblem,
   recognitionLines,
   reversalLines,
   type AdjustmentAccounts,
@@ -197,16 +200,34 @@ describe("computePlan — the 12-month exact-sum contract", () => {
     ).toThrow(/تاریخ پایان/);
   });
 
-  it("is bounded for open-ended recurring plans", () => {
-    const plan = computePlan({
-      frequency: "monthly",
-      startDate: "2026-03-21",
-      endDate: null,
-      approvedTotal: 1,
+  for (const [frequency, followingYear] of [["monthly", 1415], ["quarterly", 1435]] as const) {
+    const planInput = {
+      frequency,
+      startDate: jalaliToIsoDate(1405, 1, 1),
+      approvedTotal: 1_003,
+    };
+    const endYear = followingYear - 1;
+    const capEndDate = jalaliToIsoDate(endYear, 12, jalaliMonthLength(endYear, 12));
+    const beyondCapEndDate = jalaliToIsoDate(followingYear, 1, 1);
+
+    it(`accepts exactly the cap for a ${frequency} plan`, () => {
+      const input = { ...planInput, endDate: capEndDate };
+      expect(planProblem(input)).toBe("");
+      const plan = computePlan(input);
+      expect(plan.occurrences).toHaveLength(ADJUSTMENT_PLAN_MAX_PERIODS);
+      expect(plan.occurrences.at(-1)?.scheduledDate).toBe(capEndDate);
+      expect(plan.occurrences.reduce((sum, occurrence) => sum + occurrence.amount, 0)).toBe(input.approvedTotal);
+      expect(computePlan({ ...input, endDate: null })).toEqual(plan);
     });
-    expect(plan.occurrences.length).toBe(120);
-    expect(plan.total).toBe(1);
-  });
+
+    it(`rejects a ${frequency} plan one day past the cap`, () => {
+      const input = { ...planInput, endDate: beyondCapEndDate };
+      const problem = "بازهٔ برنامه نمی‌تواند بیش از ۱۲۰ دوره باشد.";
+      expect(planProblem(input)).toBe(problem);
+      expect(() => computePlan(input)).toThrow(problem);
+      expect(() => computeFuturePlan({ ...input, recognizedTotal: 8, recognizedSequence: 1 })).toThrow(problem);
+    });
+  }
 
   it("labels fiscal periods from the Jalali calendar, not Gregorian months", () => {
     expect(fiscalPeriodLabelForDate("2026-03-21")).toBe("1405-01");
@@ -323,7 +344,7 @@ describe("the four adjustment types' line builders", () => {
 describe("periodAdjustmentProblem", () => {
   const base = {
     type: "accrued_expense",
-    name: "تسویهสิ้น‌ماه",
+    name: "تعدیل پایان ماه",
     frequency: "monthly" as const,
     startDate: "2026-03-21",
     approvedTotal: 1_000,
@@ -335,14 +356,14 @@ describe("periodAdjustmentProblem", () => {
   });
 
   it("rejects an unknown adjustment type", () => {
-    expect(periodAdjustmentProblem({ ...base, type: "pension_funding" })).toMatch(/نوع تسویه‌ها/);
+    expect(periodAdjustmentProblem({ ...base, type: "pension_funding" })).toMatch(/نوع تعدیل/);
   });
 
   it("rejects an empty or over-long name", () => {
-    expect(periodAdjustmentProblem({ ...base, name: "  " })).toMatch(/نام تسویه/);
+    expect(periodAdjustmentProblem({ ...base, name: "  " })).toMatch(/نام برنامه/);
     expect(
       periodAdjustmentProblem({ ...base, name: "x".repeat(201) }),
-    ).toMatch(/۲۰۰|200/);
+    ).toMatch(/۲۰۰/);
   });
 
   it("rejects an invalid or reversed date range", () => {

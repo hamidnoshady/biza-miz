@@ -136,7 +136,7 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
     ["/accounting/vouchers", "اسناد و شماره‌گذاری"],
     ["/accounting/manual", "ثبت سند دستی"],
     ["/accounting/recurring-vouchers", "اسناد دوره‌ای"],
-    ["/accounting/period-adjustments", "تسویه‌های پایان دوره"],
+    ["/accounting/period-adjustments", "تعدیلات پایان دوره"],
     ["/accounting/expenses", "هزینه‌ها"],
     ["/accounting/fiscal-periods", "دوره‌های مالی"],
     ["/accounting/opening-balances", "ترازات افتتاحیه"],

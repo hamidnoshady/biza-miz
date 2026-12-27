@@ -1,5 +1,5 @@
 /**
- * «ترم‌پایانی تسویه‌ها» — period-end adjustments (#1321 / ESH-158), the pure
+ * «تعدیلات پایان دوره» — period-end adjustments (#1321 / ESH-158), the pure
  * half: the schedule arithmetic, the deterministic amount allocation and the
  * journal-line builders for the four adjustment types.
  *
@@ -55,11 +55,14 @@
  * codebase; the business's own timezone decides "today" at the tick, not
  * here.
  */
+import { toPersianDigits } from "./digits";
 import {
+  isValidIsoDate,
+  isValidJalaliDate,
   isoDateToJalali,
   jalaliMonthLength,
   jalaliToIsoDate,
-  isValidIsoDate,
+  type JalaliDate,
 } from "./jalali";
 import type { JournalLine } from "./ledger";
 
@@ -105,7 +108,7 @@ export const ADJUSTMENT_OCCURRENCE_STATUSES = [
 ] as const;
 export type AdjustmentOccurrenceStatus = (typeof ADJUSTMENT_OCCURRENCE_STATUSES)[number];
 
-/** An open-ended recurring plan is bounded so a plan can never be infinite. */
+/** The maximum number of monthly or quarterly postings in a recurring plan. */
 export const ADJUSTMENT_PLAN_MAX_PERIODS = 120;
 
 export const ADJUSTMENT_NAME_MAX = 200;
@@ -113,10 +116,10 @@ export const ADJUSTMENT_MEMO_MAX = 500;
 export const ADJUSTMENT_SETTLEMENT_REFERENCE_MAX = 200;
 
 export const ADJUSTMENT_TYPE_LABELS: Record<AdjustmentType, string> = {
-  accrued_expense: "هزینه‌های تعهدی",
-  accrued_revenue: "درآمدهای تعهدی",
-  prepaid_expense: "هزینه‌های پیش‌پرداختی",
-  deferred_revenue: "درآمدهای پس‌انداز",
+  accrued_expense: "هزینهٔ تعهدی",
+  accrued_revenue: "درآمد تعهدی",
+  prepaid_expense: "پیش‌پرداخت هزینه",
+  deferred_revenue: "درآمد معوق (پیش‌دریافت)",
 };
 
 export const ADJUSTMENT_FREQUENCY_LABELS: Record<AdjustmentFrequency, string> = {
@@ -136,8 +139,8 @@ export const ADJUSTMENT_SCHEDULE_STATUS_LABELS: Record<AdjustmentScheduleStatus,
 export const ADJUSTMENT_OCCURRENCE_STATUS_LABELS: Record<AdjustmentOccurrenceStatus, string> = {
   pending: "در انتظار ثبت",
   recognized: "ثبت‌شده در دفتر",
-  failed: "متوقف با خطا",
-  skipped: "ردشده",
+  failed: "ثبت ناموفق",
+  skipped: "کنار گذاشته‌شده",
 };
 
 /**
@@ -274,6 +277,27 @@ function advanceJalaliMonth(jy: number, jm: number, step: number): { jy: number;
   return { jy: Math.floor(total / 12), jm: (total % 12) + 1 };
 }
 
+type JalaliMonth = Pick<JalaliDate, "jy" | "jm">;
+
+/** The month ending the first monthly or quarterly period. */
+function firstPlanAnchor(start: JalaliMonth, step: number): JalaliMonth {
+  return { jy: start.jy, jm: Math.ceil(start.jm / step) * step };
+}
+
+function explicitPlanRangeProblem(firstAnchor: JalaliMonth, endDate: string | null, step: number): string {
+  if (typeof endDate !== "string") return "";
+
+  // The cap includes the whole last allowed period. Even the first day of
+  // the following period would require another posting.
+  const last = advanceJalaliMonth(firstAnchor.jy, firstAnchor.jm, (ADJUSTMENT_PLAN_MAX_PERIODS - 1) * step);
+  // Near the end of the supported calendar, the cap may lie beyond any
+  // date that can be planned. Do not reject a shorter, supported range.
+  if (!isValidJalaliDate(last.jy, last.jm, 1)) return "";
+  return endDate.trim() > jalaliMonthEnd(last.jy, last.jm)
+    ? `بازهٔ برنامه نمی‌تواند بیش از ${toPersianDigits(ADJUSTMENT_PLAN_MAX_PERIODS)} دوره باشد.`
+    : "";
+}
+
 /**
  * The Jalali months a recurring schedule posts in, with the ISO date each
  * posting lands on.
@@ -282,7 +306,7 @@ function advanceJalaliMonth(jy: number, jm: number, step: number): { jy: number;
  * overlaps. Quarterly schedules post on the last day of every quarter the
  * window overlaps — the quarter *containing* the start date ends on the
  * 3rd, 6th, 9th or 12th month, so a schedule starting in فروردین posts its
- * first occurrence at the end of شهریور, not at the end of فروردین.
+ * first occurrence at the end of خرداد, not at the end of فروردین.
  *
  * The month containing `endDate` is always included; when the window ends
  * before that month's last day, the posting is clamped to the end date and
@@ -295,12 +319,10 @@ function planAnchors(
 ): { jy: number; jm: number; scheduledDate: string }[] {
   const start = isoDateToJalali(startDate);
   if (!start) throw new Error(`invalid start date: ${startDate}`);
-  // The first anchor is the end of the period (month or quarter) that
-  // contains the start date.
-  let cursor =
-    step === 1
-      ? { jy: start.jy, jm: start.jm }
-      : { jy: start.jy, jm: Math.ceil(start.jm / step) * step };
+  let cursor = firstPlanAnchor(start, step);
+  // The amendment path also uses these anchors after some postings exist.
+  const problem = explicitPlanRangeProblem(cursor, endDate, step);
+  if (problem) throw new Error(problem);
   const anchors: { jy: number; jm: number; scheduledDate: string }[] = [];
   for (let guard = 0; guard < ADJUSTMENT_PLAN_MAX_PERIODS; guard++) {
     const monthEnd = jalaliMonthEnd(cursor.jy, cursor.jm);
@@ -327,7 +349,7 @@ export function planProblem(input: AdjustmentPlanInput): string {
     typeof input.frequency !== "string" ||
     !(ADJUSTMENT_FREQUENCIES as readonly string[]).includes(input.frequency)
   ) {
-    return "تكرار برنامه معتبر نیست.";
+    return "تناوب برنامه معتبر نیست.";
   }
   if (!isValidIsoDate(input.startDate)) {
     return "تاریخ شروع معتبر نیست.";
@@ -350,20 +372,16 @@ export function planProblem(input: AdjustmentPlanInput): string {
   ) {
     return "مجموع تصویب‌شده باید عدد صحیح مثبت ریال باشد.";
   }
-  if (input.frequency !== "one_time") {
-    // A recurring plan posts at the end of the period containing the start
-    // date, so an end date earlier than that boundary leaves no period to
-    // post into.
-    const start = isoDateToJalali(String(input.startDate));
-    const firstAnchor =
-      start && input.frequency === "quarterly"
-        ? { jy: start.jy, jm: Math.ceil(start.jm / 3) * 3 }
-        : start
-          ? { jy: start.jy, jm: start.jm }
-          : null;
-    const firstAnchorEnd = firstAnchor ? jalaliMonthEnd(firstAnchor.jy, firstAnchor.jm) : null;
-    if (firstAnchorEnd !== null && typeof input.endDate === "string" && firstAnchorEnd > input.endDate) {
-      return "تاریخ پایان باید در دوره شروع یا پس از آن باشد.";
+  if (input.frequency !== "one_time" && typeof input.endDate === "string") {
+    // A recurring plan needs to cover at least the first posting date.
+    const start = isoDateToJalali(input.startDate);
+    if (start) {
+      const step = input.frequency === "monthly" ? 1 : 3;
+      const firstAnchor = firstPlanAnchor(start, step);
+      if (jalaliMonthEnd(firstAnchor.jy, firstAnchor.jm) > input.endDate) {
+        return "تاریخ پایان باید در پایان دورهٔ شروع یا پس از آن باشد.";
+      }
+      return explicitPlanRangeProblem(firstAnchor, input.endDate, step);
     }
   }
   return "";
@@ -591,20 +609,20 @@ export function periodAdjustmentProblem(input: {
   accounts?: AdjustmentAccounts | null;
 }): string {
   if (typeof input.type !== "string" || !(ADJUSTMENT_TYPES as readonly string[]).includes(input.type)) {
-    return "نوع تسویه‌ها معتبر نیست.";
+    return "نوع تعدیل معتبر نیست.";
   }
   const type = input.type as AdjustmentType;
   if (typeof input.name !== "string" || input.name.trim().length === 0) {
-    return "نام تسویه الزامی است.";
+    return "نام برنامه الزامی است.";
   }
   if (input.name.length > ADJUSTMENT_NAME_MAX) {
-    return `نام تسویه باید حداکثر ${ADJUSTMENT_NAME_MAX} کاراکتر باشد.`;
+    return `نام برنامه باید حداکثر ${toPersianDigits(ADJUSTMENT_NAME_MAX)} نویسه باشد.`;
   }
   if (input.memo !== undefined && input.memo !== null && typeof input.memo !== "string") {
     return "یادداشت باید متن باشد.";
   }
   if (input.memo !== undefined && input.memo !== null && input.memo.length > ADJUSTMENT_MEMO_MAX) {
-    return `یادداشت باید حداکثر ${ADJUSTMENT_MEMO_MAX} کاراکتر باشد.`;
+    return `یادداشت باید حداکثر ${toPersianDigits(ADJUSTMENT_MEMO_MAX)} نویسه باشد.`;
   }
   // The plan half of the rules — frequency, dates and the approved total —
   // is the same rule `computePlan` applies, so the browser and the server
@@ -620,7 +638,7 @@ export function periodAdjustmentProblem(input: {
   for (const slot of requiredAccountsFor(type)) {
     const value = accountSlotValue(accounts, slot);
     if (!value) {
-      return `حساب ${ADJUSTMENT_ACCOUNT_SLOT_LABELS[slot]} برای این نوع تسویه الزامی است.`;
+      return `حساب ${ADJUSTMENT_ACCOUNT_SLOT_LABELS[slot]} برای این نوع تعدیل الزامی است.`;
     }
   }
   return "";
@@ -628,10 +646,10 @@ export function periodAdjustmentProblem(input: {
 
 export const ADJUSTMENT_ACCOUNT_SLOT_LABELS: Record<AdjustmentAccountSlot, string> = {
   expense: "هزینه",
-  liability: "تعهد",
-  asset: "دارایی/ دریافتنی تعهدی",
+  liability: "بدهی",
+  asset: "دارایی یا دریافتنی تعهدی",
   revenue: "درآمد",
-  payment: "پرداخت/ وجوه",
+  payment: "دریافت یا پرداخت",
 };
 
 /** The status transitions a schedule may make; anything else is refused. */

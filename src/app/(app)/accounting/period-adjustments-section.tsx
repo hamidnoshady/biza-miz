@@ -1,203 +1,79 @@
 "use client";
 
-/**
- * «تسویه‌های پایان دوره» — period-end adjustments (issue #1321 / ESH-158).
- *
- * The screen is the accountant's workspace for the four adjustment types:
- *
- *  - **accrued expense** (Dr expense / Cr accrued liability) — settle the
- *    liability when the invoice arrives, without posting the expense twice;
- *  - **accrued revenue** (Dr accrued receivable / Cr revenue) — settle the
- *    receivable when the invoice is issued, without posting revenue twice;
- *  - **prepaid expense** (Dr prepaid asset / Cr payment) — recognize over the
- *    covered periods;
- *  - **deferred revenue** (Dr cash / receivable / Cr deferred liability) —
- *    recognize as it is fulfilled.
- *
- * Every recognition ends at `postJournalEntry()`, so the fiscal-period
- * trigger, voucher numbering and idempotency-key constraint are the existing
- * ones. The screen is a *scheduling* surface: it previews every proposed
- * posting, then activates a schedule whose recognitions post on the Jalali
- * schedule.
- *
- * Jalali throughout: every date is rendered through `formatJalali`, every
- * date input is `JalaliDatePicker`, and the preview's dates come from the same
- * pure plan module the server runs (`@/lib/period-adjustments`) — so the
- * recognition preview cannot disagree with what the tick will actually post.
- */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  ClockIcon,
-  PlayIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  TriangleAlert,
-} from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { CheckCircle2Icon, ClockIcon, PlayIcon, PlusIcon, TriangleAlert } from "lucide-react";
 
-import {
-  EmptyState,
-  KpiCard,
-  KpiRow,
-  LoadingSkeleton,
-  SectionCard,
-  SectionCardSkeleton,
-  StatusBadge,
-} from "@/app/dashboard/page-chrome";
-import {
-  DataTable,
-  DataTableBody,
-  DataTableHead,
-  DataTableRow,
-  Td,
-  Th,
-} from "@/app/dashboard/data-table";
-import { FilterChip } from "@/app/dashboard/filters";
-import {
-  api,
-  ErrorBox,
-  Field,
-  InfoBox,
-  inputClass,
-  PrimaryButton,
-  SecondaryButton,
-} from "@/app/dashboard/ui";
+import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
+import { api } from "@/app/dashboard/ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { V18Alert, V18Button, V18Field, V18Kpi, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
+import { useMoney } from "@/components/money/money-context";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { useMoney } from "@/components/money/money-context";
+import { toPersianDigits } from "@/lib/digits";
 import { formatJalali, todayIsoDate } from "@/lib/jalali";
 import {
   ADJUSTMENT_TYPES,
   ADJUSTMENT_TYPE_LABELS,
   ADJUSTMENT_FREQUENCIES,
   ADJUSTMENT_FREQUENCY_LABELS,
+  ADJUSTMENT_SCHEDULE_STATUSES,
   ADJUSTMENT_SCHEDULE_STATUS_LABELS,
   ADJUSTMENT_OCCURRENCE_STATUS_LABELS,
   ADJUSTMENT_REQUIRED_ACCOUNTS,
   ADJUSTMENT_ACCOUNT_SLOT_LABELS,
   ADJUSTMENT_NAME_MAX,
   ADJUSTMENT_MEMO_MAX,
+  ADJUSTMENT_PLAN_MAX_PERIODS,
   computePlan,
   periodAdjustmentProblem,
-  type AdjustmentAccountSlot,
-  type AdjustmentType,
-  type AdjustmentFrequency,
-  type AdjustmentScheduleStatus,
-  type AdjustmentOccurrenceStatus,
   type AdjustmentAccounts,
+  type AdjustmentAccountSlot,
+  type AdjustmentFrequency,
   type AdjustmentScheduleInput,
+  type AdjustmentScheduleStatus,
+  type AdjustmentType,
 } from "@/lib/period-adjustments";
+import type {
+  AdjustmentScheduleRecord,
+  PeriodAdjustmentScheduleDetail,
+  PeriodAdjustmentListResult,
+} from "@/lib/period-adjustments-service";
 import type { AccountRow, Runner } from "./accounting-manager";
+import styles from "./period-adjustments-section.module.css";
 
-interface ScheduleRow {
-  id: string;
-  type: AdjustmentType;
-  name: string;
-  memo: string | null;
-  frequency: AdjustmentFrequency;
-  startDate: string;
-  endDate: string | null;
-  approvedTotal: number;
-  status: AdjustmentScheduleStatus;
-  nextOccurrenceDate: string | null;
-  lastRecognizedAt: string | null;
-  locationId: string;
-  counterpartyId: string | null;
-  counterpartyName: string | null;
-  accounts: AdjustmentAccounts;
-  recognizedTotal: number;
-  occurrenceCount: number;
-  failedCount: number;
-}
+const PAGE_SIZE = 50;
+const TIME_ZONE = "Asia/Tehran";
+type RegisterRow = PeriodAdjustmentListResult["schedules"][number];
+type PlanRow = PeriodAdjustmentScheduleDetail["plan"]["occurrences"][number];
+type HistoryRow = PeriodAdjustmentScheduleDetail["occurrences"][number];
+type PillTone = NonNullable<Parameters<typeof V18Pill>[0]["tone"]>;
 
-interface OccurrenceRow {
-  id: string;
-  sequence: number;
-  scheduledDate: string;
-  status: AdjustmentOccurrenceStatus;
-  amount: number;
-  fiscalPeriod: string;
-  partial: boolean;
-  entryId: string | null;
-  settlementReference: string | null;
-  settledAt: string | null;
-  attemptCount: number;
-  lastError: string | null;
-  memo: string | null;
-}
-
-interface PlanPreview {
-  occurrences: {
-    sequence: number;
-    scheduledDate: string;
-    fiscalPeriodLabel: string;
-    amount: number;
-    partial: boolean;
-  }[];
-  total: number;
-}
-
-interface ScheduleDetail extends ScheduleRow {
-  plan: PlanPreview;
-  occurrences: OccurrenceRow[];
-}
-
-const STATUS_TONE: Record<
-  AdjustmentScheduleStatus,
-  "active" | "positive" | "neutral" | "danger"
-> = {
-  draft: "neutral",
-  active: "active",
-  paused: "neutral",
-  completed: "positive",
-  cancelled: "danger",
+const STATUS_TONE: Record<AdjustmentScheduleStatus, PillTone> = {
+  draft: "neutral", active: "info", paused: "warn", completed: "positive", cancelled: "danger",
 };
-
-const OCCURRENCE_TONE: Record<
-  AdjustmentOccurrenceStatus,
-  "active" | "positive" | "neutral" | "danger"
-> = {
-  pending: "neutral",
-  recognized: "positive",
-  failed: "danger",
-  skipped: "neutral",
+const OCCURRENCE_TONE: Record<HistoryRow["status"], PillTone> = {
+  pending: "neutral", recognized: "positive", failed: "danger", skipped: "neutral",
 };
-
 const HOLD_REASON_TEXT: Record<string, string> = {
-  fiscal_period_locked: "دورهٔ مالی قفل است؛ برای ثبت سند، دوره را باز کنید یا دوباره تلاش کنید.",
-  fiscal_period_soft_closed: "دورهٔ مالی بستهٔ نرم است؛ پیش از ثبت سند، وضعیت دوره را بررسی کنید.",
-  fiscal_period_not_defined: "دوره‌ای مالی برای این تاریخ تعریف نشده است.",
-  invalid_schedule: "برنامه معتبر نیست؛ مقادیر را بررسی کنید.",
+  fiscal_period_locked: "دورهٔ مالی قفل است. پیش از تلاش دوباره، دوره را باز کنید.",
+  fiscal_period_soft_closed: "دورهٔ مالی موقتاً بسته است. وضعیت دوره را بررسی کنید.",
+  fiscal_period_not_defined: "برای این تاریخ دورهٔ مالی تعریف نشده است.",
+  invalid_schedule: "برنامه معتبر نیست. مقادیر را بررسی کنید.",
   account_not_found: "یکی از حساب‌های انتخاب‌شده یافت نشد.",
-  account_not_postable: "حساب انتخاب‌شده قابل استناد نیست (غیرفعال یا حساب کل).",
-  location_not_found: "بازوی انتخاب‌شده یافت نشد.",
+  account_not_postable: "حساب انتخاب‌شده برای ثبت سند قابل استفاده نیست.",
+  location_not_found: "شعبهٔ انتخاب‌شده یافت نشد.",
   counterparty_not_found: "طرف‌حساب انتخاب‌شده یافت نشد.",
   schedule_not_found: "برنامه یافت نشد.",
-  schedule_not_editable: "فقط برنامه‌های دسته یا متوقف قابل ویرایش است.",
-  schedule_not_active: "فقط برنامه‌های فعال قابل اصلاح آتی است.",
-  occurrence_not_found: "دوره یافت نشد.",
-  occurrence_not_recognized: "دوره هنوز ثبت نشده است.",
-  occurrence_already_settled: "دوره قبلاً تسویه شده است.",
-  invalid_transition: "انتقال وضعیت مجاز نیست.",
+  schedule_not_editable: "فقط برنامه‌های پیش‌نویس یا متوقف قابل ویرایش‌اند.",
+  schedule_not_active: "فقط برنامه‌های فعال را می‌توان برای دوره‌های آینده اصلاح کرد.",
+  occurrence_not_found: "نوبت ثبت یافت نشد.",
+  occurrence_not_recognized: "سند این نوبت هنوز ثبت نشده است.",
+  occurrence_already_settled: "این نوبت قبلاً تسویه شده است.",
+  invalid_transition: "این تغییر وضعیت مجاز نیست.",
   invalid_status: "وضعیت ناشناخته است.",
 };
-
-function holdText(code: string | null): string {
-  if (!code) return "—";
-  return HOLD_REASON_TEXT[code] ?? code;
-}
-
-function blankAccounts(): AdjustmentAccounts {
-  return {
-    expenseAccountId: "",
-    liabilityAccountId: "",
-    assetAccountId: "",
-    revenueAccountId: "",
-    paymentAccountId: "",
-  };
-}
 
 const ACCOUNT_FIELDS = {
   expense: "expenseAccountId",
@@ -207,14 +83,121 @@ const ACCOUNT_FIELDS = {
   payment: "paymentAccountId",
 } satisfies Record<AdjustmentAccountSlot, keyof AdjustmentAccounts>;
 
-export function PeriodAdjustmentsSection({
-  accounts,
-  busy,
-  run,
-  refreshKey,
-  canPropose,
-  canPost,
-}: {
+function emptyForm() {
+  return {
+    type: "accrued_expense" as AdjustmentType,
+    name: "",
+    memo: "",
+    frequency: "monthly" as AdjustmentFrequency,
+    startDate: todayIsoDate(TIME_ZONE),
+    endDate: "",
+    locationId: "",
+    counterpartyId: "",
+  };
+}
+
+function FilterOptions<T extends string>({ label, values, labels, selected, onSelect, disabled }: {
+  label: string;
+  values: readonly T[];
+  labels: Record<T, string>;
+  selected: T;
+  onSelect: (value: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className={`v19-filter-row ${styles.controls}`} role="group" aria-label={label}>
+      {values.map((value) => (
+        <button key={value} type="button" className="v19-filter-chip" aria-pressed={value === selected}
+          onClick={() => onSelect(value)} disabled={disabled}>
+          {labels[value]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function LoadingRows({ label }: { label: string }) {
+  return (
+    <div className="grid gap-2" role="status" aria-label={label}>
+      {[0, 1, 2, 3].map((row) => <V18Skeleton key={row} style={{ height: 42 }} />)}
+    </div>
+  );
+}
+
+/** At phone widths each amount and status has an explicit label, not a horizontal scroller. */
+function ResponsiveRegister<T>({ rows, rowKey, caption, columns, empty }: {
+  rows: readonly T[];
+  rowKey: (row: T) => string | number;
+  caption: string;
+  columns: readonly {
+    label: string;
+    cell: (row: T) => ReactNode;
+    numeric?: boolean;
+    sort?: { direction: "ascending" | "descending"; toggle: () => void };
+  }[];
+  empty: string;
+}) {
+  if (rows.length === 0) return <p className="v19-empty">{empty}</p>;
+  return (
+    <>
+      <DataTable caption={caption} className={`v19-table ${styles.desktopTable}`}>
+        <DataTableHead>
+          {columns.map(({ label, numeric, sort }) => (
+            <Th key={label} numeric={numeric} aria-sort={sort?.direction}>
+              {sort ? <V18Button variant="ghost" size="sm" onClick={sort.toggle} aria-label={`مرتب‌سازی بر اساس ${label}`}>
+                {label} <span aria-hidden="true">{sort.direction === "ascending" ? "↑" : "↓"}</span>
+              </V18Button> : label}
+            </Th>
+          ))}
+        </DataTableHead>
+        <DataTableBody>
+          {rows.map((row) => (
+            <DataTableRow key={rowKey(row)}>
+              {columns.map(({ label, cell, numeric }) => <Td key={label} numeric={numeric}>{cell(row)}</Td>)}
+            </DataTableRow>
+          ))}
+        </DataTableBody>
+      </DataTable>
+      <ul className={styles.mobileCards} aria-label={caption}>
+        {rows.map((row) => (
+          <li key={rowKey(row)}>
+            <dl className={styles.cardFields}>
+              {columns.map(({ label, cell }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{cell(row)}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function PlanPreview({ rows, formatAmount, caption }: {
+  rows: readonly PlanRow[];
+  formatAmount: (amount: number) => string;
+  caption: string;
+}) {
+  return (
+    <ResponsiveRegister rows={rows} rowKey={(row) => row.sequence} caption={caption}
+      columns={[
+        { label: "ردیف", cell: (row) => toPersianDigits(row.sequence) },
+        { label: "تاریخ ثبت", cell: (row) => formatJalali(row.scheduledDate) },
+        { label: "دورهٔ مالی", cell: (row) => row.fiscalPeriodLabel },
+        { label: "مبلغ", numeric: true, cell: (row) => formatAmount(row.amount) },
+        { label: "دورهٔ ناقص", cell: (row) => row.partial ? "بله" : "خیر" },
+      ]}
+      empty="نوبتی برای ثبت در این برنامه وجود ندارد."
+    />
+  );
+}
+
+const keyOf = (row: { id: string }) => row.id;
+
+export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropose, canPost }: {
   accounts: AccountRow[];
   busy: boolean;
   run: Runner;
@@ -223,741 +206,384 @@ export function PeriodAdjustmentsSection({
   canPost: boolean;
 }) {
   const money = useMoney();
-  function canEdit(status: AdjustmentScheduleStatus) {
-    return status === "draft" ? canPropose : (status === "paused" || status === "active") && canPost;
-  }
-
-  const [schedules, setSchedules] = useState<ScheduleRow[] | null>(null);
-  const [listError, setListError] = useState("");
+  const fieldId = useId();
   const [typeFilter, setTypeFilter] = useState<AdjustmentType | "">("");
   const [statusFilter, setStatusFilter] = useState<AdjustmentScheduleStatus | "">("");
-
+  const [page, setPage] = useState(0);
+  const [startDateOrder, setStartDateOrder] = useState<"asc" | "desc">("desc");
+  const [register, setRegister] = useState<{ key: string; result: PeriodAdjustmentListResult | null }>();
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [activeBranch, setActiveBranch] = useState("");
-  const [detail, setDetail] = useState<ScheduleDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [drawer, setDrawer] = useState<"detail" | "editor" | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<PeriodAdjustmentScheduleDetail | null>(null);
+  const [detailError, setDetailError] = useState(false);
   const [notice, setNotice] = useState("");
-
-  const [editorOpen, setEditorOpen] = useState(false);
-  const createKey = useRef("");
-  const [editAction, setEditAction] = useState<"edit" | "amend">("edit");
+  const [actionError, setActionError] = useState("");
+  const [pending, setPending] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    type: "accrued_expense" as AdjustmentType,
-    name: "",
-    memo: "",
-    frequency: "monthly" as AdjustmentFrequency,
-    startDate: todayIsoDate(),
-    endDate: "",
-    locationId: "",
-    counterpartyId: "",
-  });
-  const [accountSlots, setAccountSlots] = useState<AdjustmentAccounts>(blankAccounts());
+  const [editAction, setEditAction] = useState<"edit" | "amend">("edit");
+  const [form, setForm] = useState(emptyForm);
+  const [accountSlots, setAccountSlots] = useState<AdjustmentAccounts>({});
   const [approvedTotal, setApprovedTotal] = useState("");
   const [originalAmount, setOriginalAmount] = useState<{ display: string; rial: number } | null>(null);
-  const [formError, setFormError] = useState("");
+  const createKey = useRef("");
+  const listTicket = useRef(0);
+  const detailTicket = useRef(0);
+  const mutationActive = useRef(false);
+  const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
+  if (startDateOrder === "asc") query.set("startDateOrder", startDateOrder);
+  if (typeFilter) query.set("type", typeFilter);
+  if (statusFilter) query.set("status", statusFilter);
+  const listUrl = `/api/ledger/period-adjustments?${query}`;
+  const listKey = `${refreshKey}:${listUrl}`;
+  const visible = register?.key === listKey ? register.result : undefined;
+  const locked = busy || pending;
+  const canEdit = (status: AdjustmentScheduleStatus) =>
+    status === "draft" ? canPropose : (status === "paused" || status === "active") && canPost;
 
-  const requestId = useRef(0);
+  const leafAccounts = useMemo(() => accounts.filter((account) => account.is_postable !== false).map((account) => ({
+    value: account.id,
+    label: `${account.code} · ${account.name}`,
+    searchString: `${account.code} ${account.name}`,
+  })), [accounts]);
 
-  const leafAccounts = useMemo(
-    () =>
-      accounts
-        .filter((account) => account.is_postable !== false)
-        .map((account) => ({
-          value: account.id,
-          label: `${account.code} — ${account.name}`,
-          searchString: `${account.code} ${account.name}`,
-        })),
-    [accounts],
-  );
-
-  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-
-  const load = useCallback(async () => {
-    const ticket = ++requestId.current;
-    const queryString = new URLSearchParams();
-    if (typeFilter) queryString.set("type", typeFilter);
-    if (statusFilter) queryString.set("status", statusFilter);
-    const result = await api<{ schedules: ScheduleRow[]; total: number }>(
-      `/api/ledger/period-adjustments${queryString.toString() ? `?${queryString}` : ""}`,
-    );
-    if (ticket !== requestId.current) return;
-    if (!result.ok) {
-      setListError("بارگذاری برنامه‌های تسویه انجام نشد.");
-      setSchedules([]);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const ticket = ++listTicket.current;
+    const result = await api<PeriodAdjustmentListResult>(listUrl, { signal });
+    if (signal?.aborted || ticket !== listTicket.current) return;
+    if (result.ok && page > 0 && page * PAGE_SIZE >= result.data.total) {
+      setPage(Math.max(0, Math.ceil(result.data.total / PAGE_SIZE) - 1));
       return;
     }
-    setListError("");
-    setSchedules(result.data.schedules);
-  }, [typeFilter, statusFilter]);
+    setRegister({ key: listKey, result: result.ok ? result.data : null });
+  }, [listKey, listUrl, page]);
 
   useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     void api<{ active: { id: string } | null; locations: { id: string; name: string }[] }>(
-      "/api/locations/active",
+      "/api/locations/active", { signal: controller.signal },
     ).then((result) => {
-      if (cancelled || !result.ok) return;
+      if (controller.signal.aborted || !result.ok) return;
       setBranches(result.data.locations.map(({ id, name }) => ({ value: id, label: name })));
       setActiveBranch(result.data.active?.id ?? "");
     });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [refreshKey]);
 
-  async function openDetail(id: string) {
-    setDetailLoading(true);
-    setNotice("");
-    const result = await api<{
-      schedule: ScheduleDetail;
-      plan: PlanPreview;
-      occurrences: OccurrenceRow[];
-    }>(`/api/ledger/period-adjustments/${id}`);
-    setDetailLoading(false);
-    if (!result.ok) {
-      setNotice("بارگذاری جزئیات برنامه انجام نشد.");
-      return;
+  async function openDetail(id: string, refresh = false) {
+    const ticket = ++detailTicket.current;
+    setDetailId(id);
+    if (!refresh) {
+      setDetail(null);
+      setActionError("");
     }
-    setDetail({
-      ...result.data.schedule,
-      plan: result.data.plan,
-      occurrences: result.data.occurrences,
-    });
+    setDetailError(false);
+    setDrawer("detail");
+    const result = await api<PeriodAdjustmentScheduleDetail>(`/api/ledger/period-adjustments/${id}`);
+    if (ticket !== detailTicket.current) return;
+    setDetail(result.ok ? result.data : null);
+    setDetailError(!result.ok);
   }
 
-  function resetForm() {
-    createKey.current = crypto.randomUUID();
-    setEditingId(null);
-    setForm({
-      type: "accrued_expense",
-      name: "",
-      memo: "",
-      frequency: "monthly",
-      startDate: todayIsoDate(),
-      endDate: "",
-      locationId: "",
-      counterpartyId: "",
-    });
-    setAccountSlots(blankAccounts());
-    setApprovedTotal("");
-    setOriginalAmount(null);
-    setFormError("");
+  function closeDrawer() {
+    if (mutationActive.current) return;
+    detailTicket.current++;
+    setDetailId(null);
+    setDetail(null);
+    setDrawer(null);
   }
 
   function startNew() {
-    setEditorOpen(true);
-    setDetail(null);
-    resetForm();
+    createKey.current = crypto.randomUUID();
+    setEditingId(null);
+    setEditAction("edit");
+    setForm(emptyForm());
+    setAccountSlots({});
+    setApprovedTotal("");
+    setOriginalAmount(null);
+    setActionError("");
+    setNotice("");
+    setDrawer("editor");
   }
 
-  function startEdit(schedule: ScheduleRow) {
-    setEditorOpen(true);
-    setEditAction(schedule.status === "draft" ? "edit" : "amend");
+  function startEdit(schedule: AdjustmentScheduleRecord) {
     setEditingId(schedule.id);
-    setDetail((current) => (current && current.id === schedule.id ? current : null));
+    setEditAction(schedule.status === "draft" ? "edit" : "amend");
     setForm({
-      type: schedule.type,
-      name: schedule.name,
-      memo: schedule.memo ?? "",
-      frequency: schedule.frequency,
-      startDate: schedule.startDate,
-      endDate: schedule.endDate ?? "",
-      locationId: schedule.locationId,
+      type: schedule.type, name: schedule.name, memo: schedule.memo ?? "", frequency: schedule.frequency,
+      startDate: schedule.startDate, endDate: schedule.endDate ?? "", locationId: schedule.locationId,
       counterpartyId: schedule.counterpartyId ?? "",
     });
     setAccountSlots(schedule.accounts);
     const display = money.toInputText(String(schedule.approvedTotal));
     setApprovedTotal(display);
     setOriginalAmount({ display, rial: schedule.approvedTotal });
-    setFormError("");
-    if (!("plan" in schedule)) void openDetail(schedule.id);
+    setActionError("");
+    setNotice("");
+    setDrawer("editor");
   }
 
-  /** Switching the type re-enables the slots that type needs. */
   function changeType(type: AdjustmentType) {
-    setForm((f) => ({ ...f, type }));
-    const previous = accountSlots;
-    const fresh = blankAccounts();
-    // Preserve any already-set account for a slot the new type also needs.
-    const merged: AdjustmentAccounts = { ...fresh };
-    for (const slot of ADJUSTMENT_REQUIRED_ACCOUNTS[type]) {
-      const key = ACCOUNT_FIELDS[slot];
-      if (previous[key]) merged[key] = previous[key];
-    }
-    setAccountSlots(merged);
+    setForm((current) => ({ ...current, type }));
+    setAccountSlots((previous) => {
+      const next: AdjustmentAccounts = {};
+      for (const slot of ADJUSTMENT_REQUIRED_ACCOUNTS[type]) {
+        const key = ACCOUNT_FIELDS[slot];
+        next[key] = previous[key];
+      }
+      return next;
+    });
   }
 
-  const currentPlan = useMemo((): { plan: PlanPreview | null; input?: AdjustmentScheduleInput; problem: string } => {
-    if (!editorOpen) return { plan: null, problem: "" };
+  const currentPlan = useMemo((): {
+    plan?: PeriodAdjustmentScheduleDetail["plan"];
+    input?: AdjustmentScheduleInput;
+    problem?: string;
+  } => {
+    if (drawer !== "editor") return {};
     const parsed = money.tryParse(approvedTotal);
-    if (!parsed.ok) return { plan: null, problem: approvedTotal ? money.problemMessage(parsed.problem) : "" };
+    if (!parsed.ok) return { problem: approvedTotal ? money.problemMessage(parsed.problem) : undefined };
     const total = originalAmount?.display === approvedTotal ? originalAmount.rial : parsed.rial;
     const input: AdjustmentScheduleInput = {
-      type: form.type,
-      name: form.name,
-      memo: form.memo || null,
-      frequency: form.frequency,
-      startDate: form.startDate,
-      endDate: form.endDate || null,
-      approvedTotal: total,
-      accounts: accountSlots,
-      locationId: form.locationId || activeBranch,
-      counterpartyId: form.counterpartyId || null,
+      ...form, memo: form.memo || null, endDate: form.endDate || null,
+      locationId: form.locationId || activeBranch, counterpartyId: form.counterpartyId || null,
+      approvedTotal: total, accounts: accountSlots,
     };
     const problem = periodAdjustmentProblem(input);
-    if (problem) return { plan: null, problem };
+    if (problem) return { problem };
     try {
-      const plan = computePlan({
-        frequency: form.frequency,
-        startDate: form.startDate,
-        endDate: form.endDate || null,
-        approvedTotal: total,
-      });
-      return {
-        input,
-        plan: {
-          occurrences: plan.occurrences,
-          total: plan.total,
-        },
-        problem: "",
-      };
+      return { plan: computePlan({ ...input, approvedTotal: total }), input };
     } catch (err) {
-      return { plan: null, problem: err instanceof Error ? err.message : "برنامه معتبر نیست." };
+      return { problem: err instanceof Error ? err.message : "برنامه معتبر نیست." };
     }
-  }, [form, accountSlots, approvedTotal, money, activeBranch, editorOpen, originalAmount]);
+  }, [accountSlots, activeBranch, approvedTotal, drawer, form, money, originalAmount]);
+
+  async function mutate(url: string, init: RequestInit, failure: string, onSuccess: () => Promise<void>) {
+    if (mutationActive.current || busy) return;
+    mutationActive.current = true;
+    setPending(true);
+    setActionError("");
+    try {
+      const result = await api<{ error?: string }>(url, init);
+      if (!result.ok) {
+        setActionError(HOLD_REASON_TEXT[result.data?.error ?? ""] ?? failure);
+        return;
+      }
+      await onSuccess();
+    } finally {
+      mutationActive.current = false;
+      setPending(false);
+    }
+  }
 
   async function saveSchedule() {
     const input = currentPlan.input;
     if (!input?.locationId) return;
-    const isEdit = editingId !== null;
-    setFormError("");
-    const result = isEdit
-      ? await api<{ schedule: ScheduleRow }>(`/api/ledger/period-adjustments/${editingId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ action: editAction, input }),
-        })
-      : await api<{ schedule: ScheduleRow; plan: PlanPreview }>(
-          "/api/ledger/period-adjustments",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Idempotency-Key": createKey.current },
-            body: JSON.stringify(input),
-          },
-        );
-    if (!result.ok) {
-      setFormError("ذخیره ناموفق بود.");
-      return;
-    }
-    setEditorOpen(false);
-    setNotice(isEdit ? "برنامه ویرایش شد." : "برنامه جدید ساخته شد.");
-    await load();
-  }
-
-  async function transition(id: string, action: string) {
-    const result = await api<{ schedule: ScheduleRow }>(`/api/ledger/period-adjustments/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ action }),
+    if (editingId ? !(editAction === "amend" ? canPost : canPropose) : !canPropose) return;
+    await mutate(editingId ? `/api/ledger/period-adjustments/${editingId}` : "/api/ledger/period-adjustments", {
+      method: editingId ? "PATCH" : "POST",
+      headers: editingId ? { "Content-Type": "application/json" } : {
+        "Content-Type": "application/json", "Idempotency-Key": createKey.current,
+      },
+      body: JSON.stringify(editingId ? { action: editAction, input } : input),
+    }, "ذخیرهٔ برنامه انجام نشد.", async () => {
+      setNotice(editingId ? "تغییرات برنامه ذخیره شد." : "برنامهٔ جدید ساخته شد.");
+      if (editingId) await openDetail(editingId, true);
+      else setDrawer(null);
+      await load();
     });
-    if (!result.ok) {
-      setNotice("عملیات ناموفق بود.");
-      return;
-    }
-    await load();
-    if (detail?.id === id) await openDetail(id);
   }
 
-  async function generateNow(id: string) {
-    const result = await api<{
-      recognized: number;
-      failed: number;
-      occurrences: { id: string; status: string }[];
-    }>(`/api/ledger/period-adjustments/${id}/generate`, { method: "POST" });
-    if (!result.ok) {
-      setNotice("ثبت ناموفق بود.");
-      return;
-    }
-    await load();
-    if (detail?.id === id) await openDetail(id);
+  function changeSchedule(id: string, action: string) {
+    const url = `/api/ledger/period-adjustments/${id}`;
+    return mutate(action === "generate" ? `${url}/generate` : url, action === "generate" ? { method: "POST" } : {
+      method: "PATCH", body: JSON.stringify({ action }),
+    }, "عملیات انجام نشد.", async () => {
+      await Promise.all([load(), openDetail(id, true)]);
+    });
   }
 
-  const recognizedTotal = useMemo(
-    () =>
-      (schedules ?? []).reduce(
-        (sum, schedule) => sum + (schedule.recognizedTotal ?? 0),
-        0,
-      ),
-    [schedules],
-  );
-  const approvedTotalAll = useMemo(
-    () => (schedules ?? []).reduce((sum, schedule) => sum + schedule.approvedTotal, 0),
-    [schedules],
-  );
-  const activeCount = useMemo(
-    () => (schedules ?? []).filter((s) => s.status === "active").length,
-    [schedules],
-  );
-  const failedCount = useMemo(
-    () => (schedules ?? []).reduce((sum, s) => sum + (s.failedCount ?? 0), 0),
-    [schedules],
-  );
+  const schedule = detail?.schedule;
+  const registerRow = visible?.schedules.find((row) => row.id === detailId);
+  const canUseEditor = editingId ? (editAction === "amend" ? canPost : canPropose) : canPropose;
+  const tableColumns = [
+    { label: "برنامه", cell: (row: RegisterRow) => <><strong>{row.name}</strong><p className="v18-muted">{ADJUSTMENT_TYPE_LABELS[row.type]}</p></> },
+    { label: "مبلغ ثبت‌شده", numeric: true, cell: (row: RegisterRow) => money.format(row.recognizedTotal) },
+    {
+      label: "تاریخ شروع", cell: (row: RegisterRow) => formatJalali(row.startDate),
+      sort: {
+        direction: startDateOrder === "asc" ? "ascending" as const : "descending" as const,
+        toggle: () => { setStartDateOrder((current) => current === "asc" ? "desc" : "asc"); setPage(0); },
+      },
+    },
+    { label: "وضعیت", cell: (row: RegisterRow) => <V18Pill tone={STATUS_TONE[row.status]}>{ADJUSTMENT_SCHEDULE_STATUS_LABELS[row.status]}</V18Pill> },
+    { label: "اقدام", cell: (row: RegisterRow) => (
+      <V18Button size="sm" aria-label={`جزئیات برنامهٔ ${row.name}`} onClick={() => {
+        setNotice("");
+        void openDetail(row.id);
+      }}>جزئیات</V18Button>
+    ) },
+  ];
 
   return (
-    <div className="space-y-6">
-      <KpiRow>
-        <KpiCard
-          label="برنامه‌های فعال"
-          value={String(activeCount)}
-          icon={PlayIcon}
-        />
-        <KpiCard
-          label="مجموع تصویب‌شده"
-          value={money.format(approvedTotalAll)}
-          icon={CheckCircle2Icon}
-        />
-        <KpiCard
-          label="جمعِ ثبت‌شده"
-          value={money.format(recognizedTotal)}
-          icon={ClockIcon}
-        />
-        <KpiCard
-          label="رخدادهای متوقف"
-          value={String(failedCount)}
-          icon={TriangleAlert}
-        />
-      </KpiRow>
-
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
-      {listError ? <ErrorBox>{listError}</ErrorBox> : null}
-
-      <SectionCard
-        title="برنامه‌های تسویه پایان دوره"
-        description="استراحت، پیش‌پرداخت، درآمد مندرج و هزینه مندرج: هر رویش یک سند حسابداری می‌سازد که با ثبت در دفتر روزنامه نهایی می‌شود."
-        actions={
-          canPropose ? (
-            <PrimaryButton type="button" onClick={startNew}>
-              <span className="inline-flex items-center gap-1">
-                <PlusIcon className="size-4" aria-hidden="true" />
-                برنامه جدید
-              </span>
-            </PrimaryButton>
-          ) : null
-        }
-        flush
-      >
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-1">
-          <FilterChip selected={typeFilter === ""} onClick={() => setTypeFilter("")}>
-            همه انواع
-          </FilterChip>
-          {ADJUSTMENT_TYPES.map((type) => (
-            <FilterChip
-              key={type}
-              selected={typeFilter === type}
-              onClick={() => setTypeFilter(type)}
-            >
-              {ADJUSTMENT_TYPE_LABELS[type]}
-            </FilterChip>
-          ))}
-          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-          <FilterChip selected={statusFilter === ""} onClick={() => setStatusFilter("")}>
-            همه وضعیت‌ها
-          </FilterChip>
-          {(
-            ["draft", "active", "paused", "completed", "cancelled"] as AdjustmentScheduleStatus[]
-          ).map((status) => (
-            <FilterChip
-              key={status}
-              selected={statusFilter === status}
-              onClick={() => setStatusFilter(status)}
-            >
-              {ADJUSTMENT_SCHEDULE_STATUS_LABELS[status]}
-            </FilterChip>
-          ))}
+    <div className={`v19-page space-y-4 ${styles.workspace}`} dir="rtl">
+      {visible ? (
+        <div className="v18-kpis" aria-label="خلاصهٔ همهٔ برنامه‌های منطبق با فیلترها">
+          <V18Kpi label="برنامه‌های فعال" value={toPersianDigits(visible.summary.activeCount)} icon={PlayIcon} />
+          <V18Kpi label="مجموع مبلغ تصویب‌شده" value={money.formatText(visible.summary.approvedTotal)} icon={CheckCircle2Icon} />
+          <V18Kpi label="مجموع مبلغ ثبت‌شده" value={money.formatText(visible.summary.recognizedTotal)} icon={ClockIcon} />
+          <V18Kpi label="ثبت‌های ناموفق" value={toPersianDigits(visible.summary.failedCount)} icon={TriangleAlert} />
         </div>
-        {schedules === null ? (
-          <div className="px-4 pb-4">
-            <LoadingSkeleton rows={4} label="در حال بارگذاری برنامه‌های تسویه" />
+      ) : null}
+      {notice && !drawer ? <V18Alert tone="positive" title={notice} /> : null}
+      <V18Panel title="برنامه‌های تعدیلات پایان دوره"
+        description="هزینه و درآمد تعهدی، پیش‌پرداخت هزینه و پیش‌دریافت درآمد را برای ثبت در دفتر روزنامه زمان‌بندی کنید."
+        actions={canPropose ? <V18Button variant="primary" icon={PlusIcon} onClick={startNew}>برنامهٔ جدید</V18Button> : null}>
+        <div className="grid gap-3">
+          <FilterOptions label="فیلتر نوع تعدیل" values={["", ...ADJUSTMENT_TYPES]}
+            labels={{ "": "همهٔ انواع", ...ADJUSTMENT_TYPE_LABELS }} selected={typeFilter}
+            onSelect={(value) => { setTypeFilter(value); setPage(0); }} />
+          <FilterOptions label="فیلتر وضعیت" values={["", ...ADJUSTMENT_SCHEDULE_STATUSES]}
+            labels={{ "": "همهٔ وضعیت‌ها", ...ADJUSTMENT_SCHEDULE_STATUS_LABELS }} selected={statusFilter}
+            onSelect={(value) => { setStatusFilter(value); setPage(0); }} />
+          {visible === undefined ? <LoadingRows label="در حال بارگذاری برنامه‌های تعدیل" />
+            : visible === null ? <V18Alert tone="danger" title="بارگذاری برنامه‌ها انجام نشد."
+                action={<V18Button onClick={() => void load()}>تلاش دوباره</V18Button>} />
+              : <ResponsiveRegister rows={visible.schedules} rowKey={keyOf} caption="برنامه‌های تعدیلات پایان دوره"
+                  columns={tableColumns} empty={typeFilter || statusFilter ? "برنامه‌ای با این فیلترها یافت نشد." : "هنوز برنامه‌ای تعریف نشده است."} />}
+          {visible && visible.total > 0 ? (
+            <nav className={`flex flex-wrap items-center justify-between gap-2 ${styles.controls}`} aria-label="صفحه‌بندی برنامه‌ها">
+              <span className="v18-muted" aria-live="polite">
+                {toPersianDigits(page * PAGE_SIZE + 1)} تا {toPersianDigits(page * PAGE_SIZE + visible.schedules.length)} از {toPersianDigits(visible.total)} برنامه
+              </span>
+              {visible.total > PAGE_SIZE ? <div className="flex gap-2">
+                <V18Button size="sm" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>صفحهٔ قبل</V18Button>
+                <V18Button size="sm" disabled={(page + 1) * PAGE_SIZE >= visible.total} onClick={() => setPage((current) => current + 1)}>صفحهٔ بعد</V18Button>
+              </div> : null}
+            </nav>
+          ) : null}
+        </div>
+      </V18Panel>
+
+      <V18SlideOver open={drawer === "detail" || (drawer === "editor" && canUseEditor)} onClose={closeDrawer} width="lg"
+        eyebrow="تعدیلات پایان دوره"
+        title={drawer === "editor" ? (editingId ? "ویرایش برنامهٔ تعدیل" : "برنامهٔ تعدیل جدید") : schedule?.name ?? "جزئیات برنامه"}
+        description={drawer === "editor" ? "اصلاح برنامه فقط بر نوبت‌های ثبت آینده اثر می‌گذارد." : undefined}
+        footer={drawer === "editor" ? (
+          <div className={`flex flex-wrap gap-2 ${styles.controls}`}>
+            <V18Button variant="primary" busy={pending} disabled={busy || !currentPlan.input?.locationId}
+              onClick={() => void saveSchedule()}>{editingId ? "ذخیرهٔ تغییرات" : "ساخت برنامه"}</V18Button>
+            <V18Button variant="ghost" disabled={locked} onClick={() => editingId ? setDrawer("detail") : closeDrawer()}>
+              {editingId ? "بازگشت به جزئیات" : "انصراف"}
+            </V18Button>
           </div>
-        ) : schedules.length === 0 ? (
-          <div className="px-4 pb-4">
-            <EmptyState icon={CalendarClockIcon} title="هنوز برنامهٔ تسویه‌ای ساخته نشده است">
-              هزینه مندرج، درآمد مندرج، پیش‌پرداخت یا درآمد مندرج را یک‌بار تعریف کنید؛
-              رویش‌ها بر اساس کالیندر جلالی ثبت می‌شوند.
-            </EmptyState>
-          </div>
-        ) : (
-          <DataTable caption="برنامه‌های تسویه پایان دوره">
-            <DataTableHead>
-              <tr>
-                <Th>نام</Th>
-                <Th>نوع</Th>
-                <Th>تکرار</Th>
-                <Th>مبلغ تصویب‌شده</Th>
-                <Th>مبلغ ثبت‌شده</Th>
-                <Th>تاریخ بعدی</Th>
-                <Th>وضعیت</Th>
-                <Th />
-              </tr>
-            </DataTableHead>
-            <DataTableBody>
-              {schedules.map((schedule) => (
-                <DataTableRow key={schedule.id}>
-                  <Td>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-foreground">{schedule.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {schedule.memo ?? ""}
-                        {schedule.failedCount > 0 ? ` · ${schedule.failedCount} رخداد متوقف` : ""}
-                      </p>
+        ) : undefined}>
+        <div className={`grid gap-4 ${styles.controls}`}>
+          {notice && drawer === "detail" ? <V18Alert tone="positive" title={notice} /> : null}
+          {actionError ? <V18Alert tone="danger" title={actionError} /> : null}
+          {drawer === "detail" && detailId ? (
+            detailError ? <V18Alert tone="danger" title="بارگذاری جزئیات برنامه انجام نشد."
+              action={<V18Button onClick={() => void openDetail(detailId)}>تلاش دوباره</V18Button>} />
+              : !detail || !schedule ? <LoadingRows label="در حال بارگذاری جزئیات برنامه" />
+                : <>
+                  <V18Panel as="div" title="مشخصات برنامه">
+                    <dl className={styles.cardFields}>
+                      <div><dt>نوع و تکرار</dt><dd>{ADJUSTMENT_TYPE_LABELS[schedule.type]} · {ADJUSTMENT_FREQUENCY_LABELS[schedule.frequency]}</dd></div>
+                      <div><dt>وضعیت</dt><dd><V18Pill tone={STATUS_TONE[schedule.status]}>{ADJUSTMENT_SCHEDULE_STATUS_LABELS[schedule.status]}</V18Pill></dd></div>
+                      <div><dt>مبلغ تصویب‌شده</dt><dd>{money.format(schedule.approvedTotal)}</dd></div>
+                      <div><dt>تاریخ ثبت بعدی</dt><dd>{schedule.nextOccurrenceDate ? formatJalali(schedule.nextOccurrenceDate) : "—"}</dd></div>
+                      {registerRow ? <>
+                        <div><dt>مبلغ ثبت‌شده</dt><dd>{money.format(registerRow.recognizedTotal)}</dd></div>
+                        <div><dt>تعداد نوبت‌ها</dt><dd>{toPersianDigits(registerRow.occurrenceCount)}</dd></div>
+                        <div><dt>ثبت‌های ناموفق</dt><dd>{toPersianDigits(registerRow.failedCount)}</dd></div>
+                      </> : null}
+                      {registerRow?.counterpartyName ? <div><dt>طرف‌حساب</dt><dd>{registerRow.counterpartyName}</dd></div> : null}
+                      {schedule.memo ? <div><dt>شرح سند</dt><dd>{schedule.memo}</dd></div> : null}
+                    </dl>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {canEdit(schedule.status) ? <V18Button disabled={locked} onClick={() => startEdit(schedule)}>ویرایش برنامه</V18Button> : null}
+                      {canPost && schedule.status === "active" ? <V18Button variant="primary" icon={PlayIcon} disabled={locked} onClick={() => void changeSchedule(schedule.id, "generate")}>ثبت نوبت‌های سررسیدشده</V18Button> : null}
+                      {canPropose && schedule.status === "active" ? <>
+                        <V18Button disabled={locked} onClick={() => void changeSchedule(schedule.id, "pause")}>توقف موقت</V18Button>
+                        <V18Button disabled={locked} onClick={() => void changeSchedule(schedule.id, "complete")}>پایان برنامه</V18Button>
+                      </> : null}
+                      {canPost && schedule.status === "paused" ? <V18Button variant="primary" disabled={locked} onClick={() => void changeSchedule(schedule.id, "resume")}>ادامهٔ برنامه</V18Button> : null}
+                      {canPost && schedule.status === "draft" ? <V18Button variant="primary" disabled={locked} onClick={() => void changeSchedule(schedule.id, "activate")}>فعال‌سازی</V18Button> : null}
+                      {canPropose && ["draft", "active", "paused"].includes(schedule.status) ? <V18Button variant="danger" disabled={locked} onClick={() => void changeSchedule(schedule.id, "cancel")}>لغو برنامه</V18Button> : null}
                     </div>
-                  </Td>
-                  <Td>{ADJUSTMENT_TYPE_LABELS[schedule.type]}</Td>
-                  <Td>{ADJUSTMENT_FREQUENCY_LABELS[schedule.frequency]}</Td>
-                  <Td className="tabular-nums">{money.format(schedule.approvedTotal)}</Td>
-                  <Td className="tabular-nums">{money.format(schedule.recognizedTotal)}</Td>
-                  <Td>
-                    {schedule.nextOccurrenceDate
-                      ? formatJalali(schedule.nextOccurrenceDate)
-                      : "—"}
-                  </Td>
-                  <Td>
-                    <StatusBadge tone={STATUS_TONE[schedule.status]}>
-                      {ADJUSTMENT_SCHEDULE_STATUS_LABELS[schedule.status]}
-                    </StatusBadge>
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <SecondaryButton
-                        type="button"
-                        onClick={() => {
-                          void openDetail(schedule.id);
-                          if (canEdit(schedule.status)) startEdit(schedule);
-                        }}
-                      >
-                        {canEdit(schedule.status) || (canPropose && schedule.status === "active") ? "مدیریت" : "جزئیات"}
-                      </SecondaryButton>
-                    </div>
-                  </Td>
-                </DataTableRow>
+                  </V18Panel>
+                  <V18Panel title="زمان‌بندی ثبت">
+                    <PlanPreview rows={detail.plan.occurrences} formatAmount={money.format} caption="زمان‌بندی ثبت برنامه" />
+                  </V18Panel>
+                  <V18Panel title="تاریخچهٔ ثبت‌ها">
+                    <ResponsiveRegister rows={detail.occurrences} rowKey={keyOf} caption="تاریخچهٔ ثبت‌ها" columns={[
+                      { label: "تاریخ ثبت", cell: (row) => <><strong>{formatJalali(row.scheduledDate)}</strong><p className="v18-muted">{row.fiscalPeriod} · ردیف {toPersianDigits(row.sequence)}</p></> },
+                      { label: "مبلغ", numeric: true, cell: (row) => money.format(row.amount) },
+                      { label: "وضعیت", cell: (row) => <V18Pill tone={OCCURRENCE_TONE[row.status]}>{ADJUSTMENT_OCCURRENCE_STATUS_LABELS[row.status]}</V18Pill> },
+                      { label: "تسویه", cell: (row) => row.settlementReference ? <>{row.settlementReference}{row.settledAt ? ` · ${formatJalali(row.settledAt.slice(0, 10))}` : ""}</> : "—" },
+                      { label: "شرح خطا", cell: (row) => row.lastError ? (HOLD_REASON_TEXT[row.lastError] ?? "ثبت سند انجام نشد.") : "—" },
+                    ]} empty="هنوز نوبتی ثبت نشده است." />
+                  </V18Panel>
+                </>
+          ) : null}
+          {drawer === "editor" && canUseEditor ? <>
+            <div className="grid gap-4 min-[770px]:grid-cols-2">
+              <div className="v18-field">
+                <span className="v18-muted">نوع تعدیل</span>
+                <FilterOptions label="نوع تعدیل" values={ADJUSTMENT_TYPES} labels={ADJUSTMENT_TYPE_LABELS}
+                  selected={form.type} onSelect={changeType} disabled={locked || editingId !== null} />
+              </div>
+              <V18Field label="شعبه" htmlFor={`${fieldId}-branch`}>
+                <SearchableSelect id={`${fieldId}-branch`} value={form.locationId || activeBranch} options={branches}
+                  disabled={locked || editingId !== null || branches.length === 0}
+                  onChange={(locationId) => setForm((current) => ({ ...current, locationId }))} />
+              </V18Field>
+              <V18Field label="نام برنامه" htmlFor={`${fieldId}-name`}>
+                <input id={`${fieldId}-name`} className="v18-input" value={form.name} maxLength={ADJUSTMENT_NAME_MAX} disabled={locked}
+                  onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
+              </V18Field>
+              <V18Field label="شرح سند" htmlFor={`${fieldId}-memo`}>
+                <input id={`${fieldId}-memo`} className="v18-input" value={form.memo} maxLength={ADJUSTMENT_MEMO_MAX} disabled={locked}
+                  onChange={(event) => setForm((current) => ({ ...current, memo: event.target.value }))} />
+              </V18Field>
+              <div className="v18-field">
+                <span className="v18-muted">تکرار</span>
+                <FilterOptions label="تکرار" values={ADJUSTMENT_FREQUENCIES} labels={ADJUSTMENT_FREQUENCY_LABELS}
+                  selected={form.frequency} onSelect={(frequency) => setForm((current) => ({ ...current, frequency }))} disabled={locked} />
+              </div>
+              <V18Field label="تاریخ شروع" htmlFor={`${fieldId}-start`}>
+                <JalaliDatePicker id={`${fieldId}-start`} value={form.startDate} className="v19-date-trigger" popoverClass="v19-calendar"
+                  timeZone={TIME_ZONE} clearable={false} disabled={locked} onChange={(startDate) => setForm((current) => ({ ...current, startDate }))} />
+              </V18Field>
+              <V18Field label="تاریخ پایان (اختیاری)" htmlFor={`${fieldId}-end`} hint={`حداکثر ${toPersianDigits(ADJUSTMENT_PLAN_MAX_PERIODS)} نوبت ثبت.`}>
+                <JalaliDatePicker id={`${fieldId}-end`} value={form.endDate} className="v19-date-trigger" popoverClass="v19-calendar"
+                  timeZone={TIME_ZONE} disabled={locked} onChange={(endDate) => setForm((current) => ({ ...current, endDate }))} />
+              </V18Field>
+              <V18Field label={`مبلغ تصویب‌شده (${money.unitLabel})`} htmlFor={`${fieldId}-amount`}>
+                <PersianNumberInput id={`${fieldId}-amount`} className="v18-input" value={approvedTotal} allowDecimal={money.unit === "toman"}
+                  disabled={locked} onChange={(event) => setApprovedTotal(event.target.value)} placeholder="مثلاً ۱۰۰۰۰۰۰" />
+              </V18Field>
+              {ADJUSTMENT_REQUIRED_ACCOUNTS[form.type].map((slot) => (
+                <V18Field key={slot} label={`حساب ${ADJUSTMENT_ACCOUNT_SLOT_LABELS[slot]}`} htmlFor={`${fieldId}-${slot}`}>
+                  <SearchableSelect id={`${fieldId}-${slot}`} value={accountSlots[ACCOUNT_FIELDS[slot]] ?? ""} options={leafAccounts}
+                    disabled={locked} placeholder="انتخاب حساب" onChange={(value) => setAccountSlots((current) => ({ ...current, [ACCOUNT_FIELDS[slot]]: value || null }))} />
+                </V18Field>
               ))}
-            </DataTableBody>
-          </DataTable>
-        )}
-      </SectionCard>
-
-      {detailLoading ? (
-        <SectionCardSkeleton rows={5} label="در حال بارگذاری جزئیات برنامه" />
-      ) : detail ? (
-        <SectionCard
-          title={`جزئیات: ${detail.name}`}
-          description={`${ADJUSTMENT_TYPE_LABELS[detail.type]} · ${ADJUSTMENT_FREQUENCY_LABELS[detail.frequency]} · مبلغ تصویب‌شده ${money.format(detail.approvedTotal)}`}
-          actions={
-            <SecondaryButton
-              type="button"
-              onClick={() => {
-                setDetail(null);
-              }}
-            >
-              بستن
-            </SecondaryButton>
-          }
-          flush
-        >
-          <div className="space-y-4 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {canPost && detail.status === "active" ? (
-                <>
-                  <PrimaryButton
-                    type="button"
-                    onClick={() => void generateNow(detail.id)}
-                    disabled={busy}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      <PlayIcon className="size-4" aria-hidden="true" />
-                      ثبت اکنون
-                    </span>
-                  </PrimaryButton>
-                </>
-              ) : null}
-              {canPropose && detail.status === "active" ? (
-                <>
-                  <SecondaryButton type="button" onClick={() => void transition(detail.id, "pause")}>
-                    توقف موقت
-                  </SecondaryButton>
-                  <SecondaryButton type="button" onClick={() => void transition(detail.id, "complete")}>
-                    تکمیل
-                  </SecondaryButton>
-                </>
-              ) : null}
-              {canPost && detail.status === "paused" ? (
-                <PrimaryButton type="button" onClick={() => void transition(detail.id, "resume")}>
-                  melanjutkan
-                </PrimaryButton>
-              ) : null}
-              {canPost && detail.status === "draft" ? (
-                <PrimaryButton type="button" onClick={() => void transition(detail.id, "activate")}>
-                  فعال‌سازی
-                </PrimaryButton>
-              ) : null}
-              {canPropose && (detail.status === "draft" || detail.status === "active" || detail.status === "paused") ? (
-                <SecondaryButton type="button" onClick={() => void transition(detail.id, "cancel")}>
-                  انصراف
-                </SecondaryButton>
-              ) : null}
             </div>
-
-            <div>
-              <h4 className="mb-2 text-sm font-medium">برنامه‌ی پیشنهادی (پیش‌نمایش)</h4>
-              <DataTable caption="برنامه‌ی پیشنهادی">
-                <DataTableHead>
-                  <tr>
-                    <Th>ردیف</Th>
-                    <Th>تاریخ ثبت</Th>
-                    <Th>دوره‌ی مالی</Th>
-                    <Th>مبلغ</Th>
-                    <Th>بخشی</Th>
-                  </tr>
-                </DataTableHead>
-                <DataTableBody>
-                  {detail.plan.occurrences.map((occurrence) => (
-                    <DataTableRow key={occurrence.sequence}>
-                      <Td>{occurrence.sequence}</Td>
-                      <Td>{formatJalali(occurrence.scheduledDate)}</Td>
-                      <Td>{occurrence.fiscalPeriodLabel}</Td>
-                      <Td className="tabular-nums">{money.format(occurrence.amount)}</Td>
-                      <Td>{occurrence.partial ? "آری" : "خیر"}</Td>
-                    </DataTableRow>
-                  ))}
-                  {detail.plan.occurrences.length === 0 ? (
-                    <DataTableRow>
-                      <Td colSpan={5}>
-                        <p className="py-2 text-center text-sm text-muted-foreground">
-                          هیچ رخداد آینده‌ای در برنامه نیست.
-                        </p>
-                      </Td>
-                    </DataTableRow>
-                  ) : null}
-                </DataTableBody>
-              </DataTable>
-            </div>
-
-            <div>
-              <h4 className="mb-2 text-sm font-medium">היסטוריه‌ی رویش‌های ثبت‌شده</h4>
-              <DataTable caption="تاريخچه‌ی رویش‌های ثبت‌شده">
-                <DataTableHead>
-                  <tr>
-                    <Th>ردیف</Th>
-                    <Th>تاریخ</Th>
-                    <Th>دوره‌ی مالی</Th>
-                    <Th>مبلغ</Th>
-                    <Th>وضعیت</Th>
-                    <Th>تسویه</Th>
-                    <Th>شرح خطا</Th>
-                  </tr>
-                </DataTableHead>
-                <DataTableBody>
-                  {detail.occurrences.map((occurrence) => (
-                    <DataTableRow key={occurrence.id}>
-                      <Td>{occurrence.sequence}</Td>
-                      <Td>{formatJalali(occurrence.scheduledDate)}</Td>
-                      <Td>{occurrence.fiscalPeriod}</Td>
-                      <Td className="tabular-nums">{money.format(occurrence.amount)}</Td>
-                      <Td>
-                        <StatusBadge tone={OCCURRENCE_TONE[occurrence.status]}>
-                          {ADJUSTMENT_OCCURRENCE_STATUS_LABELS[occurrence.status]}
-                        </StatusBadge>
-                      </Td>
-                      <Td>
-                        {occurrence.settlementReference
-                          ? `${occurrence.settlementReference}${occurrence.settledAt ? ` · ${formatJalali(occurrence.settledAt.slice(0, 10))}` : ""}`
-                          : "—"}
-                      </Td>
-                      <Td className="text-xs text-muted-foreground">
-                        {occurrence.lastError ? holdText(occurrence.lastError) : "—"}
-                      </Td>
-                    </DataTableRow>
-                  ))}
-                  {detail.occurrences.length === 0 ? (
-                    <DataTableRow>
-                      <Td colSpan={7}>
-                        <p className="py-2 text-center text-sm text-muted-foreground">
-                          هنوز رخدادی ثبت نشده است.
-                        </p>
-                      </Td>
-                    </DataTableRow>
-                  ) : null}
-                </DataTableBody>
-              </DataTable>
-            </div>
-          </div>
-        </SectionCard>
-      ) : null}
-
-      {editorOpen && (editingId ? (editAction === "amend" ? canPost : canPropose) : canPropose) ? (
-        <SectionCard
-          title={editingId ? "ویرایش برنامهٔ تسویه" : "برنامهٔ تسویه جدید"}
-          description="هر تغییر، رویش‌های آینده را تغییر می‌دهد؛ رویش‌های قبلی دست‌نخورده می‌مانند."
-          actions={
-            <SecondaryButton
-              type="button"
-              onClick={() => {
-                setEditorOpen(false);
-                resetForm();
-              }}
-            >
-              بستن
-            </SecondaryButton>
-          }
-        >
-          {currentPlan.problem ? (
-            <ErrorBox>{currentPlan.problem}</ErrorBox>
-          ) : null}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="نوع تسویه" as="div">
-              <div className="flex flex-wrap gap-2">
-                {ADJUSTMENT_TYPES.map((type) => (
-                  <FilterChip
-                    key={type}
-                    selected={form.type === type}
-                    disabled={editingId !== null}
-                    onClick={() => changeType(type)}
-                  >
-                    {ADJUSTMENT_TYPE_LABELS[type]}
-                  </FilterChip>
-                ))}
-              </div>
-            </Field>
-            <Field label="شعبه">
-              <SearchableSelect
-                value={form.locationId || activeBranch}
-                options={branches}
-                disabled={editingId !== null || branches.length === 0}
-                onChange={(locationId) => setForm((current) => ({ ...current, locationId }))}
-              />
-            </Field>
-            <Field label="نام برنامه">
-              <input
-                className={inputClass}
-                value={form.name}
-                maxLength={ADJUSTMENT_NAME_MAX}
-                onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
-              />
-            </Field>
-            <Field label="متن سند (شرح حسابداری)">
-              <input
-                className={inputClass}
-                value={form.memo}
-                maxLength={ADJUSTMENT_MEMO_MAX}
-                onChange={(event) => setForm((f) => ({ ...f, memo: event.target.value }))}
-              />
-            </Field>
-            <Field label="تکرار" as="div">
-              <div className="flex flex-wrap gap-2">
-                {ADJUSTMENT_FREQUENCIES.map((frequency) => (
-                  <FilterChip
-                    key={frequency}
-                    selected={form.frequency === frequency}
-                    onClick={() => setForm((f) => ({ ...f, frequency }))}
-                  >
-                    {ADJUSTMENT_FREQUENCY_LABELS[frequency]}
-                  </FilterChip>
-                ))}
-              </div>
-            </Field>
-            <Field label="تاریخ شروع">
-              <JalaliDatePicker
-                value={form.startDate}
-                onChange={(value) => setForm((f) => ({ ...f, startDate: value }))}
-              />
-            </Field>
-            <Field label="تاریخ پایان (اختیاری)" hint="نبذه: برنامه تا دورهٔ ۱۲۰ماهه محدود می‌شود.">
-              <JalaliDatePicker
-                value={form.endDate}
-                onChange={(value) => setForm((f) => ({ ...f, endDate: value }))}
-              />
-            </Field>
-            <Field label={`مبلغ تصویب‌شده (${money.unitLabel})`}>
-              <PersianNumberInput
-                className={inputClass}
-                value={approvedTotal}
-                allowDecimal={money.unit === "toman"}
-                onChange={(event) => setApprovedTotal(event.target.value)}
-                placeholder="مثلاً ۱۰۰۰۰۰۰"
-              />
-            </Field>
-
-            {/* Account selection */}
-            {ADJUSTMENT_REQUIRED_ACCOUNTS[form.type].map((slot) => {
-              const slotKey = ACCOUNT_FIELDS[slot];
-              return (
-                <Field
-                  key={slot}
-                  label={`حساب ${ADJUSTMENT_ACCOUNT_SLOT_LABELS[slot]}`}
-                >
-                  <SearchableSelect
-                    value={accountSlots[slotKey] ?? ""}
-                    options={leafAccounts}
-                    placeholder="انتخاب حساب"
-                    onChange={(value) =>
-                      setAccountSlots((current) => ({ ...current, [slotKey]: value || null }))
-                    }
-                  />
-                </Field>
-              );
-            })}
-          </div>
-
-          {/* Recognition preview */}
-          {currentPlan.plan ? (
-            <div className="mt-4">
-              <h4 className="mb-2 text-sm font-medium">پیش‌نمایش رویش‌ها</h4>
-              <DataTable caption="پیش‌نمایش رویش‌ها">
-                <DataTableHead>
-                  <tr>
-                    <Th>ردیف</Th>
-                    <Th>تاریخ ثبت</Th>
-                    <Th>دوره‌ی مالی</Th>
-                    <Th>مبلغ</Th>
-                    <Th>بخشی</Th>
-                  </tr>
-                </DataTableHead>
-                <DataTableBody>
-                  {currentPlan.plan.occurrences.map((occurrence) => (
-                    <DataTableRow key={occurrence.sequence}>
-                      <Td>{occurrence.sequence}</Td>
-                      <Td>{formatJalali(occurrence.scheduledDate)}</Td>
-                      <Td>{occurrence.fiscalPeriodLabel}</Td>
-                      <Td className="tabular-nums">{money.format(occurrence.amount)}</Td>
-                      <Td>{occurrence.partial ? "آری" : "خیر"}</Td>
-                    </DataTableRow>
-                  ))}
-                </DataTableBody>
-              </DataTable>
-              <p className="mt-2 text-xs text-muted-foreground">
-                مجموع رویش‌ها: {money.format(currentPlan.plan.total)}
-              </p>
-            </div>
-          ) : null}
-
-          {formError ? <ErrorBox>{formError}</ErrorBox> : null}
-
-          <div className="mt-4 flex justify-end gap-2">
-            <SecondaryButton
-              type="button"
-              onClick={() => {
-                setEditorOpen(false);
-                resetForm();
-              }}
-            >
-              انصراف
-            </SecondaryButton>
-            <PrimaryButton type="button" onClick={() => void saveSchedule()} disabled={busy || !currentPlan.input?.locationId}>
-              {editingId ? "ذخیره تغییرات" : "ساخت برنامه"}
-            </PrimaryButton>
-          </div>
-        </SectionCard>
-      ) : null}
+            {currentPlan.problem ? <V18Alert tone="danger" title={currentPlan.problem} /> : null}
+            {currentPlan.plan ? <V18Panel title="پیش‌نمایش ثبت‌ها" description={`مجموع: ${money.format(currentPlan.plan.total)}`}>
+              <PlanPreview rows={currentPlan.plan.occurrences} formatAmount={money.format} caption="پیش‌نمایش ثبت‌ها" />
+            </V18Panel> : null}
+          </> : null}
+        </div>
+      </V18SlideOver>
     </div>
   );
 }

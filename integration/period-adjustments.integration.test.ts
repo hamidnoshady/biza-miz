@@ -1,10 +1,21 @@
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppRole, dropAppRole } from "../scripts/create-app-role";
 import { runMigrations } from "../scripts/migrate";
+import type { SessionPayload } from "../src/lib/auth";
 import { jalaliToIsoDate } from "../src/lib/jalali";
 import type { AdjustmentScheduleInput } from "../src/lib/period-adjustments";
+import type { PeriodAdjustmentListResult } from "../src/lib/period-adjustments-service";
+
+// Stub session acquisition only; the GET uses live branch access and restricted PostgreSQL.
+const registerAuth = vi.hoisted(() => ({ session: null as SessionPayload | null }));
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/lib/auth")>(),
+  withTenantScope: (handler: unknown) => handler,
+  requirePermission: () => ({ session: registerAuth.session, error: null }),
+}));
 
 const root = process.env.DATABASE_URL;
 if (!root) throw new Error("DATABASE_URL is required for database integration tests");
@@ -213,6 +224,83 @@ describe("period adjustments against PostgreSQL", () => {
       }));
   }
 
+  it("serializes branch-scoped register rows and full-filtered summaries on every page", () =>
+    db.withTenant(businessId, async () => {
+      const { GET } = await import("../src/app/api/ledger/period-adjustments/route");
+      const [{ rows: [reader] }, { rows: parties }] = await Promise.all([
+        owner.query<{ id: string }>(
+          `INSERT INTO users (business_id, role, full_name, pin_hash, location_id, location_scope)
+           VALUES ($1, 'accountant', 'Reader', 'x', $2, 'home') RETURNING id`, [businessId, locationId],
+        ),
+        // The owner can attach a party from another branch; the register must
+        // not resolve that party's name for the single-branch reader.
+        db.query<{ id: string; name: string }>(
+          `INSERT INTO parties (business_id, location_id, name, role)
+           VALUES ($1, $2, 'Local party', 'customer'), ($1, $3, 'Other branch party', 'customer')
+           RETURNING id, name`, [businessId, locationId, otherBranch],
+        ),
+      ]);
+      const partyIds = Object.fromEntries(parties.map(({ id, name }) => [name, id]));
+      registerAuth.session = { sub: reader.id, businessId, locationId, role: "accountant", fullName: "Reader" };
+      const active = await create({ ...input(), counterpartyId: partyIds["Local party"] });
+      const draft = await create({
+        ...input(), counterpartyId: partyIds["Other branch party"], frequency: "one_time",
+        startDate: last, endDate: null, approvedTotal: Number.MAX_SAFE_INTEGER - 1,
+      });
+      await create(input("accrued_revenue"));
+      const scopedOut = await create({ ...input(), locationId: otherBranch });
+      for (const { id } of [active, scopedOut]) {
+        await status(id, "active");
+        expect(await service.generateForSchedule({ businessId, scheduleId: id, actorUserId, asOfDate: first }))
+          .toMatchObject({ recognized: 1, failed: 0 });
+      }
+      await db.query(
+        `UPDATE period_adjustment_occurrences SET status = 'failed', last_error = 'fiscal_period_locked'
+          WHERE business_id = $1 AND schedule_id = ANY($2::uuid[]) AND sequence = 2`,
+        [businessId, [active.id, scopedOut.id]],
+      );
+
+      const request = (params: string) => GET(new NextRequest(`http://localhost/api/ledger/period-adjustments?${params}`));
+      const list = async (params: string) => {
+        const response = await request(`type=accrued_expense&limit=1&${params}`);
+        expect(response.status).toBe(200);
+        return await response.json() as PeriodAdjustmentListResult;
+      };
+      const summary = { activeCount: 1, approvedTotal: "9007199254840991", recognizedTotal: "33334", failedCount: 1 };
+      const firstPage = await list("offset=0");
+      expect(firstPage).toMatchObject({
+        total: 2, summary,
+        schedules: [{ id: draft.id, recognizedTotal: 0, occurrenceCount: 0, failedCount: 0, counterpartyName: null }],
+      });
+      const secondPage = await list("offset=1");
+      expect(secondPage).toMatchObject({
+        total: 2, summary,
+        schedules: [{ id: active.id, recognizedTotal: 33_334, occurrenceCount: 3, failedCount: 1, counterpartyName: "Local party" }],
+      });
+      expect(await list("startDateOrder=asc&offset=0")).toEqual(secondPage);
+      expect(await list("startDateOrder=asc&offset=1")).toEqual(firstPage);
+      expect(await list("offset=42")).toEqual({ schedules: [], total: 2, summary });
+      expect(await list("status=active&offset=42")).toEqual({
+        schedules: [], total: 1,
+        summary: { activeCount: 1, approvedTotal: "100001", recognizedTotal: "33334", failedCount: 1 },
+      });
+      expect(await list("status=cancelled")).toEqual({
+        schedules: [], total: 0, summary: { activeCount: 0, approvedTotal: "0", recognizedTotal: "0", failedCount: 0 },
+      });
+      for (const invalid of ["limit=abc", "limit=201", "offset=-1", "offset=0.5"]) {
+        const response = await request(invalid);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: "invalid_pagination" });
+      }
+
+      const [recognized] = await occurrences(active.id);
+      const settled = await service.settleOccurrence({
+        businessId, scheduleId: active.id, occurrenceId: recognized.id, actorUserId, settlementReference: "INV-42",
+      });
+      expect(settled.settledAt).toBeTruthy();
+      expect(await list("offset=1")).toEqual(secondPage);
+    }));
+
   it("preserves the recognized entry and allocates exactly the remaining Rial on a paused amendment", () =>
     db.withTenant(businessId, async () => {
       const original = input();
@@ -224,7 +312,8 @@ describe("period adjustments against PostgreSQL", () => {
       await status(id, "paused");
       const amended = { ...original, approvedTotal: 123_457 };
       await expect(service.updatePeriodAdjustment({ businessId, id, input: amended, actorUserId })).rejects.toMatchObject({ status: 409 });
-      await service.amendPeriodAdjustment({ businessId, id, input: amended, actorUserId });
+      expect(await service.amendPeriodAdjustment({ businessId, id, input: amended, actorUserId }))
+        .toMatchObject({ status: "paused", nextOccurrenceDate: null });
       const [unchanged, ...future] = await occurrences(id);
       expect(unchanged).toMatchObject({ id: posted.id, entryId: posted.entryId, amount: posted.amount, status: "recognized" });
       expect(future.map((o) => [o.sequence, o.status])).toEqual([[2, "pending"], [3, "pending"]]);
@@ -306,6 +395,9 @@ describe("period adjustments against PostgreSQL", () => {
     }
     await db.withTenant(other, async () => {
       expect(await service.getPeriodAdjustment({ businessId: other, id })).toBeNull();
+      expect(await service.listPeriodAdjustments({ businessId: other, locationIds: [locationId, foreignLocation] })).toEqual({
+        schedules: [], total: 0, summary: { activeCount: 0, approvedTotal: "0", recognizedTotal: "0", failedCount: 0 },
+      });
       await expect(db.query(
         `INSERT INTO period_adjustment_events (business_id, schedule_id, action)
          VALUES ($1, $2, 'test_foreign_schedule')`, [other, id],
