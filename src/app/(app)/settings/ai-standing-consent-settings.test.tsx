@@ -48,15 +48,61 @@ describe("standing consent settings", () => {
     expect(screen.getByText("بدون تاریخ انقضا")).toBeTruthy();
   });
 
-  it("keeps a grant visible when revocation fails", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-      url === `${CONSENT}?standing=true` ? ok({ grants: [grants[1]] }) : { ok: false },
-    ));
+  it("focuses Cancel and returns focus to the same grant when canceled", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === `${CONSENT}?standing=true` ? ok({ grants }) : ok({ locations: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
     render(<AiStandingConsentSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: /لغو اجازه/ }));
-    fireEvent.click(screen.getByRole("button", { name: "تأیید لغو" }));
+
+    const row = within((await screen.findByText("بدون تاریخ انقضا")).closest("li")!);
+    const revoke = row.getByRole("button", { name: /لغو اجازه/ });
+    revoke.focus();
+    fireEvent.click(revoke);
+    const cancel = row.getByRole("button", { name: "انصراف" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(cancel);
+    expect(row.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(row.getByRole("button", { name: /لغو اجازه/ }));
+    expect(fetchMock).not.toHaveBeenCalledWith(CONSENT, expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("keeps the grant visible and returns focus to its revoke button on failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === `${CONSENT}?standing=true`) return ok({ grants });
+      if (url === "/api/locations/active") return ok({ locations: [] });
+      return { ok: false };
+    }));
+    render(<AiStandingConsentSettings />);
+
+    const row = within((await screen.findByText("بدون تاریخ انقضا")).closest("li")!);
+    fireEvent.click(row.getByRole("button", { name: /لغو اجازه/ }));
+    const confirm = row.getByRole("button", { name: "تأیید لغو" });
+    confirm.focus();
+    fireEvent.click(confirm);
     expect(await screen.findByText("لغو اجازه انجام نشد. دوباره تلاش کنید.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /لغو اجازه/ })).toBeTruthy();
+    expect(document.activeElement).toBe(row.getByRole("button", { name: /لغو اجازه/ }));
+  });
+
+  it("returns focus to the previous grant or region after removing the last grant", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === `${CONSENT}?standing=true`) return ok({ grants });
+      if (url === "/api/locations/active") return ok({ locations: [] });
+      return ok({ revoked: true });
+    }));
+    render(<AiStandingConsentSettings />);
+
+    const row = within((await screen.findByText("بدون تاریخ انقضا")).closest("li")!);
+    fireEvent.click(row.getByRole("button", { name: /لغو اجازه/ }));
+    fireEvent.click(row.getByRole("button", { name: "تأیید لغو" }));
+    await screen.findByText("اجازهٔ ماندگار لغو شد.");
+    const previous = screen.getByRole("button", { name: /لغو اجازه/ });
+    expect(document.activeElement).toBe(previous);
+
+    fireEvent.click(previous);
+    fireEvent.click(screen.getByRole("button", { name: "تأیید لغو" }));
+    await screen.findByText("هیچ اجازهٔ ماندگار فعالی ندارید.");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "اجازه‌های ماندگار دستیار" }));
   });
 
   it("shows an empty state and retries after a failed load", async () => {

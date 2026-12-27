@@ -39,6 +39,7 @@ export function AiStandingConsentSettings({
   // every revoke / confirm handler is guarded by the same flag.
   const viewOnly = !canRevoke || prerequisite !== null;
   const region = useRef<HTMLDivElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const returnIndex = useRef<number | null>(null);
   const [grants, setGrants] = useState<StandingGrant[] | null>(null);
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
@@ -50,12 +51,17 @@ export function AiStandingConsentSettings({
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (returnIndex.current === null || revokingId !== null) return;
+    if (revokingId !== null) return;
+    if (confirmId !== null) {
+      cancelButton.current?.focus();
+      return;
+    }
+    if (returnIndex.current === null) return;
     const buttons = region.current?.querySelectorAll<HTMLButtonElement>("[data-revoke]");
     const index = returnIndex.current;
     returnIndex.current = null;
     (buttons?.[index] ?? buttons?.[index - 1] ?? region.current)?.focus();
-  }, [grants, revokingId]);
+  }, [confirmId, grants, revokingId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,6 +101,11 @@ export function AiStandingConsentSettings({
     return () => controller.abort();
   }, [attempt]);
 
+  function closeConfirmation(id: string) {
+    returnIndex.current = grants?.findIndex((grant) => grant.id === id) ?? 0;
+    setConfirmId(null);
+  }
+
   async function revoke(id: string) {
     if (viewOnly || revokingId !== null) return;
     setRevokingId(id);
@@ -107,16 +118,12 @@ export function AiStandingConsentSettings({
         body: JSON.stringify({ id }),
       });
       if (!response.ok) throw new Error("standing_revoke_failed");
-      returnIndex.current = grants?.findIndex((grant) => grant.id === id) ?? 0;
       setGrants((current) => current?.filter((grant) => grant.id !== id) ?? null);
-      setConfirmId(null);
       setNotice("اجازهٔ ماندگار لغو شد.");
     } catch {
-      // Close the confirmation so the grant's own revoke control is back and
-      // the error is read in place; the grant stays listed.
-      setConfirmId(null);
       setRevokeError(true);
     } finally {
+      closeConfirmation(id);
       setRevokingId(null);
     }
   }
@@ -201,7 +208,13 @@ export function AiStandingConsentSettings({
                       >
                         تأیید لغو
                       </V18Button>
-                      <V18Button size="sm" variant="ghost" disabled={revokingId !== null} onClick={() => setConfirmId(null)}>
+                      <V18Button
+                        size="sm"
+                        variant="ghost"
+                        buttonRef={cancelButton}
+                        disabled={revokingId !== null}
+                        onClick={() => closeConfirmation(grant.id)}
+                      >
                         انصراف
                       </V18Button>
                     </div>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { explainAutomationConditions, type AutomationConditionDoc } from "@/lib/ai-automations";
 import { AutomationsManager } from "./automations-manager";
 
 const request = vi.hoisted(() => vi.fn());
@@ -9,28 +10,147 @@ vi.mock("@/app/dashboard/ui", async (original) => ({
 }));
 afterEach(() => { cleanup(); request.mockReset(); });
 
-async function openManager() {
-  const condition = { field: "hour", op: "gte", value: 1 };
-  const entry = { condition, actual: 2, matched: true };
-  request.mockImplementation(async (url: string) => ({ ok: true, data: url.endsWith("/preview") ? {
-    preview: { evaluation: { all: [entry], any: [entry] }, facts: { hour: 2 }, wouldFire: true },
-  } : {
-    automations: [{ id: "rule", name: "نمونه", conditions: { all: [condition] }, triggerKind: "manual",
-      actionType: "task.status", enabled: true, approvalMode: "ask" }],
+function listData<T>(automations: T[]) {
+  return {
+    automations,
     selectableFields: [{ field: "hour", label: "ساعت" }], selectableOperators: ["gte", "in", "between"],
     selectableActions: ["task.status"], selectableEventKinds: ["day_close"],
-  } }));
+  };
+}
+
+const rule = {
+  id: "rule", name: "نمونه", conditions: { all: [{ field: "hour", op: "gte", value: 1 }] },
+  triggerKind: "manual", actionType: "task.status", enabled: true, approvalMode: "ask",
+};
+
+async function openManager() {
+  const entry = { condition: rule.conditions.all[0], actual: 2, matched: true };
+  request.mockImplementation(async (url: string) => ({ ok: true, data: url.endsWith("/preview") ? {
+    preview: { evaluation: { all: [entry], any: [entry] }, facts: { hour: 2 }, wouldFire: true },
+  } : listData([rule]) }));
   render(<AutomationsManager canAutoApply={false} />);
   return screen.findByRole("button", { name: "قاعدهٔ جدید" });
 }
 
-it("distinguishes both preview groups from a real execution", async () => {
+it("distinguishes both preview groups from a real execution and restores focus on close", async () => {
   await openManager();
-  fireEvent.click(screen.getByRole("button", { name: "پیش‌نمایش" }));
-  expect(await screen.findByText(/در صورت بررسی اکنون، اجرا می‌شد/)).toBeTruthy();
-  expect(screen.getByText(/پیش‌نمایش بدون اجرا/)).toBeTruthy();
-  expect(screen.getByRole("list", { name: /همهٔ شرط‌ها/ })).toBeTruthy();
-  expect(screen.getByRole("list", { name: /حداقل یک شرط/ })).toBeTruthy();
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "پیش‌نمایش" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(trigger.disabled).toBe(true);
+  trigger.blur();
+  const drawer = await screen.findByRole("dialog", { name: /پیش‌نمایش/ });
+  expect(within(drawer).getByText(/در صورت بررسی اکنون، اجرا می‌شد/)).toBeTruthy();
+  expect(within(drawer).getByText(/پیش‌نمایش بدون اجرا/)).toBeTruthy();
+  expect(within(drawer).getByRole("list", { name: /همهٔ شرط‌ها/ })).toBeTruthy();
+  expect(within(drawer).getByRole("list", { name: /حداقل یک شرط/ })).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("returns focus to the preview button when the preview request fails", async () => {
+  await openManager();
+  request.mockResolvedValueOnce({ ok: false, data: { error: "network_error" } });
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "پیش‌نمایش" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(trigger.disabled).toBe(true);
+  trigger.blur();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("preserves both groups of a compound rule and the preview after a rename", async () => {
+  const conditions: AutomationConditionDoc = {
+    all: [{ field: "hour", op: "gte", value: 1 }, { field: "weekday", op: "eq", value: 1 }],
+    any: [
+      { field: "payableTotalRial", op: "between", value: [-15, -5] },
+      { field: "hour", op: "in", value: [6, 7] },
+    ],
+  };
+  const facts = { hour: 2, weekday: 1, payableTotalRial: -10 };
+  const original = { ...rule, conditions, locationId: "branch-1", actionPayload: { status: "done" } };
+  let saved = original;
+  request.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/preview")) {
+      const { all, any, conditionsMet } = explainAutomationConditions(saved.conditions, facts);
+      return { ok: true, data: { preview: { evaluation: { all, any }, facts, conditionsMet, wouldFire: conditionsMet } } };
+    }
+    if (url.endsWith("/rule") && init?.method === "PUT") {
+      saved = JSON.parse(String(init.body)) as typeof original;
+      return { ok: true, data: { automation: { ...saved, id: rule.id } } };
+    }
+    return { ok: true, data: listData([{ ...saved, id: rule.id }]) };
+  });
+  render(<AutomationsManager canAutoApply />);
+
+  async function readPreview() {
+    fireEvent.click(await screen.findByRole("button", { name: "پیش‌نمایش" }));
+    const drawer = within(await screen.findByRole("dialog", { name: /پیش‌نمایش/ }));
+    const groups = [/همهٔ شرط‌ها/, /حداقل یک شرط/].map((name) =>
+      within(drawer.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent),
+    );
+    const result = drawer.getByText(/در صورت بررسی اکنون، اجرا/).textContent;
+    fireEvent.keyDown(document, { key: "Escape" });
+    return { groups, result };
+  }
+
+  const before = await readPreview();
+  expect(before.groups.map((group) => group.length)).toEqual([2, 2]);
+  expect(before.result).toBe("در صورت بررسی اکنون، اجرا می‌شد");
+  fireEvent.click(screen.getByRole("button", { name: "ویرایش" }));
+  expect(screen.getByText("شرط‌های ترکیبی بدون تغییر می‌مانند")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: /فقط وقتی یک شرط/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("نام قاعده"), { target: { value: "نام تازه" } });
+  fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ تغییرات" }));
+  await screen.findByText("نام تازه");
+  expect(saved).toMatchObject({ name: "نام تازه", locationId: original.locationId, actionPayload: original.actionPayload });
+  expect(saved.conditions).toEqual(conditions);
+  expect(await readPreview()).toEqual(before);
+});
+
+it.each([
+  { state: "empty", rules: [], successText: /یک قاعدهٔ «هر وقت/ },
+  { state: "populated", rules: [rule], successText: "نمونه" },
+])("distinguishes a failed first load from a successful $state list after retry", async ({ rules, successText }) => {
+  let fail = true;
+  request.mockImplementation(async (url: string) => url === "/api/ai/automations" && fail
+    ? { ok: false, data: {} }
+    : { ok: true, data: listData(rules) });
+  render(<AutomationsManager canAutoApply={false} />);
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("فهرست قاعده‌ها بارگیری نشد")).toBeTruthy();
+  expect(screen.queryByText(/یک قاعدهٔ «هر وقت/)).toBeNull();
+  expect(screen.queryByText("بدون قاعده")).toBeNull();
+  const add = screen.getByRole<HTMLButtonElement>("button", { name: "قاعدهٔ جدید" });
+  expect(add.disabled).toBe(true);
+  fireEvent.click(add);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fail = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "تلاش دوباره" }));
+  expect(await screen.findByText(successText)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  expect(screen.getByRole("dialog", { name: "قاعدهٔ جدید" })).toBeTruthy();
+});
+
+it("retains the last good list when refreshing fails and clears the stale notice after retry", async () => {
+  let fail = false;
+  request.mockImplementation(async (url: string) => url === "/api/ai/automations" && fail
+    ? { ok: false, data: {} }
+    : { ok: true, data: listData([rule]) });
+  render(<AutomationsManager canAutoApply={false} />);
+  const toggle = await screen.findByRole("button", { name: "غیرفعال کن" });
+  fail = true;
+  fireEvent.click(toggle);
+  expect(await screen.findByText("آخرین فهرست بارگیری‌شده نمایش داده می‌شود.")).toBeTruthy();
+  expect(screen.getByText("نمونه")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "قاعدهٔ جدید" }).disabled).toBe(false);
+  fail = false;
+  fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره" }));
+  await waitFor(() => expect(screen.queryByText("فهرست قاعده‌ها به‌روز نشد")).toBeNull());
+  expect(screen.getByText("نمونه")).toBeTruthy();
 });
 
 it("blocks invalid keyboard submissions, describes errors and restores focus on save", async () => {

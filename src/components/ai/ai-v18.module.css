@@ -26,6 +26,14 @@
   .surface {
     padding-bottom: 144px;
   }
+
+  .aiScope :global(.v18-btn.is-sm) {
+    min-height: 44px;
+    min-width: 44px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
 }
 
 .aiScope :global(.v18-btn.is-primary) {
@@ -241,7 +249,6 @@
   .table .rowActions :global(.v18-btn),
   .table .confirm :global(.v18-btn) {
     flex: 1 1 calc(50% - var(--v18-s2));
-    min-width: 0;
   }
 }
 

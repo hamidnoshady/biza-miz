@@ -15,7 +15,7 @@
  * The condition editor is deliberately one optional condition (the API accepts
  * up to ten in an all/any document); a single gate covers "when A/R is over X,
  * remind me" — the motivating case — without a query-builder's weight. Richer
- * documents remain expressible through the assistant.
+ * documents remain expressible through the assistant and are preserved here.
  *
  * V18 surface: the rules are a hairline table (a card grid at ≤769px, see the
  * CSS module), and create/edit and preview open in left-edge RTL `V18SlideOver`s.
@@ -126,6 +126,7 @@ export function parseConditionValue(
 interface AutomationView {
   id: string;
   name: string;
+  locationId: string | null;
   projectId: string | null;
   triggerKind: "manual" | "schedule" | "event";
   eventKind: "shift_open" | "shift_close" | "day_close" | null;
@@ -134,6 +135,7 @@ interface AutomationView {
   conditions: { all?: { field: string; op: string; value: ConditionValue }[]; any?: { field: string; op: string; value: ConditionValue }[] };
   cooldownMinutes: number;
   actionType: string;
+  actionPayload: Record<string, unknown>;
   approvalMode: "ask" | "auto";
   enabled: boolean;
   lastRunAt: string | null;
@@ -205,6 +207,8 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const loadSequence = useRef(0);
   const addButton = useRef<HTMLButtonElement>(null);
   const editReturn = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
@@ -212,20 +216,26 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   /** `null` = closed; `"create"` = new rule; an automation = editing that rule. */
   const [formMode, setFormMode] = useState<null | "create" | AutomationView>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewReturn = useRef<HTMLButtonElement | null>(null);
+  const restorePreviewFocus = useRef(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, AutomationPreview>>({});
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    setLoading(true);
     const { ok, data } = await api<{ automations: AutomationView[] } & Catalogue>("/api/ai/automations");
-    if (ok) {
-      setAutomations(data.automations ?? []);
-      setCatalogue({
-        selectableFields: data.selectableFields ?? [],
-        selectableOperators: data.selectableOperators ?? [],
-        selectableEventKinds: data.selectableEventKinds ?? [],
-        selectableActions: data.selectableActions ?? [],
-      });
+    if (sequence !== loadSequence.current) return;
+    if (ok && Array.isArray(data?.automations) && Array.isArray(data.selectableFields) &&
+      Array.isArray(data.selectableOperators) && Array.isArray(data.selectableEventKinds) &&
+      Array.isArray(data.selectableActions)) {
+      const { automations, ...catalogue } = data;
+      setAutomations(automations);
+      setCatalogue(catalogue);
+      setLoadError(false);
+    } else {
+      setLoadError(true);
     }
     setLoading(false);
   }, []);
@@ -249,6 +259,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     (editReturn.current ?? addButton.current)?.focus();
     editReturn.current = null;
   }, [formMode]);
+
+  useEffect(() => {
+    if (previewId !== null || !restorePreviewFocus.current || previewReturn.current?.disabled) return;
+    restorePreviewFocus.current = false;
+    previewReturn.current?.focus({ preventScroll: true });
+    previewReturn.current = null;
+  }, [busyId, previewId]);
 
   const fieldLabels: Record<string, string> = { ...AUTOMATION_FIELD_LABELS };
 
@@ -289,11 +306,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     void load();
   }
 
-  async function preview(a: AutomationView) {
+  async function preview(a: AutomationView, trigger: HTMLButtonElement) {
     setBusyId(a.id);
     const { ok, data } = await api<{ error?: string; preview?: AutomationPreview }>(
       `/api/ai/automations/${a.id}/preview`,
     );
+    previewReturn.current = trigger;
+    restorePreviewFocus.current = !ok || !data.preview;
     setBusyId(null);
     if (!ok || !data.preview) {
       toast.error(automationErrorMessage(data.error ?? ""));
@@ -348,7 +367,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     void load();
   }
 
-  if (loading) return <AutomationsSkeleton />;
+  if (loading && !catalogue && !loadError) return <AutomationsSkeleton />;
 
   const enabledCount = automations.filter((a) => a.enabled).length;
   const previewing = previewId ? automations.find((a) => a.id === previewId) ?? null : null;
@@ -361,7 +380,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
         <div className={styles.commandTop}>
           <div className={styles.titleRow}>
             <h1 className={styles.title}>قاعده‌های خودکار</h1>
-            {locked ? null : (
+            {locked || !catalogue ? null : (
               <V18Pill tone={automations.length > 0 ? "positive" : "neutral"} icon={ZapIcon}>
                 {automations.length > 0
                   ? `${enabledCount.toLocaleString("fa-IR")} فعال از ${automations.length.toLocaleString("fa-IR")}`
@@ -378,6 +397,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                 icon={PlusIcon}
                 aria-expanded={formMode !== null}
                 aria-controls={formMode !== null ? formId : undefined}
+                disabled={!catalogue}
                 onClick={() => setFormMode("create")}
               >
                 قاعدهٔ جدید
@@ -404,7 +424,21 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
         </V18Alert>
       ) : null}
 
-      {automations.length === 0 ? (
+      {!locked && loadError ? (
+        <V18Alert
+          tone={catalogue ? "warn" : "danger"}
+          title={catalogue ? "فهرست قاعده‌ها به‌روز نشد" : "فهرست قاعده‌ها بارگیری نشد"}
+          action={(
+            <V18Button size="sm" busy={loading} busyLabel="در حال بارگیری…" onClick={() => void load()}>
+              تلاش دوباره
+            </V18Button>
+          )}
+        >
+          {catalogue ? "آخرین فهرست بارگیری‌شده نمایش داده می‌شود." : "برای دیدن یا ساختن قاعده‌ها دوباره تلاش کنید."}
+        </V18Alert>
+      ) : null}
+
+      {!locked && !catalogue ? null : automations.length === 0 ? (
         <V18Panel>
           <p className={styles.empty}>
             یک قاعدهٔ «هر وقت… اگر… آنگاه…» بسازید — مثلاً «هر روز صبح، اگر مجموع مطالبات از ۵۰ میلیون گذشت، یک
@@ -467,7 +501,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                         </div>
                       ) : (
                         <div className={styles.rowActions}>
-                          <V18Button size="sm" disabled={busyId === a.id} onClick={() => void preview(a)}>
+                          <V18Button size="sm" disabled={busyId === a.id} onClick={(event) => void preview(a, event.currentTarget)}>
                             پیش‌نمایش
                           </V18Button>
                           <V18Button
@@ -536,7 +570,10 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
 
       <V18SlideOver
         open={previewing !== null && previewResult !== undefined}
-        onClose={() => setPreviewId(null)}
+        onClose={() => {
+          restorePreviewFocus.current = true;
+          setPreviewId(null);
+        }}
         title={previewing ? `پیش‌نمایش «${previewing.name}»` : "پیش‌نمایش"}
         width="sm"
       >
@@ -637,6 +674,8 @@ function AutomationForm({
   onSaved: () => void;
 }) {
   const seed = initialCondition(initial, catalogue);
+  const originalConditions = initial?.conditions;
+  const compound = (originalConditions?.all?.length ?? 0) + (originalConditions?.any?.length ?? 0) > 1;
   const [name, setName] = useState(initial?.name ?? "");
   const [triggerKind, setTriggerKind] = useState<"manual" | "schedule" | "event">(initial?.triggerKind ?? "schedule");
   const [eventKind, setEventKind] = useState<"shift_open" | "shift_close" | "day_close">(initial?.eventKind ?? "day_close");
@@ -680,7 +719,11 @@ function AutomationForm({
       return invalid("cooldown", `فاصله باید عدد صحیح بین ${min.toLocaleString("fa-IR")} و ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه باشد.`);
     }
     let value: ConditionValue = 0;
-    if (useCondition && condField) {
+    const preserveConditions = originalConditions && (compound || (
+      useCondition === seed.useCondition && condField === seed.field && condOp === seed.op &&
+      condValue === seed.value && condUpper === seed.upper
+    ));
+    if (!preserveConditions && useCondition && condField) {
       const parsed = parseConditionValue(condOp, condValue, condUpper);
       if (!parsed.ok) {
         return invalid(condOp === "between" && parseIntegerToken(condValue) !== null ? "upper" : "value", parsed.message);
@@ -695,9 +738,11 @@ function AutomationForm({
       }
       value = parsed.value;
     }
-    const conditions =
-      useCondition && condField
-        ? { all: [{ field: condField, op: condOp, value }] }
+    const group = originalConditions?.any?.length ? "any" : "all";
+    const conditions = preserveConditions
+      ? originalConditions
+      : useCondition && condField
+        ? { [group]: [{ field: condField, op: condOp, value }] }
         : {};
     const payload = {
       name: name.trim(),
@@ -723,6 +768,8 @@ function AutomationForm({
             scheduleWeekday: triggerKind === "schedule" && scheduleWeekday !== "" ? Number(scheduleWeekday) : null,
             cooldownMinutes: triggerKind === "manual" ? 0 : minutes,
             projectId: projectId || null,
+            locationId: initial.locationId,
+            actionPayload: actionType === initial.actionType ? initial.actionPayload : undefined,
             enabled: initial.enabled,
           }),
         })
@@ -851,7 +898,12 @@ function AutomationForm({
         </V18Field>
       ) : null}
 
-      <fieldset className={styles.fieldset}>
+      {compound ? (
+        <V18Alert title="شرط‌های ترکیبی بدون تغییر می‌مانند">
+          شرط‌های این قاعده در این فرم قابل ویرایش نیستند. برای دیدن همهٔ شرط‌ها، پیش‌نمایش قاعده را باز کنید.
+        </V18Alert>
+      ) : null}
+      {!compound && <fieldset className={styles.fieldset}>
         <legend>شرط (اختیاری)</legend>
         <label className={styles.checkRow}>
           <input type="checkbox" className={styles.checkbox} checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
@@ -917,7 +969,7 @@ function AutomationForm({
             ) : null}
           </div>
         ) : null}
-      </fieldset>
+      </fieldset>}
 
       <V18Field label="ثبت" htmlFor={`${formId}-approval`}>
         <select
