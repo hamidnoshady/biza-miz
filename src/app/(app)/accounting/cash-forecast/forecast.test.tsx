@@ -39,3 +39,12 @@ it.each([
   await screen.findByText('bill');
   expect(api).toHaveBeenCalledTimes(count);
 });
+
+it('scopes page tokens for both shells and names its pending state',async()=>{
+  api.mockReturnValue(new Promise(()=>{}));
+  const { container } = render(<Forecast canEdit={false} />);
+  expect(container.querySelector('.v18-surface-root .v18-page-content')).not.toBeNull();
+  const status = screen.getByRole('status',{name:'در حال بارگیری پیش‌بینی جریان نقدی'});
+  expect(status.getAttribute('aria-busy')).toBe('true');
+  expect(status.getAttribute('aria-live')).toBe('polite');
+});

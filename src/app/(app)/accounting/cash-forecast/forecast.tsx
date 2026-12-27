@@ -83,7 +83,8 @@ export function Forecast({ canEdit }: { canEdit: boolean }) {
     else setError("تاریخ ثبت نشد. دوباره تلاش کنید.");
   }
 
-  return <div dir="rtl" className="v18-page-content grid gap-4">
+  return <div className="v18-surface-root" dir="rtl">
+    <div dir="rtl" className="v18-page-content grid gap-4">
     <header className="v19-command">
     <div className="v19-command-top">
       <div className="v19-command-title"><h1 id={PAGE_HEADING_ID} className="text-xl font-bold">پیش‌بینی جریان نقدی</h1></div>
@@ -104,7 +105,7 @@ export function Forecast({ canEdit }: { canEdit: boolean }) {
     </div></div>
     </header>
     {error && <div role="alert" className="sticky top-2 z-10"><V18Alert tone="danger" title={error} /></div>}
-    {!report && !error && <V18Skeleton style={{ height: 320 }} />}
+    {!report && !error && <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال بارگیری پیش‌بینی جریان نقدی"><V18Skeleton style={{ height: 320 }} /></div>}
     {report && <>
       <p>مبنای پیش‌بینی: {date(report.asOf)} · منطقهٔ زمانی شعبه: <bdi>{report.zone}</bdi> · همهٔ مبالغ به {money.unitLabel}</p>
       <div className="grid gap-3 md:grid-cols-3">
@@ -152,5 +153,6 @@ export function Forecast({ canEdit }: { canEdit: boolean }) {
         </article>)}
       </V18Panel>
     </>}
+    </div>
   </div>;
 }
