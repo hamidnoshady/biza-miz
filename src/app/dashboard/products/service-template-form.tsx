@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from "@/components/navigation/unsaved-changes-guard";
 import { useMoney } from "@/components/money/money-context";
 import {
@@ -35,6 +35,44 @@ export function ServiceTemplateForm({
   const router = useRouter();
   const money = useMoney();
   const fieldId = useId();
+  const footerRef = useRef<HTMLDivElement>(null);
+
+  // The studio scrolls its main column, not the document. Include the V18
+  // hint in the visible area even when validation wraps or the keyboard opens.
+  useEffect(() => {
+    const footer = footerRef.current;
+    const owner = footer?.closest<HTMLElement>("#products-page-scroll");
+    const form = footer?.closest("form");
+    if (!footer || !owner || !form) return;
+    const previous = owner.style.scrollPaddingBottom;
+    const viewport = window.visualViewport;
+    const reveal = () => {
+      const bounds = owner.getBoundingClientRect();
+      const bar = footer.getBoundingClientRect();
+      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0) + 8;
+      const bottom = Math.min(bar.top, viewport ? viewport.offsetTop + viewport.height : bounds.bottom) - 8;
+      owner.style.scrollPaddingBottom = `${Math.max(bar.height + 8, bounds.bottom - bottom)}px`;
+      const field = document.activeElement?.closest(".v18-field");
+      if (!field || !form.contains(field)) return;
+      const rect = field.getBoundingClientRect();
+      if (rect.bottom > bottom) owner.scrollTop += rect.bottom - bottom;
+      else if (rect.top < top) owner.scrollTop += rect.top - top;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(footer);
+    observer.observe(owner);
+    form.addEventListener("focusin", reveal);
+    viewport?.addEventListener("resize", reveal);
+    viewport?.addEventListener("scroll", reveal);
+    return () => {
+      observer.disconnect();
+      form.removeEventListener("focusin", reveal);
+      viewport?.removeEventListener("resize", reveal);
+      viewport?.removeEventListener("scroll", reveal);
+      owner.style.scrollPaddingBottom = previous;
+    };
+  }, [canEdit]);
+
   const [saved, setSaved] = useState(template);
   const [name, setName] = useState(template?.name ?? "");
   const [kind, setKind] = useState<ServiceTemplateKind>(template?.kind ?? "service");
@@ -139,7 +177,7 @@ export function ServiceTemplateForm({
                 </V18Field>
               </fieldset>
             </V18Panel>
-            <div className="sticky bottom-0 z-10">
+            <div ref={footerRef} className="sticky bottom-0 z-10">
               <V18Panel>
                 {error ? <V18Alert tone="danger" title={error} /> : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">

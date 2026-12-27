@@ -68,6 +68,8 @@ describe("unified product navigation", () => {
     const links = (...grants: Permission[]) => accessibleNavItemsFor(
       industry, { settingsTabs: [] }, OWNER, new Set(grants), AGENCY_FEATURES,
     ).find(({ label }) => label === "محصولات")?.children?.map(({ href }) => href) ?? [];
+    const add = navFor(industry, ALL_FEATURES).find(({ label }) => label === "محصولات")?.children?.find(({ href }) => href === "/accounting/products/new");
+    expect(add?.label).toBe(industry === "food_service" ? "افزودن محصول" : "افزودن الگوی خدمت");
     expect(links(create)).toEqual([]);
     expect(links(read)).toEqual([ACCOUNTING_WORKSPACE_HREFS.products]);
     expect(links(read, create)).toEqual(["/accounting/products/new", ACCOUNTING_WORKSPACE_HREFS.products]);
