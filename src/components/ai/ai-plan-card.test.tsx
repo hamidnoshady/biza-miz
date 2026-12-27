@@ -178,7 +178,9 @@ describe("AiPlanCard", () => {
     requestMock().mockResolvedValueOnce(json({ ok: true, auditPersisted: false }));
     render(<AiPlanCard plan={planFor(planStep(1), planStep(2))} />);
     fireEvent.click(approve("۱"));
-    expect(await screen.findByText("اجرا شد؛ ثبت ممیزی تأیید نشد")).toBeTruthy();
+    expect(await screen.findByText("اجرا شد · ممیزی نامشخص")).toBeTruthy();
+    expect(row(0).getByRole("alert").textContent).toContain("اجرا شد؛ ثبت ممیزی تأیید نشد.");
+    expect(row(0).getByRole("alert").textContent).toContain("دوباره بارگیری");
     expect(row(1).getByRole("status").textContent).toBe("مسدود");
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -207,7 +209,8 @@ describe("AiPlanCard", () => {
     const request = requestMock();
     render(<AiPlanCard plan={planFor(planStep(1, { status: "processing" }), planStep(2))} />);
 
-    expect(row(0).getByRole("status").textContent).toBe("نتیجه هنوز مشخص نیست؛ دوباره اجرا نکنید.");
+    expect(row(0).getByRole("status").textContent).toBe("نتیجه نامشخص");
+    expect(row(0).getByRole("alert").textContent).toContain("نتیجه هنوز مشخص نیست؛ دوباره اجرا نکنید.");
     expect(row(0).getByRole("alert").textContent).toContain("دوباره بارگیری");
     expect(screen.queryByText("در حال اجرا…")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();

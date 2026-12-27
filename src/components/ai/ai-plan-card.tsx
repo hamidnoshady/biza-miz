@@ -16,14 +16,21 @@ type StepDecision = "apply" | "skip";
 
 const STATUS_COPY: Record<StepStatus, string> = {
   proposed: "در انتظار بررسی",
-  processing: "نتیجه هنوز مشخص نیست؛ دوباره اجرا نکنید.",
+  processing: "نتیجه نامشخص",
   applied: "اجرا شد",
   failed: "اجرا ناموفق بود",
   dismissed: "رد شد و اجرا نشد",
   reverted: "برگردانده شد",
   unavailable: "وضعیت در دسترس نیست",
   uncertain: "نتیجه تأیید نشد",
-  applied_unrecorded: "اجرا شد؛ ثبت ممیزی تأیید نشد",
+  applied_unrecorded: "اجرا شد · ممیزی نامشخص",
+};
+
+// Full guidance stays in the role="alert" paragraph (and the polite
+// announcement) while the pill shows a concise label that fits narrow cards.
+const STATUS_GUIDANCE: Partial<Record<StepStatus, string>> = {
+  processing: "نتیجه هنوز مشخص نیست؛ دوباره اجرا نکنید.",
+  applied_unrecorded: "اجرا شد؛ ثبت ممیزی تأیید نشد.",
 };
 
 const RELOAD_COPY = "پیش از ادامه، گفتگو را دوباره بارگیری و وضعیت این گام را بررسی کنید.";
@@ -90,7 +97,7 @@ export function AiPlanCard({
     // A disabled button may already have lost focus. Don't pull focus back if
     // the user moved elsewhere while the request was pending.
     if (heading && (document.activeElement === trigger || document.activeElement === document.body)) heading.focus();
-    setAnnouncement(`گام ${toPersianDigits(step.id)}: ${STATUS_COPY[confirmed.status]}`);
+    setAnnouncement(`گام ${toPersianDigits(step.id)}: ${STATUS_GUIDANCE[confirmed.status] ?? STATUS_COPY[confirmed.status]}`);
     setResults((current) => ({ ...current, [step.auditId]: confirmed }));
     setRunning(null);
     lock.current = false;
@@ -112,7 +119,10 @@ export function AiPlanCard({
       {/* Scoped dark override (tokens.css stays untouched): white on the dark
           primary #3ea654 is only 3.09:1, so primary actions pair it with
           #0a0a0a text (6.40:1) inside this surface only. */}
-      <style>{".dark .ai3b-plan-scope .v18-btn.is-primary{color:#0a0a0a}"}</style>
+      <style>
+        {".dark .ai3b-plan-scope .v18-btn.is-primary{color:#0a0a0a}" +
+          ".ai3b-plan-scope .v18-btn.is-sm{white-space:normal;height:auto;max-width:100%;line-height:1.5;padding-top:4px;padding-bottom:4px}"}
+      </style>
       <h3 id={headingId} className="flex items-start gap-1.5 font-semibold" style={{ color: "var(--v18-primary)" }}>
         <SparklesIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span className="min-w-0 wrap-anywhere">{plan.title}</span>
@@ -207,6 +217,7 @@ export function AiPlanCard({
               {mustReload || detail || (isNext && status === "reverted") ? (
                 <p role="alert" className="mt-2 wrap-anywhere text-xs leading-relaxed" style={{ color: "var(--v18-muted)" }}>
                   {detail ? `${detail} ` : null}
+                  {STATUS_GUIDANCE[status] ? `${STATUS_GUIDANCE[status]} ` : null}
                   {mustReload ? RELOAD_COPY : null}
                   {isNext && status === "reverted" ? "این گام برگردانده شده و ادامهٔ برنامه ممکن نیست." : null}
                 </p>

@@ -745,7 +745,7 @@ export function AiChatHub({
           style={{ borderColor: "var(--v18-border)", background: "var(--v18-elevated)" }}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <span
                 aria-hidden="true"
                 className="grid shrink-0 place-items-center"
@@ -788,6 +788,7 @@ export function AiChatHub({
                   onClick={() => handleWidgetsOpenChange(true)}
                   aria-label="ویجت‌های دستیار"
                   title="ویجت‌های دستیار"
+                  className="min-w-11"
                 >
                   <span className="hidden md:inline">ویجت‌ها</span>
                 </V18Button>
@@ -801,6 +802,7 @@ export function AiChatHub({
                   icon={Settings2Icon}
                   onClick={() => openPanel(panelSection ?? defaultPanelSection)}
                   aria-expanded={panelSection !== null}
+                  className="min-w-11"
                   aria-label="مدیریت دستیار"
                   title="مدیریت دستیار: حافظه، همکاران، اتوماسیون‌ها، تاریخچهٔ پژوهش و مصرف"
                 >
@@ -816,6 +818,7 @@ export function AiChatHub({
                   onClick={() => setHistorySheetOpen(true)}
                   aria-expanded={historySheetOpen}
                   aria-label="باز کردن تاریخچهٔ گفتگوها"
+                  className="min-w-11"
                   title="گفتگوهای اخیر"
                 >
                   <span className="hidden sm:inline">گفتگوها</span>
@@ -828,6 +831,7 @@ export function AiChatHub({
                   onClick={() => setDesktopHistoryCollapsed(false)}
                   aria-expanded={false}
                   aria-label="باز کردن تاریخچهٔ گفتگوها"
+                  className="min-w-11"
                   title="باز کردن تاریخچهٔ گفتگوها"
                 >
                   <span className="hidden sm:inline">گفتگوها</span>
@@ -836,7 +840,7 @@ export function AiChatHub({
             </div>
           </div>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="وضعیت و مجوز گفتگو">
+          <div role="group" className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="وضعیت و مجوز گفتگو">
             <V18Pill tone={actionsAllowed ? "positive" : "warn"} icon={actionsAllowed ? CheckIcon : XIcon}>
               {actionsAllowed ? "اقدامات مجاز است" : "اقدامات مجاز نیست"}
             </V18Pill>
@@ -863,7 +867,7 @@ export function AiChatHub({
               side="left"
               showCloseButton={false}
               aria-label="تاریخچهٔ گفتگوها"
-              className="flex w-[min(18rem,86vw)] flex-col gap-0 p-0 sm:max-w-xs"
+              className="v18-surface-root flex w-[min(18rem,86vw)] flex-col gap-0 p-0 sm:max-w-xs"
               style={{ background: "var(--v18-elevated)", color: "var(--v18-text)", borderColor: "var(--v18-border)" }}
             >
               <SheetHeader className="sr-only">
@@ -902,7 +906,7 @@ export function AiChatHub({
           <SheetContent
             side="left"
             aria-label="ویجت‌های دستیار"
-            className="w-full max-w-none gap-0 overflow-y-auto p-4 sm:w-[36rem] sm:max-w-[36rem]"
+            className="v18-surface-root w-full max-w-none gap-0 overflow-y-auto p-4 sm:w-[36rem] sm:max-w-[36rem]"
             style={{ background: "var(--v18-elevated)", color: "var(--v18-text)", borderColor: "var(--v18-border)" }}
           >
             <SheetHeader className="sr-only">

@@ -4080,6 +4080,11 @@
     min-height: 44px;
   }
 
+  .v18-btn.is-sm {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .v18-icon-btn {
     width: 44px;
     min-width: 44px;

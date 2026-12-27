@@ -135,7 +135,8 @@ export function AiManagementSheet({
       <SheetContent
         side="left"
         aria-label="مدیریت دستیار هوشمند"
-        className="w-full max-w-none gap-0 p-0 sm:w-[34rem] sm:max-w-[34rem]"
+        className="v18-surface-root w-full max-w-none gap-0 p-0 sm:w-[34rem] sm:max-w-[34rem]"
+        style={{ background: "var(--v18-elevated)", color: "var(--v18-text)", borderColor: "var(--v18-border)" }}
       >
         <SheetHeader className="shrink-0 border-b border-border/80 px-4 py-3">
           <SheetTitle>مدیریت دستیار هوشمند</SheetTitle>

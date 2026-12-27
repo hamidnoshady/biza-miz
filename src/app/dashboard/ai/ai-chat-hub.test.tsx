@@ -121,6 +121,7 @@ describe("Issue #905 — AI Chat Hub, Clean Composer (+ Menu), Left History Pane
 
     // Minimal header: NO New Chat button in header, NO task/focus/mode/project chips
     const header = container.querySelector("header")!;
+    expect(within(header).getByRole("group", { name: "وضعیت و مجوز گفتگو" })).toBeTruthy();
     expect(within(header).queryByRole("button", { name: "گفت‌وگوی جدید" })).toBeNull();
     expect(header.textContent).not.toContain("تمرکز:");
     expect(header.textContent).not.toContain("حالت:");
@@ -484,6 +485,7 @@ describe("Issue #905 — AI Chat Hub, Clean Composer (+ Menu), Left History Pane
       name: "گفتگوهای اخیر",
     });
     expect(dialog.className).toContain("left-0");
+    expect(dialog.className).toContain("v18-surface-root");
     expect(
       within(dialog).getByRole("button", { name: "گفت‌وگوی جدید" }),
     ).toBeTruthy();
