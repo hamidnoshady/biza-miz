@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { accessibleLocationsFor } from "@/lib/setup-state";
+import { isUuid } from "@/lib/uuid";
 import { getExpense, getExpenseJournalLines } from "@/lib/expense-service";
 
 interface Ctx {
@@ -26,8 +28,16 @@ export const GET = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
   if (error) return error;
 
   const { id } = await ctx.params;
+  const notFound = () => NextResponse.json({ error: "expense_not_found" }, { status: 404 });
+  if (!isUuid(id)) return notFound();
   const expense = await getExpense(session.businessId, id);
-  if (!expense) return NextResponse.json({ error: "expense_not_found" }, { status: 404 });
+  if (!expense) return notFound();
+  // A voucher link can identify an expense outside the visible register page.
+  // Recheck branch access before returning any details or evidence metadata.
+  if (request.nextUrl?.searchParams.get("voucherSource") === "1") {
+    const { locations } = await accessibleLocationsFor(session);
+    if (!expense.locationId || !locations.some(location => location.id === expense.locationId)) return notFound();
+  }
 
   const lines = expense.journalEntryId
     ? await getExpenseJournalLines(session.businessId, expense.journalEntryId)

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { query } from "@/lib/db";
+import { accessibleLocationsFor } from "@/lib/setup-state";
+import { readPostedVoucher } from "@/lib/journal-service";
 import { isUuid } from "@/lib/uuid";
 
 interface Ctx {
@@ -50,6 +52,13 @@ export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
   // A malformed id is the same 404 as an unknown one — never a raw database
   // error (the manual-reversal route's own guard, same reasoning).
   if (!isUuid(id)) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });
+  // Opt in: existing statement and fixed-asset callers keep their compact response.
+  if (_request.nextUrl?.searchParams.get("voucher") === "1") {
+    const { locations } = await accessibleLocationsFor(session);
+    const entry = await readPostedVoucher(session.businessId, id, locations.map(location => location.id));
+    if (!entry) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });
+    return NextResponse.json({ entry }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const { rows } = await query<EntryRow>(
     `SELECT je.id, je.entry_date::text AS entry_date, je.memo, je.source_type, je.source_id,
             l.name AS location_name, u.full_name AS created_by_name,

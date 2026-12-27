@@ -58,6 +58,8 @@ import { journalMemoForDisplay } from "@/lib/journal-memo";
 import { accountingSectionHref } from "./accounting-routes";
 import type { AccountRow } from "./accounting-manager";
 import { JournalReversalDialog } from "./journal-reversal-dialog";
+import { PostedVoucherDetail } from "./posted-voucher-detail";
+import { relatedVoucherHref } from "./voucher-links";
 import {
   EMPTY_JOURNAL_FILTERS,
   activeJournalFilterCount,
@@ -116,22 +118,31 @@ const ENTRY_KIND_OPTIONS = [
   { value: "system", label: "اسناد سیستمی" },
 ];
 
-export function EntriesSection({
+type EntriesSectionProps = {
+  refreshKey: number;
+  busy: boolean;
+  accounts: AccountRow[];
+  canApprove: boolean | undefined;
+  onRefresh: () => void;
+};
+
+export function EntriesSection(props: EntriesSectionProps) {
+  const params = useSearchParams();
+  const entry = params.get("entry");
+  if (entry !== null) {
+    return <PostedVoucherDetail key={entry} id={entry} params={params.toString()}
+      canApprove={props.canApprove} busy={props.busy} onRefresh={props.onRefresh} />;
+  }
+  return <JournalRegister {...props} />;
+}
+
+function JournalRegister({
   refreshKey,
   busy,
   accounts,
   canApprove,
   onRefresh,
-}: {
-  refreshKey: number;
-  busy: boolean;
-  /** The chart of accounts the workspace already loaded — the «حساب» filter picks from it rather than fetching it twice. */
-  accounts: AccountRow[];
-  /** `ledger.approve`. `undefined` when the page could not read the member's permissions; the API stays the gate. */
-  canApprove: boolean | undefined;
-  /** Ask the workspace to reload after a reversal, so every other ledger section sees it too. */
-  onRefresh: () => void;
-}) {
+}: EntriesSectionProps) {
   const money = useMoney();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -231,14 +242,10 @@ export function EntriesSection({
   const [exportError, setExportError] = useState("");
   const [notice, setNotice] = useState("");
 
-  /** `?entry=` — the document a reversal link (or a link from elsewhere) is pointing at. */
-  const focusEntryId = searchParams.get("entry");
-
   // ---------------------------------------------------------------- filters
   const writeFilters = useCallback(
-    (next: JournalFilterState, opts: { keepFocus?: boolean } = {}) => {
+    (next: JournalFilterState) => {
       const params = journalFilterParams(next);
-      if (opts.keepFocus && focusEntryId) params.set("entry", focusEntryId);
       const queryString = params.toString();
       // `replace`, not `push`: refining a filter is reading one screen, and it
       // must not cost five back presses to leave the journal.
@@ -247,7 +254,7 @@ export function EntriesSection({
         { scroll: false },
       );
     },
-    [focusEntryId, router],
+    [router],
   );
 
   const setFilter = useCallback(
@@ -315,36 +322,11 @@ export function EntriesSection({
   // --------------------------------------------- original ⇄ reversal walking
   const openEntry = useCallback(
     (entryId: string) => {
-      setExpanded((previous) => new Set(previous).add(entryId));
-      const params = new URLSearchParams(filtersKey);
-      params.set("entry", entryId);
-      router.replace(`${accountingSectionHref("entries")}?${params}`, { scroll: false });
+      const href = relatedVoucherHref(new URLSearchParams(filtersKey), entryId);
+      if (href) router.replace(href, { scroll: false });
     },
     [filtersKey, router],
   );
-
-  const [announced, setAnnounced] = useState<string | null>(null);
-  useEffect(() => {
-    if (!focusEntryId || !entries) return;
-    if (announced === focusEntryId) return;
-    const found = entries.some((entry) => entry.id === focusEntryId);
-    setAnnounced(focusEntryId);
-    if (found) {
-      setExpanded((previous) => new Set(previous).add(focusEntryId));
-      // The linked document may be several pages down; scrolling is best
-      // effort, and the amber highlight is what actually locates it.
-      requestAnimationFrame(() =>
-        document
-          .getElementById(journalRowId(focusEntryId))
-          ?.scrollIntoView({ block: "center", behavior: "smooth" }),
-      );
-      setNotice("");
-    } else {
-      setNotice(
-        "سند مرتبط در این بازه یا با این فیلترها نیست؛ فیلترها را پاک کنید تا آن را ببینید.",
-      );
-    }
-  }, [announced, entries, focusEntryId]);
 
   // ----------------------------------------------------------------- export
   // Its own error state — the list's `error` now comes read-only from the
@@ -698,7 +680,6 @@ export function EntriesSection({
                       <Fragment key={entry.id}>
                         <DataTableRow
                           id={journalRowId(entry.id)}
-                          selected={entry.id === focusEntryId}
                           onClick={() => toggleExpanded(entry.id)}
                         >
                           <Td nowrap muted>
@@ -709,6 +690,9 @@ export function EntriesSection({
                           </Td>
                           <Td>
                             <span className="line-clamp-2"><bdi>{journalMemoForDisplay(entry.memo, entry.sourceType) || "سند بدون شرح"}</bdi></span>
+                            {entry.voucherNumber || entry.voucherReference ? (
+                              <p className="text-xs text-muted-foreground"><bdi>{entry.voucherNumber ?? "—"}</bdi>{entry.voucherReference ? <> · <bdi>{entry.voucherReference}</bdi></> : null}</p>
+                            ) : null}
                           </Td>
                           <Td muted nowrap>
                             {entry.locationName ?? "—"}
@@ -771,11 +755,7 @@ export function EntriesSection({
                   return (
                     <article
                       key={entry.id}
-                      className={`rounded-xl border p-3 ${
-                        entry.id === focusEntryId
-                          ? "border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/10"
-                          : "border-border/80 bg-muted/60"
-                      }`}
+                      className="rounded-xl border border-border/80 bg-muted/60 p-3"
                     >
                       <button
                         type="button"
@@ -786,6 +766,9 @@ export function EntriesSection({
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-medium text-foreground">
                             <bdi>{journalMemoForDisplay(entry.memo, entry.sourceType) || "سند بدون شرح"}</bdi>
+                            {entry.voucherNumber || entry.voucherReference ? (
+                              <span className="block text-xs text-muted-foreground"><bdi>{entry.voucherNumber ?? "—"}</bdi>{entry.voucherReference ? <> · <bdi>{entry.voucherReference}</bdi></> : null}</span>
+                            ) : null}
                           </span>
                           <span className="mt-1 block text-xs text-muted-foreground">
                             {ledgerSourceLabel(entry.sourceType)} — {formatJalali(entry.entryDate)}
@@ -874,6 +857,7 @@ function JournalEntryDetail({
   lineKindLabel: (kind: DimensionKind) => string;
 }) {
   const money = useMoney();
+  const params = useSearchParams();
   const counterpart = journalCounterpartEntryId(entry);
   const canReverse = canReverseJournalEntry(entry, canApprove);
 
@@ -935,6 +919,9 @@ function JournalEntryDetail({
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
+        <a className="v18-btn is-sm" href={relatedVoucherHref(new URLSearchParams(params), entry.id) ?? undefined}>
+          مشاهده سند
+        </a>
         {counterpart ? (
           <SecondaryButton onClick={() => onOpenEntry(counterpart.id)}>
             {counterpart.direction === "original" ? "مشاهدهٔ سند اصلی" : "مشاهدهٔ سند برگشتی"}

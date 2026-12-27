@@ -5,6 +5,8 @@ import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@
 
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali, todayIsoDate } from "@/lib/jalali";
 import { useMoney } from "@/components/money/money-context";
@@ -129,6 +131,7 @@ export function ExpenseSection({
   canBrowseMedia?: boolean;
 }) {
   const money = useMoney();
+  const linkedExpense = useSearchParams()?.get("expense");
   const canManage = canManageExpenses !== false;
   const mayBrowseMedia = canBrowseMedia !== false;
 
@@ -217,13 +220,16 @@ export function ExpenseSection({
   // panel never shows a stale or partial version of what the list already had.
   const [detail, setDetail] = useState<ExpenseDetailResponse | null>(null);
   const detailRequestId = useRef(0);
-  async function openDetail(id: string) {
+  const openDetail = useCallback(async (id: string, fromVoucher = false) => {
     const id_ = ++detailRequestId.current;
-    const { ok, data } = await api<ExpenseDetailResponse>(`/api/ledger/expenses/${id}`);
+    const { ok, data } = await api<ExpenseDetailResponse>(`/api/ledger/expenses/${id}${fromVoucher ? "?voucherSource=1" : ""}`);
     if (id_ !== detailRequestId.current) return;
     if (ok) setDetail(data);
-    else setLoadError("بارگذاری جزئیات هزینه ناموفق بود.");
-  }
+    else setLoadError("هزینه یافت نشد یا دسترسی ندارید.");
+  }, []);
+  useEffect(() => {
+    if (isUuid(linkedExpense)) void openDetail(linkedExpense, true);
+  }, [linkedExpense, openDetail]);
 
   const today = todayIsoDate();
 
@@ -1274,8 +1280,8 @@ export function ExpenseSection({
           canBrowseMedia={mayBrowseMedia}
           busy={busy}
           run={run}
-          onClose={() => setDetail(null)}
-          onOpenExpense={(id) => void openDetail(id)}
+          onClose={() => { detailRequestId.current += 1; setDetail(null); }}
+          onOpenExpense={(id) => void openDetail(id, isUuid(linkedExpense))}
         />
       ) : null}
     </div>

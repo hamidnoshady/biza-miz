@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 import * as auth from "@/lib/auth";
+import { accessibleLocationsFor } from "@/lib/setup-state";
 import { PERMISSIONS } from "@/lib/permissions";
 import { ExpenseError } from "@/lib/expense-service";
 import * as expenseService from "@/lib/expense-service";
@@ -29,6 +30,8 @@ vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
   return { ...actual, requirePermission: vi.fn(), withTenantScope: (h: (...a: unknown[]) => Promise<Response>) => h };
 });
+
+vi.mock("@/lib/setup-state", () => ({ accessibleLocationsFor: vi.fn() }));
 
 vi.mock("@/lib/expense-service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/expense-service")>();
@@ -104,6 +107,24 @@ describe("GET /api/ledger/expenses/[id]", () => {
     const body = await (await GET(request(), ctx)).json();
     expect(body.journalLines).toEqual([]);
     expect(expenseService.getExpenseJournalLines).not.toHaveBeenCalled();
+  });
+
+  it("does not return owner evidence through a voucher link to an inaccessible branch", async () => {
+    vi.mocked(expenseService.getExpense).mockResolvedValue({ ...EXPENSE, locationId: "branch-b" } as never);
+    vi.mocked(accessibleLocationsFor).mockResolvedValue({ locations: [{ id: "branch-a" }] } as never);
+    const response = await GET(request(`/api/ledger/expenses/${EXPENSE_ID}?voucherSource=1`), ctx);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "expense_not_found" });
+    expect(expenseService.getExpenseJournalLines).not.toHaveBeenCalled();
+  });
+
+  it("opens the source expense through the same owner route for an allowed branch", async () => {
+    vi.mocked(expenseService.getExpense).mockResolvedValue({ ...EXPENSE, locationId: "branch-a" } as never);
+    vi.mocked(expenseService.getExpenseJournalLines).mockResolvedValue([]);
+    vi.mocked(accessibleLocationsFor).mockResolvedValue({ locations: [{ id: "branch-a" }] } as never);
+    const response = await GET(request(`/api/ledger/expenses/${EXPENSE_ID}?voucherSource=1`), ctx);
+    expect(response.status).toBe(200);
+    expect((await response.json()).expense.receiptAssetId).toBe("asset-1");
   });
 
   it("404s a record this business does not have — including one that exists elsewhere", async () => {
