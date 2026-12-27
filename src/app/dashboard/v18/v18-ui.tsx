@@ -141,7 +141,7 @@ export function V18Kpi({
   className = "",
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   unit?: string;
   hint?: ReactNode;
   icon?: LucideIcon;

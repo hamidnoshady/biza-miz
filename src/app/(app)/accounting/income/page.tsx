@@ -10,7 +10,7 @@ import { authorizedReportBranchScope } from "@/lib/report-scope-service";
 import { getBusinessDayStatus } from "@/lib/business-day-service";
 import { resolveBusinessMoneyUnit } from "@/lib/ai-money-unit";
 import { parseIncomeDates, parseIncomeFilters, readIncomeRegister, type IncomeLine } from "@/lib/income-register";
-import { formatMoneyText } from "@/lib/money";
+import { moneyUnitLabel } from "@/lib/money";
 import { formatJalali, isoDateToJalali, jalaliToIsoDate } from "@/lib/jalali";
 import { toPersianDigits } from "@/lib/digits";
 import { LEDGER_SOURCE_LABELS, ledgerSourceLabel } from "@/lib/ledger-source-labels";
@@ -19,6 +19,7 @@ import { V18Alert, V18Kpi, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui"
 import { accountingSectionHref } from "../accounting-routes";
 import { canViewAccountingSection } from "../accounting-nav";
 import { IncomeDates } from "./income-dates";
+import { IncomeAmount, IncomeAmountValue } from "./income-amount";
 
 const KINDS: Record<IncomeLine["kind"], string> = {
   income: "درآمد ثبت‌شده",
@@ -62,7 +63,8 @@ export default async function IncomePage({ searchParams }: {
       session.businessId, branch.scope, parsed, canLinkOrders,
     ) : null;
     const unit = await resolveBusinessMoneyUnit(session.businessId);
-    const money = (value: string) => formatMoneyText(value, unit, { withUnit: true });
+    const unitLabel = moneyUnitLabel(unit);
+    const money = (value: string) => <IncomeAmount rial={value} unit={unit} />;
     const href = accountingSectionHref("income");
     const pageHref = (page: number) => `${href}?${new URLSearchParams({ from: filters.from, to: filters.to, page: String(page) })}`;
     return (
@@ -89,10 +91,10 @@ export default async function IncomePage({ searchParams }: {
             <>
               <V18Panel title="خلاصهٔ درآمد" description={`${formatJalali(filters.from, { timeZone: "UTC" })} تا ${formatJalali(filters.to, { timeZone: "UTC" })} · ${branch.scope.location.name}`}>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <V18Kpi label="درآمد شناسایی‌شده (پیش از بستن سال)" value={money((BigInt(result.recognized) - BigInt(result.closing)).toString())} emphasis />
-                  <V18Kpi label="برگشت و تخفیف ثبت‌شده" value={money(result.contra)} />
-                  <V18Kpi label="گردش سند بستن سال مالی این شعبه" value={money(result.closing)} />
-                  <V18Kpi label="خالص گردش حساب‌های درآمد" value={money(result.recognized)} />
+                  <V18Kpi label="درآمد شناسایی‌شده (پیش از بستن سال)" value={<IncomeAmountValue rial={(BigInt(result.recognized) - BigInt(result.closing)).toString()} unit={unit} />} unit={unitLabel} emphasis />
+                  <V18Kpi label="برگشت و تخفیف ثبت‌شده" value={<IncomeAmountValue rial={result.contra} unit={unit} />} unit={unitLabel} />
+                  <V18Kpi label="گردش سند بستن سال مالی این شعبه" value={<IncomeAmountValue rial={result.closing} unit={unit} />} unit={unitLabel} />
+                  <V18Kpi label="خالص گردش حساب‌های درآمد" value={<IncomeAmountValue rial={result.recognized} unit={unit} />} unit={unitLabel} />
                 </div>
               </V18Panel>
               <V18Panel title="دفتر درآمد" description="هر ردیف یک آرتیکل درآمد است. مبالغ منفی، درآمد را کاهش می‌دهند.">
