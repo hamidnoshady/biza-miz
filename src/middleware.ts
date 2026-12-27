@@ -273,6 +273,8 @@ const PUBLIC_PATHS = [
   // request — the token names them — and the endpoints refuse a body that tries.
   "/sign",
   "/api/sign",
+  "/book",
+  "/api/book",
   // The verification QR is a random, token-only locator for a hash record. Its
   // page returns only frozen-content/PDF hashes and completion metadata, never
   // contract or signer identifiers, so it is public like the signer token page.
@@ -777,6 +779,7 @@ const syncTokenLimits = new Map<string, RateLimitEntry>();
 const apiKeyLimits = new Map<string, RateLimitEntry>();
 const authIpLimits = new Map<string, RateLimitEntry>();
 const tableQrLimits = new Map<string, RateLimitEntry>();
+const appointmentIpLimits = new Map<string, RateLimitEntry>();
 const telegramWebhookIpLimits = new Map<string, RateLimitEntry>();
 const rosterIpLimits = new Map<string, RateLimitEntry>();
 const desktopEnrollIpLimits = new Map<string, RateLimitEntry>();
@@ -867,6 +870,7 @@ function maybeSweep(now: number) {
   sweepExpired(syncTokenLimits, now, STALE_ENTRY_MS);
   sweepExpired(apiKeyLimits, now, STALE_ENTRY_MS);
   sweepExpired(authIpLimits, now, STALE_ENTRY_MS);
+  sweepExpired(appointmentIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(telegramWebhookIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(rosterIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(desktopEnrollIpLimits, now, STALE_ENTRY_MS);
@@ -1136,6 +1140,13 @@ async function handleRateLimits(
       TABLE_QR_IP_WINDOW_MS,
       now,
     );
+    if (!result.allowed) return rateLimited(result.retryAfterMs);
+  }
+
+  if (pathname.startsWith("/api/book/")) {
+    const method = request.method === "GET" ? "read" : "write";
+    const result = await checkRateLimit(appointmentIpLimits, `appointment:${method}:${clientIp(request)}`,
+      method === "read" ? 90 : 12, 60_000, now);
     if (!result.allowed) return rateLimited(result.retryAfterMs);
   }
 

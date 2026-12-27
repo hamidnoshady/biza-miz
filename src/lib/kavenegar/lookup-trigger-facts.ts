@@ -3,8 +3,8 @@
  * data rather than as `if` statements scattered through the order and payment
  * code.
  *
- * The point of this module is the closed vocabulary. A trigger is one of two
- * known events, each with a fixed set of facts it can supply, and a template is
+ * The point of this module is the closed vocabulary. A trigger is a known
+ * business event, each with a fixed set of facts it can supply, and a template is
  * only usable for a trigger when every variable it declares is one of those
  * facts. That check happens at *configuration* time (a business turning the
  * automation on) and again at send time (the draft could have been edited in
@@ -18,8 +18,8 @@
  * marketing wallet is empty (issue #902 DoD #9). Every trigger in this module
  * is, by definition, a send on the *business's* child account charged to the
  * *business's* wallet. Adding the login code to this list would therefore be
- * the outage the issue spends a paragraph forbidding — so the vocabulary here
- * is two entries long, and `lookup-triggers.ts` cannot be reached from the auth
+ * the outage the issue spends a paragraph forbidding — so it is not in this vocabulary,
+ * and `lookup-triggers.ts` cannot be reached from the auth
  * path at all (a guard test reads the imports).
  *
  * ## Facts, not strings
@@ -30,6 +30,7 @@
  * `template-variables.ts`, and letting a caller pre-format would put a second,
  * unaudited formatter in front of the one that already refuses bad input.
  */
+import { isoDateInTimeZone } from "../jalali";
 import {
   renderTemplateTokens,
   type TemplateVariable,
@@ -37,7 +38,9 @@ import {
 } from "./template-variables";
 
 /** The events a business may turn into a message. Deliberately closed. */
-export const MANAGED_LOOKUP_TRIGGERS = ["order_ready", "payment_received"] as const;
+export const APPOINTMENT_LOOKUP_TRIGGERS = ["appointment_confirmed", "appointment_reminder"] as const;
+export const MANAGED_LOOKUP_TRIGGERS = ["order_ready", "payment_received", ...APPOINTMENT_LOOKUP_TRIGGERS] as const;
+export type AppointmentLookupTrigger = (typeof APPOINTMENT_LOOKUP_TRIGGERS)[number];
 
 export type ManagedLookupTrigger = (typeof MANAGED_LOOKUP_TRIGGERS)[number];
 
@@ -45,12 +48,16 @@ export type ManagedLookupTrigger = (typeof MANAGED_LOOKUP_TRIGGERS)[number];
 export const TRIGGER_LABELS: Record<ManagedLookupTrigger, string> = {
   order_ready: "آمادهٔ تحویل شدن سفارش",
   payment_received: "ثبت پرداخت",
+  appointment_confirmed: "تأیید نوبت",
+  appointment_reminder: "یادآوری نوبت",
 };
 
 /** One sentence saying what turning this on does, for the tenant screen. */
 export const TRIGGER_DESCRIPTIONS: Record<ManagedLookupTrigger, string> = {
   order_ready: "وقتی همهٔ اقلام یک سفارش آماده شد، برای مشتری همان سفارش یک پیامک می‌رود.",
   payment_received: "وقتی پرداخت سفارش ثبت شد، برای مشتری همان سفارش یک رسید پیامکی می‌رود.",
+  appointment_confirmed: "وقتی نوبتی تأیید شد یا زمان نوبت تأییدشده تغییر کرد، برای مشتری پیامک می‌رود.",
+  appointment_reminder: "پیش از شروع نوبت تأییدشده، برای مشتری یادآوری پیامکی می‌رود.",
 };
 
 /**
@@ -61,6 +68,8 @@ export const TRIGGER_DESCRIPTIONS: Record<ManagedLookupTrigger, string> = {
 export const TRIGGER_VARIABLES: Record<ManagedLookupTrigger, readonly TemplateVariable[]> = {
   order_ready: ["customer_name", "store_name", "order_number"],
   payment_received: ["amount", "store_name", "date"],
+  appointment_confirmed: ["customer_name", "store_name", "date"],
+  appointment_reminder: ["customer_name", "store_name", "date"],
 };
 
 /** What an order-ready event knows. Nulls are normal: not every order has a customer. */
@@ -80,9 +89,19 @@ export interface PaymentReceivedFacts {
   receivedAt: Date | null;
 }
 
+/** The current confirmed appointment, not the event's historical snapshot. */
+export interface AppointmentFacts {
+  customerName: string | null;
+  storeName: string;
+  startsAt: Date;
+  timeZone: string;
+}
+
 export interface TriggerFactsByKind {
   order_ready: OrderReadyFacts;
   payment_received: PaymentReceivedFacts;
+  appointment_confirmed: AppointmentFacts;
+  appointment_reminder: AppointmentFacts;
 }
 
 export function isManagedLookupTrigger(value: unknown): value is ManagedLookupTrigger {
@@ -109,11 +128,18 @@ export function triggerValues<T extends ManagedLookupTrigger>(
           store_name: (facts as OrderReadyFacts).storeName,
           order_number: (facts as OrderReadyFacts).orderNumber,
         }
-      : {
-          amount: (facts as PaymentReceivedFacts).amountRial,
-          store_name: (facts as PaymentReceivedFacts).storeName,
-          date: (facts as PaymentReceivedFacts).receivedAt,
-        };
+      : trigger === "payment_received"
+        ? {
+            amount: (facts as PaymentReceivedFacts).amountRial,
+            store_name: (facts as PaymentReceivedFacts).storeName,
+            date: (facts as PaymentReceivedFacts).receivedAt,
+          }
+        : {
+            customer_name: (facts as AppointmentFacts).customerName,
+            store_name: (facts as AppointmentFacts).storeName,
+            // Supply the branch's ISO calendar day to the existing Jalali token renderer.
+            date: isoDateInTimeZone((facts as AppointmentFacts).startsAt, (facts as AppointmentFacts).timeZone),
+          };
 
   const values: TemplateValues = {};
   for (const variable of declared) {
@@ -154,7 +180,8 @@ export function checkTriggerTemplate(
  * what the send log's UNIQUE constraint turns into "one message, once".
  */
 export function triggerEventKey(trigger: ManagedLookupTrigger, subjectId: string): string {
-  const prefix = trigger === "order_ready" ? "order" : "payment";
+  const prefix = trigger === "order_ready" ? "order" : trigger === "payment_received" ? "payment" : "appointment-event";
+  // Appointment kinds share the event ID; trigger_key is also part of the unique claim.
   return `${prefix}:${subjectId}`;
 }
 
@@ -173,7 +200,16 @@ export function triggerEventKey(trigger: ManagedLookupTrigger, subjectId: string
  * preview is never mistaken for a real customer's message, and they are the same
  * samples the message library already renders on the console.
  */
+const SAMPLE_APPOINTMENT: AppointmentFacts = {
+  customerName: "سارا محمدی",
+  storeName: "مرکز خدمات نمونه",
+  startsAt: new Date("2026-10-28T09:30:00.000Z"),
+  timeZone: "Asia/Tehran",
+};
+
 export const TRIGGER_SAMPLE_FACTS: TriggerFactsByKind = {
+  appointment_confirmed: SAMPLE_APPOINTMENT,
+  appointment_reminder: SAMPLE_APPOINTMENT,
   order_ready: {
     customerName: "سارا محمدی",
     storeName: "فروشگاه نمونه",
@@ -220,9 +256,14 @@ export function previewTriggerMessage(input: {
  */
 export const TRIGGER_CODE_LABELS: Record<string, string> = {
   no_consent: "مشتری اجازهٔ دریافت پیامک نداده است",
-  no_customer: "این سفارش مشتری ثبت‌شده ندارد",
+  no_customer: "مشتری ثبت‌شده پیدا نشد",
   missing_phone: "شمارهٔ موبایل مشتری ثبت نشده است",
   trigger_disabled: "این اطلاع‌رسانی خاموش بود",
+  appointment_changed: "نوبت تغییر کرده یا دیگر تأییدشده نیست",
+  appointment_started: "زمان شروع نوبت گذشته است",
+  growth_unavailable: "سرویس رشد و بازاریابی فعال نیست",
+  sms_not_ready: "سرویس پیامک آمادهٔ ارسال نیست",
+  dispatch_error: "در پردازش پیامک مشکلی پیش آمد",
   template_not_approved: "پیام انتخاب‌شده تأیید نشده است",
   insufficient_credit: "اعتبار کیف پول کافی نبود",
   wallet_empty: "اعتبار کیف پول کافی نبود",
