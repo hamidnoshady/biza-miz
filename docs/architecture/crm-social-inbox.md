@@ -97,8 +97,9 @@ Declared once in `src/lib/crm-permissions.ts`:
 
 - read: `crm.view` + `crm.manage` + one of `crm.export` / `crm.configure`
   (management tier — the thread includes purchase history and draft sales);
-- write: `crm.manage` (assign, note, link customer, draft);
-- confirmation: `orders.create`, as a declared route refinement.
+- every inbox API method enforces the same management-tier read gate, before accessing inbox data;
+- write and menu lookup additionally require `crm.manage` (assign, note, link customer, draft);
+- confirmation additionally requires `orders.create`, as a declared route refinement.
 
 `crm-permissions.test.ts` reads every route under `src/app/api/crm/` and fails
 when a route and the table disagree; the new routes are classified there.

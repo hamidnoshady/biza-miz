@@ -892,6 +892,12 @@ describe("every API route is guarded", () => {
       // Issue #1128 §D — `agencyOwner(PERMISSIONS.workspace…)`, which delegates
       // to the workspace owner gate. See isAgencyGuarded.
       if (isAgencyGuarded(src)) return;
+      if (key === "crm/inbox" || key.startsWith("crm/inbox/")) {
+        expect(src).toMatch(/import \{ requireInboxPermission \} from "@\/lib\/conversations\/inbox-authorization"/);
+        expect(src).toMatch(/requireInboxPermission\(PERMISSIONS\.(?:crmView|crmManage|ordersCreate)\)/);
+        expect(src).toMatch(/withTenantScope\(/);
+        return;
+      }
       // Phase 35 — `requireMember` is the fourth guard: any signed-in member,
       // for endpoints where every member acts only on their own rows and there
       // is therefore no role left to gate (notification devices, rules, inbox).
