@@ -78,11 +78,13 @@ for that order repairs it.
 `src/lib/conversations/proposed-order-service.ts`
 
 1. Draft only (`crm.manage`): resolve the basket through `resolveCartItems`
-   (catalogue prices, availability, modifiers), store the priced snapshot.
-2. No stock, payment, invoice or journal effect happens here.
+   (catalogue prices, availability, modifiers). Run the canonical automatic
+   promotion and tax calculation read-only, then store the expected total.
+2. No stock, payment, invoice, journal or promotion usage effect happens here.
 3. Confirmation (`orders.create`) re-prices, compares against the snapshot, and
    answers `price_changed` if the catalogue moved. Otherwise it calls the
-   canonical `createOrder`.
+   canonical `createOrder`, which calculates discounts and tax again from
+   then-current rules. A draft is an estimate, not a reservation of a promotion.
 4. `createOrder` is given the draft's own id as `clientRequestId`, so a
    double-click, a retried request or two staff confirming at once all resolve to
    the one order.

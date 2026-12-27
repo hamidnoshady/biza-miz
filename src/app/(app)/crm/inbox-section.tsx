@@ -138,6 +138,7 @@ interface ProposedOrder {
   delivery_address: string | null;
   lines: { menuItemId: string; name: string; unitPrice: number; quantity: number; lineTotal: number }[];
   preview_subtotal: string;
+  preview_discount: string;
   preview_tax: string;
   preview_total: string;
   canonical_order_id: string | null;
@@ -1099,7 +1100,7 @@ function ContextPanel({
               <li key={proposal.id} className="rounded-lg border border-border/70 p-2">
                 <p className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-foreground">
-                    {money.formatText(proposal.preview_total)}
+                    مبلغ برآوردی: {money.formatText(proposal.preview_total)}
                   </span>
                   <StatusBadge tone={toneFor(proposedOrderStatusTone(proposal.status))}>
                     {proposedOrderStatusLabel(proposal.status)}
@@ -1109,6 +1110,11 @@ function ContextPanel({
                   {toPersianDigits(String(Array.isArray(proposal.lines) ? proposal.lines.length : 0))} قلم ·{" "}
                   {proposal.fulfillment === "delivery" ? "ارسال" : "تحویل حضوری"}
                 </p>
+                {Number(proposal.preview_discount) > 0 ? (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    تخفیف خودکار: {money.formatText(proposal.preview_discount)}
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -1372,7 +1378,7 @@ function DraftDialog({
           </Field>
 
           <p className="flex items-center justify-between text-sm font-semibold">
-            <span>جمع پیش‌نمایش</span>
+            <span>جمع اقلام پیش از تخفیف و مالیات</span>
             <span>{money.format(subtotal)}</span>
           </p>
         </div>
@@ -1434,6 +1440,7 @@ function ConfirmDialog({
           <InfoBox>
             با تأیید، سفارش واقعی ساخته می‌شود و اثرهای انبار و حسابداری طبق چرخهٔ رسمی سفارش آغاز
             می‌شود. قیمت دوباره از فهرست خوانده می‌شود؛ اگر تغییر کرده باشد، تأیید متوقف می‌شود.
+            تخفیف و مالیات هم در زمان ثبت دوباره محاسبه می‌شوند.
           </InfoBox>
           <ul className="divide-y divide-border/70 rounded-lg border border-border/70">
             {Array.isArray(proposal.lines)
@@ -1447,10 +1454,28 @@ function ConfirmDialog({
                 ))
               : null}
           </ul>
-          <p className="flex items-center justify-between text-sm font-semibold">
-            <span>مبلغ قابل پرداخت</span>
-            <span>{money.formatText(proposal.preview_total)}</span>
-          </p>
+          <dl className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <dt>جمع اقلام</dt>
+              <dd>{money.formatText(proposal.preview_subtotal)}</dd>
+            </div>
+            {Number(proposal.preview_discount) > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <dt>تخفیف خودکار</dt>
+                <dd>{money.formatText(proposal.preview_discount)}</dd>
+              </div>
+            ) : null}
+            {Number(proposal.preview_tax) > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <dt>مالیات</dt>
+                <dd>{money.formatText(proposal.preview_tax)}</dd>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <dt>مبلغ قابل پرداخت برآوردی</dt>
+              <dd>{money.formatText(proposal.preview_total)}</dd>
+            </div>
+          </dl>
           {proposal.note ? (
             <p className="text-xs leading-6 text-muted-foreground">یادداشت: {proposal.note}</p>
           ) : null}
