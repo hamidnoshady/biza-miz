@@ -51,6 +51,7 @@ BEGIN
         IF NOT FOUND THEN RAISE EXCEPTION 'evidence_asset_unavailable'; END IF;
         RETURN NEW;
     END IF;
+    IF TG_OP = 'DELETE' AND app_factory_reset_active() THEN RETURN OLD; END IF;
     IF OLD.draft_id IS NULL THEN RAISE EXCEPTION 'evidence_immutable'; END IF;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     IF NEW.draft_id IS NOT NULL OR

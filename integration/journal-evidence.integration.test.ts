@@ -143,6 +143,29 @@ async function draftWithFile() {
 }
 
 describe("journal evidence #1320", () => {
+  it.each(["resetBusiness", "hardDeleteBusiness"] as const)("%s clears draft, posted and rejected evidence", async (operation) => {
+    const platform = await import("../src/lib/platform-service");
+    const identity = await db.query(`INSERT INTO platform_users (email, password_hash, full_name)
+      VALUES ($1, 'hash', 'Owner') RETURNING id`, [`${randomUUID()}@example.com`]);
+    await db.query("UPDATE users SET platform_user_id=$1 WHERE id=$2", [identity.rows[0].id, user.id]);
+    await draftWithFile();
+    const posted = await draftWithFile();
+    const rejected = await draftWithFile();
+    const decision = { businessId: biz.id, actorId: user.id, evidenceAccess: async () => scope };
+    await manualJournal.approveDraft({ ...decision, locationId: loc.front, draftId: posted.draft.id });
+    await manualJournal.rejectDraft({ ...decision, draftId: rejected.draft.id, requireReason: true, reason: "duplicate" });
+    const links = await db.query(`SELECT count(draft_id)::int AS drafts, count(journal_entry_id)::int AS posted,
+      count(rejection_id)::int AS rejected FROM journal_evidence WHERE business_id=$1`, [biz.id]);
+    expect(links.rows[0]).toEqual({ drafts: 1, posted: 1, rejected: 1 });
+    for (const asset of [posted, rejected]) {
+      await expect(db.query("DELETE FROM journal_evidence WHERE media_asset_id=$1", [asset.assetId]))
+        .rejects.toThrow("evidence_immutable");
+    }
+    await platform[operation](biz.id);
+    expect((await db.query("SELECT id FROM journal_evidence WHERE business_id=$1", [biz.id])).rowCount).toBe(0);
+    expect((await db.query("SELECT id FROM businesses WHERE id=$1", [biz.id])).rowCount).toBe(operation === "resetBusiness" ? 1 : 0);
+  });
+
   it("rolls back the whole draft on an unavailable file; no tenant, branch or media grant bypass", async () => {
     const { draft, assetId } = await draftWithFile();
     const { rows: [other] } = await db.query("INSERT INTO businesses (name,slug) VALUES ('Other',$1) RETURNING id", [randomUUID()]);
