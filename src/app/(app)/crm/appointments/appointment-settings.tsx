@@ -66,7 +66,7 @@ export function AppointmentSettings({item,resources,zone,saving,save}: {
     </fieldset>
     <fieldset className="rounded-lg border border-border p-3"><legend>تعطیلی‌های موردی</legend>
       <V18Field label="افزودن روز تعطیل" htmlFor="appointment-holiday">
-        <JalaliDatePicker id="appointment-holiday" value="" ariaLabel="افزودن روز تعطیل" placeholder="افزودن روز تعطیل" onChange={d=>{if(d) setHolidays(v=>v.includes(d) || v.length>=120 ? v : [...v,d].sort());}} clearable={false} timeZone={zone} className={control}/>
+        <JalaliDatePicker id="appointment-holiday" value="" ariaLabel="افزودن روز تعطیل" placeholder="افزودن روز تعطیل" onChange={d=>{if(d) setHolidays(v=>v.includes(d) || v.length>=120 ? v : [...v,d].sort());}} clearable={false} touchSize timeZone={zone} className={control}/>
       </V18Field>
       {holidays.map(d=><div key={d} className="mt-2 flex items-center justify-between gap-2"><span>{formatJalali(`${d}T12:00:00Z`,{timeZone:zone})}</span>
         <button type="button" className={button} aria-label={`حذف تعطیلی ${toPersianDigits(d)}`} onClick={()=>setHolidays(v=>v.filter(x=>x!==d))}>حذف</button></div>)}
@@ -79,7 +79,7 @@ export function AppointmentSettings({item,resources,zone,saving,save}: {
         <NumberField name="buffer_after" label="فاصلهٔ بعد (دقیقه)" value={service?.buffer_after ?? 0} max={180}/>
         <NumberField name="lead_minutes" label="مهلت ثبت از قبل (دقیقه)" value={service?.lead_minutes ?? 60} max={43200}/>
         <NumberField name="cutoff_minutes" label="مهلت تغییر یا لغو (دقیقه)" value={service?.cutoff_minutes ?? 120} max={43200}/>
-        <NumberField name="reminder_minutes" label="یادآوری پیش از نوبت (دقیقه)" hint="صفر یعنی خاموش" value={service?.reminder_minutes ?? 0} max={10080}/>
+        <NumberField name="reminder_minutes" label="یادآوری پیش از نوبت (دقیقه)" hint="صفر یعنی خاموش. ارسال پیامک فقط با تنظیم بودن سرویس پیامک و رضایت ثبت‌شدهٔ مشتری انجام می‌شود." value={service?.reminder_minutes ?? 0} max={10080}/>
       </div>
       <fieldset className="rounded-lg border border-border p-3"><legend>ارائه‌دهندگان خدمت</legend>
         {resources.length ? resources.map(r=><Flag key={r.id} name="resource_ids" label={r.label} itemValue={r.id} value={service?.resource_ids.includes(r.id) ?? false}/>) : <p>ابتدا یک ارائه‌دهنده بسازید.</p>}

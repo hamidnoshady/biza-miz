@@ -14,6 +14,11 @@ export const control = `v18-input min-h-11 w-full ${styles.target}`;
 export const selectControl = `v18-select min-h-11 w-full ${styles.target}`;
 export const button = `v18-btn min-h-11 ${styles.target}`;
 export const primary = `${button} is-primary`;
+export const wrapButton = `${button} ${styles.wrap}`;
+export const choiceButton = `${button} ${styles.choice}`;
+export function SelectedMark() {
+  return <span aria-hidden="true">✓</span>;
+}
 
 const errors: Record<string,string> = {
   unavailable:"این لینک یا نوبت در دسترس نیست.", slot_unavailable:"این زمان دیگر خالی نیست. زمان دیگری را انتخاب کنید.",
@@ -35,18 +40,28 @@ export async function appointmentFetch<T>(url: string, options?: RequestInit): P
 export function appointmentPost<T>(url: string, payload: object) {
   return appointmentFetch<T>(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
 }
-export function useAppointments<T>(url: string | null, revision: number, managementKey?: string) {
+export function useAppointments<T>(url: string | null, revision: number, managementKey?: string, retentionKey?: string) {
   const key = `${url ?? ""}:${revision}:${managementKey ?? ""}`;
-  const [result,setResult] = useState<{key:string;value?:T;error?:string}|null>(null);
+  const [result,setResult] = useState<{
+    key: string; error?: string; last?: { key: string; scope?: string; value: T };
+  } | null>(null);
   useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
     void appointmentFetch<T>(url,{signal:controller.signal,headers:managementKey ? {"X-Appointment-Receipt":managementKey} : {}})
-      .then(value => { if (!controller.signal.aborted) setResult({key,value}); })
-      .catch((error:Error) => { if (!controller.signal.aborted) setResult({key,error:error.message}); });
+      .then(value => { if (!controller.signal.aborted) setResult({key,last:{key,scope:retentionKey,value}}); })
+      .catch((error:Error) => {
+        if (controller.signal.aborted) return;
+        // If access is no longer valid, drop the previous response entirely.
+        const revoked = ["unavailable", "forbidden", "unauthenticated", "branch_denied"].includes(error.message);
+        setResult(previous => ({key,error:error.message,last:revoked ? undefined : previous?.last}));
+      });
     return () => controller.abort();
-  },[url,key,managementKey]);
-  return {value:result?.key === key ? result.value : undefined,
+  },[url,key,managementKey,retentionKey]);
+  const currentValue = url && result?.key === key && !result.error && result.last?.key === key ? result.last.value : undefined;
+  // Retained values are only for presentation. Writes must use the current response.
+  const retained = url && retentionKey && result?.last?.scope === retentionKey ? result.last.value : undefined;
+  return {value:currentValue ?? retained, currentValue,
     error:result?.key === key ? result.error : undefined, loading:!!url && result?.key !== key};
 }
 export type Receipt = { status:Status; startsAt:string; endsAt:string; version:number; label:string; price:number|null };
@@ -57,30 +72,36 @@ export type DaySlots = {
   slots:Slot[]; booking:Receipt|null;
 };
 
-export function SlotPicker({day, data, onDay, slot, onSlot, loading}: {
-  day:string; data?:DaySlots; onDay:(day:string)=>void; slot:Slot|null; onSlot:(slot:Slot|null)=>void; loading:boolean;
+export function SlotPicker({day, data, onDay, slot, onSlot, loading, unavailable = false}: {
+  day:string; data?:DaySlots; onDay:(day:string)=>void; slot:Slot|null; onSlot:(slot:Slot|null)=>void; loading:boolean; unavailable?:boolean;
 }) {
   const [resource,setResource] = useState("");
   const actual = data?.choices.some(choice => choice.key === resource) ? resource : "";
   const choices = data?.service.requireResource
     ? data.slots.filter(s => s.resourceId === actual)
     : [...new Map(data?.slots.map(s => [s.startsAt,s])).values()];
+  const showSlots = !loading && !unavailable && data;
+  const slotStatus = loading ? "در حال دریافت زمان‌های آزاد…" : !showSlots ? "" : !data.slots.length ?
+    "برای این روز زمان آزادی نیست. روز دیگری انتخاب کنید." : data.service.requireResource && !actual ?
+    "برای دیدن ساعت‌ها ارائه‌دهنده را انتخاب کنید." : !choices.length ? "این ارائه‌دهنده در این روز وقت ندارد." :
+    `${toPersianDigits(choices.length)} زمان آزاد پیدا شد.`;
   return <div className="space-y-3">
     <V18Field label="روز نوبت" htmlFor="appointment-day">
       <JalaliDatePicker id="appointment-day" value={day || data?.day || ""} clearable={false} onChange={onDay}
-        className={control} timeZone={data?.zone}/></V18Field>
-    {!loading && data?.service.requireResource ? <V18Field label="ارائه‌دهنده" htmlFor="appointment-resource">
-      <select id="appointment-resource" className={selectControl} value={actual} onChange={event => {setResource(event.target.value);onSlot(null);}}>
+        touchSize className={control} timeZone={data?.zone}/></V18Field>
+    {data?.service.requireResource ? <V18Field label="ارائه‌دهنده" htmlFor="appointment-resource">
+      <select id="appointment-resource" className={selectControl} value={actual} disabled={!showSlots} onChange={event => {setResource(event.target.value);onSlot(null);}}>
         <option value="">انتخاب کنید</option>{data.choices.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
       </select></V18Field> : null}
-    {loading ? <p role="status">در حال دریافت زمان‌های آزاد…</p> : data && !data.slots.length ?
-      <p role="status">برای این روز زمان آزادی نیست. روز دیگری انتخاب کنید.</p> : data?.service.requireResource && !actual ?
-      <p>برای دیدن ساعت‌ها ارائه‌دهنده را انتخاب کنید.</p> : data && !choices.length ?
-      <p role="status">این ارائه‌دهنده در این روز وقت ندارد.</p> : null}
-    {choices.length > 0 ? <div aria-label="ساعت‌های آزاد" className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-      {choices.map(s => <button key={`${s.startsAt}:${s.resourceId}`} type="button" className={button}
-        aria-pressed={slot?.startsAt === s.startsAt && slot.resourceId === s.resourceId} onClick={() => onSlot(s)}>
-        <bdi>{toPersianDigits(s.label)}</bdi></button>)}
+    <p role="status" className={slotStatus ? undefined : "sr-only"}>{slotStatus}</p>
+    {showSlots && choices.length > 0 ? <div role="group" aria-label="ساعت‌های آزاد" className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+      {choices.map(s => {
+        const selected = slot?.startsAt === s.startsAt && slot.resourceId === s.resourceId;
+        return <button key={`${s.startsAt}:${s.resourceId}`} type="button" className={choiceButton}
+          aria-pressed={selected} onClick={() => onSlot(s)}>
+          {selected ? <SelectedMark/> : null}<bdi>{toPersianDigits(s.label)}</bdi>
+        </button>;
+      })}
     </div> : null}
   </div>;
 }
@@ -89,9 +110,11 @@ export function AppointmentErrorCard({code,retry}: {code:string;retry?:()=>void}
     <V18Button className="min-h-11" onClick={retry}>تلاش دوباره</V18Button> : undefined}>{errorText(code)}</V18Alert>;
 }
 
-export function AppointmentHeader({title,description,actions}: {title:string;description:string;actions?:ReactNode}) {
+export function AppointmentHeader({title,description,actions,heading:Heading = "h1"}: {
+  title:string;description:string;actions?:ReactNode;heading?:"h1"|"h2";
+}) {
   return <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
-    <div><h1 className="text-xl font-bold">{title}</h1><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>
+    <div><Heading className="text-xl font-bold">{title}</Heading><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>
     {actions}
   </header>;
 }

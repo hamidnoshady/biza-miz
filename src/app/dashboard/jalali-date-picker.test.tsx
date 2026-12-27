@@ -9,7 +9,7 @@
  * the fix down.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { JalaliDatePicker } from "./jalali-date-picker";
 import { todayJalali } from "@/lib/jalali";
 import { toPersianDigits } from "@/lib/digits";
@@ -89,5 +89,88 @@ describe("JalaliDatePicker — dialog focus behaviour", () => {
 
     expect(onChange).toHaveBeenCalledWith("");
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("JalaliDatePicker — appointment touch sizing", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the default non-portaled calendar and compact cells", () => {
+    const { container } = render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" />);
+    openPicker();
+
+    const dialog = screen.getByRole("dialog");
+    expect(container.contains(dialog)).toBe(true);
+    expect(dialog.style.width).toBe("288px");
+    const day = screen.getByRole("grid").querySelector("button");
+    expect(day?.classList.contains("h-8")).toBe(true);
+  });
+
+  it.each([[320, 314, 3], [390, 352, 30]])(
+    "clamps the portaled calendar inside a %ipx viewport without shrinking the day cells",
+    (viewportWidth, panelWidth, left) => {
+      vi.stubGlobal("innerWidth", viewportWidth);
+      vi.stubGlobal("innerHeight", 340);
+      const onChange = vi.fn();
+      render(<JalaliDatePicker value="2024-03-20" onChange={onChange} ariaLabel="انتخاب تاریخ" touchSize />);
+      const trigger = screen.getByRole("button", { name: "انتخاب تاریخ" });
+      vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(viewportWidth - 44, 240, 44, 44));
+      fireEvent.click(trigger);
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.parentElement).toBe(document.body);
+      expect(dialog.dir).toBe("rtl");
+      expect(dialog.style.width).toBe(`${panelWidth}px`);
+      expect(dialog.style.left).toBe(`${left}px`);
+      expect(dialog.style.top).toBe("8px");
+      expect(dialog.style.maxHeight).toBe("324px");
+      expect(dialog.classList.contains("overflow-auto")).toBe(true);
+
+      const grid = screen.getByRole("grid");
+      expect(grid.classList.contains("grid-cols-7")).toBe(true);
+      expect(grid.classList.contains("min-w-[308px]")).toBe(true);
+      const day = screen.getByRole("button", { name: "۲ فروردین ۱۴۰۳" });
+      expect(day.classList.contains("h-[44px]")).toBe(true);
+      fireEvent.mouseDown(day);
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      fireEvent.click(day);
+      expect(onChange).toHaveBeenCalledWith("2024-03-21");
+      expect(document.activeElement).toBe(trigger);
+    },
+  );
+
+  it("uses the visible viewport and updates when it resizes", () => {
+    vi.stubGlobal("innerWidth", 390);
+    const visual = Object.assign(new EventTarget(), { offsetLeft: 20, offsetTop: 60, width: 320, height: 260 });
+    vi.stubGlobal("visualViewport", visual);
+    render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize />);
+    openPicker();
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.left).toBe("23px");
+    expect(dialog.style.top).toBe("68px");
+    expect(dialog.style.maxHeight).toBe("244px");
+    visual.height = 200;
+    act(() => { visual.dispatchEvent(new Event("resize")); });
+    expect(dialog.style.maxHeight).toBe("184px");
+  });
+
+  it("handles Escape before the underlying drawer's document listener", () => {
+    const closeDrawer = vi.fn();
+    document.addEventListener("keydown", closeDrawer);
+    try {
+      render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize />);
+      const { trigger } = openPicker();
+
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      expect(closeDrawer).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBe(null);
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      document.removeEventListener("keydown", closeDrawer);
+    }
   });
 });

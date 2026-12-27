@@ -10,6 +10,7 @@
  */
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toPersianDigits } from "@/lib/digits";
 import {
   isoDateToJalali,
@@ -33,6 +34,9 @@ const DEFAULT_INPUT_CLASS =
 
 // شنبه … جمعه — the Persian week, starting Saturday.
 const WEEKDAY_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"] as const;
+// 7 × 44px, plus 2px padding and a 1px border on each side of the panel.
+const TOUCH_GRID_WIDTH = 7 * 44;
+const TOUCH_PANEL_MIN_WIDTH = TOUCH_GRID_WIDTH + 6;
 
 function pad2(n: number): string {
   return toPersianDigits(String(n).padStart(2, "0"));
@@ -50,6 +54,7 @@ export function JalaliDatePicker({
   popoverClass,
   labelledBy,
   timeZone = "Asia/Tehran",
+  touchSize = false,
 }: {
   value: string;
   onChange: (iso: string) => void;
@@ -66,6 +71,8 @@ export function JalaliDatePicker({
   popoverClass?: string;
   /** Branch-local wall-clock zone used to determine the current Jalali day. */
   timeZone?: string;
+  /** Opt in to the appointment calendar’s larger, viewport-clamped popup. */
+  touchSize?: boolean;
   /**
    * id of an existing visible label, when the form renders its own `<label>`
    * element rather than passing text through `ariaLabel`. `id` above wires the
@@ -95,13 +102,18 @@ export function JalaliDatePicker({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridId = useId();
+  const monthLen = jalaliMonthLength(view.jy, view.jm);
+  const leadingBlanks = jalaliWeekdayColumn(view.jy, view.jm, 1);
+  const touchWeeks = touchSize ? Math.ceil((monthLen + leadingBlanks) / 7) : 0;
   /**
    * The popover floats in the viewport, not in the document flow. A fixed
    * 256px panel anchored under a trigger near the right edge used to run off
    * the screen on a 375px phone, and a trigger near the bottom of a table
-   * opened a panel below the fold. Both are calculated here once on open.
+   * opened a panel below the fold. Position is calculated against the viewport.
    */
-  const [placement, setPlacement] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [placement, setPlacement] = useState<{
+    top: number; left: number; width: number; maxHeight?: number;
+  } | null>(null);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -114,8 +126,36 @@ export function JalaliDatePicker({
     const height = 344;
     const gap = 6;
     const margin = 8;
+    const visual = touchSize ? window.visualViewport : undefined;
     const update = () => {
       const rect = trigger.getBoundingClientRect();
+      if (touchSize) {
+        const viewLeft = visual?.offsetLeft ?? 0;
+        const viewTop = visual?.offsetTop ?? 0;
+        const layoutWidth = document.documentElement.clientWidth || window.innerWidth;
+        const viewWidth = Math.min(visual?.width ?? layoutWidth, layoutWidth - viewLeft);
+        const viewHeight = visual?.height ?? window.innerHeight;
+        const inlineMargin = Math.min(margin, Math.max(0, (viewWidth - TOUCH_PANEL_MIN_WIDTH) / 2));
+        const touchWidth = Math.max(0, Math.min(352, viewWidth - 2 * inlineMargin));
+        const blockMargin = Math.min(margin, viewHeight / 2);
+        const maxHeight = Math.max(0, viewHeight - 2 * blockMargin);
+        const panel = panelRef.current;
+        // scrollHeight keeps reporting the full content even after a previous trim.
+        const contentHeight = panel ? panel.scrollHeight + panel.offsetHeight - panel.clientHeight : 0;
+        const touchHeight = Math.min(contentHeight || 396, maxHeight);
+        const viewBottom = viewTop + viewHeight;
+        const below = viewBottom - rect.bottom;
+        const above = rect.top - viewTop;
+        const openUp = below < touchHeight + gap + blockMargin && above > below;
+        const preferredTop = openUp ? rect.top - touchHeight - gap : rect.bottom + gap;
+        setPlacement({
+          width: touchWidth,
+          left: Math.max(viewLeft + inlineMargin, Math.min(rect.right - touchWidth, viewLeft + viewWidth - touchWidth - inlineMargin)),
+          top: Math.max(viewTop + blockMargin, Math.min(preferredTop, viewBottom - blockMargin - touchHeight)),
+          maxHeight,
+        });
+        return;
+      }
       const below = window.innerHeight - rect.bottom;
       const openUp = below < height + margin && rect.top > below;
       const top = openUp
@@ -130,11 +170,15 @@ export function JalaliDatePicker({
     update();
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    visual?.addEventListener("resize", update);
+    visual?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
+      visual?.removeEventListener("resize", update);
+      visual?.removeEventListener("scroll", update);
     };
-  }, [open]);
+  }, [open, touchSize, touchWeeks]);
 
   useEffect(() => {
     if (!open) return;
@@ -183,7 +227,8 @@ export function JalaliDatePicker({
   useEffect(() => {
     if (!open) return;
     function onDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
@@ -198,12 +243,14 @@ export function JalaliDatePicker({
       close();
     }
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    // The portaled appointment panel sits above V18SlideOver, whose Escape
+    // handler is also on document. Handle this layer first, during capture.
+    document.addEventListener("keydown", onKey, touchSize);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, touchSize);
     };
-  }, [open, close]);
+  }, [open, close, touchSize]);
 
   function shiftMonth(delta: number) {
     setView((v) => {
@@ -223,11 +270,12 @@ export function JalaliDatePicker({
     close();
   }
 
-  const monthLen = jalaliMonthLength(view.jy, view.jm);
-  const leadingBlanks = jalaliWeekdayColumn(view.jy, view.jm, 1);
   const label = selected
     ? `${toPersianDigits(selected.jy)}/${pad2(selected.jm)}/${pad2(selected.jd)}`
     : "";
+
+  const renderPanel = (panel: React.ReactElement) => touchSize ? createPortal(panel, document.body) : panel;
+  const touchColumns = "min-w-[308px] gap-y-1";
 
   return (
     <div ref={rootRef} className="relative inline-block w-full" dir="rtl">
@@ -267,18 +315,19 @@ export function JalaliDatePicker({
         </button>
       ) : null}
 
-      {open ? (
+      {open ? renderPanel(
         <div
           ref={panelRef}
+          dir={touchSize ? "rtl" : undefined}
           role="dialog"
           aria-label="انتخاب تاریخ شمسی"
           aria-modal="true"
           onKeyDown={trapTab}
-          style={placement ? { position: "fixed", top: placement.top, left: placement.left, width: placement.width } : undefined}
-          className={
-            popoverClass ??
-            `z-50 ${popoverPanelClass} p-3`
-          }
+          style={placement ? { position: "fixed", ...placement } : undefined}
+          className={touchSize
+            // Restore the appointment surface tokens, without a scrollbar gutter eating into the grid.
+            ? `v18-popover ${popoverClass ?? popoverPanelClass} fixed z-[200] box-border overflow-auto overscroll-contain px-[2px] py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
+            : popoverClass ?? `z-50 ${popoverPanelClass} p-3`}
         >
           <div className="mb-2 flex items-center justify-between">
             <button
@@ -302,7 +351,7 @@ export function JalaliDatePicker({
             </button>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+          <div className={`mb-1 grid grid-cols-7 text-center text-xs text-muted-foreground ${touchSize ? touchColumns : "gap-1"}`}>
             {WEEKDAY_SHORT.map((w, i) => (
               <span key={i} className="py-1">
                 {w}
@@ -310,7 +359,7 @@ export function JalaliDatePicker({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1" role="grid" aria-labelledby={gridId}>
+          <div className={`grid grid-cols-7 ${touchSize ? touchColumns : "gap-1"}`} role="grid" aria-labelledby={gridId}>
             {Array.from({ length: leadingBlanks }).map((_, i) => (
               <span key={`b${i}`} />
             ))}
@@ -325,7 +374,7 @@ export function JalaliDatePicker({
                   aria-label={`${toPersianDigits(d)} ${JALALI_MONTHS[view.jm - 1]} ${toPersianDigits(view.jy)}`}
                   aria-current={isToday ? "date" : undefined}
                   aria-pressed={isSelected || undefined}
-                  className={`flex h-8 items-center justify-center rounded-lg text-sm transition-colors ${
+                  className={`flex ${touchSize ? "h-[44px]" : "h-8"} items-center justify-center rounded-lg text-sm transition-colors ${
                     isSelected
                       ? "bg-primary font-semibold text-primary-foreground"
                       : isToday

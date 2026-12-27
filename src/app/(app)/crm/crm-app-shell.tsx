@@ -34,7 +34,9 @@ const SETTINGS_HEADING = {
 export function CrmAppShell({
   children,
   permissions,
+  v18Enabled,
 }: {
+  v18Enabled: boolean;
   children: React.ReactNode;
   /**
    * The member's effective permission keys, threaded from the layout.
@@ -46,6 +48,9 @@ export function CrmAppShell({
   permissions?: readonly string[];
 }) {
   const pathname = usePathname();
+  if (v18Enabled && pathname === "/crm/appointments") {
+    return <div className="min-w-0">{children}</div>;
+  }
   const heading = pathname === CRM_SETTINGS_HREF ? SETTINGS_HEADING : APP_HEADING;
 
   return (
