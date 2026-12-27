@@ -925,6 +925,22 @@ async function revaluationCounts() {
   return rows[0];
 }
 
+async function waitForShareLockWaiter(table: string, timeoutMs = 1_500): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const { rows } = await db.query<{ waiting: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM pg_locks
+          WHERE NOT granted AND mode = 'ShareLock' AND relation = to_regclass($1)
+       ) AS waiting`,
+      [table],
+    );
+    if (rows[0].waiting) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
+}
+
 describe("unrealized revaluation", () => {
   it("restates a foreign bank and posts the difference through 4935", async () => {
     const rateId = await seedRate("600000", "2026-03-01T09:00:00.000Z");
@@ -1026,6 +1042,51 @@ describe("unrealized revaluation", () => {
     await expect(svc.runFxRevaluation(reviewed)).rejects.toMatchObject({ status: 409, message: "stale_revaluation_preview" });
     expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
     expect((await svc.runFxRevaluation(await reviewedRevaluation("2026-03-31"))).totalGain).toBe("2000000");
+  });
+
+  it("fails closed when a default-isolation writer commits after the run starts", async () => {
+    await seedRate("600000", "2026-03-01T09:00:00.000Z");
+    await svc.postMulticurrencyEntry({
+      businessId: biz.id,
+      locationId: null,
+      entryDate: "2026-03-15",
+      memo: "واریز ارزی",
+      currencyCode: "USD",
+      rateId: (await svc.listRates(biz.id, "USD", 1))[0].id,
+      lines: [
+        { accountId: acct.bankFx, side: "debit", foreignMinor: 10000n },
+        { accountId: acct.fxRealizedGain, side: "credit", foreignMinor: 10000n },
+      ],
+      createdBy: user.id,
+      idempotencyKey: null,
+    });
+    await seedRate("620000", "2026-03-31T09:00:00.000Z");
+    const reviewed = await reviewedRevaluation("2026-03-31");
+
+    // A default-isolation writer holds a later cutoff-day rate uncommitted.
+    // Before the table locks the run snapshotted and posted around it.
+    const writer = new Client({ connectionString: urlFor(databaseName) });
+    await writer.connect();
+    try {
+      await writer.query("BEGIN");
+      await writer.query(
+        `INSERT INTO exchange_rates
+           (business_id, currency_code, rate, effective_from, source, created_by)
+         VALUES ($1, 'USD', '700000', '2026-03-31T10:00:00.000Z', 'manual', $2)`,
+        [biz.id, user.id],
+      );
+      let settled = false;
+      const running = svc.runFxRevaluation(reviewed).finally(() => { settled = true; });
+      void running.catch(() => undefined);
+      // The run must wait for the input lock instead of posting stale state.
+      expect(await waitForShareLockWaiter("exchange_rates")).toBe(true);
+      expect(settled).toBe(false);
+      await writer.query("COMMIT");
+      await expect(running).rejects.toMatchObject({ status: 409, message: "stale_revaluation_preview" });
+      expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
+    } finally {
+      await writer.end().catch(() => undefined);
+    }
   });
 
   it("consumes even a no-adjustment review once across simultaneous different keys", async () => {

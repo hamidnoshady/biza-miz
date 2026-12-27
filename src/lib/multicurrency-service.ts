@@ -1744,9 +1744,16 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
     );
     if (consumed.length) throw new MulticurrencyError("stale_revaluation_preview", 409);
 
-    // Other journal/rate writers do not take this advisory lock. SERIALIZABLE
-    // gives the entire recomputation and posting a single serialization point
-    // without holding table-wide write locks across unrelated businesses.
+    // The advisory lock only serializes revaluations. Freeze every input the
+    // recomputation reads (ledger entries/lines, rates and their voids, and
+    // account currency/type) so any concurrent default-isolation writer is
+    // either already committed when the lock is granted or waits until this
+    // run commits. READ COMMITTED statements then read that committed state;
+    // under SERIALIZABLE the snapshot could predate a writer we waited on.
+    // lock_timeout bounds the wait and fails closed as a stale preview (409).
+    await query(
+      "LOCK TABLE journal_entries, journal_lines, exchange_rates, exchange_rate_voids, accounts IN SHARE MODE",
+    );
     const snapshot = await computeRevaluationOutcomes(businessId, currencyCode, asOf).catch((error: unknown) => {
       if (error instanceof MulticurrencyError) throw new MulticurrencyError("stale_revaluation_preview", 409);
       throw error;
@@ -1860,15 +1867,15 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
   };
 
   try {
-    return await withTenantTransaction(businessId, post, { isolationLevel: "serializable", userId: actorId });
+    return await withTenantTransaction(businessId, post, { userId: actorId });
   } catch (error) {
     const { code, constraint } = error as { code?: string; constraint?: string };
     if (code === "55P03" || code === "40P01") {
       throw new MulticurrencyError("stale_revaluation_preview", 409);
     }
-    // A serializable snapshot can predate the lock winner's commit. Both a
-    // serialization failure and a unique-key race need a fresh transaction.
-    // Never auto-post on recovery: only a matching stored result can succeed.
+    // A serialization failure (for a writer that still runs at a serializable
+    // isolation level) or a unique-key race needs a fresh transaction. Never
+    // auto-post on recovery: only a matching stored result can succeed.
     if (code === "40001" || (code === "23505" && constraint === "uq_fx_revaluations_idempotency")) {
       return withTenantTransaction(businessId, async () => {
         assertReviewIsFresh(expiresAt);

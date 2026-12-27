@@ -57,7 +57,8 @@ describe("reviewed FX revaluation", () => {
     mocks.query.mockResolvedValueOnce({ rows: [] }) // lock timeout
       .mockResolvedValueOnce({ rows: [] }) // business advisory lock
       .mockResolvedValueOnce({ rows: [] }) // key not visible
-      .mockResolvedValueOnce({ rows: [] }); // review not consumed in snapshot
+      .mockResolvedValueOnce({ rows: [] }) // review not consumed in snapshot
+      .mockResolvedValueOnce({ rows: [] }); // freeze ledger/rate inputs
     mockSnapshot();
     mocks.query.mockImplementationOnce(async (_sql: string, params: unknown[]) => {
       persistedHash = String(params[9]);
@@ -66,9 +67,12 @@ describe("reviewed FX revaluation", () => {
     mocks.query.mockImplementationOnce(async () => ({ rows: [{ id: runId, idempotency_payload_hash: `${persistedHash}-different` }] }));
     await expect(runFxRevaluation(request)).rejects.toMatchObject({ status: 409, message: "idempotency_payload_mismatch" });
     expect(mocks.transaction).toHaveBeenNthCalledWith(2, selection.businessId, expect.any(Function), {
-      isolationLevel: "serializable", userId: selection.actorId,
+      userId: selection.actorId,
     });
     expect(mocks.transaction).toHaveBeenCalledTimes(3);
+    expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes(
+      "LOCK TABLE journal_entries, journal_lines, exchange_rates, exchange_rate_voids, accounts IN SHARE MODE",
+    ))).toBe(true);
     expect(mocks.query.mock.calls.filter(([sql]) => String(sql).startsWith("INSERT"))).toHaveLength(1);
     expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("journal_entries\n"))).toBe(false);
   });
