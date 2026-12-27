@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { V18Alert, V18Button, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
@@ -50,7 +50,7 @@ export function AiStandingConsentSettings({
   const [revokeError, setRevokeError] = useState(false);
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (revokingId !== null) return;
     if (confirmId !== null) {
       cancelButton.current?.focus();
