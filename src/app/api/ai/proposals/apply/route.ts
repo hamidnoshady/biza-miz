@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
 import { aiActionPermission } from "@/lib/ai-capabilities";
+import { aiProductWritePermission, hasUnsupportedProductFields, isAiProductAction, parseAiProductWriteEnvelope } from "@/lib/ai-product-actions";
+import { getBusinessIndustry } from "@/lib/industry-guard";
+import { resolveActiveLocation } from "@/lib/setup-state";
 import { isKnownAction, resolveActionEndpoint, ACTION_CATALOG } from "@/lib/ai";
 import { CONFIRMED_EXECUTORS } from "@/lib/ai-confirmed-executors";
 import {
@@ -56,6 +59,12 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   const actionType = claimed.actionType;
+  // Connector proposals must pass the live connection/grant recheck in MCP's
+  // decision service, never the session's separate confirmation path.
+  if (claimed.source === "mcp" && isAiProductAction(actionType)) {
+    await releaseAiActionAudit(session.businessId, auditId);
+    return NextResponse.json({ error: "mcp_approval_required" }, { status: 409 });
+  }
   const meta = isKnownAction(actionType) ? ACTION_CATALOG[actionType] : null;
   const required = isKnownAction(actionType) ? aiActionPermission(actionType) : null;
   if (!meta || !required || !guard.membership.permissions.has(required)) {
@@ -118,7 +127,21 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     return NextResponse.json({ error: "missing_param", message: "اطلاعات لازم برای اجرای پیشنهاد کامل نیست." }, { status: 400 });
   }
 
-  const outbound: Record<string, unknown> = { ...payload };
+  let outbound: Record<string, unknown> = { ...payload };
+  let productLocationId: string | null = null;
+  if (isAiProductAction(actionType)) {
+    const parsed = parseAiProductWriteEnvelope(actionType, payload);
+    const [active, industry] = await Promise.all([resolveActiveLocation(session), getBusinessIndustry(session.businessId)]);
+    const permission = aiProductWritePermission(actionType, industry);
+    if (!parsed || !active || parsed.locationId !== active.id || !industry || !permission ||
+        !guard.membership.permissions.has(permission) || hasUnsupportedProductFields(industry, parsed.fields) ||
+        (actionType.startsWith("product.service.") && !guard.membership.permissions.has(PERMISSIONS.ordersView))) {
+      await finishAiActionAudit({ businessId: session.businessId, id: auditId, status: "failed", result: { reason: "invalid_product_scope" } });
+      return NextResponse.json({ error: "invalid_product_scope", message: "شعبه یا اطلاعات محصول تغییر کرده است. دوباره پیشنهاد بگیرید." }, { status: 409 });
+    }
+    productLocationId = active.id;
+    outbound = parsed.fields;
+  }
   // Destinations that require a client idempotency key get a stable one
   // derived from the proposal — never model-invented — so a transport retry
   // replays the original mutation instead of doubling it.
@@ -134,6 +157,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
         "Content-Type": "application/json",
         ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie")! } : {}),
         "X-AI-Proposal-Audit": auditId,
+        ...(productLocationId ? { "X-Product-Location-Id": productLocationId } : {}),
       },
       body: JSON.stringify(body),
       cache: "no-store",

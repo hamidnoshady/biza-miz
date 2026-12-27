@@ -1217,6 +1217,11 @@ function ProductDrawer({
             <V18Button size="sm" variant="ghost" onClick={onClose}>
               بستن
             </V18Button>
+            {canEditMeta && !busy ? (
+              <Link className="v18-btn is-primary is-sm" href={accountingProductsHref(encodeURIComponent(item.id))}>
+                ویرایش کامل محصول
+              </Link>
+            ) : null}
           </div>
         </div>
       }

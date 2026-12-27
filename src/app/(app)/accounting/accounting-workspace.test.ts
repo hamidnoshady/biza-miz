@@ -8,7 +8,7 @@ import {
 } from "./accounting-nav";
 import { PERMISSIONS, roleBasePermissions } from "@/lib/permissions";
 import type { Role } from "@/lib/auth";
-import type { Industry } from "@/lib/industries";
+import { ENABLED_INDUSTRIES, type Industry } from "@/lib/industries";
 import { accessibleNavItemsFor } from "@/lib/tenant-navigation";
 import { flattenNav } from "@/lib/nav-tree";
 import { PRODUCT_WORKSPACE_SECTIONS } from "@/lib/product-workspace";
@@ -523,9 +523,11 @@ describe("which menu entry is the page you are on", () => {
     ).toBe(false);
   });
 
-  it("keeps the «محصولات» hub exact, so its sub-pages do not light it", () => {
+  it("lights «محصولات» for a product record but not its sibling tools", () => {
     const products = entry(ACCOUNTING_WORKSPACE_HREFS.products);
     expect(workspaceEntryIsActive(products, ACCOUNTING_WORKSPACE_HREFS.products, "")).toBe(true);
+    expect(workspaceEntryIsActive(products, `${ACCOUNTING_WORKSPACE_HREFS.products}/bd911978-ef08-4faf-80b2-d221f29eb133`, "")).toBe(true);
+    expect(workspaceEntryIsActive(products, accountingProductsHref("new"), "")).toBe(false);
     expect(
       workspaceEntryIsActive(products, `${ACCOUNTING_WORKSPACE_HREFS.products}/prices`, ""),
     ).toBe(false);
@@ -659,11 +661,17 @@ describe("specialist trades show their dedicated workspace under operations only
     return flattenNav(tree);
   }
 
+  it.each(ENABLED_INDUSTRIES)("%s has one Products list in purchasing", (industry) => {
+    const groups = accountingWorkspaceGroups({ permissions: of("owner"), navItems: realNavFor(industry) });
+    const purchasing = groups.find((group) => group.key === "purchasing");
+    expect(purchasing?.entries.filter(({ href }) => href === ACCOUNTING_WORKSPACE_HREFS.products)).toHaveLength(1);
+  });
+
   it.each([
     { industry: "jewelry" as const, href: "/accounting/jewelry", label: "طلا و جواهر" },
     { industry: "watch" as const, href: "/accounting/watch", label: "ساعت" },
     { industry: "automotive" as const, href: ACCOUNTING_WORKSPACE_HREFS.automotive, label: "خودرو و نمایشگاه اتومبیل" },
-  ])("$industry: suppresses only /accounting/products from purchasing, keeps specialist /accounting/products/* sub-routes, and shows $href under operations only", ({ industry, href, label }) => {
+  ])("$industry: keeps products and specialist sub-routes in purchasing and shows $href under operations only", ({ industry, href, label }) => {
     const navItems = realNavFor(industry);
     const rawHrefs = navItems.map((item) => item.href);
     // Sanity check: the real navigation builder includes /accounting/products and
@@ -681,14 +689,11 @@ describe("specialist trades show their dedicated workspace under operations only
 
     const allHrefs = groups.flatMap((group) => group.entries.map((entry) => entry.href));
     expect(new Set(allHrefs).size, "one href, one row — no duplicate sidebar links").toBe(allHrefs.length);
-    expect(allHrefs, "shared /accounting/products root must be omitted for specialist trades").not.toContain(
-      ACCOUNTING_WORKSPACE_HREFS.products,
-    );
 
     const purchasing = groups.find((group) => group.key === "purchasing");
     expect(purchasing).toBeDefined();
     const purchasingHrefs = purchasing!.entries.map((entry) => entry.href);
-    expect(purchasingHrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(purchasingHrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
     expect(purchasingHrefs).not.toContain(href);
     for (const subHref of expectedSubroutes) {
       expect(purchasingHrefs, `valid specialist sub-route ${subHref} must stay in purchasing`).toContain(subHref);
@@ -715,7 +720,7 @@ describe("specialist trades show their dedicated workspace under operations only
     expect(new Set(allHrefs).size).toBe(allHrefs.length);
 
     const purchasingHrefs = groups.find((group) => group.key === "purchasing")?.entries.map((entry) => entry.href) ?? [];
-    expect(purchasingHrefs).not.toContain(ACCOUNTING_WORKSPACE_HREFS.products);
+    expect(purchasingHrefs).toContain(ACCOUNTING_WORKSPACE_HREFS.products);
     expect(purchasingHrefs).not.toContain("/accounting/watch");
     expect(purchasingHrefs).toContain(accountingProductsHref("prices"));
     expect(groups.find((group) => group.key === "operations")?.entries.map((entry) => entry.href)).toContain(

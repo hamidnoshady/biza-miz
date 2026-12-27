@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ACTION_CATALOG, toolDefinitions, type ActionType } from "../ai";
 import { AI_ACTION_PERMISSION_MAP, AI_TOOL_PERMISSION_MAP } from "../ai-capabilities";
+import { AI_PRODUCT_ACTIONS } from "../ai-product-actions";
+import { PRODUCT_WRITE_TOOLS } from "./product-tools";
 import { buildMcpVerbInventory } from "./verb-inventory";
 import { buildCoverageMatrix } from "./coverage-matrix";
 import {
@@ -21,6 +23,22 @@ import { mcpReadTools, mcpWriteTools, mcpToolCatalogue, assertWriteToolsMatchCat
 import { MCP_RESOURCES } from "./resources";
 import { MCP_APPS, LEGACY_GRANTS, parseMcpGrants } from "./grants";
 import { AUTOPILOT_EXECUTORS } from "../ai-autopilot-executors";
+
+describe("unified catalogue parity", () => {
+  it("pins every product read and binds every product change to a human decision", () => {
+    for (const name of ["list_products", "get_product", "get_catalogue_summary"]) {
+      expect(mcpReadRegistryEntry(name)?.branchPolicy).toBe("pinned");
+    }
+    expect(PRODUCT_WRITE_TOOLS.map((tool) => tool.actionType).sort()).toEqual([...AI_PRODUCT_ACTIONS].sort());
+    for (const { actionType, inputSchema } of PRODUCT_WRITE_TOOLS) {
+      expect(mcpWriteRegistryEntry(actionType)).toMatchObject({ risk: "high", approval: "always_approve" });
+      expect(inputSchema.required).toContain("locationId");
+      expect(inputSchema.additionalProperties).toBe(false);
+      const key = ACTION_CATALOG[actionType].executor;
+      expect(key && AUTOPILOT_EXECUTORS[key]).toBeTypeOf("function");
+    }
+  });
+});
 
 describe("read registry", () => {
   it("names every read tool the catalogue exposes — no more, no fewer", () => {

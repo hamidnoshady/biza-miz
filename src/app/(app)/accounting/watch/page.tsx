@@ -14,5 +14,5 @@ export default async function WatchPage() {
   const canImportExcel =
     member.permissions.has("data.import") && member.permissions.has("inventory.adjust");
 
-  return <WatchV20Workspace canImportExcel={canImportExcel} />;
+  return <WatchV20Workspace canImportExcel={canImportExcel} canEditProduct={member.permissions.has("menu.edit")} />;
 }

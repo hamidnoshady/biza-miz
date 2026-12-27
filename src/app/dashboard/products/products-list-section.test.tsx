@@ -131,6 +131,7 @@ describe("ProductsListSection", () => {
     expect(screen.queryByRole("button", { name: /انتشار در فروشگاه|بررسی محصول تکراری|به‌روزرسانی دستی/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /جزئیات/ }));
     expect(screen.getAllByText("SKU-1").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "ویرایش کامل محصول" })).toBeNull();
     for (const name of ["ویرایش", "ورود کالا / قیمت", "توضیحات و انتشار", "بررسی محصول تکراری"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
@@ -145,6 +146,16 @@ describe("ProductsListSection", () => {
     expect(screen.getByRole("button", { name: "ورود کالا / قیمت" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "ویرایش" })).toBeNull();
     expect(screen.queryByRole("button", { name: "توضیحات و انتشار" })).toBeNull();
+  });
+
+  it("links catalogue editors to the full edit page without granting stock changes", async () => {
+    vi.stubGlobal("fetch", fetchDouble());
+    const user = userEvent.setup();
+    renderSection({ canEditStock: false, canEditMeta: true, canManageStore: false });
+    await screen.findByText("پیراهن آبی");
+    await user.click(screen.getByRole("button", { name: /جزئیات/ }));
+    expect(screen.getByRole("link", { name: "ویرایش کامل محصول" }).getAttribute("href")).toBe("/accounting/products/item-1");
+    expect(screen.queryByRole("button", { name: "ورود کالا / قیمت" })).toBeNull();
   });
 
   it("keeps the row visible, with a Retry, when the refresh after a save fails (issue #909 §6)", async () => {

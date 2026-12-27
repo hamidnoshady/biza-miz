@@ -101,12 +101,14 @@ function statusTone(status: string): CataloguePillTone {
 export function SpecialistCatalogue({
   industry,
   canEdit,
+  canEditProduct = false,
   canSeeCost: canSeeCostProp = false,
   locationName = null,
   helpSlot,
 }: {
   industry: "jewelry" | "watch";
   canEdit: boolean;
+  canEditProduct?: boolean;
   canSeeCost?: boolean;
   locationName?: string | null;
   helpSlot?: ReactNode;
@@ -827,6 +829,11 @@ export function SpecialistCatalogue({
                   <V18Button size="sm" variant="ghost" onClick={() => setDrawer(null)}>
                     بستن
                   </V18Button>
+                  {canEditProduct ? (
+                    <Link className="v18-btn is-sm" href={`/accounting/products/${encodeURIComponent(drawerRow.id)}`}>
+                      جزئیات محصول
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             }

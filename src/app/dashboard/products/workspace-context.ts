@@ -57,7 +57,7 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
     draftScope: `${session.businessId}:${draftLocation}`,
     canEdit: access.permissions.has(PERMISSIONS.inventoryAdjust),
     canImport: access.permissions.has(PERMISSIONS.dataImport),
-    canEditMeta: access.permissions.has(PERMISSIONS.inventoryAdjust) && access.permissions.has(PERMISSIONS.menuEdit),
+    canEditMeta: access.permissions.has(PERMISSIONS.menuEdit),
     canManageStore: access.permissions.has(PERMISSIONS.inventoryAdjust) && access.permissions.has(PERMISSIONS.integrationsManage),
     canViewWeightTemplates: access.permissions.has(PERMISSIONS.menuView),
     canSeeCost: canSeeCatalogueCost(access.permissions),
@@ -70,6 +70,7 @@ export async function requireProductWorkspace(options: { edit?: boolean } = {}):
 export async function specialistCatalogueForPage(): Promise<{
   industry: "jewelry" | "watch" | "automotive";
   canEdit: boolean;
+  canEditMeta: boolean;
   canSeeCost: boolean;
   locationName: string | null;
 } | null> {
@@ -84,6 +85,7 @@ export async function specialistCatalogueForPage(): Promise<{
   return {
     industry,
     canEdit: access.permissions.has(industry === "automotive" ? PERMISSIONS.vehiclesCreate : PERMISSIONS.inventoryAdjust),
+    canEditMeta: access.permissions.has(industry === "automotive" ? PERMISSIONS.vehiclesEdit : PERMISSIONS.menuEdit),
     canSeeCost:
       industry === "automotive"
         ? access.permissions.has(PERMISSIONS.vehiclesCostView)
