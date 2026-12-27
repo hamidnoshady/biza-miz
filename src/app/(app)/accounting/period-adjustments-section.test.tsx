@@ -175,6 +175,50 @@ describe("PeriodAdjustmentsSection", () => {
     expect(mutationCalls(api, "PATCH")[0]?.[1]?.body).toBe(JSON.stringify({ action: "cancel" }));
   });
 
+  it("keeps a nested date-picker Escape from closing the drawer or losing a named draft", async () => {
+    const api = stubFetch();
+    renderSection();
+    await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(screen.getByRole("button", { name: "برنامهٔ جدید" }));
+    const drawer = await screen.findByRole("dialog", { name: "برنامهٔ تعدیل جدید" });
+    const name = within(drawer).getByRole("textbox", { name: "نام برنامه" });
+    fireEvent.change(name, { target: { value: "پیش‌نویس تعدیل" } });
+
+    fireEvent.click(within(drawer).getByLabelText("تاریخ شروع"));
+    expect(await screen.findByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? drawer, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBe(drawer);
+    expect(within(drawer).getByRole("textbox", { name: "نام برنامه" })).toHaveProperty("value", "پیش‌نویس تعدیل");
+    expect(api.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(0);
+  });
+
+  it("protects a dirty draft with a discard decision before closing", async () => {
+    const api = stubFetch();
+    renderSection();
+    await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(screen.getByRole("button", { name: "برنامهٔ جدید" }));
+    const drawer = await screen.findByRole("dialog", { name: "برنامهٔ تعدیل جدید" });
+    const name = within(drawer).getByRole("textbox", { name: "نام برنامه" });
+    fireEvent.change(name, { target: { value: "پیش‌نویس ذخیره‌نشده" } });
+    name.focus();
+    fireEvent.keyDown(name, { key: "Escape" });
+
+    const alert = await screen.findByRole("alertdialog", { name: "تغییرات ذخیره‌نشده" });
+    expect(screen.getByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBe(drawer);
+    fireEvent.click(within(alert).getByRole("button", { name: "ادامهٔ ویرایش" }));
+    expect(screen.queryByRole("alertdialog", { name: "تغییرات ذخیره‌نشده" })).toBeNull();
+    const retained = within(drawer).getByRole("textbox", { name: "نام برنامه" });
+    expect(retained).toHaveProperty("value", "پیش‌نویس ذخیره‌نشده");
+
+    retained.focus();
+    fireEvent.keyDown(retained, { key: "Escape" });
+    const discard = await screen.findByRole("alertdialog", { name: "تغییرات ذخیره‌نشده" });
+    fireEvent.click(within(discard).getByRole("button", { name: "دور انداختن تغییرات" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBeNull());
+    expect(api.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(0);
+  });
+
   it("explains the initial posting before activating a prepaid schedule", async () => {
     const api = stubLifecycleFetch({ status: "draft", type: "prepaid_expense" });
     renderLifecycleSection();

@@ -365,6 +365,11 @@ export function V18SlideOver({
     closeRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Nested popovers (Radix SearchableSelect, JalaliDatePicker) own the
+        // first Escape. They listen on `document` before this `window`
+        // listener and mark the event defaultPrevented; consume only the
+        // Escape that belongs to the drawer itself.
+        if (event.defaultPrevented) return;
         event.preventDefault();
         close.current();
         return;
@@ -389,10 +394,12 @@ export function V18SlideOver({
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
+    // Listen on `window` so nested document-level popover handlers can consume
+    // Escape first (and stop propagation or preventDefault).
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = overflow;
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey);
       if (previous.current instanceof HTMLElement) previous.current.focus({ preventScroll: true });
     };
   }, [open]);

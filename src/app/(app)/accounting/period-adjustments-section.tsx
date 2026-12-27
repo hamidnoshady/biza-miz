@@ -126,6 +126,16 @@ function emptyForm() {
   };
 }
 
+type AdjustmentForm = ReturnType<typeof emptyForm>;
+
+function draftSignature(form: AdjustmentForm, accounts: AdjustmentAccounts, approvedTotal: string) {
+  const accountValues = Object.values(ACCOUNT_FIELDS).map((key) => accounts[key] ?? "");
+  return JSON.stringify([
+    form.type, form.name, form.memo, form.frequency, form.startDate, form.endDate,
+    form.locationId, form.counterpartyId, accountValues, approvedTotal,
+  ]);
+}
+
 function FilterOptions<T extends string>({ label, values, labels, selected, onSelect, disabled }: {
   label: string;
   values: readonly T[];
@@ -258,6 +268,11 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   const [accountSlots, setAccountSlots] = useState<AdjustmentAccounts>({});
   const [approvedTotal, setApprovedTotal] = useState("");
   const [originalAmount, setOriginalAmount] = useState<{ display: string; rial: number } | null>(null);
+  const [discardPending, setDiscardPending] = useState(false);
+  const editorInitial = useRef("");
+  const discardIntent = useRef<"close" | "detail">("close");
+  const hadDiscardPrompt = useRef(false);
+  const discardPanelRef = useRef<HTMLDivElement>(null);
   const createKey = useRef("");
   const confirmPanelRef = useRef<HTMLDivElement>(null);
   const actionAreaRef = useRef<HTMLDivElement>(null);
@@ -265,6 +280,8 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   const listTicket = useRef(0);
   const detailTicket = useRef(0);
   const mutationActive = useRef(false);
+  const editorDirty = drawer === "editor" &&
+    draftSignature(form, accountSlots, approvedTotal) !== editorInitial.current;
 
   useEffect(() => {
     if (confirmAction) {
@@ -275,6 +292,18 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
       actionAreaRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus({ preventScroll: true });
     }
   }, [confirmAction]);
+
+  useEffect(() => {
+    if (discardPending) {
+      hadDiscardPrompt.current = true;
+      discardPanelRef.current?.focus({ preventScroll: true });
+    } else if (hadDiscardPrompt.current) {
+      hadDiscardPrompt.current = false;
+      if (drawer === "editor") {
+        document.getElementById(`${fieldId}-name`)?.focus({ preventScroll: true });
+      }
+    }
+  }, [discardPending, drawer, fieldId]);
   const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
   if (startDateOrder === "asc") query.set("startDateOrder", startDateOrder);
   if (typeFilter) query.set("type", typeFilter);
@@ -324,6 +353,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   async function openDetail(id: string, refresh = false) {
     const ticket = ++detailTicket.current;
     setConfirmAction(null);
+    setDiscardPending(false);
     setDetailId(id);
     if (!refresh) {
       setDetail(null);
@@ -341,39 +371,86 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     if (mutationActive.current) return;
     detailTicket.current++;
     setConfirmAction(null);
+    setDiscardPending(false);
     setDetailId(null);
     setDetail(null);
     setDrawer(null);
+  }
+
+  function returnToDetail() {
+    detailTicket.current++;
+    setConfirmAction(null);
+    setDiscardPending(false);
+    setActionError("");
+    setDrawer("detail");
+  }
+
+  function requestCloseDrawer(intent: "close" | "detail" = "close") {
+    if (mutationActive.current) return;
+    if (drawer === "editor" && editorDirty) {
+      discardIntent.current = intent;
+      setDiscardPending(true);
+      return;
+    }
+    if (intent === "detail" && editingId) returnToDetail();
+    else closeDrawer();
+  }
+
+  function handleDrawerClose() {
+    if (discardPending) {
+      setDiscardPending(false);
+      return;
+    }
+    requestCloseDrawer();
+  }
+
+  function discardDraft() {
+    if (mutationActive.current) return;
+    const intent = discardIntent.current;
+    setDiscardPending(false);
+    if (intent === "detail" && editingId) {
+      returnToDetail();
+      return;
+    }
+    closeDrawer();
   }
 
   function startNew() {
     createKey.current = crypto.randomUUID();
     setEditingId(null);
     setEditAction("edit");
-    setForm(emptyForm());
+    const nextForm = emptyForm();
+    setForm(nextForm);
+    editorInitial.current = draftSignature(nextForm, {}, "");
     setAccountSlots({});
     setApprovedTotal("");
     setOriginalAmount(null);
     setActionError("");
     setConfirmAction(null);
+    discardIntent.current = "close";
+    setDiscardPending(false);
     setNotice("");
     setDrawer("editor");
   }
 
   function startEdit(schedule: AdjustmentScheduleRecord) {
-    setEditingId(schedule.id);
-    setEditAction(schedule.status === "draft" ? "edit" : "amend");
-    setForm({
+    const nextForm: AdjustmentForm = {
       type: schedule.type, name: schedule.name, memo: schedule.memo ?? "", frequency: schedule.frequency,
       startDate: schedule.startDate, endDate: schedule.endDate ?? "", locationId: schedule.locationId,
       counterpartyId: schedule.counterpartyId ?? "",
-    });
-    setAccountSlots(schedule.accounts);
+    };
     const display = money.toInputText(String(schedule.approvedTotal));
+    setEditingId(schedule.id);
+    setEditAction(schedule.status === "draft" ? "edit" : "amend");
+    setForm(nextForm);
+    setAccountSlots(schedule.accounts);
+    editorInitial.current = draftSignature(nextForm, schedule.accounts, display);
     setApprovedTotal(display);
     setOriginalAmount({ display, rial: schedule.approvedTotal });
     setActionError("");
     setConfirmAction(null);
+    discardIntent.current = "close";
+    setDiscardPending(false);
     setNotice("");
     setDrawer("editor");
   }
@@ -528,22 +605,33 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
         </div>
       </V18Panel>
 
-      <V18SlideOver open={drawer === "detail" || (drawer === "editor" && canUseEditor)} onClose={closeDrawer} width="lg"
+      <V18SlideOver open={drawer === "detail" || (drawer === "editor" && canUseEditor)} onClose={handleDrawerClose} width="lg"
         eyebrow="تعدیلات پایان دوره"
         title={drawer === "editor" ? (editingId ? "ویرایش برنامهٔ تعدیل" : "برنامهٔ تعدیل جدید") : schedule?.name ?? "جزئیات برنامه"}
         description={drawer === "editor" ? "اصلاح برنامه فقط بر نوبت‌های ثبت آینده اثر می‌گذارد." : undefined}
-        footer={drawer === "editor" ? (
+        footer={drawer === "editor" && !discardPending ? (
           <div className={`flex flex-wrap gap-2 ${styles.controls}`}>
             <V18Button variant="primary" busy={pending} disabled={busy || !currentPlan.input?.locationId}
               onClick={() => void saveSchedule()}>{editingId ? "ذخیرهٔ تغییرات" : "ساخت برنامه"}</V18Button>
-            <V18Button variant="ghost" disabled={locked} onClick={() => editingId ? setDrawer("detail") : closeDrawer()}>
+            <V18Button variant="ghost" disabled={locked} onClick={() => requestCloseDrawer(editingId ? "detail" : "close")}>
               {editingId ? "بازگشت به جزئیات" : "انصراف"}
             </V18Button>
           </div>
         ) : undefined}>
         <div className={`grid gap-4 ${styles.controls}`}>
-          {notice && drawer === "detail" ? <V18Alert tone="positive" title={notice} /> : null}
-          {actionError ? <V18Alert tone="danger" title={actionError} /> : null}
+          {discardPending ? (
+            <div ref={discardPanelRef} role="alertdialog" aria-labelledby={`${fieldId}-discard-title`} tabIndex={-1}>
+              <V18Panel title={<span id={`${fieldId}-discard-title`}>تغییرات ذخیره‌نشده</span>}>
+                <p>تغییرات این برنامه ذخیره نشده است. با دور انداختن آن‌ها، اطلاعات واردشده از بین می‌رود.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <V18Button variant="ghost" disabled={locked} onClick={() => setDiscardPending(false)}>ادامهٔ ویرایش</V18Button>
+                  <V18Button variant="danger" disabled={locked} onClick={discardDraft}>دور انداختن تغییرات</V18Button>
+                </div>
+              </V18Panel>
+            </div>
+          ) : null}
+          {!discardPending && notice && drawer === "detail" ? <V18Alert tone="positive" title={notice} /> : null}
+          {!discardPending && actionError ? <V18Alert tone="danger" title={actionError} /> : null}
           {drawer === "detail" && detailId ? (
             detailError ? <V18Alert tone="danger" title="بارگذاری جزئیات برنامه انجام نشد."
               action={<V18Button onClick={() => void openDetail(detailId)}>تلاش دوباره</V18Button>} />
@@ -600,7 +688,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                   </V18Panel>
                 </>
           ) : null}
-          {drawer === "editor" && canUseEditor ? <>
+          {drawer === "editor" && canUseEditor && !discardPending ? <>
             <div className="grid gap-4 min-[770px]:grid-cols-2">
               <div className="v18-field">
                 <span className="v18-muted">نوع تعدیل</span>
