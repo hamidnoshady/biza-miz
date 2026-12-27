@@ -35,7 +35,10 @@ const DEFAULT_INPUT_CLASS =
 // شنبه … جمعه — the Persian week, starting Saturday.
 const WEEKDAY_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"] as const;
 // 7 × 44px, plus 2px padding and a 1px border on each side of the panel.
-const TOUCH_GRID_WIDTH = 7 * 44;
+const TOUCH_TARGET = 44;
+const TOUCH_GRID_WIDTH = 7 * TOUCH_TARGET;
+// Two action rows grow from 16px to 44px before the first panel measurement.
+const TOUCH_HEIGHT_ESTIMATE = 396 + 2 * (TOUCH_TARGET - 16);
 const TOUCH_PANEL_MIN_WIDTH = TOUCH_GRID_WIDTH + 6;
 
 function pad2(n: number): string {
@@ -175,7 +178,7 @@ export function JalaliDatePicker({
         const panel = panelRef.current;
         // scrollHeight keeps reporting the full content even after a previous trim.
         const contentHeight = panel ? panel.scrollHeight + panel.offsetHeight - panel.clientHeight : 0;
-        const touchHeight = Math.min(contentHeight || 396, maxHeight);
+        const touchHeight = Math.min(contentHeight || TOUCH_HEIGHT_ESTIMATE, maxHeight);
         const viewBottom = viewTop + viewHeight;
         const below = viewBottom - rect.bottom;
         const above = rect.top - viewTop;
@@ -311,6 +314,11 @@ export function JalaliDatePicker({
 
   const renderPanel = (panel: React.ReactElement) => touchSize ? createPortal(panel, document.body) : panel;
   const touchColumns = "min-w-[308px] gap-y-1";
+  // The V18 popover resets button padding outside the utility layer.
+  const touchAction = touchSize ? {
+    minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET,
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
+  } : undefined;
 
   return (
     <div ref={rootRef} className="relative inline-block w-full" dir="rtl">
@@ -372,6 +380,7 @@ export function JalaliDatePicker({
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="ماه قبل"
+              style={touchAction}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronRightIcon className="size-4" />
@@ -383,6 +392,7 @@ export function JalaliDatePicker({
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="ماه بعد"
+              style={touchAction}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronLeftIcon className="size-4" />
@@ -427,7 +437,7 @@ export function JalaliDatePicker({
           </div>
 
           <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs">
-            <button type="button" onClick={goToday} className="font-medium text-primary hover:underline">
+            <button type="button" onClick={goToday} style={touchAction} className="font-medium text-primary hover:underline">
               امروز
             </button>
             {clearable ? (
@@ -437,6 +447,7 @@ export function JalaliDatePicker({
                   onChange("");
                   close();
                 }}
+                style={touchAction}
                 className="text-muted-foreground hover:text-foreground"
               >
                 پاک کردن

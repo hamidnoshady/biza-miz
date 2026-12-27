@@ -98,6 +98,17 @@ describe("JalaliDatePicker — appointment touch sizing", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([true, false])("sizes only touch month and footer actions inline (touchSize=%s)", (touchSize) => {
+    render(<JalaliDatePicker value="2024-03-20" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize={touchSize} />);
+    openPicker();
+    // The unlayered V18 reset wins over utility padding; test the actual button styles.
+    for (const name of ["ماه قبل", "ماه بعد", "امروز", "پاک کردن"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.style.minWidth).toBe(touchSize ? "44px" : "");
+      expect(button.style.minHeight).toBe(touchSize ? "44px" : "");
+    }
+  });
+
   it("keeps the default non-portaled calendar and compact cells", () => {
     const { container } = render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" />);
     openPicker();
