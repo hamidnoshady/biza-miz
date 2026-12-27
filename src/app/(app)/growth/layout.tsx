@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
+import { uiV18Enabled } from "@/lib/ui-v18";
 import { canOpenGrowth } from "./growth-routes";
 import { GrowthAppShell } from "./growth-app-shell";
 
@@ -30,5 +31,5 @@ export default async function GrowthLayout({ children }: { children: React.React
   const permissions = access?.permissions ?? new Set();
   if (!canOpenGrowth(permissions)) redirect("/dashboard");
 
-  return <GrowthAppShell>{children}</GrowthAppShell>;
+  return <GrowthAppShell v18Enabled={uiV18Enabled()}>{children}</GrowthAppShell>;
 }

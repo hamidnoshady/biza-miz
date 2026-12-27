@@ -321,6 +321,12 @@
 }
 
 @media (max-width: 600px) {
+  .phoneTarget:global(.v18-icon-btn),
+  .phoneTarget:global(.v18-btn.is-sm) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .statGridThree {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

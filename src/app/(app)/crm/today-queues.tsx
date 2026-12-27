@@ -139,6 +139,7 @@ export function CrmTodayQueues({
   return (
     <div className="v18-surface-root">
       <V18Panel
+        titleLevel="h2"
         title={
           <span className={styles.titleWithBadge}>
             <span>{title}</span>
@@ -154,6 +155,7 @@ export function CrmTodayQueues({
         }
         actions={
           <V18IconButton
+            className={styles.phoneTarget}
             label="بازخوانی صف‌ها"
             icon={RefreshCwIcon}
             onClick={() => load()}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CrmOverview } from "@/lib/crm-overview";
 import type { GrowthOverview } from "@/lib/growth-overview";
@@ -43,10 +43,14 @@ const growth: GrowthOverview = {
 function showHome(
   app: "crm" | "growth",
   catalog: Response | Promise<Response>,
-  preflight?: (body: Record<string, unknown>) => Response,
+  preflight?: (body: Record<string, unknown>) => Response | Promise<Response>,
+  failOverview = false,
 ) {
   const request = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === `/api/${app}/overview`) return Response.json({ overview: app === "crm" ? crm : growth });
+    if (url === `/api/${app}/overview`) {
+      if (failOverview) return Response.json({}, { status: 503 });
+      return Response.json({ overview: app === "crm" ? { ...crm, duplicates: 1 } : growth });
+    }
     if (url === "/api/crm/queues") return Response.json({ queues: [] });
     if (url === `/api/playbooks?app=${app}`) return catalog;
     if (url === "/api/playbooks" && init?.method === "POST" && preflight) {
@@ -64,6 +68,36 @@ function showHome(
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+// Read the accessibility tree, not the source: only visible panels count.
+function expectHomeOutline() {
+  const headings = screen.getAllByRole("heading");
+  expect(headings[0].tagName).toBe("H1");
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  for (const heading of headings.slice(1)) {
+    if (heading.closest(".v18-panel-head")) expect(heading.tagName, heading.textContent ?? "").toBe("H2");
+  }
+}
+
+describe("overview heading order", () => {
+  it.each(["crm", "growth"] as const)("keeps the %s page heading when the overview fails", async (app) => {
+    showHome(app, Response.json({ templates: [] }), undefined, true);
+    await screen.findByRole("alert");
+    expectHomeOutline();
+    if (app === "crm") expect(screen.getByRole("heading", { level: 2, name: "بارگذاری میز کار" })).toBeTruthy();
+  });
+
+  it.each(["crm", "growth"] as const)("renders %s home panels as peers of featured templates", async (app) => {
+    showHome(app, Response.json({ templates: [] }));
+    await screen.findByRole("region", { name: "قالب‌های آماده" });
+    if (app === "crm") {
+      await screen.findByRole("heading", { level: 2, name: "امروز" });
+      expect(screen.getByRole("heading", { level: 2, name: "مشتریان تکراری" })).toBeTruthy();
+    }
+    expect(screen.getByRole("heading", { level: 2, name: app === "crm" ? "شروع کار با پروندهٔ مشتریان" : "شروع برنامهٔ رشد" })).toBeTruthy();
+    expectHomeOutline();
+  });
 });
 
 describe("featured playbooks on app homes", () => {
@@ -106,14 +140,40 @@ describe("featured playbooks on app homes", () => {
     expect(screen.queryByRole("link", { name: "نمایش همه" })).toBeNull();
   });
 
+  const card = {
+    key: "welcome",
+    localized: { titleFa: "خوشامدگویی", outcomeFa: "فروش", summaryFa: "پیگیری مشتری" },
+    stepsFa: [], setupMinutes: null, activeInstances: 0,
+    quickInputSchema: { fields: [{ key: "message", type: "text", labelFa: "پیام پیگیری", required: false }] },
+    eligibility: { state: "available", launchable: true },
+  };
+
+  it("ignores a late preflight after newer input and resets the drawer on template change", async () => {
+    let resolveOld!: (response: Response) => void;
+    const old = new Promise<Response>((resolve) => { resolveOld = resolve; });
+    const second = { ...card, key: "other", localized: { ...card.localized, titleFa: "قالب دوم" } };
+    const request = showHome("crm", Response.json({ templates: [card, second] }), (body) => {
+      if (body.key === card.key && !Object.keys(body.inputs as object).length) return old;
+      return Response.json({ error: "invalid_inputs" }, { status: 400 });
+    });
+    const buttons = await screen.findAllByRole("button", { name: "پیش‌نمایش و اجرا" });
+    fireEvent.click(buttons[0]);
+    const input = await screen.findByRole("textbox", { name: /پیام پیگیری/ });
+    fireEvent.change(input, { target: { value: "پیام اول" } });
+    fireEvent.blur(input);
+    expect(await screen.findByText("پیش‌بررسی در دسترس نیست.")).toBeTruthy();
+    const signal = request.mock.calls.find(([url]) => url === "/api/playbooks")?.[1]?.signal;
+    expect(signal?.aborted).toBe(true);
+    // The test transport deliberately resolves even after cancellation.
+    await act(async () => { resolveOld(Response.json({ error: "not_found" }, { status: 404 })); });
+    expect(screen.queryByText("این قالب برای شما در دسترس نیست.")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(buttons[1]);
+    const reopened = await screen.findByRole<HTMLInputElement>("textbox", { name: /پیام پیگیری/ });
+    expect(reopened.value).toBe("");
+  });
+
   it.each(["crm", "growth"] as const)("opens a %s card with one preflight and preserves typed input", async (app) => {
-    const card = {
-      key: "welcome",
-      localized: { titleFa: "خوشامدگویی", outcomeFa: "فروش", summaryFa: "پیگیری مشتری" },
-      stepsFa: [], setupMinutes: null, activeInstances: 0,
-      quickInputSchema: { fields: [{ key: "message", type: "text", labelFa: "پیام پیگیری", required: false }] },
-      eligibility: { state: "available", launchable: true },
-    };
     const preflights: Record<string, unknown>[] = [];
     showHome(app, Response.json({ templates: [card] }), (body) => {
       preflights.push(body);

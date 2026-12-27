@@ -161,10 +161,9 @@ function TemplateCard({ row, onOpen }: { row: CatalogRow; onOpen: (key: string, 
 /**
  * The detail drawer body + footer, inside the shared `V18SlideOver`.
  *
- * Always mounted (the slide-over carries its own inert/aria-hidden closed
- * state); all per-open state resets in the effect below, so reopening a
- * template never resurrects the previous template's inputs or idempotency
- * key — the remount semantics the hand-rolled drawer had.
+ * Both callers key the drawer by the selected template (or no selection).
+ * It still renders a closed, inert slide-over, but inputs and launch state
+ * cannot be painted under another template's title, even for one frame.
  */
 function PlaybookDetail({
   row,
@@ -184,7 +183,8 @@ function PlaybookDetail({
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<LaunchResponse | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+  const pendingPreflight = useRef<AbortController | null>(null);
+  const [idempotencyKey] = useState(() =>
     globalThis.crypto?.randomUUID?.() ?? `pb-${Date.now()}`,
   );
 
@@ -198,6 +198,9 @@ function PlaybookDetail({
   const runPreflight = useCallback(
     async (next: Record<string, string>) => {
       if (!row) return;
+      pendingPreflight.current?.abort();
+      const controller = new AbortController();
+      pendingPreflight.current = controller;
       setLoading(true);
       setError("");
       try {
@@ -210,9 +213,11 @@ function PlaybookDetail({
         const res = await fetch("/api/playbooks", {
           method: "POST",
           headers: { "content-type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({ op: "preflight", key: row.key, inputs: parsed, hasOnline: true }),
         });
         const body = (await res.json().catch(() => ({}))) as PreflightResponse;
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           setError(body.error === "not_found" ? "این قالب برای شما در دسترس نیست." : "پیش‌بررسی انجام نشد. دوباره تلاش کنید.");
           setPreflight(null);
@@ -220,24 +225,18 @@ function PlaybookDetail({
           setPreflight(body.preflight ?? null);
         }
       } catch {
-        setError("اتصال برقرار نشد؛ پیش‌بررسی انجام نشد.");
+        if (!controller.signal.aborted) setError("اتصال برقرار نشد؛ پیش‌بررسی انجام نشد.");
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [fields, money, row],
   );
 
-  // Fresh state for every open (see the component note above).
   useEffect(() => {
     if (!open || !row) return;
-    setInputs({});
-    setApproval(false);
-    setResult(null);
-    setError("");
-    setPreflight(null);
-    setIdempotencyKey(globalThis.crypto?.randomUUID?.() ?? `pb-${row.key}-${Date.now()}`);
     void runPreflight({});
+    return () => pendingPreflight.current?.abort();
   }, [open, row, runPreflight]);
 
   async function launch() {
@@ -519,7 +518,7 @@ export function PlaybookFeaturedSection({ app, viewAllHref }: { app: App; viewAl
           </div>
         )}
       </V18Panel>
-      <PlaybookDetail row={selected} open={Boolean(selected)} onClose={close} />
+      <PlaybookDetail key={selected?.key} row={selected} open={Boolean(selected)} onClose={close} />
     </div>
   );
 }
@@ -656,7 +655,7 @@ export function PlaybookGallery({ app }: { app: App }) {
         </div>
       )}
 
-      <PlaybookDetail row={selected} open={Boolean(selected)} onClose={close} />
+      <PlaybookDetail key={selected?.key} row={selected} open={Boolean(selected)} onClose={close} />
     </div>
   );
 }

@@ -160,3 +160,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 600px) {
+  .phoneTarget:global(.v18-icon-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

@@ -295,6 +295,7 @@ export function OverviewSection({
 
           {recommendations.length > 0 ? (
             <V18Panel
+              titleLevel="h2"
               title="پیشنهادهای امروز"
               description="از روی همین اعداد؛ هر پیشنهاد به بخشی می‌رود که کارش را انجام می‌دهد."
             >
@@ -321,6 +322,7 @@ export function OverviewSection({
 
           {firstRun ? (
             <V18Panel
+              titleLevel="h2"
               title="شروع برنامهٔ رشد"
               description="سه قدم کوچک برای شروع برنامهٔ رشد و بازاریابی."
             >
@@ -410,6 +412,7 @@ export function OverviewSection({
 
           <div className={styles.panelsGrid}>
             <V18Panel
+              titleLevel="h2"
               title="برترین کمپین‌ها"
               description="بیشترین تخفیف مصرف‌شده در ۳۰ روز گذشته"
               actions={
@@ -437,6 +440,7 @@ export function OverviewSection({
 
             {commission ? (
               <V18Panel
+                titleLevel="h2"
                 title="برترین فروشندگان"
                 description="پورسانت انباشته در ۳۰ روز گذشته"
                 actions={
@@ -469,6 +473,7 @@ export function OverviewSection({
               what is actually running.
             */}
             <V18Panel
+              titleLevel="h2"
               title="وضعیت کمپین‌ها"
               description="در حال اجرا، زمان‌بندی‌شده، متوقف و پایان‌یافته"
               actions={
@@ -519,6 +524,7 @@ export function OverviewSection({
             </V18Panel>
 
             <V18Panel
+              titleLevel="h2"
               title="آخرین رویدادهای رشد"
               description="جریان یکپارچهٔ چهار موتور: کمپین، امتیاز، کارت هدیه و پورسانت"
             >
@@ -547,6 +553,7 @@ export function OverviewSection({
               no screen behind it.
             */}
             <V18Panel
+              titleLevel="h2"
               title="آمادهٔ خرید مجدد"
               description="پیش‌بینی بر پایهٔ فاصلهٔ خریدهای گذشتهٔ همین شعبه"
               actions={
@@ -582,6 +589,7 @@ export function OverviewSection({
               purpose — Growth owns no accounting navigation (see the file header).
             */}
             <V18Panel
+              titleLevel="h2"
               title="مانده حساب‌های مرتبط"
               description="مانده‌ها از دفتر روزنامه بازسازی می‌شود — همان روشی که تراز آزمایشی به کار می‌برد."
             >

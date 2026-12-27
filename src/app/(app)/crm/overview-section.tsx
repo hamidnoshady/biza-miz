@@ -217,7 +217,7 @@ export function CrmOverviewSection({
       <div className="v18-surface-root">
         <div className="v18-page-content">
           {header}
-          <V18Panel title="بارگذاری میز کار" description="اطلاعات میز کار دریافت نشد. اتصال را بررسی کنید و دوباره تلاش کنید.">
+          <V18Panel titleLevel="h2" title="بارگذاری میز کار" description="اطلاعات میز کار دریافت نشد. اتصال را بررسی کنید و دوباره تلاش کنید.">
             <V18Alert
               tone="danger"
               title="بارگذاری میز کار انجام نشد"
@@ -261,6 +261,7 @@ export function CrmOverviewSection({
 
           {firstRun ? (
             <V18Panel
+              titleLevel="h2"
               title="شروع کار با پروندهٔ مشتریان"
               description="هنوز مشتری‌ای ثبت نشده است. سه قدم اول برنامهٔ ارتباط با مشتری:"
             >
@@ -333,6 +334,7 @@ export function CrmOverviewSection({
 
           <div className={styles.panelsGrid}>
             <V18Panel
+              titleLevel="h2"
               title="چرخهٔ عمر مشتریان"
               description="بر پایهٔ تازگی، تکرار و مبلغ خرید"
               actions={
@@ -379,6 +381,7 @@ export function CrmOverviewSection({
             </V18Panel>
 
             <V18Panel
+              titleLevel="h2"
               title="قیف فروش"
               description="معامله‌های باز و ارزش وزنی آن‌ها"
               actions={
@@ -424,10 +427,11 @@ export function CrmOverviewSection({
 
           <div className={styles.panelsGrid}>
             <V18Panel
+              titleLevel="h2"
               title="بهترین مشتریان"
               description="بیشترین خرید تحقق‌یافته"
               actions={
-                <V18IconButton label="بازخوانی" icon={RefreshCwIcon} onClick={() => void load()} disabled={refreshing} aria-busy={refreshing} />
+                <V18IconButton className={styles.phoneTarget} label="بازخوانی" icon={RefreshCwIcon} onClick={() => void load()} disabled={refreshing} aria-busy={refreshing} />
               }
             >
               {overview.topCustomers.length === 0 ? (
@@ -452,6 +456,7 @@ export function CrmOverviewSection({
             </V18Panel>
 
             <V18Panel
+              titleLevel="h2"
               title="خدمات و رسیدگی"
               description="تیکت‌های باز و زمان رسیدگی"
               actions={
@@ -460,7 +465,7 @@ export function CrmOverviewSection({
                 </V18Button>
               }
             >
-              <div className={styles.statGridThree}>
+              <div className={`${styles.statGrid} ${styles.statGridThree}`}>
                 <div>
                   <p className={styles.statLabel}>تیکت باز</p>
                   <p className={styles.statValue}>{formatPersianNumber(cases.open)}</p>
@@ -484,6 +489,7 @@ export function CrmOverviewSection({
 
           <div className={styles.panelsGrid}>
             <V18Panel
+              titleLevel="h2"
               title="رضایت ارتباط"
               description="چه سهمی از مشتریان واقعاً قابل پیام دادن‌اند"
               actions={
@@ -513,10 +519,11 @@ export function CrmOverviewSection({
             </V18Panel>
 
             <V18Panel
+              titleLevel="h2"
               title="پل حسابداری"
               description="اعدادی که این برنامه با دفتر حساب‌ها مشترک دارد"
               actions={
-                <Link className="v18-btn is-sm is-ghost" href="/accounting/overview">
+                <Link className={`v18-btn is-sm is-ghost ${styles.phoneTarget}`} href="/accounting/overview">
                   مشاهدهٔ دفتر
                   <ArrowLeftIcon size={13} aria-hidden="true" />
                 </Link>
@@ -541,6 +548,7 @@ export function CrmOverviewSection({
 
           {overview.duplicates > 0 ? (
             <V18Panel
+              titleLevel="h2"
               title="مشتریان تکراری"
               description="پرونده‌هایی که احتمالاً یک نفرند"
               actions={
