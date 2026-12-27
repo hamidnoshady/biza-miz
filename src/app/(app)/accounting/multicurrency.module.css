@@ -1,0 +1,75 @@
+.workspace :global(.v18-panel-body) :is(label, fieldset, :global(.v18-field)) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tableFrame {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--v18-border);
+}
+
+.tableFrame table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tableFrame :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.tableFrame th {
+  text-align: start;
+}
+
+.tableFrame tbody tr {
+  border-top: 1px solid var(--v18-border);
+}
+
+@media (max-width: 769px) {
+  .workspace .tableFrame {
+    overflow: visible;
+    border: 0;
+  }
+
+  .workspace .tableFrame :is(table, tbody) {
+    display: grid;
+    min-width: 0;
+    width: 100%;
+    gap: var(--v18-s3);
+  }
+
+  .workspace .tableFrame thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .workspace .tableFrame tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--v18-s2);
+    border: 1px solid var(--v18-border);
+    border-radius: var(--v18-radius);
+    background: var(--v18-surface);
+  }
+
+  .workspace .tableFrame tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--v18-s1);
+    text-align: start;
+  }
+
+  .workspace .tableFrame tbody td[data-label]::before {
+    content: attr(data-label);
+    color: var(--v18-muted);
+    font-weight: 500;
+    text-align: start;
+    font-size: 0.75rem;
+  }
+}

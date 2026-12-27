@@ -445,7 +445,7 @@ import {
   updateRecurringTemplate,
 } from "./recurring-voucher-service";
 import { parseRecurringTemplateBody } from "./recurring-voucher-input";
-import { MulticurrencyError, postMulticurrencyEntry, recordRate, reverseFxEntry, runFxRevaluation, settleForeignDocument, voidRate } from "./multicurrency-service";
+import { MulticurrencyError, postMulticurrencyEntry, recordRate, reverseFxEntry, settleForeignDocument, voidRate } from "./multicurrency-service";
 import { parseMulticurrencyEntryPayload, parseRatePayload, parseSettlementPayload } from "./multicurrency";
 import { createOpeningSet, generateCarryForward, OpeningBalanceError, submitOpeningSet, updateOpeningSetLines } from "./opening-balances-service";
 import { AccountingDimensionError, createDimensionValue, deleteDimensionValue, saveDimensionSettings, updateDimensionValue } from "./accounting-dimensions-service";
@@ -8605,6 +8605,8 @@ const recurringVoucherManage: AutopilotExecutor = async (ctx) => {
 
 const multicurrencyManage: AutopilotExecutor = async (ctx) => {
   const action = str(ctx.payload.action) ?? "post_entry";
+  // Legacy proposals still reach this executor, but cannot spend a reviewed app preview.
+  if (action === "revalue") return fail("revaluation_requires_app_confirmation");
   const rawRecord = ctx.payload.record;
   const body =
     rawRecord && typeof rawRecord === "object" && !Array.isArray(rawRecord)
@@ -8665,20 +8667,6 @@ const multicurrencyManage: AutopilotExecutor = async (ctx) => {
         idempotencyKey: parsed.value.idempotencyKey,
       });
       return { ok: true, result: settlement as unknown as Record<string, unknown> };
-    }
-    if (action === "revalue") {
-      const currencyCode = str(body.currencyCode);
-      const asOf = str(body.asOf);
-      if (!currencyCode || !asOf) return fail("invalid_payload");
-      const result = await runFxRevaluation({
-        businessId: ctx.businessId,
-        currencyCode,
-        asOf,
-        rateId: str(body.rateId),
-        actorId: actor,
-        idempotencyKey: str(body.idempotencyKey) ?? ctx.operationId ?? null,
-      });
-      return { ok: true, result: result as unknown as Record<string, unknown> };
     }
     return fail("invalid_action");
   } catch (err) {

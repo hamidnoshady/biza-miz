@@ -145,6 +145,7 @@ export function DataTable({
   children,
   className,
   tableClassName,
+  tableRole,
   frame = true,
 }: {
   /** The table's accessible name. Rendered visually hidden. */
@@ -152,6 +153,8 @@ export function DataTable({
   children: ReactNode;
   className?: string;
   tableClassName?: string;
+  /** Preserve table semantics when a responsive layout changes its CSS display. */
+  tableRole?: "table";
   /**
    * The bordered panel around the table.
    *
@@ -177,6 +180,7 @@ export function DataTable({
     >
       <div className="overflow-x-auto">
         <table
+          role={tableRole}
           data-mobile-cards={hasLabels ? "true" : undefined}
           className={cn("w-full text-sm", tableClassName)}
         >

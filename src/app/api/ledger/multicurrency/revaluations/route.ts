@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { query } from "@/lib/db";
-import { MulticurrencyError, runFxRevaluation } from "@/lib/multicurrency-service";
+import { assertRevaluationReview, MulticurrencyError, runFxRevaluation } from "@/lib/multicurrency-service";
+import { revaluationScopeError } from "./access";
 
 /**
  * Unrealized revaluation — optional, explicit, idempotent.
@@ -18,8 +19,10 @@ import { MulticurrencyError, runFxRevaluation } from "@/lib/multicurrency-servic
  * what gain/loss, and which entry carried it.
  */
 export const GET = withTenantScope(async (request: NextRequest) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerView);
   if (error) return error;
+  const scopeError = await revaluationScopeError(session, membership);
+  if (scopeError) return scopeError;
 
   const params = request.nextUrl.searchParams;
   const currency = params.get("currency");
@@ -43,8 +46,10 @@ export const GET = withTenantScope(async (request: NextRequest) => {
 });
 
 export const POST = withTenantScope(async (request: NextRequest) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerPost);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerPost);
   if (error) return error;
+  const scopeError = await revaluationScopeError(session, membership);
+  if (scopeError) return scopeError;
 
   let body: unknown;
   try {
@@ -54,24 +59,14 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
   if (!body || typeof body !== "object") return NextResponse.json({ error: "bad_request" }, { status: 400 });
   const input = body as Record<string, unknown>;
-  if (typeof input.reviewVersion !== "string" || !/^[a-f0-9]{64}$/.test(input.reviewVersion) ||
-      typeof input.expiresAt !== "number" || !Number.isSafeInteger(input.expiresAt) || input.rateId != null || !input.idempotencyKey) {
-    return NextResponse.json({ error: "stale_revaluation_preview" }, { status: 409 });
-  }
-  if (typeof input.currencyCode !== "string") {
-    return NextResponse.json({ error: "invalid_currency" }, { status: 400 });
-  }
-  if (typeof input.asOf !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.asOf)) {
-    return NextResponse.json({ error: "invalid_as_of" }, { status: 400 });
-  }
-  if (
-    input.idempotencyKey != null &&
-    (typeof input.idempotencyKey !== "string" || input.idempotencyKey.length === 0 || input.idempotencyKey.length > 128)
-  ) {
-    return NextResponse.json({ error: "invalid_idempotency_key" }, { status: 400 });
-  }
-
   try {
+    assertRevaluationReview(input);
+    if (typeof input.currencyCode !== "string") {
+      return NextResponse.json({ error: "invalid_currency" }, { status: 400 });
+    }
+    if (typeof input.asOf !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.asOf)) {
+      return NextResponse.json({ error: "invalid_as_of" }, { status: 400 });
+    }
     const result = await runFxRevaluation({
       businessId: session.businessId,
       currencyCode: input.currencyCode,
@@ -80,7 +75,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       reviewVersion: input.reviewVersion,
       expiresAt: input.expiresAt,
       actorId: session.sub,
-      idempotencyKey: typeof input.idempotencyKey === "string" ? input.idempotencyKey : null,
+      idempotencyKey: input.idempotencyKey,
     });
     return NextResponse.json(result, { status: result.duplicate ? 200 : 201 });
   } catch (err) {

@@ -38,10 +38,11 @@
  * `integration/multicurrency.integration.test.ts` covers these paths end to
  * end against a real Postgres.
  */
-import { createHash } from "node:crypto";
-import { query, withTenantTransaction } from "./db";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { isPinnedToTransaction, query, withTenantTransaction } from "./db";
 import { WELL_KNOWN_CODES } from "./coa-template";
 import { isValidIsoDate } from "./iso-date";
+import { getJwtSecret } from "./jwt-secret";
 import { isUuid } from "./uuid";
 import { journalMemoForDisplay, systemJournalMemo } from "./journal-memo";
 import {
@@ -700,22 +701,37 @@ function payloadHash(parts: unknown): string {
     .digest("hex");
 }
 
-// Database row order is not part of a reviewed valuation.
-function reviewVersion(businessId: string, currencyCode: string, asOf: string, rate: { id: string; rate: string }, precision: number, expiresAt: number, rows: RevaluationOutcomeRow[]) {
-  const lines = rows.map(({ accountId, foreignBalance, bookBase, outcome }) =>
-    [accountId, foreignBalance, bookBase, outcome.newValue, outcome.difference, outcome.gain, outcome.loss] as const,
-  ).sort(([a], [b]) => a.localeCompare(b));
-  return payloadHash({ businessId, currencyCode, asOf, rateId: rate.id, rate: rate.rate, precision, expiresAt, lines });
+const REVALUATION_REVIEW_TTL_MS = 300_000;
+
+interface RevaluationSelection {
+  businessId: string;
+  currencyCode: string;
+  asOf: string;
+  actorId: string;
 }
 
-function revaluationHash(params: {
-  reviewVersion?: string;
-  currencyCode?: string | null;
-  asOf: string;
-  rateId?: string | null;
-  idempotencyKey?: string | null;
-}): string {
-  return payloadHash({ currencyCode: params.currencyCode, asOf: params.asOf, rateId: params.rateId ?? null, reviewVersion: params.reviewVersion });
+// A server-issued, actor-bound signature. Database row order is not part of the review.
+function signRevaluationReview(
+  selection: RevaluationSelection,
+  expiresAt: number,
+  { rate, currency, effective }: Awaited<ReturnType<typeof computeRevaluationOutcomes>>,
+): string {
+  const lines = effective.map(({ accountId, foreignBalance, bookBase, outcome }) =>
+    [accountId, foreignBalance, bookBase, outcome.newValue, outcome.difference, outcome.gain, outcome.loss] as const,
+  ).sort(([a], [b]) => a.localeCompare(b));
+  const snapshot = payloadHash({
+    ...selection, rateId: rate.id, rate: rate.rate, currency,
+    roundingVersion: ROUNDING_POLICY_VERSION, expiresAt, lines,
+  });
+  return createHmac("sha256", getJwtSecret("fx-revaluation-review"))
+    .update(`fx-revaluation-review:v1:${snapshot}`)
+    .digest("hex");
+}
+
+function revaluationHash(selection: RevaluationSelection, reviewVersion: string, expiresAt: number): string {
+  // Deliberately excludes the key: the same signed review can only be used
+  // with the key that first consumed it, including when there was no journal.
+  return payloadHash({ contract: "reviewed-revaluation-v1", ...selection, reviewVersion, expiresAt });
 }
 
 /**
@@ -1520,15 +1536,37 @@ export interface RevaluationResult {
   duplicate: boolean;
 }
 
-export interface RevaluateParams {
-  expiresAt?: number;
-  reviewVersion?: string;
-  businessId: string;
-  currencyCode: string;
-  asOf: string;
-  rateId: string | null;
-  actorId: string | null;
-  idempotencyKey: string | null;
+interface RevaluationReview {
+  reviewVersion: string;
+  expiresAt: number;
+  idempotencyKey: string;
+  rateId?: null;
+}
+
+export type RevaluateParams = RevaluationSelection & RevaluationReview;
+
+export function assertRevaluationReview(input: {
+  reviewVersion?: unknown;
+  expiresAt?: unknown;
+  idempotencyKey?: unknown;
+  rateId?: unknown;
+}): asserts input is RevaluationReview {
+  if (
+    typeof input.reviewVersion !== "string" || input.reviewVersion.length !== 64 || /[^a-f0-9]/.test(input.reviewVersion) ||
+    typeof input.expiresAt !== "number" || !Number.isSafeInteger(input.expiresAt) || input.expiresAt <= 0 ||
+    typeof input.idempotencyKey !== "string" || !input.idempotencyKey.trim() ||
+    input.idempotencyKey.length > 128 || [...input.idempotencyKey].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
+    input.rateId != null
+  ) {
+    throw new MulticurrencyError("stale_revaluation_preview", 409);
+  }
+}
+
+function assertReviewIsFresh(expiresAt: number): void {
+  const now = Date.now();
+  if (expiresAt <= now || expiresAt > now + REVALUATION_REVIEW_TTL_MS) {
+    throw new MulticurrencyError("stale_revaluation_preview", 409);
+  }
 }
 
 interface RevaluationOutcomeRow {
@@ -1559,9 +1597,8 @@ async function computeRevaluationOutcomes(
   businessId: string,
   currencyCode: string,
   asOf: string,
-  rateId: string | null,
 ): Promise<{
-  currency: { precision: number };
+  currency: { precision: number; baseCurrencyCode: string };
   rate: { id: string; rate: string; currencyCode: string };
   effective: RevaluationOutcomeRow[];
 }> {
@@ -1571,7 +1608,6 @@ async function computeRevaluationOutcomes(
   // against a historical cutoff, and never entries the cutoff has not
   // reached yet.
   const rate = await resolveRate(businessId, currencyCode, {
-    rateId,
     at: new Date(`${asOf}T23:59:59.999Z`),
   });
 
@@ -1617,13 +1653,19 @@ async function computeRevaluationOutcomes(
   return { currency, rate, effective };
 }
 
+function revaluationSelection(params: RevaluationSelection): RevaluationSelection {
+  const { businessId, asOf, actorId } = params;
+  const currencyCode = typeof params.currencyCode === "string" ? params.currencyCode.trim().toUpperCase() : "";
+  if (!isValidCurrencyCode(currencyCode)) throw new MulticurrencyError("invalid_currency");
+  if (!isValidIsoDate(asOf)) throw new MulticurrencyError("invalid_as_of");
+  if (!isUuid(actorId) || actorId.length !== 36 || !isUuid(businessId) || businessId.length !== 36) {
+    throw new MulticurrencyError("forbidden", 403);
+  }
+  return { businessId: businessId.toLowerCase(), currencyCode, asOf, actorId: actorId.toLowerCase() };
+}
+
 /** The preview: exactly what the run would post, without posting it. */
-export async function previewFxRevaluation(params: {
-  businessId: string;
-  currencyCode: string;
-  asOf: string;
-  rateId: string | null;
-}): Promise<{
+export async function previewFxRevaluation(params: RevaluationSelection & { rateId?: null }): Promise<{
   currencyCode: string;
   asOf: string;
   reviewVersion: string;
@@ -1634,23 +1676,18 @@ export async function previewFxRevaluation(params: {
   totalLoss: string;
   lines: { accountId: string; foreignBalance: string; bookBaseBalance: string; newBaseValue: string; difference: string }[];
 }> {
-  if (!isValidCurrencyCode(params.currencyCode?.trim().toUpperCase() ?? "")) {
-    throw new MulticurrencyError("invalid_currency");
-  }
-  if (!isValidIsoDate(params.asOf)) throw new MulticurrencyError("invalid_as_of");
-  return withTenantTransaction(params.businessId, async () => {
-    const { currency, rate, effective } = await computeRevaluationOutcomes(
-      params.businessId,
-      params.currencyCode.trim().toUpperCase(),
-      params.asOf,
-      params.rateId,
-    );
-    const expiresAt = Date.now() + 300_000;
+  if (params.rateId != null) throw new MulticurrencyError("stale_revaluation_preview", 409);
+  const selection = revaluationSelection(params);
+  const { businessId, currencyCode, asOf } = selection;
+  return withTenantTransaction(businessId, async () => {
+    const snapshot = await computeRevaluationOutcomes(businessId, currencyCode, asOf);
+    const { rate, effective } = snapshot;
+    const expiresAt = Date.now() + REVALUATION_REVIEW_TTL_MS;
     return {
       expiresAt,
-      currencyCode: params.currencyCode.trim().toUpperCase(),
-      asOf: params.asOf,
-      reviewVersion: reviewVersion(params.businessId, params.currencyCode.trim().toUpperCase(), params.asOf, rate, currency.precision, expiresAt, effective),
+      currencyCode,
+      asOf,
+      reviewVersion: signRevaluationReview(selection, expiresAt, snapshot),
       rateId: rate.id,
       rate: rate.rate,
       totalGain: effective.reduce((s, o) => s + o.outcome.gain, 0n).toString(),
@@ -1663,68 +1700,61 @@ export async function previewFxRevaluation(params: {
         difference: o.outcome.difference.toString(),
       })),
     };
-  });
+  }, { isolationLevel: "repeatable read", userId: selection.actorId });
+}
+
+async function replayRevaluation(businessId: string, key: string, hash: string): Promise<RevaluationResult | null> {
+  const { rows } = await query<{ id: string; idempotency_payload_hash: string | null }>(
+    `SELECT id, idempotency_payload_hash
+       FROM fx_revaluations WHERE business_id = $1 AND idempotency_key = $2`,
+    [businessId, key],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (row.idempotency_payload_hash !== hash) {
+    throw new MulticurrencyError("idempotency_payload_mismatch", 409);
+  }
+  return summarizeRevaluation(row.id, true);
 }
 
 export async function runFxRevaluation(params: RevaluateParams): Promise<RevaluationResult> {
-  const currencyCode = params.currencyCode?.trim().toUpperCase();
-  if (!isValidCurrencyCode(currencyCode)) throw new MulticurrencyError("invalid_currency");
-  if (!isValidIsoDate(params.asOf)) throw new MulticurrencyError("invalid_as_of");
-  try {
-    return await withTenantTransaction(params.businessId, async () => {
-    if (params.idempotencyKey) {
-      const { rows: existing } = await query<{
-        id: string;
-        entry_id: string | null;
-        currency_code: string;
-        rate_id: string;
-        rate: string;
-        as_of: Date;
-        total_gain: string;
-        total_loss: string;
-        idempotency_payload_hash: string | null;
-      }>(
-        `SELECT id, entry_id, currency_code, rate_id, rate, as_of,
-                total_gain::text AS total_gain, total_loss::text AS total_loss,
-                idempotency_payload_hash
-           FROM fx_revaluations WHERE business_id = $1 AND idempotency_key = $2`,
-        [params.businessId, params.idempotencyKey],
-      );
-      if (existing[0]) {
-        // Same contract as entries: the key replays ONE run. A different
-        // request under the same key is refused rather than answered with
-        // the first run's numbers.
-        const hash = revaluationHash(params);
-        if (existing[0].idempotency_payload_hash && existing[0].idempotency_payload_hash !== hash) {
-          throw new MulticurrencyError("idempotency_payload_mismatch", 409);
-        }
-        return {
-          revaluationId: existing[0].id,
-          entryId: existing[0].entry_id,
-          currencyCode: existing[0].currency_code,
-          rateId: existing[0].rate_id,
-          rate: existing[0].rate,
-          asOf: existing[0].as_of.toISOString().slice(0, 10),
-          totalGain: existing[0].total_gain,
-          totalLoss: existing[0].total_loss,
-          lines: await loadRevaluationLines(existing[0].id),
-          duplicate: true,
-        };
-      }
-    }
+  assertRevaluationReview(params);
+  const selection = revaluationSelection(params);
+  const { businessId, currencyCode, asOf, actorId } = selection;
+  const { idempotencyKey, reviewVersion, expiresAt } = params;
+  assertReviewIsFresh(expiresAt);
+  // Revaluation must own the outer transaction: lock lifetime, snapshot
+  // visibility and recovery from an aborted statement depend on that boundary.
+  if (isPinnedToTransaction()) throw new MulticurrencyError("stale_revaluation_preview", 409);
+  const hash = revaluationHash(selection, reviewVersion, expiresAt);
 
-    const { currency, rate, effective } = await computeRevaluationOutcomes(
-      params.businessId,
-      currencyCode,
-      params.asOf,
-      params.rateId,
+  const post = async () => {
+    await query("SET LOCAL lock_timeout = '2s'");
+    // Business-wide because keys and token consumption are business-wide.
+    await query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`fx-revaluation:${businessId}`]);
+    assertReviewIsFresh(expiresAt);
+    const replay = await replayRevaluation(businessId, idempotencyKey, hash);
+    if (replay) return replay;
+
+    const { rows: consumed } = await query<{ id: string }>(
+      `SELECT id FROM fx_revaluations
+        WHERE business_id = $1 AND currency_code = $2 AND as_of = $3 AND idempotency_payload_hash = $4
+        LIMIT 1`,
+      [businessId, currencyCode, asOf, hash],
     );
+    if (consumed.length) throw new MulticurrencyError("stale_revaluation_preview", 409);
 
-    // After duplicate resolution, before any write, using the exact rows posted below.
-    if (params.reviewVersion !== undefined && (
-      !params.expiresAt || Date.now() >= params.expiresAt ||
-      params.reviewVersion !== reviewVersion(params.businessId, currencyCode, params.asOf, rate, currency.precision, params.expiresAt, effective)
-    )) {
+    // Other journal/rate writers do not take this advisory lock. SERIALIZABLE
+    // gives the entire recomputation and posting a single serialization point
+    // without holding table-wide write locks across unrelated businesses.
+    const snapshot = await computeRevaluationOutcomes(businessId, currencyCode, asOf).catch((error: unknown) => {
+      if (error instanceof MulticurrencyError) throw new MulticurrencyError("stale_revaluation_preview", 409);
+      throw error;
+    });
+    const { rate, effective } = snapshot;
+    assertReviewIsFresh(expiresAt);
+    const expected = signRevaluationReview(selection, expiresAt, snapshot);
+    if (!timingSafeEqual(Buffer.from(reviewVersion, "hex"), Buffer.from(expected, "hex"))) {
       throw new MulticurrencyError("stale_revaluation_preview", 409);
     }
 
@@ -1734,17 +1764,17 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING id`,
       [
-        params.businessId,
+        businessId,
         currencyCode,
-        params.asOf,
+        asOf,
         rate.id,
         rate.rate,
         ROUNDING_POLICY_VERSION,
         effective.reduce((s, o) => s + o.outcome.gain, 0n).toString(),
         effective.reduce((s, o) => s + o.outcome.loss, 0n).toString(),
-        params.idempotencyKey,
-        params.idempotencyKey ? revaluationHash(params) : null,
-        params.actorId,
+        idempotencyKey,
+        hash,
+        actorId,
       ],
     );
     const revaluationId = runRows[0].id;
@@ -1754,8 +1784,8 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
     // debit/credit-normal flip lives in the gain/loss computation, not here.)
     let entryId: string | null = null;
     if (effective.length > 0) {
-      const fxGainId = await accountIdByCode(params.businessId, WELL_KNOWN_CODES.fxUnrealizedGain);
-      const fxLossId = await accountIdByCode(params.businessId, WELL_KNOWN_CODES.fxUnrealizedLoss);
+      const fxGainId = await accountIdByCode(businessId, WELL_KNOWN_CODES.fxUnrealizedGain);
+      const fxLossId = await accountIdByCode(businessId, WELL_KNOWN_CODES.fxUnrealizedLoss);
       const lines: { accountId: string; debit: bigint; credit: bigint }[] = [];
       for (const o of effective) {
         if (o.outcome.gain > 0n) {
@@ -1779,7 +1809,7 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
            (business_id, location_id, entry_date, memo, source_type, source_id, posting_kind, created_by)
          VALUES ($1, NULL, $2, $3, 'fx_revaluation', $4, 'fx_revaluation', $5)
          RETURNING id`,
-        [params.businessId, params.asOf, `ارزش‌گذاری حساب‌های ارزی (${currencyCode})`, revaluationId, params.actorId],
+        [businessId, asOf, `ارزش‌گذاری حساب‌های ارزی (${currencyCode})`, revaluationId, actorId],
       );
       entryId = entryRows[0].id;
       for (const line of lines) {
@@ -1799,7 +1829,7 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           revaluationId,
-          params.businessId,
+          businessId,
           o.accountId,
           o.foreignBalance.toString(),
           o.bookBase.toString(),
@@ -1815,7 +1845,7 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
       currencyCode,
       rateId: rate.id,
       rate: rate.rate,
-      asOf: params.asOf,
+      asOf,
       totalGain: effective.reduce((s, o) => s + o.outcome.gain, 0n).toString(),
       totalLoss: effective.reduce((s, o) => s + o.outcome.loss, 0n).toString(),
       lines: effective.map((o) => ({
@@ -1827,21 +1857,25 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
       })),
       duplicate: false,
     };
-  });
+  };
+
+  try {
+    return await withTenantTransaction(businessId, post, { isolationLevel: "serializable", userId: actorId });
   } catch (error) {
-    // Two concurrent runs raced the same idempotency key past the pre-check;
-    // the partial unique let exactly one insert. The loser answers with the
-    // winner's persisted run — on a fresh transaction, since the aborted one
-    // is no longer usable.
-    if ((error as { code?: string }).code === "23505" && params.idempotencyKey) {
-      return withTenantTransaction(params.businessId, async () => {
-        const { rows } = await query<{ id: string }>(
-          `SELECT id FROM fx_revaluations WHERE business_id = $1 AND idempotency_key = $2`,
-          [params.businessId, params.idempotencyKey],
-        );
-        if (!rows[0]) throw error;
-        return summarizeRevaluation(rows[0].id, true);
-      });
+    const { code, constraint } = error as { code?: string; constraint?: string };
+    if (code === "55P03" || code === "40P01") {
+      throw new MulticurrencyError("stale_revaluation_preview", 409);
+    }
+    // A serializable snapshot can predate the lock winner's commit. Both a
+    // serialization failure and a unique-key race need a fresh transaction.
+    // Never auto-post on recovery: only a matching stored result can succeed.
+    if (code === "40001" || (code === "23505" && constraint === "uq_fx_revaluations_idempotency")) {
+      return withTenantTransaction(businessId, async () => {
+        assertReviewIsFresh(expiresAt);
+        const replay = await replayRevaluation(businessId, idempotencyKey, hash);
+        if (!replay) throw new MulticurrencyError("stale_revaluation_preview", 409);
+        return replay;
+      }, { userId: actorId });
     }
     throw error;
   }
@@ -1855,11 +1889,11 @@ async function summarizeRevaluation(revaluationId: string, duplicate: boolean): 
     currency_code: string;
     rate_id: string;
     rate: string;
-    as_of: Date;
+    as_of: string;
     total_gain: string;
     total_loss: string;
   }>(
-    `SELECT id, entry_id, currency_code, rate_id, rate, as_of,
+    `SELECT id, entry_id, currency_code, rate_id, rate, as_of::text AS as_of,
             total_gain::text AS total_gain, total_loss::text AS total_loss
        FROM fx_revaluations WHERE id = $1`,
     [revaluationId],
@@ -1872,7 +1906,7 @@ async function summarizeRevaluation(revaluationId: string, duplicate: boolean): 
     currencyCode: row.currency_code,
     rateId: row.rate_id,
     rate: row.rate,
-    asOf: row.as_of.toISOString().slice(0, 10),
+    asOf: row.as_of,
     totalGain: row.total_gain,
     totalLoss: row.total_loss,
     lines: await loadRevaluationLines(row.id),
