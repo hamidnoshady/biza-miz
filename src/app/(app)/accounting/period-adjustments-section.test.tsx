@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
 import type { PeriodAdjustmentListResult, PeriodAdjustmentScheduleDetail } from "@/lib/period-adjustments-service";
@@ -43,6 +43,42 @@ function stubFetch() {
 function renderSection(canPropose = true) {
   render(<MoneyProvider unit="rial"><PeriodAdjustmentsSection accounts={[]} busy={false} refreshKey={0}
     run={async () => false} canPropose={canPropose} canPost={false} /></MoneyProvider>);
+}
+
+function stubLifecycleFetch(
+  overrides: Partial<PeriodAdjustmentScheduleDetail["schedule"]> = {},
+  options: { gate?: Promise<void> } = {},
+) {
+  const current = { ...schedule, ...overrides };
+  const api = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/locations/active")) {
+      return Response.json({ active: { id: current.locationId }, locations: [{ id: current.locationId, name: "شعبهٔ مرکزی" }] });
+    }
+    const method = init?.method ?? "GET";
+    if (url.endsWith(`/${current.id}`) && method === "GET") {
+      return Response.json({ schedule: current, plan: { occurrences: [], total: current.approvedTotal }, occurrences: [] });
+    }
+    if (url.includes(`/${current.id}`) && method !== "GET") {
+      if (options.gate) await options.gate;
+      return Response.json({});
+    }
+    return Response.json({
+      schedules: [{ ...current, recognizedTotal: 0, occurrenceCount: 0, failedCount: 0, counterpartyName: null }],
+      total: 1,
+      summary: { activeCount: 0, approvedTotal: String(current.approvedTotal), recognizedTotal: "0", failedCount: 0 },
+    } satisfies PeriodAdjustmentListResult);
+  });
+  vi.stubGlobal("fetch", api);
+  return api;
+}
+
+function renderLifecycleSection() {
+  render(<MoneyProvider unit="rial"><PeriodAdjustmentsSection accounts={[]} busy={false} refreshKey={0}
+    run={async () => false} canPropose canPost /></MoneyProvider>);
+}
+
+function mutationCalls(api: ReturnType<typeof stubLifecycleFetch>, method: string) {
+  return api.mock.calls.filter(([, init]) => (init?.method ?? "GET") === method);
 }
 
 afterEach(() => {
@@ -105,5 +141,82 @@ describe("PeriodAdjustmentsSection", () => {
     for (const name of ["ویرایش برنامه", "فعال‌سازی", "لغو برنامه"]) {
       expect(within(drawer).queryByRole("button", { name })).toBeNull();
     }
+  });
+
+  it("confirms cancellation in the drawer, sends nothing on back, and sends once with a named consequence", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const api = stubLifecycleFetch({ status: "active" }, { gate });
+    renderLifecycleSection();
+    const table = await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(within(table).getByRole("button", { name: `جزئیات برنامهٔ ${schedule.name}` }));
+    const drawer = await screen.findByRole("dialog", { name: schedule.name });
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "لغو برنامه" }));
+    const alert = await screen.findByRole("alertdialog", { name: "تأیید لغو برنامه" });
+    expect(alert.textContent).toContain(schedule.name);
+    expect(alert.textContent).toContain("نادیده گرفته می‌شوند");
+    expect(alert.textContent).toContain("برگشت‌پذیر نیست");
+    expect(mutationCalls(api, "PATCH")).toHaveLength(0);
+
+    fireEvent.click(within(alert).getByRole("button", { name: "بازگشت" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(mutationCalls(api, "PATCH")).toHaveLength(0);
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "لغو برنامه" }));
+    const confirm = await screen.findByRole("button", { name: "تأیید لغو برنامه" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm.getAttribute("aria-busy")).toBe("true"));
+    expect(mutationCalls(api, "PATCH")).toHaveLength(1);
+    release();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(mutationCalls(api, "PATCH")).toHaveLength(1);
+    expect(mutationCalls(api, "PATCH")[0]?.[1]?.body).toBe(JSON.stringify({ action: "cancel" }));
+  });
+
+  it("explains the initial posting before activating a prepaid schedule", async () => {
+    const api = stubLifecycleFetch({ status: "draft", type: "prepaid_expense" });
+    renderLifecycleSection();
+    const table = await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(within(table).getByRole("button", { name: `جزئیات برنامهٔ ${schedule.name}` }));
+    const drawer = await screen.findByRole("dialog", { name: schedule.name });
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "فعال‌سازی" }));
+    const alert = await screen.findByRole("alertdialog", { name: "تأیید فعال‌سازی برنامه" });
+    expect(alert.textContent).toContain("سند اولیه");
+    expect(alert.textContent).toContain(schedule.name);
+    expect(mutationCalls(api, "PATCH")).toHaveLength(0);
+
+    fireEvent.click(within(alert).getByRole("button", { name: "تأیید فعال‌سازی" }));
+    await waitFor(() => expect(mutationCalls(api, "PATCH")).toHaveLength(1));
+    expect(mutationCalls(api, "PATCH")[0]?.[1]?.body).toBe(JSON.stringify({ action: "activate" }));
+  });
+
+  it("confirms posting due occurrences and completion with explicit consequences", async () => {
+    const api = stubLifecycleFetch({ status: "active" });
+    renderLifecycleSection();
+    const table = await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(within(table).getByRole("button", { name: `جزئیات برنامهٔ ${schedule.name}` }));
+    const drawer = await screen.findByRole("dialog", { name: schedule.name });
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "ثبت نوبت‌های سررسیدشده" }));
+    const generateAlert = await screen.findByRole("alertdialog", { name: "تأیید ثبت نوبت‌های سررسیدشده" });
+    expect(generateAlert.textContent).toContain("سند حسابداری");
+    expect(generateAlert.textContent).toContain(schedule.name);
+    expect(mutationCalls(api, "POST")).toHaveLength(0);
+    fireEvent.click(within(generateAlert).getByRole("button", { name: "تأیید ثبت نوبت‌ها" }));
+    await waitFor(() => expect(mutationCalls(api, "POST")).toHaveLength(1));
+    expect(mutationCalls(api, "POST")[0]?.[0]).toContain(`/${schedule.id}/generate`);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "پایان برنامه" }));
+    const completeAlert = await screen.findByRole("alertdialog", { name: "تأیید پایان برنامه" });
+    expect(completeAlert.textContent).toContain("دیگر نوبتی");
+    expect(completeAlert.textContent).toContain("ثبت‌نشده");
+    expect(mutationCalls(api, "PATCH")).toHaveLength(0);
+    fireEvent.click(within(completeAlert).getByRole("button", { name: "تأیید پایان برنامه" }));
+    await waitFor(() => expect(mutationCalls(api, "PATCH")).toHaveLength(1));
+    expect(mutationCalls(api, "PATCH")[0]?.[1]?.body).toBe(JSON.stringify({ action: "complete" }));
   });
 });

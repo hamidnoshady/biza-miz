@@ -83,6 +83,36 @@ const ACCOUNT_FIELDS = {
   payment: "paymentAccountId",
 } satisfies Record<AdjustmentAccountSlot, keyof AdjustmentAccounts>;
 
+type ConfirmedAction = "generate" | "complete" | "activate" | "cancel";
+const CONFIRM_TITLE: Record<ConfirmedAction, string> = {
+  generate: "تأیید ثبت نوبت‌های سررسیدشده",
+  complete: "تأیید پایان برنامه",
+  activate: "تأیید فعال‌سازی برنامه",
+  cancel: "تأیید لغو برنامه",
+};
+const CONFIRM_LABEL: Record<ConfirmedAction, string> = {
+  generate: "تأیید ثبت نوبت‌ها",
+  complete: "تأیید پایان برنامه",
+  activate: "تأیید فعال‌سازی",
+  cancel: "تأیید لغو برنامه",
+};
+
+function confirmationText(action: ConfirmedAction, schedule: AdjustmentScheduleRecord): string {
+  const named = `برنامهٔ «${schedule.name}»`;
+  if (action === "cancel") {
+    return `با لغو ${named}، همهٔ نوبت‌های در انتظار یا ناموفق برای همیشه نادیده گرفته می‌شوند. این کار برگشت‌پذیر نیست.`;
+  }
+  if (action === "complete") {
+    return `با پایان ${named}، دیگر نوبتی برای آن ثبت نمی‌شود. اگر نوبت ثبت‌نشده‌ای باقی مانده باشد، پایان انجام نمی‌شود.`;
+  }
+  if (action === "activate") {
+    return schedule.type === "prepaid_expense" || schedule.type === "deferred_revenue"
+      ? `با فعال‌سازی ${named}، سند اولیهٔ آن ثبت می‌شود و نوبت‌های برنامه زمان‌بندی می‌شوند.`
+      : `با فعال‌سازی ${named}، نوبت‌های برنامه زمان‌بندی می‌شوند و برای ثبت سررسیدها آماده می‌شوند.`;
+  }
+  return `با تأیید، نوبت‌های سررسیدشدهٔ ${named} ثبت می‌شوند و سند حسابداری آن‌ها ایجاد می‌شود.`;
+}
+
 function emptyForm() {
   return {
     type: "accrued_expense" as AdjustmentType,
@@ -220,6 +250,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   const [detailError, setDetailError] = useState(false);
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
+  const [confirmAction, setConfirmAction] = useState<ConfirmedAction | null>(null);
   const [pending, setPending] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAction, setEditAction] = useState<"edit" | "amend">("edit");
@@ -228,9 +259,22 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   const [approvedTotal, setApprovedTotal] = useState("");
   const [originalAmount, setOriginalAmount] = useState<{ display: string; rial: number } | null>(null);
   const createKey = useRef("");
+  const confirmPanelRef = useRef<HTMLDivElement>(null);
+  const actionAreaRef = useRef<HTMLDivElement>(null);
+  const hadConfirm = useRef(false);
   const listTicket = useRef(0);
   const detailTicket = useRef(0);
   const mutationActive = useRef(false);
+
+  useEffect(() => {
+    if (confirmAction) {
+      hadConfirm.current = true;
+      confirmPanelRef.current?.focus({ preventScroll: true });
+    } else if (hadConfirm.current) {
+      hadConfirm.current = false;
+      actionAreaRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus({ preventScroll: true });
+    }
+  }, [confirmAction]);
   const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
   if (startDateOrder === "asc") query.set("startDateOrder", startDateOrder);
   if (typeFilter) query.set("type", typeFilter);
@@ -279,6 +323,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
 
   async function openDetail(id: string, refresh = false) {
     const ticket = ++detailTicket.current;
+    setConfirmAction(null);
     setDetailId(id);
     if (!refresh) {
       setDetail(null);
@@ -295,6 +340,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
   function closeDrawer() {
     if (mutationActive.current) return;
     detailTicket.current++;
+    setConfirmAction(null);
     setDetailId(null);
     setDetail(null);
     setDrawer(null);
@@ -309,6 +355,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     setApprovedTotal("");
     setOriginalAmount(null);
     setActionError("");
+    setConfirmAction(null);
     setNotice("");
     setDrawer("editor");
   }
@@ -326,6 +373,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     setApprovedTotal(display);
     setOriginalAmount({ display, rial: schedule.approvedTotal });
     setActionError("");
+    setConfirmAction(null);
     setNotice("");
     setDrawer("editor");
   }
@@ -365,8 +413,8 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     }
   }, [accountSlots, activeBranch, approvedTotal, drawer, form, money, originalAmount]);
 
-  async function mutate(url: string, init: RequestInit, failure: string, onSuccess: () => Promise<void>) {
-    if (mutationActive.current || busy) return;
+  async function mutate(url: string, init: RequestInit, failure: string, onSuccess: () => Promise<void>): Promise<boolean> {
+    if (mutationActive.current || busy) return false;
     mutationActive.current = true;
     setPending(true);
     setActionError("");
@@ -374,9 +422,10 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
       const result = await api<{ error?: string }>(url, init);
       if (!result.ok) {
         setActionError(HOLD_REASON_TEXT[result.data?.error ?? ""] ?? failure);
-        return;
+        return false;
       }
       await onSuccess();
+      return true;
     } finally {
       mutationActive.current = false;
       setPending(false);
@@ -408,6 +457,13 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     }, "عملیات انجام نشد.", async () => {
       await Promise.all([load(), openDetail(id, true)]);
     });
+  }
+
+  async function confirmScheduleChange() {
+    if (!schedule || !confirmAction) return;
+    const action = confirmAction;
+    const ok = await changeSchedule(schedule.id, action);
+    if (ok) setConfirmAction(null);
   }
 
   const schedule = detail?.schedule;
@@ -492,7 +548,18 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
             detailError ? <V18Alert tone="danger" title="بارگذاری جزئیات برنامه انجام نشد."
               action={<V18Button onClick={() => void openDetail(detailId)}>تلاش دوباره</V18Button>} />
               : !detail || !schedule ? <LoadingRows label="در حال بارگذاری جزئیات برنامه" />
-                : <>
+                : confirmAction ? (
+                  <div ref={confirmPanelRef} role="alertdialog" aria-labelledby={`${fieldId}-confirm-title`} tabIndex={-1}>
+                    <V18Panel title={<span id={`${fieldId}-confirm-title`}>{CONFIRM_TITLE[confirmAction]}</span>}>
+                      <p>{confirmationText(confirmAction, schedule)}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <V18Button variant="ghost" disabled={locked} onClick={() => setConfirmAction(null)}>بازگشت</V18Button>
+                        <V18Button variant={confirmAction === "cancel" ? "danger" : "primary"} busy={pending} disabled={locked}
+                          onClick={() => void confirmScheduleChange()}>{CONFIRM_LABEL[confirmAction]}</V18Button>
+                      </div>
+                    </V18Panel>
+                  </div>
+                ) : <>
                   <V18Panel as="div" title="مشخصات برنامه">
                     <dl className={styles.cardFields}>
                       <div><dt>نوع و تکرار</dt><dd>{ADJUSTMENT_TYPE_LABELS[schedule.type]} · {ADJUSTMENT_FREQUENCY_LABELS[schedule.frequency]}</dd></div>
@@ -507,16 +574,16 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                       {registerRow?.counterpartyName ? <div><dt>طرف‌حساب</dt><dd>{registerRow.counterpartyName}</dd></div> : null}
                       {schedule.memo ? <div><dt>شرح سند</dt><dd>{schedule.memo}</dd></div> : null}
                     </dl>
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div ref={actionAreaRef} className="mt-3 flex flex-wrap gap-2">
                       {canEdit(schedule.status) ? <V18Button disabled={locked} onClick={() => startEdit(schedule)}>ویرایش برنامه</V18Button> : null}
-                      {canPost && schedule.status === "active" ? <V18Button variant="primary" icon={PlayIcon} disabled={locked} onClick={() => void changeSchedule(schedule.id, "generate")}>ثبت نوبت‌های سررسیدشده</V18Button> : null}
+                      {canPost && schedule.status === "active" ? <V18Button variant="primary" icon={PlayIcon} disabled={locked} onClick={() => setConfirmAction("generate")}>ثبت نوبت‌های سررسیدشده</V18Button> : null}
                       {canPropose && schedule.status === "active" ? <>
                         <V18Button disabled={locked} onClick={() => void changeSchedule(schedule.id, "pause")}>توقف موقت</V18Button>
-                        <V18Button disabled={locked} onClick={() => void changeSchedule(schedule.id, "complete")}>پایان برنامه</V18Button>
+                        <V18Button disabled={locked} onClick={() => setConfirmAction("complete")}>پایان برنامه</V18Button>
                       </> : null}
                       {canPost && schedule.status === "paused" ? <V18Button variant="primary" disabled={locked} onClick={() => void changeSchedule(schedule.id, "resume")}>ادامهٔ برنامه</V18Button> : null}
-                      {canPost && schedule.status === "draft" ? <V18Button variant="primary" disabled={locked} onClick={() => void changeSchedule(schedule.id, "activate")}>فعال‌سازی</V18Button> : null}
-                      {canPropose && ["draft", "active", "paused"].includes(schedule.status) ? <V18Button variant="danger" disabled={locked} onClick={() => void changeSchedule(schedule.id, "cancel")}>لغو برنامه</V18Button> : null}
+                      {canPost && schedule.status === "draft" ? <V18Button variant="primary" disabled={locked} onClick={() => setConfirmAction("activate")}>فعال‌سازی</V18Button> : null}
+                      {canPropose && ["draft", "active", "paused"].includes(schedule.status) ? <V18Button variant="danger" disabled={locked} onClick={() => setConfirmAction("cancel")}>لغو برنامه</V18Button> : null}
                     </div>
                   </V18Panel>
                   <V18Panel title="زمان‌بندی ثبت">
