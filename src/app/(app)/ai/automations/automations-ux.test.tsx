@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { explainAutomationConditions, type AutomationConditionDoc } from "@/lib/ai-automations";
 import { AutomationsManager } from "./automations-manager";
+import AutomationsLoading from "./loading";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@/app/dashboard/ui", async (original) => ({
@@ -95,6 +96,7 @@ it("preserves both groups of a compound rule and the preview after a rename", as
     return { groups, result };
   }
 
+  expect(await screen.findByText(/شرط دیگر/)).toBeTruthy();
   const before = await readPreview();
   expect(before.groups.map((group) => group.length)).toEqual([2, 2]);
   expect(before.result).toBe("در صورت بررسی اکنون، اجرا می‌شد");
@@ -151,6 +153,39 @@ it("retains the last good list when refreshing fails and clears the stale notice
   fireEvent.click(screen.getByRole("button", { name: "تلاش دوباره" }));
   await waitFor(() => expect(screen.queryByText("فهرست قاعده‌ها به‌روز نشد")).toBeNull());
   expect(screen.getByText("نمونه")).toBeTruthy();
+});
+
+it("returns focus to Delete after cancelling or failing a rule deletion", async () => {
+  await openManager();
+  function openConfirmation() {
+    const trigger = screen.getByRole("button", { name: "حذف" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const cancel = screen.getByRole("button", { name: "انصراف" });
+    expect(document.activeElement).toBe(cancel);
+    return cancel;
+  }
+
+  fireEvent.click(openConfirmation());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "حذف" }));
+  expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+  openConfirmation();
+  request.mockResolvedValueOnce({ ok: false, data: {} });
+  fireEvent.click(screen.getByRole("button", { name: "تأیید حذف" }));
+  expect(await screen.findByRole("button", { name: "حذف" })).toBe(document.activeElement);
+  expect(screen.getByText("نمونه")).toBeTruthy();
+  expect(request).toHaveBeenCalledWith("/api/ai/automations/rule", { method: "DELETE" });
+});
+
+it("marks the route loading state busy and renders a decorative V18 form skeleton", () => {
+  const { container } = render(<AutomationsLoading />);
+  const loading = screen.getByText("در حال بارگیری قاعده‌ها").parentElement!;
+  expect(loading.getAttribute("aria-busy")).toBe("true");
+  const skeleton = loading.querySelector(':scope > [aria-hidden="true"]');
+  expect(skeleton?.querySelectorAll(":scope > .v18-skeleton")).toHaveLength(1);
+  expect(skeleton?.querySelectorAll(":scope > div > .v18-skeleton")).toHaveLength(8);
+  expect(container.querySelector("table, form, input, button")).toBeNull();
 });
 
 it("blocks invalid keyboard submissions, describes errors and restores focus on save", async () => {

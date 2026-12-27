@@ -176,12 +176,17 @@ interface ProjectOption {
   name: string;
 }
 
-function conditionSummary(a: AutomationView, fieldLabels: Record<string, string>): string | null {
+function conditionSummary(a: AutomationView, fieldLabels: Record<string, string>) {
   const first = a.conditions.all?.[0] ?? a.conditions.any?.[0];
   if (!first) return null;
   const field = fieldLabels[first.field] ?? first.field;
   const op = OPERATOR_LABELS[first.op as AutomationOperator] ?? first.op;
-  return `اگر ${field} ${op} ${displayValue(first.value)}`;
+  const remaining = (a.conditions.all?.length ?? 0) + (a.conditions.any?.length ?? 0) - 1;
+  return (
+    <>اگر {field} {op} <bdi dir="ltr">{displayValue(first.value)}</bdi>
+      {remaining > 0 ? <>؛ و <bdi dir="ltr">{remaining.toLocaleString("fa-IR")}</bdi> شرط دیگر</> : null}
+    </>
+  );
 }
 
 /**
@@ -219,6 +224,8 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
   const previewReturn = useRef<HTMLButtonElement | null>(null);
   const restorePreviewFocus = useRef(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const deleteCancel = useRef<HTMLButtonElement>(null);
+  const deleteReturnId = useRef<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, AutomationPreview>>({});
 
@@ -266,6 +273,15 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     previewReturn.current?.focus({ preventScroll: true });
     previewReturn.current = null;
   }, [busyId, previewId]);
+
+  useEffect(() => {
+    if (confirmId !== null) {
+      deleteCancel.current?.focus();
+    } else if (deleteReturnId.current !== null) {
+      document.getElementById(`${formId}-delete-${deleteReturnId.current}`)?.focus();
+      deleteReturnId.current = null;
+    }
+  }, [confirmId, formId]);
 
   const fieldLabels: Record<string, string> = { ...AUTOMATION_FIELD_LABELS };
 
@@ -353,15 +369,22 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     void load();
   }
 
+  function closeDeleteConfirmation(id: string) {
+    deleteReturnId.current = id;
+    setConfirmId(null);
+  }
+
   async function remove(a: AutomationView) {
     setBusyId(a.id);
     const { ok } = await api(`/api/ai/automations/${a.id}`, { method: "DELETE" });
     setBusyId(null);
-    setConfirmId(null);
     if (!ok) {
+      closeDeleteConfirmation(a.id);
       toast.error("حذف نشد");
       return;
     }
+    setConfirmId(null);
+    addButton.current?.focus();
     clearPreview(a.id);
     toast.success("حذف شد");
     void load();
@@ -495,7 +518,13 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                           <V18Button size="sm" variant="danger" busy={busyId === a.id} busyLabel="در حال حذف…" onClick={() => void remove(a)}>
                             تأیید حذف
                           </V18Button>
-                          <V18Button size="sm" variant="ghost" onClick={() => setConfirmId(null)}>
+                          <V18Button
+                            size="sm"
+                            variant="ghost"
+                            buttonRef={deleteCancel}
+                            disabled={busyId === a.id}
+                            onClick={() => closeDeleteConfirmation(a.id)}
+                          >
                             انصراف
                           </V18Button>
                         </div>
@@ -527,7 +556,14 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                             </V18Button>
                           )}
                           {locked ? null : (
-                            <V18Button size="sm" variant="ghost" icon={Trash2Icon} disabled={busyId === a.id} onClick={() => setConfirmId(a.id)}>
+                            <V18Button
+                              id={`${formId}-delete-${a.id}`}
+                              size="sm"
+                              variant="ghost"
+                              icon={Trash2Icon}
+                              disabled={busyId === a.id || (confirmId !== null && busyId === confirmId)}
+                              onClick={() => setConfirmId(a.id)}
+                            >
                               حذف
                             </V18Button>
                           )}
