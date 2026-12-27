@@ -179,6 +179,7 @@ describe("PeriodAdjustmentsSection", () => {
     const api = stubFetch();
     renderSection();
     await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    const callsBefore = api.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "برنامهٔ جدید" }));
     const drawer = await screen.findByRole("dialog", { name: "برنامهٔ تعدیل جدید" });
     const name = within(drawer).getByRole("textbox", { name: "نام برنامه" });
@@ -190,13 +191,14 @@ describe("PeriodAdjustmentsSection", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeNull());
     expect(screen.getByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBe(drawer);
     expect(within(drawer).getByRole("textbox", { name: "نام برنامه" })).toHaveProperty("value", "پیش‌نویس تعدیل");
-    expect(api.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(0);
+    expect(api.mock.calls.length).toBe(callsBefore);
   });
 
   it("protects a dirty draft with a discard decision before closing", async () => {
     const api = stubFetch();
     renderSection();
     await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    const callsBefore = api.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "برنامهٔ جدید" }));
     const drawer = await screen.findByRole("dialog", { name: "برنامهٔ تعدیل جدید" });
     const name = within(drawer).getByRole("textbox", { name: "نام برنامه" });
@@ -216,7 +218,7 @@ describe("PeriodAdjustmentsSection", () => {
     const discard = await screen.findByRole("alertdialog", { name: "تغییرات ذخیره‌نشده" });
     fireEvent.click(within(discard).getByRole("button", { name: "دور انداختن تغییرات" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBeNull());
-    expect(api.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(0);
+    expect(api.mock.calls.length).toBe(callsBefore);
   });
 
   it("explains the initial posting before activating a prepaid schedule", async () => {
