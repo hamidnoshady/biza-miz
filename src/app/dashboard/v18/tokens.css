@@ -4080,7 +4080,7 @@
     min-height: 44px;
   }
 
-  .v18-btn.is-sm {
+  :is(.ai3b-scope, .ai3b-plan-scope) .v18-btn.is-sm {
     min-width: 44px;
     min-height: 44px;
   }
