@@ -29,7 +29,7 @@ import { reviewedRevaluation } from "@/lib/multicurrency";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useMoney } from "@/components/money/money-context";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { toPersianDigits } from "@/lib/digits";
+import { formatPersianNumericText, toPersianDigits } from "@/lib/digits";
 import { formatJalali, todayIsoDate } from "@/lib/jalali";
 import { journalMemoForDisplay } from "@/lib/journal-memo";
 import {
@@ -42,6 +42,7 @@ import {
   type MulticurrencyLineInput,
 } from "@/lib/multicurrency";
 import { errorMessage } from "./accounting-errors";
+import { buildSettlementReviewCopy } from "./multicurrency-review";
 import type { AccountRow, Runner } from "./accounting-manager";
 
 type TabKey = "settings" | "documents" | "settlement" | "revaluation" | "reports";
@@ -250,7 +251,7 @@ export function MulticurrencySection({
       setTab(key as TabKey);
     }}>
       <div className="overflow-x-auto p-1">
-        <TabsList aria-label="بخش‌های ارز و تسعیر">
+        <TabsList aria-label="بخش‌های ارز و تسعیر" className={styles.fxTabsList}>
           {TABS.map(({ key, label }) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
         </TabsList>
       </div>
@@ -327,9 +328,9 @@ function LoadingRows({ rows }: { rows: number }) {
   </div>;
 }
 
-function ReviewAction({ children, details, disabled, onConfirm, destructive = false, reviewKey = details, blockedReason }: {
+function ReviewAction({ children, details, disabled, onConfirm, destructive = false, reviewKey, blockedReason }: {
   children: string;
-  details: string;
+  details: React.ReactNode;
   disabled: boolean;
   onConfirm: () => unknown;
   destructive?: boolean;
@@ -337,8 +338,9 @@ function ReviewAction({ children, details, disabled, onConfirm, destructive = fa
   blockedReason?: string;
 }) {
   const active = useContext(ActiveFxPanel);
-  const [review, setReview] = useState<{ key: string; summary: string } | null>(null);
-  const changed = review !== null && review.key !== reviewKey;
+  const key = reviewKey ?? (typeof details === "string" ? details : "");
+  const [review, setReview] = useState<{ key: string; summary: React.ReactNode } | null>(null);
+  const changed = review !== null && review.key !== key;
   const [pending, setPending] = useState(false);
   const locked = useRef(false);
   useEffect(() => {
@@ -358,7 +360,7 @@ function ReviewAction({ children, details, disabled, onConfirm, destructive = fa
     }
   };
   return <>
-    <V18Button variant={destructive ? "danger" : "primary"} disabled={disabled || pending} onClick={() => setReview({ key: reviewKey, summary: details })}>{children}</V18Button>
+    <V18Button variant={destructive ? "danger" : "primary"} disabled={disabled || pending} onClick={() => setReview({ key, summary: details })}>{children}</V18Button>
     {active && review !== null ? <V18SlideOver open onClose={close} title={children} width="sm" footer={<>
       <V18Button disabled={pending} onClick={close}>انصراف</V18Button>
       <V18Button variant={destructive ? "danger" : "primary"} disabled={disabled || changed} busy={pending} onClick={() => void submit()}>تأیید و ثبت</V18Button>
@@ -918,10 +920,30 @@ function SettlementTab({
       settled: settled.toString(),
       difference: difference.toString(),
       // A typed amount settles lots oldest-first even with no boxes checked;
-      // the confirmation must count what will actually be applied.
+      // the confirmation must show exactly what will actually be applied.
       appliedCount: consumed.value.length,
+      applications: consumed.value.map((a) => ({
+        lineId: a.lineId,
+        entryId: a.entryId,
+        foreignApplied: a.foreignApplied.toString(),
+      })),
     };
   }, [amount, amountMode, selected, lots, rate, rateLoading, precision, direction]);
+
+  const settlementReview = preview.state === "ok"
+    ? buildSettlementReviewCopy({
+        amountMode,
+        currencyCode,
+        precision,
+        foreignApplied: preview.foreignApplied,
+        booked: preview.booked,
+        settled: preview.settled,
+        difference: preview.difference,
+        rate: rate ?? "",
+        applications: preview.applications,
+        formatMoney: money.formatText,
+      })
+    : null;
 
   const submit = () => {
     if (!active || !rateId || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots || rateLoading || busy) return;
@@ -1044,19 +1066,22 @@ function SettlementTab({
                   {lots.map((l) => (
                     <tr role="row" key={l.lineId}>
                       <FxCell label="انتخاب">
-                        <Checkbox
-                          checked={!amountMode && selected.has(l.lineId)}
-                          disabled={amountMode}
-                          onCheckedChange={(checked) =>
-                            setSelected((prev) => {
-                              const next = new Set(prev);
-                              if (checked === true) next.add(l.lineId);
-                              else next.delete(l.lineId);
-                              return next;
-                            })
-                          }
-                          aria-label={`انتخاب سند ${l.entryId.slice(0, 8)}`}
-                        />
+                        <label className={styles.lotCheck} data-disabled={amountMode ? "true" : undefined}>
+                          <Checkbox
+                            className={styles.lotCheckbox}
+                            checked={!amountMode && selected.has(l.lineId)}
+                            disabled={amountMode}
+                            onCheckedChange={(checked) =>
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (checked === true) next.add(l.lineId);
+                                else next.delete(l.lineId);
+                                return next;
+                              })
+                            }
+                          />
+                          <span className={styles.lotCheckLabel}>انتخاب سند <span dir="ltr">{l.entryId.slice(0, 8)}</span></span>
+                        </label>
                       </FxCell>
                       <FxCell label="سند">
                         <span dir="ltr">{l.entryId.slice(0, 8)}</span>
@@ -1106,7 +1131,7 @@ function SettlementTab({
                   <span className="text-amber-700 dark:text-amber-300">مبلغ معتبر نیست.</span>
                 ) : preview.state === "ok" && preview.foreignApplied ? (
                   <span>
-                    تسویهٔ ارزی {toPersianDigits(minorToMajorText(BigInt(preview.foreignApplied), precision))}{" "}
+                    تسویهٔ ارزی {formatPersianNumericText(minorToMajorText(BigInt(preview.foreignApplied), precision))}{" "}
                     {currencyCode} · به نرخ ثبت: {money.formatText(preview.booked)} · به نرخ امروز:{" "}
                     {money.formatText(preview.settled)} ·{" "}
                     {preview.difference.startsWith("-")
@@ -1118,7 +1143,24 @@ function SettlementTab({
                 ) : null}
               </div>
               <div className="mt-3">
-                <ReviewAction onConfirm={submit} reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])} details={preview.state === "ok" ? `تسویه ${currencyCode} برای ${toPersianDigits(preview.appliedCount)} قلم${amountMode ? " (همهٔ اقلام باز، از قدیمی‌ترین)" : ""} با نرخ \u2066${rate}\u2069، معادل \u2068${money.formatText(preview.settled, { withUnit: true })}\u2069` : ""} disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}>
+                <ReviewAction
+                  onConfirm={submit}
+                  reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])}
+                  details={settlementReview ? (
+                    <div className={styles.reviewSummary}>
+                      <p>{settlementReview.heading}</p>
+                      <ul>
+                        {settlementReview.allocations.map((allocation) => (
+                          <li key={allocation.key}>
+                            {allocation.amount} از سند <span dir="ltr">{allocation.entryId}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p>{settlementReview.totals}</p>
+                    </div>
+                  ) : ""}
+                  disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}
+                >
                   ثبت تسویه
                 </ReviewAction>
               </div>
