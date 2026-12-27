@@ -118,6 +118,12 @@ describe("triggerEventKey — the identity of the fact, not of the attempt", () 
 });
 
 describe("appointment facts", () => {
+  it.each(["appointment_confirmed", "appointment_reminder"] as const)("requires a date for %s", (trigger) => {
+    expect(checkTriggerTemplate(trigger, ["customer_name", "store_name"])).toBe("trigger_variable_unsupported");
+    expect(checkTriggerTemplate(trigger, ["customer_name", "date"])).toBeNull();
+    expect(checkTriggerTemplate(trigger, ["amount", "date"])).toBe("trigger_variable_unsupported");
+  });
+
   it("use the branch's local day and render it as Jalali, even across UTC midnight", () => {
     const values = triggerValues("appointment_reminder", {
       customerName: "سارا", storeName: "مرکز نمونه",

@@ -5,7 +5,8 @@ import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { button, control, primary } from "@/app/appointment-ui";
 import { clock, type Resource, type Service } from "@/lib/crm-appointments";
 import { formatJalali } from "@/lib/jalali";
-import { toPersianDigits } from "@/lib/digits";
+import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { normalizeNumericText, toPersianDigits } from "@/lib/digits";
 
 export type SettingsItem = { kind:"service"; value?:Service } | { kind:"resource"; value?:Resource };
 const days = ["یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه","شنبه"];
@@ -20,7 +21,7 @@ export function AppointmentSettings({item,resources,zone,saving,save}: {
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    function numeric(key:string) { return Number(form.get(key)); }
+    function numeric(key:string) { return Number(normalizeNumericText(String(form.get(key) ?? ""))); }
     const base = {id:entry?.id,revision:entry?.revision,label:form.get("label"),kind:item.kind,
       opens:minutes(String(form.get("opens"))),closes:form.has("midnight") ? 1440 : minutes(String(form.get("closes"))),
       weekdays:form.getAll("weekdays").map(Number),closed_dates:holidays,active:form.has("active")};
@@ -71,5 +72,5 @@ function Flag({name,label,value,itemValue}: {name:string;label:string;value:bool
   return <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name={name} defaultChecked={value} value={itemValue}/>{label}</label>;
 }
 function NumberField({name,label,value,min=0,max,optional=false}:{name:string;label:string;value?:number;min?:number;max:number;optional?:boolean}) {
-  return <label className="block space-y-1 text-sm">{label}<input className={control} type="number" dir="ltr" name={name} defaultValue={value} min={min} max={max} required={!optional}/></label>;
+  return <label className="block space-y-1 text-sm">{label}<PersianNumberInput className={control} dir="ltr" name={name} defaultValue={value} min={min} max={max} required={!optional}/></label>;
 }

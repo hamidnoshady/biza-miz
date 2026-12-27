@@ -6,6 +6,7 @@ import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { AppointmentErrorCard, AppointmentLoading, AppointmentHeader, SlotPicker, appointmentPost, button, control, errorText, primary, useAppointments, type DaySlots, type Receipt } from "@/app/appointment-ui";
 import { actions, statuses, type Action, type Service, type Resource, type Status, type Slot } from "@/lib/crm-appointments";
+import { formatPersianNumber } from "@/lib/digits";
 import { formatJalali, isoDateInTimeZone } from "@/lib/jalali";
 import { crmCustomerHref } from "../crm-routes";
 import { useCustomerSearch } from "../customer-search";
@@ -148,7 +149,7 @@ function BookingDrawer({value,selected,customer,close,done}: {value:StaffDay;sel
     <div className="space-y-4">
       {selected ? <>
         <div className="flex flex-wrap items-center gap-2">{badge(selected.status)} <Link className={button} href={crmCustomerHref(selected.customer_id)}>{selected.customer} · پروندهٔ مشتری</Link></div>
-        <p className="text-sm">{selected.resource} · {selected.source === "public" ? "رزرو عمومی" : "ثبت همکار"}{selected.price_rial !== null ? ` · ${selected.price_rial.toLocaleString("fa-IR")} ریال` : ""}</p>
+        <p className="text-sm">{selected.resource} · {selected.source === "public" ? "رزرو عمومی" : "ثبت همکار"}{selected.price_rial !== null ? ` · ${formatPersianNumber(selected.price_rial)} ریال` : ""}</p>
         <div className="flex flex-wrap gap-2">{available.map(a=><button className={button} aria-pressed={action===a} type="button" key={a}
           onClick={()=>{setAction(a);setSlot(null);setError("");}}>{actions[a]}</button>)}</div>
       </> : null}

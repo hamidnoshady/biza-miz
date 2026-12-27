@@ -168,6 +168,11 @@ export function checkTriggerTemplate(
   // A template with no declared variables cannot be filled positionally, which
   // is the same refusal `sendManagedLookup` makes (`template_variables_undeclared`).
   if (declared.length === 0) return "template_variables_undeclared";
+  // Names alone also fit an order-ready message. Booking notifications must
+  // include the branch-local appointment date, not just a generic greeting.
+  if (APPOINTMENT_LOOKUP_TRIGGERS.some((kind) => kind === trigger) && !declared.includes("date")) {
+    return "trigger_variable_unsupported";
+  }
   if (unsupportedTriggerVariables(trigger, declared).length > 0) return "trigger_variable_unsupported";
   return null;
 }

@@ -11,7 +11,7 @@ export default async function AppointmentsPage({searchParams}: {searchParams:Pro
   if (!session) redirect("/login");
   const access = await memberAccessFor(session);
   const permissions = access?.permissions ?? new Set();
-  if (!canViewCrmSection(permissions,"appointments") || !await appointmentAppAvailable(session.businessId)) redirect(crmFallbackHref(permissions));
+  if (!canViewCrmSection(permissions, "appointments") || !await appointmentAppAvailable(session.businessId)) redirect(crmFallbackHref(permissions));
   const {customer} = await searchParams;
   return <StaffAppointments customer={isUuid(customer) ? customer : undefined}/>;
 }
