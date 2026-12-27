@@ -58,7 +58,8 @@ describe("reviewed FX revaluation", () => {
       .mockResolvedValueOnce({ rows: [] }) // business advisory lock
       .mockResolvedValueOnce({ rows: [] }) // key not visible
       .mockResolvedValueOnce({ rows: [] }) // review not consumed in snapshot
-      .mockResolvedValueOnce({ rows: [] }); // freeze ledger/rate inputs
+      .mockResolvedValueOnce({ rows: [] }) // business input lock (exclusive)
+      .mockResolvedValueOnce({ rows: [] }); // currency-config lock (shared)
     mockSnapshot();
     mocks.query.mockImplementationOnce(async (_sql: string, params: unknown[]) => {
       persistedHash = String(params[9]);
@@ -70,9 +71,15 @@ describe("reviewed FX revaluation", () => {
       userId: selection.actorId,
     });
     expect(mocks.transaction).toHaveBeenCalledTimes(3);
-    expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes(
-      "LOCK TABLE journal_entries, journal_lines, exchange_rates, exchange_rate_voids, accounts IN SHARE MODE",
-    ))).toBe(true);
+    expect(mocks.query.mock.calls.some(([sql, params]) =>
+      String(sql) === "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))" &&
+      Array.isArray(params) && params[0] === `fx-revaluation:inputs:${selection.businessId}`,
+    )).toBe(true);
+    expect(mocks.query.mock.calls.some(([sql, params]) =>
+      String(sql) === "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))" &&
+      Array.isArray(params) && params[0] === "fx-revaluation:currency-config",
+    )).toBe(true);
+    expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("LOCK TABLE"))).toBe(false);
     expect(mocks.query.mock.calls.filter(([sql]) => String(sql).startsWith("INSERT"))).toHaveLength(1);
     expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("journal_entries\n"))).toBe(false);
   });

@@ -925,15 +925,14 @@ async function revaluationCounts() {
   return rows[0];
 }
 
-async function waitForShareLockWaiter(table: string, timeoutMs = 1_500): Promise<boolean> {
+async function waitForAdvisoryLockWaiter(timeoutMs = 1_500): Promise<boolean> {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const { rows } = await db.query<{ waiting: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM pg_locks
-          WHERE NOT granted AND mode = 'ShareLock' AND relation = to_regclass($1)
+          WHERE NOT granted AND locktype = 'advisory' AND mode = 'ExclusiveLock'
        ) AS waiting`,
-      [table],
     );
     if (rows[0].waiting) return true;
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1063,8 +1062,9 @@ describe("unrealized revaluation", () => {
     await seedRate("620000", "2026-03-31T09:00:00.000Z");
     const reviewed = await reviewedRevaluation("2026-03-31");
 
-    // A default-isolation writer holds a later cutoff-day rate uncommitted.
-    // Before the table locks the run snapshotted and posted around it.
+    // A default-isolation writer holds a later cutoff-day rate uncommitted;
+    // migration 0350 trigger locks keep the business input key shared until
+    // commit. Before those locks the run snapshotted and posted around it.
     const writer = new Client({ connectionString: urlFor(databaseName) });
     await writer.connect();
     try {
@@ -1078,14 +1078,72 @@ describe("unrealized revaluation", () => {
       let settled = false;
       const running = svc.runFxRevaluation(reviewed).finally(() => { settled = true; });
       void running.catch(() => undefined);
-      // The run must wait for the input lock instead of posting stale state.
-      expect(await waitForShareLockWaiter("exchange_rates")).toBe(true);
+      // The run must wait for the business input lock instead of posting stale state.
+      expect(await waitForAdvisoryLockWaiter()).toBe(true);
       expect(settled).toBe(false);
       await writer.query("COMMIT");
       await expect(running).rejects.toMatchObject({ status: 409, message: "stale_revaluation_preview" });
       expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
     } finally {
       await writer.end().catch(() => undefined);
+    }
+  });
+
+  it("locks only the revalued business, never other tenants or concurrent revaluations", async () => {
+    const holder = new Client({ connectionString: urlFor(databaseName) });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      // Stand in for an in-flight revaluation of `biz`: it holds the
+      // exclusive per-business input key and the shared currency-config key.
+      await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `fx-revaluation:inputs:${biz.id}`,
+      ]);
+      await holder.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", [
+        "fx-revaluation:currency-config",
+      ]);
+
+      // The same business rate writer (trigger-backed shared lock) waits.
+      await db.query("SET statement_timeout = '300ms'");
+      try {
+        await expect(
+          db.query(
+            `INSERT INTO exchange_rates
+               (business_id, currency_code, rate, effective_from, source, created_by)
+             VALUES ($1, 'USD', '640000', '2026-03-20T09:00:00.000Z', 'manual', $2)`,
+            [biz.id, user.id],
+          ),
+        ).rejects.toMatchObject({ code: "57014" });
+      } finally {
+        await db.query("SET statement_timeout = 0");
+      }
+
+      // Another tenant rate writer and its revaluation lock proceed, and the
+      // shared currency-config key does not serialize concurrent revaluations.
+      await db.query("SET statement_timeout = '1000ms'");
+      try {
+        await db.query(
+          `INSERT INTO exchange_rates
+             (business_id, currency_code, rate, effective_from, source, created_by)
+           VALUES ($1, 'USD', '650000', '2026-03-20T09:00:00.000Z', 'manual', $2)`,
+          [otherBiz.id, user.id],
+        );
+        const otherInput = await db.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked",
+          [`fx-revaluation:inputs:${otherBiz.id}`],
+        );
+        expect(otherInput.rows[0].locked).toBe(true);
+        const configShared = await db.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0)) AS locked",
+          ["fx-revaluation:currency-config"],
+        );
+        expect(configShared.rows[0].locked).toBe(true);
+      } finally {
+        await db.query("SET statement_timeout = 0");
+      }
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end().catch(() => undefined);
     }
   });
 

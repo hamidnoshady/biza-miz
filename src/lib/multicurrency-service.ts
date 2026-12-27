@@ -1744,16 +1744,21 @@ export async function runFxRevaluation(params: RevaluateParams): Promise<Revalua
     );
     if (consumed.length) throw new MulticurrencyError("stale_revaluation_preview", 409);
 
-    // The advisory lock only serializes revaluations. Freeze every input the
-    // recomputation reads (ledger entries/lines, rates and their voids, and
-    // account currency/type) so any concurrent default-isolation writer is
-    // either already committed when the lock is granted or waits until this
-    // run commits. READ COMMITTED statements then read that committed state;
-    // under SERIALIZABLE the snapshot could predate a writer we waited on.
-    // lock_timeout bounds the wait and fails closed as a stale preview (409).
-    await query(
-      "LOCK TABLE journal_entries, journal_lines, exchange_rates, exchange_rate_voids, accounts IN SHARE MODE",
-    );
+    // Migration 0350 makes every ledger, rate, account and currency-setting
+    // writer hold a SHARED transaction advisory lock on its business input
+    // key (currencies changes take the global config key exclusively). Take
+    // the same keys exclusively/shared BEFORE recomputing: an in-flight
+    // writer either commits before the lock is granted, so the READ COMMITTED
+    // recomputation sees it and the signed review no longer matches, or waits
+    // until this run commits. Per-business keys keep other tenants writers
+    // and concurrent revaluations unblocked (no table-wide SHARE locks), and
+    // lock_timeout fails closed as a stale preview (409).
+    await query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `fx-revaluation:inputs:${businessId}`,
+    ]);
+    await query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", [
+      "fx-revaluation:currency-config",
+    ]);
     const snapshot = await computeRevaluationOutcomes(businessId, currencyCode, asOf).catch((error: unknown) => {
       if (error instanceof MulticurrencyError) throw new MulticurrencyError("stale_revaluation_preview", 409);
       throw error;

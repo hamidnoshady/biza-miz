@@ -916,6 +916,9 @@ function SettlementTab({
       booked: booked.toString(),
       settled: settled.toString(),
       difference: difference.toString(),
+      // A typed amount settles lots oldest-first even with no boxes checked;
+      // the confirmation must count what will actually be applied.
+      appliedCount: consumed.value.length,
     };
   }, [amount, selected, lots, rate, rateLoading, precision, direction]);
 
@@ -1104,7 +1107,7 @@ function SettlementTab({
                 ) : null}
               </div>
               <div className="mt-3">
-                <ReviewAction onConfirm={submit} reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])} details={preview.state === "ok" ? `تسویه ${currencyCode} برای ${toPersianDigits(selected.size)} قلم با نرخ \u2066${rate}\u2069، معادل \u2068${money.formatText(preview.settled, { withUnit: true })}\u2069` : ""} disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}>
+                <ReviewAction onConfirm={submit} reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])} details={preview.state === "ok" ? `تسویه ${currencyCode} برای ${toPersianDigits(preview.appliedCount)} قلم${amount.trim() !== "" ? " (قدیمی‌ترین اقلام به‌ترتیب)" : ""} با نرخ \u2066${rate}\u2069، معادل \u2068${money.formatText(preview.settled, { withUnit: true })}\u2069` : ""} disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}>
                   ثبت تسویه
                 </ReviewAction>
               </div>
