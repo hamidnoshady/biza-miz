@@ -323,10 +323,13 @@ export function JalaliDatePicker({
           aria-label="انتخاب تاریخ شمسی"
           aria-modal="true"
           onKeyDown={trapTab}
-          style={placement ? { position: "fixed", ...placement } : undefined}
+          // The unlayered V18 defaults would override utility classes here.
+          // Keep the portal above the drawer (160) and leave 308px for the grid at 320px.
+          style={touchSize
+            ? { position: "fixed", ...placement, zIndex: 200, padding: "8px 2px" }
+            : placement ? { position: "fixed", ...placement } : undefined}
           className={touchSize
-            // Restore the appointment surface tokens, without a scrollbar gutter eating into the grid.
-            ? `v18-popover ${popoverClass ?? popoverPanelClass} fixed z-[200] box-border overflow-auto overscroll-contain px-[2px] py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
+            ? `v18-popover border border-border box-border overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${popoverClass ?? ""}`
             : popoverClass ?? `z-50 ${popoverPanelClass} p-3`}
         >
           <div className="mb-2 flex items-center justify-between">

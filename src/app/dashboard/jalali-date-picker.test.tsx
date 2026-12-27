@@ -105,6 +105,8 @@ describe("JalaliDatePicker — appointment touch sizing", () => {
     const dialog = screen.getByRole("dialog");
     expect(container.contains(dialog)).toBe(true);
     expect(dialog.style.width).toBe("288px");
+    expect(dialog.style.zIndex).toBe("");
+    expect(dialog.style.padding).toBe("");
     const day = screen.getByRole("grid").querySelector("button");
     expect(day?.classList.contains("h-8")).toBe(true);
   });
@@ -127,6 +129,10 @@ describe("JalaliDatePicker — appointment touch sizing", () => {
       expect(dialog.style.left).toBe(`${left}px`);
       expect(dialog.style.top).toBe("8px");
       expect(dialog.style.maxHeight).toBe("324px");
+      // Inline values must outrank the unlayered V18 popover defaults. Utility
+      // classes alone leave the calendar behind the drawer and narrow its grid.
+      expect(dialog.style.zIndex).toBe("200");
+      expect(dialog.style.padding).toBe("8px 2px");
       expect(dialog.classList.contains("overflow-auto")).toBe(true);
 
       const grid = screen.getByRole("grid");
