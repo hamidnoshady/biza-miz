@@ -70,6 +70,7 @@ vi.mock("./message-campaigns-service", () => ({
 }));
 
 import { runReadTool } from "./ai-tools";
+import { getOperationalProduct } from "./operational-catalogue-read-service";
 
 const BUSINESS_ID = "business-1";
 const ACTOR_ID = "manager-1";
@@ -153,6 +154,15 @@ beforeEach(() => {
 });
 
 describe("AI/MCP operational read branch scope", () => {
+  it.each([undefined, false, true])("keeps cost separate from branch inventory access (cost grant: %s)", async (canSeeCatalogueCost) => {
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: OTHER_LOCATION_ID, name: "کالا", unit_cost: "123456", unit_price: "210000" }] });
+    const result = await getOperationalProduct({
+      businessId: BUSINESS_ID, locationId: LOCATION_ID, industry: "cosmetics", canSeeCatalogueCost,
+    }, OTHER_LOCATION_ID);
+    expect(mocks.query.mock.calls[0]?.[1]).toEqual([OTHER_LOCATION_ID, BUSINESS_ID, LOCATION_ID]);
+    expect(result).toMatchObject({ ok: true, product: { unitCostRial: canSeeCatalogueCost ? 123456 : null, unitPriceRial: 210000 } });
+  });
+
   it("rejects impossible and reversed dates before resolving a branch or reaching PostgreSQL", async () => {
     for (const args of [
       { dateFrom: "2026-02-31" },

@@ -88,6 +88,8 @@ describe("route-level skeleton coverage", () => {
     // reserve before the fetch fires.
     const ACTION_ONLY = new Set([
       "dashboard/lock-screen.tsx", // PIN pad; the fetch is the submit
+      // The effect only measures the sticky footer; every API call is a submit action.
+      "dashboard/products/service-template-form.tsx",
       "dashboard/offline-queue.tsx", // queue-flushing glue, renders no data
       // Background print-dispatch worker renders no data region; it owns
       // surfaced warnings but intentionally returns no visible layout.

@@ -16,6 +16,7 @@
  *     writes internal records only; nothing reaches a customer (Decision 2).
  */
 import { getPool, query } from "./db";
+import { productWrite } from "./ai-product-write";
 import type { AutopilotExecutorKey } from "./ai";
 import { createStockCount, editStockCount, reverseStockCount } from "./stock-count-service";
 import { saveMessageTemplate, pauseMessageCampaign, resumeMessageCampaign, launchMessageCampaign } from "./message-campaigns-service";
@@ -1284,6 +1285,15 @@ export async function executorTargetLocation(
   const inventoryItemId = str(payload.inventoryItemId);
   try {
     switch (executorKey) {
+      case "productVehicleUpdate":
+      case "productVehicleMedia":
+      case "productMenuUpdate":
+      case "productItemCreate":
+      case "productItemUpdate":
+      case "productItemMedia":
+      case "productServiceCreate":
+      case "productServiceUpdate":
+        return typeof payload.locationId === "string" ? payload.locationId.toLowerCase() : null;
       case "menuItemPatch":
       case "menuItemUpdate":
         return menuItemId ? await locationOfMenuItem(menuItemId) : null;
@@ -9185,6 +9195,14 @@ export const AUTOPILOT_EXECUTORS: Record<AutopilotExecutorKey, AutopilotExecutor
   mediaAssetSetCollection,
   mediaAssetTrash,
   mediaAssetRestore,
+  productVehicleUpdate: productWrite("product.vehicle.update"),
+  productVehicleMedia: productWrite("product.vehicle.media"),
+  productMenuUpdate: productWrite("product.menu.update"),
+  productItemCreate: productWrite("product.item.create"),
+  productItemUpdate: productWrite("product.item.update"),
+  productItemMedia: productWrite("product.item.media"),
+  productServiceCreate: productWrite("product.service.create"),
+  productServiceUpdate: productWrite("product.service.update"),
   productAttributeCreate,
   barcodeTemplateCreate,
   wpQueueRetry,

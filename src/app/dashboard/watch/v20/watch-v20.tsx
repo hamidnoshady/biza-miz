@@ -383,7 +383,7 @@ function returnTone(status: string): PillTone {
   return "neutral";
 }
 
-export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?: boolean }) {
+export function WatchV20Workspace({ canImportExcel = false, canEditProduct = false }: { canImportExcel?: boolean; canEditProduct?: boolean }) {
   const money = useMoney();
   const [models, setModels] = useState<WatchModel[] | null>(null);
   const [units, setUnits] = useState<SerialUnit[] | null>(null);
@@ -1571,6 +1571,11 @@ export function WatchV20Workspace({ canImportExcel = false }: { canImportExcel?:
               <button type="button" className={styles.btn} onClick={() => setDrawer({ kind: "none" })}>
                 بستن
               </button>
+              {canEditProduct ? (
+                <Link href={`/accounting/products/${encodeURIComponent(selectedUnit.itemId)}`} className={styles.btn}>
+                  جزئیات محصول
+                </Link>
+              ) : null}
               {selectedUnit.status === "in_stock" ? (
                 <Link href="/accounting/pos" className={cn(styles.btn, styles.btnPrimary)}>
                   فروش در فاکتور
