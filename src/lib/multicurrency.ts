@@ -384,6 +384,28 @@ export interface ForeignLotApplication {
 
 export type ConsumptionProblem = "invalid_amount" | "insufficient_open_balance";
 
+export interface SettlementLotPlan<T extends { lineId: string }> {
+  /** Amount mode settles every open lot FIFO; selection mode narrows to checked lots. */
+  mode: "amount" | "selection";
+  lots: T[];
+}
+
+/**
+ * Resolves which open lots a settlement preview may consume. A typed amount is
+ * exclusive: the server's `autoAmount` path ignores an entry subset and takes
+ * all open lots oldest-first, so the preview and confirmation must do the same
+ * even if stale checkboxes remain. Manual mode narrows to checked lots only.
+ */
+export function planSettlementLots<T extends { lineId: string }>(
+  lots: readonly T[],
+  selectedLineIds: Iterable<string>,
+  amountMode: boolean,
+): SettlementLotPlan<T> {
+  if (amountMode) return { mode: "amount", lots: [...lots] };
+  const selected = new Set(selectedLineIds);
+  return { mode: "selection", lots: lots.filter((lot) => selected.has(lot.lineId)) };
+}
+
 /**
  * Consumes open lots FIFO, allocating base value exactly.
  *

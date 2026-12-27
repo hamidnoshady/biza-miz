@@ -17,6 +17,7 @@ import {
   isValidRateText,
   minorToMajorText,
   multicurrencyDocumentProblemMessage,
+  planSettlementLots,
   parseMulticurrencyEntryPayload,
   parseRatePayload,
   parseSettlementPayload,
@@ -345,6 +346,31 @@ describe("consumeOpenLots — exact FIFO settlement", () => {
     expect(consumeOpenLots([], 1n)).toEqual({ ok: false, problem: "insufficient_open_balance" });
     expect(consumeOpenLots([lot("l1", 50n, 30n)], 0n)).toEqual({ ok: false, problem: "invalid_amount" });
     expect(consumeOpenLots([lot("l1", 50n, 30n)], -1n)).toEqual({ ok: false, problem: "invalid_amount" });
+  });
+
+  it("amount mode previews all open lots FIFO and matches the posted allocation when boxes were checked", () => {
+    const lots = [
+      { ...lot("old-30", 30n, 30n), entryDate: "2026-01-01" },
+      { ...lot("old-30b", 30n, 30n), entryDate: "2026-01-02" },
+      { ...lot("new-100", 100n, 100n), entryDate: "2026-01-03" },
+    ];
+    // Operator checked only the newest lot, then typed 50.
+    const plan = planSettlementLots(lots, ["new-100"], true);
+    expect(plan.mode).toBe("amount");
+    expect(plan.lots.map((l) => l.lineId)).toEqual(["old-30", "old-30b", "new-100"]);
+    const consumed = consumeOpenLots(plan.lots, 50n);
+    expect(consumed.ok).toBe(true);
+    if (!consumed.ok) return;
+    expect(consumed.value.map((a) => ({ lineId: a.lineId, foreignApplied: a.foreignApplied }))).toEqual([
+      { lineId: "old-30", foreignApplied: 30n },
+      { lineId: "old-30b", foreignApplied: 20n },
+    ]);
+    expect(consumed.value).toHaveLength(2);
+
+    // Without an amount, the checked subset stays authoritative.
+    const selectedPlan = planSettlementLots(lots, ["new-100"], false);
+    expect(selectedPlan.mode).toBe("selection");
+    expect(selectedPlan.lots.map((l) => l.lineId)).toEqual(["new-100"]);
   });
 });
 

@@ -37,6 +37,7 @@ import {
   consumeOpenLots,
   convertToBaseMinor,
   minorToMajorText,
+  planSettlementLots,
   type ForeignOpenLot,
   type MulticurrencyLineInput,
 } from "@/lib/multicurrency";
@@ -849,6 +850,7 @@ function SettlementTab({
   const { rate, rateId, loading: rateLoading } = useLatestRate(active && allowed.some((c) => c.code === currencyCode) ? currencyCode : null, rateRevision);
   const precision = currencies.find((c) => c.code === currencyCode)?.precision ?? 2;
   const postable = accounts.filter((a) => a.is_postable !== false);
+  const amountMode = amount.trim() !== "";
 
   const loadLots = useCallback(async () => {
     const request = ++lotsSequence.current;
@@ -885,17 +887,16 @@ function SettlementTab({
   const preview = useMemo(() => {
     if (!rate) return { state: rateLoading ? ("waiting" as const) : ("no_rate" as const) };
     if (lots.length === 0) return { state: "waiting" as const };
-    const chosen =
-      amount.trim() !== ""
-        ? majorToMinorText(amount, precision)
-        : [...selected].reduce(
-            (sum, id) => sum + BigInt(lots.find((l) => l.lineId === id)?.foreignRemaining ?? "0"),
-            0n,
-          );
+    const plan = planSettlementLots(lots, selected, amountMode);
+    const chosen = amountMode
+      ? majorToMinorText(amount, precision)
+      : [...selected].reduce(
+          (sum, id) => sum + BigInt(lots.find((l) => l.lineId === id)?.foreignRemaining ?? "0"),
+          0n,
+        );
     if (chosen === null) return { state: "amount" as const };
     const chosenMinor = typeof chosen === "string" ? BigInt(chosen) : chosen;
-    const lotInputs: ForeignOpenLot[] = lots
-      .filter((l) => selected.size === 0 || selected.has(l.lineId))
+    const lotInputs: ForeignOpenLot[] = plan.lots
       .map((l) => ({
         lineId: l.lineId,
         entryId: l.entryId,
@@ -920,7 +921,7 @@ function SettlementTab({
       // the confirmation must count what will actually be applied.
       appliedCount: consumed.value.length,
     };
-  }, [amount, selected, lots, rate, rateLoading, precision, direction]);
+  }, [amount, amountMode, selected, lots, rate, rateLoading, precision, direction]);
 
   const submit = () => {
     if (!active || !rateId || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots || rateLoading || busy) return;
@@ -933,7 +934,7 @@ function SettlementTab({
          «empty = whole selection» mode advertised by the field could never
          actually submit. */
       const settleItems =
-        amount.trim() !== ""
+        amountMode
           ? []
           : [...selected].map((lineId) => {
               const lot = lots.find((l) => l.lineId === lineId);
@@ -948,7 +949,7 @@ function SettlementTab({
           currencyCode,
           rateId,
           settlementAccountId: bankAccountId,
-          autoAmount: amount.trim() !== "" ? majorToMinorText(amount, precision) : null,
+          autoAmount: amountMode ? majorToMinorText(amount, precision) : null,
           items: settleItems,
           entryDate: null,
           memo,
@@ -1044,7 +1045,8 @@ function SettlementTab({
                     <tr role="row" key={l.lineId}>
                       <FxCell label="انتخاب">
                         <Checkbox
-                          checked={selected.has(l.lineId)}
+                          checked={!amountMode && selected.has(l.lineId)}
+                          disabled={amountMode}
                           onCheckedChange={(checked) =>
                             setSelected((prev) => {
                               const next = new Set(prev);
@@ -1074,10 +1076,19 @@ function SettlementTab({
                   dir="ltr"
                   inputMode="decimal"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setAmount(next);
+                    if (next.trim() !== "") setSelected(new Set());
+                  }}
                   aria-label="مبلغ تسویه"
                 />
               </V18Field>
+              {amountMode ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  با وارد کردن مبلغ، همهٔ اقلام باز از قدیمی‌ترین تسویه می‌شوند و انتخاب دستی غیرفعال است.
+                </p>
+              ) : null}
               <V18Field label="شرح" htmlFor="fx-settlement-memo" className="mt-2">
                 <Input id="fx-settlement-memo"
                   className="v18-input"
@@ -1107,7 +1118,7 @@ function SettlementTab({
                 ) : null}
               </div>
               <div className="mt-3">
-                <ReviewAction onConfirm={submit} reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])} details={preview.state === "ok" ? `تسویه ${currencyCode} برای ${toPersianDigits(preview.appliedCount)} قلم${amount.trim() !== "" ? " (قدیمی‌ترین اقلام به‌ترتیب)" : ""} با نرخ \u2066${rate}\u2069، معادل \u2068${money.formatText(preview.settled, { withUnit: true })}\u2069` : ""} disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}>
+                <ReviewAction onConfirm={submit} reviewKey={JSON.stringify([rateId, selection, bankAccountId, amount, memo, [...selected]])} details={preview.state === "ok" ? `تسویه ${currencyCode} برای ${toPersianDigits(preview.appliedCount)} قلم${amountMode ? " (همهٔ اقلام باز، از قدیمی‌ترین)" : ""} با نرخ \u2066${rate}\u2069، معادل \u2068${money.formatText(preview.settled, { withUnit: true })}\u2069` : ""} disabled={!active || busy || preview.state !== "ok" || !bankAccountId || loadedFor !== selection || loadingLots}>
                   ثبت تسویه
                 </ReviewAction>
               </div>
