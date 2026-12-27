@@ -1,0 +1,9 @@
+.filterChip:global(.v19-filter-chip) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.filterChip:focus-visible {
+  outline: 2px solid var(--v18-primary);
+  outline-offset: 2px;
+}

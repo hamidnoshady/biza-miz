@@ -53,7 +53,7 @@ import {
   SectionCardSkeleton,
   StatusBadge,
 } from "@/app/dashboard/page-chrome";
-import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
+import { SearchField } from "@/app/dashboard/filters";
 import { api, ErrorBox, Field, InfoBox, inputClass } from "@/app/dashboard/ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
@@ -85,6 +85,7 @@ import {
 } from "@/lib/conversations/order-status";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { crmCustomerHref } from "./crm-routes";
+import styles from "./inbox-section.module.css";
 
 interface ConversationSummary {
   id: string;
@@ -421,21 +422,32 @@ export function InboxSection({ permissions }: { permissions?: readonly string[] 
       </div>
 
       <div className="space-y-3">
-        <FilterChipRow label="فیلتر وضعیت گفتگو">
-          {INBOX_STATUS_FILTERS.map((entry) => (
-            <FilterChip
-              key={entry.key}
-              selected={status === entry.key}
-              onClick={() => setStatus(entry.key)}
-              title={entry.description}
+        <div className="v18-surface-root">
+          <div className="v19-filter-row" role="group" data-tour-id="page.filters" aria-label="فیلتر وضعیت گفتگو">
+            {INBOX_STATUS_FILTERS.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                className={`v19-filter-chip ${styles.filterChip}`}
+                aria-pressed={status === entry.key}
+                onClick={() => setStatus(entry.key)}
+                title={entry.description}
+              >
+                {status === entry.key ? <CheckIcon size={14} aria-hidden="true" /> : null}
+                {entry.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`v19-filter-chip ${styles.filterChip}`}
+              aria-pressed={syncFailure}
+              onClick={() => setSyncFailure((value) => !value)}
             >
-              {entry.label}
-            </FilterChip>
-          ))}
-          <FilterChip selected={syncFailure} onClick={() => setSyncFailure((value) => !value)}>
-            خطای همگام‌سازی
-          </FilterChip>
-        </FilterChipRow>
+              {syncFailure ? <CheckIcon size={14} aria-hidden="true" /> : null}
+              خطای همگام‌سازی
+            </button>
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-end gap-2">
           <SearchField
