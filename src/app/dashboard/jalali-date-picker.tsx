@@ -127,13 +127,46 @@ export function JalaliDatePicker({
     const gap = 6;
     const margin = 8;
     const visual = touchSize ? window.visualViewport : undefined;
+    const root = document.documentElement;
+    let restoreGutter: (() => void) | undefined;
+    let reclaimed = 0;
+    function inlineBounds() {
+      // A scroll-locked drawer can report the full clientWidth even while a
+      // classic scrollbar still occupies one edge of the root box.
+      const box = root.getBoundingClientRect();
+      const start = box.width ? Math.max(0, box.left) : 0;
+      const end = Math.min(window.innerWidth, box.width ? box.right : window.innerWidth,
+        start + (root.clientWidth || window.innerWidth));
+      const left = Math.max(start, visual?.offsetLeft ?? 0);
+      const right = visual ? Math.min(end, visual.offsetLeft + visual.width) : end;
+      return { left, width: Math.max(0, right - left) };
+    }
     const update = () => {
-      const rect = trigger.getBoundingClientRect();
       if (touchSize) {
-        const viewLeft = visual?.offsetLeft ?? 0;
+        let bounds = inlineBounds();
+        // Seven 44px days alone need 308px. At 320px a classic gutter can
+        // leave only 305px. Reclaim it only for this open touch calendar.
+        if (restoreGutter && bounds.width - reclaimed >= TOUCH_PANEL_MIN_WIDTH) {
+          restoreGutter();
+          restoreGutter = undefined;
+          bounds = inlineBounds();
+        }
+        if (!restoreGutter && bounds.width < TOUCH_PANEL_MIN_WIDTH &&
+            window.innerWidth >= TOUCH_PANEL_MIN_WIDTH && (visual?.scale ?? 1) === 1) {
+          const previous = root.style.getPropertyValue("scrollbar-width");
+          const priority = root.style.getPropertyPriority("scrollbar-width");
+          root.style.setProperty("scrollbar-width", "none");
+          restoreGutter = () => {
+            if (previous) root.style.setProperty("scrollbar-width", previous, priority);
+            else root.style.removeProperty("scrollbar-width");
+          };
+          const before = bounds.width;
+          bounds = inlineBounds();
+          reclaimed = bounds.width - before;
+        }
+        const rect = trigger.getBoundingClientRect();
+        const { left: viewLeft, width: viewWidth } = bounds;
         const viewTop = visual?.offsetTop ?? 0;
-        const layoutWidth = document.documentElement.clientWidth || window.innerWidth;
-        const viewWidth = Math.min(visual?.width ?? layoutWidth, layoutWidth - viewLeft);
         const viewHeight = visual?.height ?? window.innerHeight;
         const inlineMargin = Math.min(margin, Math.max(0, (viewWidth - TOUCH_PANEL_MIN_WIDTH) / 2));
         const touchWidth = Math.max(0, Math.min(352, viewWidth - 2 * inlineMargin));
@@ -156,6 +189,7 @@ export function JalaliDatePicker({
         });
         return;
       }
+      const rect = trigger.getBoundingClientRect();
       const below = window.innerHeight - rect.bottom;
       const openUp = below < height + margin && rect.top > below;
       const top = openUp
@@ -177,6 +211,7 @@ export function JalaliDatePicker({
       window.removeEventListener("scroll", update, true);
       visual?.removeEventListener("resize", update);
       visual?.removeEventListener("scroll", update);
+      restoreGutter?.();
     };
   }, [open, touchSize, touchWeeks]);
 

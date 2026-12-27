@@ -148,6 +148,55 @@ describe("JalaliDatePicker — appointment touch sizing", () => {
     },
   );
 
+  it.each(["close", "unmount", "resize"])("reclaims the 320px drawer gutter and restores it on %s", (exit) => {
+    const root = document.documentElement;
+    vi.stubGlobal("innerWidth", 320);
+    vi.spyOn(root, "clientWidth", "get").mockImplementation(() => window.innerWidth);
+    const before = root.style.cssText;
+    root.style.setProperty("scrollbar-width", "thin");
+    // A locked drawer reports the full viewport, but the right gutter still
+    // swallows pointer events until the root scrollbar is actually removed.
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(() =>
+      new DOMRect(0, 0, window.innerWidth - (root.style.getPropertyValue("scrollbar-width") === "none" ? 0 : 15), 715));
+    try {
+      const { unmount } = render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize />);
+      const { trigger } = openPicker();
+      const dialog = screen.getByRole("dialog");
+      expect(root.style.getPropertyValue("scrollbar-width")).toBe("none");
+      expect(dialog.style.width).toBe("314px");
+      expect(dialog.style.left).toBe("3px");
+      expect(parseFloat(dialog.style.left) + parseFloat(dialog.style.width)).toBeLessThanOrEqual(root.getBoundingClientRect().right);
+      if (exit === "close") {
+        fireEvent.keyDown(document, { key: "Escape" });
+        expect(document.activeElement).toBe(trigger);
+      } else if (exit === "unmount") {
+        unmount();
+      } else {
+        vi.stubGlobal("innerWidth", 390);
+        fireEvent(window, new Event("resize"));
+        expect(dialog.style.width).toBe("352px");
+      }
+      expect(root.style.getPropertyValue("scrollbar-width")).toBe("thin");
+    } finally {
+      root.style.cssText = before;
+    }
+  });
+
+  it.each([[0, 15], [15, 30]])("respects the usable root edges with a gutter and left offset %ipx", (start, left) => {
+    vi.stubGlobal("innerWidth", 390);
+    const root = document.documentElement;
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(new DOMRect(start, 0, 375, 715));
+    const before = root.style.getPropertyValue("scrollbar-width");
+    render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize />);
+    const trigger = screen.getByRole("button", { name: "انتخاب تاریخ" });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(346, 100, 44, 44));
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.width).toBe("352px");
+    expect(dialog.style.left).toBe(`${left}px`);
+    expect(root.style.getPropertyValue("scrollbar-width")).toBe(before);
+  });
+
   it("uses the visible viewport and updates when it resizes", () => {
     vi.stubGlobal("innerWidth", 390);
     const visual = Object.assign(new EventTarget(), { offsetLeft: 20, offsetTop: 60, width: 320, height: 260 });
