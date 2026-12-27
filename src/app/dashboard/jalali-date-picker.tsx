@@ -184,9 +184,13 @@ export function JalaliDatePicker({
         const above = rect.top - viewTop;
         const openUp = below < touchHeight + gap + blockMargin && above > below;
         const preferredTop = openUp ? rect.top - touchHeight - gap : rect.bottom + gap;
+        const targetLeft = Math.max(viewLeft + inlineMargin, Math.min(rect.right - touchWidth, viewLeft + viewWidth - touchWidth - inlineMargin));
+        // A left-hand classic scrollbar can shift the fixed positioning origin
+        // itself. Convert the clamped viewport coordinate to a CSS inset once.
+        const fixedOrigin = panel?.offsetWidth ? panel.offsetLeft - Math.round(parseFloat(panel.style.left)) : 0;
         setPlacement({
           width: touchWidth,
-          left: Math.max(viewLeft + inlineMargin, Math.min(rect.right - touchWidth, viewLeft + viewWidth - touchWidth - inlineMargin)),
+          left: targetLeft - fixedOrigin,
           top: Math.max(viewTop + blockMargin, Math.min(preferredTop, viewBottom - blockMargin - touchHeight)),
           maxHeight,
         });
@@ -369,7 +373,7 @@ export function JalaliDatePicker({
           // The unlayered V18 defaults would override utility classes here.
           // Keep the portal above the drawer (160) and leave 308px for the grid at 320px.
           style={touchSize
-            ? { position: "fixed", ...placement, zIndex: 200, padding: "8px 2px" }
+            ? { position: "fixed", left: 0, ...placement, zIndex: 200, padding: "8px 2px" }
             : placement ? { position: "fixed", ...placement } : undefined}
           className={touchSize
             ? `v18-popover border border-border box-border overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${popoverClass ?? ""}`

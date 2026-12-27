@@ -208,6 +208,26 @@ describe("JalaliDatePicker — appointment touch sizing", () => {
     expect(root.style.getPropertyValue("scrollbar-width")).toBe(before);
   });
 
+  it("does not add the RTL scrollbar twice when fixed panels already start after the gutter", () => {
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal("visualViewport", Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, width: 375, height: 715 }));
+    const root = document.documentElement;
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(new DOMRect(15, 0, 375, 715));
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return 15 + (parseFloat(this.style.left) || 0);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(344);
+    render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" touchSize />);
+    const trigger = screen.getByRole("button", { name: "انتخاب تاریخ" });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(346, 100, 44, 44));
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.left).toBe("8px");
+    expect(dialog.offsetLeft + parseFloat(dialog.style.width)).toBeLessThanOrEqual(375);
+    fireEvent(window, new Event("resize"));
+    expect(dialog.style.left).toBe("8px");
+  });
+
   it("uses the visible viewport and updates when it resizes", () => {
     vi.stubGlobal("innerWidth", 390);
     const visual = Object.assign(new EventTarget(), { offsetLeft: 20, offsetTop: 60, width: 320, height: 260 });
