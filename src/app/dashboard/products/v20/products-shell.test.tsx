@@ -133,6 +133,14 @@ afterEach(() => {
 });
 
 describe("ProductsV20Shell", () => {
+  it("uses the service create entry for both navigation and breadcrumb", () => {
+    const label = "افزودن الگوی خدمت";
+    const groups = [{ key: "purchasing", label: "خرید و انبار", entries: [{ label, href: "/accounting/products/new" }] }];
+    render(<ProductsV20Shell {...baseProps} groups={groups}><div /></ProductsV20Shell>);
+    expect(screen.getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText(label, { selector: "b" }).getAttribute("aria-current")).toBe("page");
+  });
+
   it("renders the real accounting groups with the active add-product entry and helpers", async () => {
     render(
       <ProductsV20Shell {...baseProps}>

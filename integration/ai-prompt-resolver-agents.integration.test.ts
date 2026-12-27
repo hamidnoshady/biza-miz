@@ -646,6 +646,26 @@ describe("system agents — Superadmin builds, tenants meet through a card", () 
     expect(widened.tools).toEqual(["run_report"]);
   });
 
+  it("keeps assignments on the live identity through version promotion and rollback", async () => {
+    const first = await publishAgent("versioned-helper");
+    const assignment = await agents.createAgentAssignment({
+      agentId: first.id, businessId: alpha.businessId, prompt: "پیشنهاد ثابت", createdBy: alpha.userId,
+    });
+    const input = {
+      businessId: alpha.businessId, businessType: "food_service", permissions: [], enabledApps: [], enabledFeatures: [],
+    };
+    const draft = await agents.updateSystemAgent({ id: first.id, patch: { name: "نسخهٔ دوم", allowedTools: ["run_report"] }, updatedBy: alpha.userId });
+    expect(draft).toMatchObject({ state: "draft", version: first.version + 1, stableId: first.id });
+    expect(draft!.id).not.toBe(first.id);
+    expect((await agents.eligibleAgentCards(input))[0]).toMatchObject({ assignmentId: assignment.id, agentName: first.name, allowedTools: [] });
+    const published = await agents.publishSystemAgent({ id: draft!.id, publishedBy: alpha.userId });
+    expect(published).toMatchObject({ id: first.id, state: "published", previousVersion: first.version });
+    expect((await agents.eligibleAgentCards(input))[0]).toMatchObject({ assignmentId: assignment.id, agentName: "نسخهٔ دوم", allowedTools: ["run_report"] });
+    const restored = await agents.changeSystemAgentVersion({ action: "rollback", id: first.id, actor: alpha.userId, expectedVersion: published!.version });
+    expect(restored).toMatchObject({ id: first.id, name: first.name, version: published!.version + 1, state: "published" });
+    expect((await agents.eligibleAgentCards(input))[0]).toMatchObject({ assignmentId: assignment.id, agentName: first.name, allowedTools: [] });
+  });
+
   it("refuses a malformed agent rather than saving half of one", async () => {
     // `validateAgentInput` is the gate; a bad key is a hard error, not a slug.
     expect(

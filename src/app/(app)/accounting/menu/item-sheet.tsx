@@ -30,6 +30,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { V18Button } from "@/app/dashboard/v18/v18-ui";
 import { CatalogueDrawer } from "@/app/dashboard/catalogue/catalogue-ui";
 import catalogueStyles from "@/app/dashboard/catalogue/catalogue.module.css";
 import { Switch } from "@/components/ui/switch";
@@ -44,7 +45,6 @@ import {
 import {
   ErrorBox,
   Field,
-  PrimaryButton,
   SecondaryButton,
   api,
   errorMessageOrRaw,
@@ -444,15 +444,15 @@ export function ItemSheet({
               <>
                 {/* A save already in flight disables the CTA: a second one
                     would create a second item (issue #911). */}
-                <PrimaryButton disabled={busy} onClick={() => void save()}>
+                <V18Button type="submit" variant="primary" disabled={busy} onClick={() => void save()}>
                   {editing ? "ذخیرهٔ تغییرات" : "افزودن آیتم"}
-                </PrimaryButton>
-                <SecondaryButton onClick={onClose}>انصراف</SecondaryButton>
+                </V18Button>
+                <V18Button onClick={onClose}>انصراف</V18Button>
               </>
             ) : (
               // `menu.view` only: there is nothing to save, so the drawer is a
               // detail view that closes rather than a form the API would refuse.
-              <SecondaryButton onClick={onClose}>بستن</SecondaryButton>
+              <V18Button onClick={onClose}>بستن</V18Button>
             )}
           </div>
         </div>

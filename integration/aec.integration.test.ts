@@ -51,7 +51,11 @@ function maintenanceUrl(): string {
   return url.toString();
 }
 
+const previousDeploymentRole = process.env.DEPLOYMENT_ROLE;
+
 beforeAll(async () => {
+  // Workspace recommendations require a runtime that can serve them.
+  process.env.DEPLOYMENT_ROLE = "central";
   databaseName = `pos_aec_${randomUUID().replaceAll("-", "")}`;
 
   const maintenance = new Client({ connectionString: maintenanceUrl() });
@@ -81,6 +85,8 @@ afterAll(async () => {
   await db?.end();
   await dbLib?.getPool().end().catch(() => {});
   process.env.DATABASE_URL = rootDatabaseUrl;
+  if (previousDeploymentRole === undefined) delete process.env.DEPLOYMENT_ROLE;
+  else process.env.DEPLOYMENT_ROLE = previousDeploymentRole;
 
   const maintenance = new Client({ connectionString: maintenanceUrl() });
   await maintenance.connect();

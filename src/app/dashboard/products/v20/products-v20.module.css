@@ -2167,8 +2167,10 @@ textarea.input {
 .mobileSave button {
   min-width: 0;
   min-height: 46px;
-  padding: 0 10px;
+  padding: 4px 10px;
   font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (min-width: 1080px) {
   .mobileSave {

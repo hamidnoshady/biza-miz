@@ -121,8 +121,9 @@ run. `outstanding = Σ lines − Σ net allocations`, derived, never stored.
   (`payoutRequestHash`: run, allocations with `all` kept distinct from a number, account,
   method, the *requested* paid date, memo). A retry with the same key and fingerprint returns
   the payout it made (`200`, `replayed: true`). The same key with a different request is
-  `409 idempotency_key_conflict`. The fingerprint uses the requested date, not the resolved
-  one, so a retry the next day still matches.
+  `409 idempotency_key_conflict`, including concurrent requests on different runs of the same
+  business. The fingerprint uses the requested date, not the resolved one, so a retry the next
+  day still matches. Replays require payout permission, including after a run closes.
 - The paid date defaults to the business's today and may not be in the future.
 
 **Reversal.** `POST /api/commission/payouts/[id]/reverse` posts a mirror entry
@@ -222,7 +223,11 @@ Calculation records each warning on the run, with the text the screen shows (`co
   suppress this warning. Sales value is pre-discount Σ unit price × quantity, not a payable.
   A warning never creates an accrual or a payment. Existing signed accruals remain authoritative.
 
-The run's CSV export (`runs` list) carries a warning count per run.
+The runs CSV includes a warning count per run. The run-lines CSV includes snapshot identifiers
+for the accrual, rule, source sale or return, journal, and originating run for carry-forward rows.
+Each export includes the entire filtered selection or refuses `too_many_export_rows`; it never
+silently clips rows. The limits are 5,000 runs and 20,000 lines. Narrow by status or seller,
+respectively.
 
 ## Approval summary
 

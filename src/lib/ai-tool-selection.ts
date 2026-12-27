@@ -21,7 +21,9 @@
 import type { AgentMode, OpenAiTool } from "./ai";
 import type { AiTaskFeatureKey } from "./ai-tasks";
 import type { AppKey } from "./apps";
-import type { Permission } from "./permissions";
+import { PERMISSIONS, type Permission } from "./permissions";
+import type { Industry } from "./industries";
+import { isServiceInvoiceIndustry } from "./service-invoice";
 import { canUseAiTool } from "./ai-capabilities";
 import { estimateTokens } from "./ai-billing";
 import {
@@ -324,6 +326,12 @@ export function selectAiTools(input: AiToolSelectionInput): AiToolSelection {
     } else if (!protocol && allowedByAgent && !allowedByAgent.has(name)) {
       exclusion = "agent_allowlist";
     } else if (!protocol && input.permissions && !canUseAiTool(name, input.permissions)) {
+      exclusion = "permission";
+    } else if (
+      !protocol && input.permissions && input.industry &&
+      (name === "list_products" || name === "get_product" || name === "get_catalogue_summary") &&
+      !input.permissions.has(isServiceInvoiceIndustry(input.industry as Industry) ? PERMISSIONS.ordersView : PERMISSIONS.inventoryView)
+    ) {
       exclusion = "permission";
     }
 

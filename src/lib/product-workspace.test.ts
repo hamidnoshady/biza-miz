@@ -14,12 +14,12 @@ function flatten(items: NavItem[]): NavItem[] {
 const features = { inventory: true, ledger: true, reporting: true, reservations: true, delivery: true };
 
 describe("retail catalogue entry adapters", () => {
-  it("covers the canonical retail registry and excludes all other industries", () => {
+  it("offers the list to every industry while preserving retail-only adapters and label capability", () => {
     for (const industry of ENABLED_INDUSTRIES) {
       expect(catalogueAdapterFor(industry) !== null, industry).toBe(isRetailCatalogueIndustry(industry));
       const items = flatten(accessibleNavItemsFor(industry, { settingsTabs: [] }, "owner", new Set(ALL_PERMISSIONS), features));
-      expect(items.some((item) => item.href === ACCOUNTING_WORKSPACE_HREFS.products), industry)
-        .toBe(isRetailCatalogueIndustry(industry));
+      expect(items.filter((item) => item.href === ACCOUNTING_WORKSPACE_HREFS.products), industry)
+        .toHaveLength(1);
       const labelEntry = items.find((item) => item.href === `${ACCOUNTING_WORKSPACE_HREFS.products}/barcode-templates`);
       expect(Boolean(labelEntry), industry).toBe(isRetailCatalogueIndustry(industry) && hasCapability(industry, "barcode"));
       if (labelEntry) expect(labelEntry.label).toBe("بارکد و برچسب محصولات");

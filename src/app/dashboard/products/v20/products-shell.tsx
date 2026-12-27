@@ -424,7 +424,9 @@ export function ProductsV20Shell({
 
   const subpageCrumb = isProductsRoot
     ? null
-    : (PRODUCTS_CRUMB_LABELS[normalizedPath] ?? activeEntryLabel ?? "محصولات");
+    : isAddProductStudio && activeEntryLabel
+      ? activeEntryLabel
+      : (PRODUCTS_CRUMB_LABELS[normalizedPath] ?? activeEntryLabel ?? "محصولات");
   const topbarLabel = subpageCrumb
     ? `نوار بالایی صفحهٔ ${subpageCrumb}`
     : "نوار بالایی صفحهٔ محصولات";

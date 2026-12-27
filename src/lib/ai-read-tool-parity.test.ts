@@ -104,6 +104,30 @@ describe("#1724 — canonical read execution", () => {
     reads.query.mockResolvedValue({ rows: [] });
   });
 
+  it("routes branch-pinned service reads without stock, but not into another industry's inventory", () =>
+    runInTenantScope(businessScope("tenant", "branch", "actor"), async () => {
+      const permitted = new Set([PERMISSIONS.ordersView]);
+      reads.industry.mockResolvedValue("service_saas");
+      const products = () => runReadTool("list_products", { locationId: "other" }, "tenant", undefined,
+        "actor", permitted, "branch", { allowedBranchIds: ["branch"] });
+      expect(await products()).toMatchObject({ ok: false });
+      const summary = () => runReadTool("get_catalogue_summary", {}, "tenant", undefined,
+        "actor", permitted, "branch", { allowedBranchIds: ["branch"] });
+      expect(await summary()).toMatchObject({ ok: true, data: {
+        adapter: "service-templates", scope: { locationId: "branch" }, counts: { records: 0 },
+      } });
+      reads.branch.mockResolvedValueOnce({ id: "other" });
+      expect(await summary()).toMatchObject({ ok: false });
+      reads.industry.mockResolvedValue("cosmetics");
+      expect(await summary()).toMatchObject({ ok: false, data: { permission: PERMISSIONS.inventoryView } });
+    }));
+
+  it("offers service catalogue tools on Accounting without granting inventory actions", () => {
+    const tools = assistantNames({ industry: "service_saas", enabledFeatures: {}, permissions: new Set([PERMISSIONS.ordersView]) });
+    for (const name of ["list_products", "get_product", "get_catalogue_summary"]) expect(tools).toContain(name);
+    expect(tools).not.toContain("list_stock_levels");
+  });
+
   it("reads only the live authorized batch location and refuses stale pins", () =>
     runInTenantScope(businessScope("tenant", "branch", "actor"), async () => {
       reads.batches.mockResolvedValueOnce([{ expiryDate: "2026-01-01", bucket: "expired" }]).mockResolvedValueOnce([]);

@@ -1,365 +1,308 @@
 "use client";
 
-/**
- * Issue #799 §22 — «ویجت‌های پیشنهادی»: the platform's recommended AI widgets.
- *
- * The console half of §22's last sentence. What lives here are the *offers*: one
- * row per industry (or «همهٔ کسب‌وکارها»), each with the prompt the assistant runs
- * when a member adds it. A member's own widgets are not visible from here and
- * cannot be touched from here — the widget catalogue is an offer list, and
- * `ai_widgets` belongs to the member who wrote it.
- *
- * Three deliberate choices on screen:
- *
- *   * **Retire, do not delete.** A recommendation somebody has already added is
- *     referenced by the widget it created; disabling it stops the offer and
- *     keeps that provenance. The button says «بازنشسته کردن», not «حذف».
- *   * **The permissions are checked in the open.** A recommendation asking for a
- *     key its intended audience lacks is offered to nobody, which looks like a
- *     bug from the tenant side, so the list prints each widget's permissions as
- *     chips rather than hiding them in the editor.
- *   * **The prompt is text, not power.** A prompt is executed under the *viewer's*
- *     own permissions (`runAecReadTool` and friends run as the member), so this
- *     page cannot widen anyone's access by writing a sentence — the header says
- *     so, because an operator should not have to guess.
- */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { BadgeCheckIcon, PlusIcon, SparklesIcon } from "lucide-react";
-import { api, Button, Card, EmptyState, ErrorBox, Field, inputClass, selectClass, useCan } from "../../ui";
+import { useCallback, useEffect, useState } from "react";
+import type { AiWidgetTemplate } from "@/lib/ai-widget-admin";
+import {
+  WIDGET_FORMAT_LABELS, WIDGET_LAYOUT_PRESETS, cataloguedWidgetSource, validateWidgetTemplateInput,
+  widgetIndustryLabel, widgetPermissionLabel, widgetSourceLabel, widgetTemplateIndustryOptions, type WidgetFieldErrors,
+} from "@/lib/ai-widget-template-policy";
+import { api, Button, Card, EmptyState, ErrorBox, errorMessage, Field, InfoBox, inputClass, SkeletonRows, StatusBadge, useCan } from "../../ui";
 import { AiConsoleNav } from "../ai-console-nav";
+import { EMPTY_FILTERS, GROUP_LABELS, STATUS_LABELS, groupWidgetCatalogue, type WidgetFilters, type WidgetGroup } from "./widget-catalogue";
+import { WidgetEditor, WidgetSourceOptions, type WidgetDraft } from "./widget-editor";
+import { WidgetPreview } from "./widget-preview";
 
-interface IndustryOption {
-  value: string;
-  label: string;
-}
-
-interface WidgetTemplate {
-  id: string;
-  name: string;
-  description: string;
-  industry: string;
-  sourceApp: string;
-  prompt: string;
-  outputFormat: string;
-  requiredPermissions: string[];
-  defaultWidth: number;
-  defaultHeight: number;
-  enabled: boolean;
-  createdBy: string | null;
-  updatedAt: string;
-}
-
-interface Draft {
-  id: string | null;
-  name: string;
-  description: string;
-  industry: string;
-  sourceApp: string;
-  prompt: string;
-  outputFormat: string;
-  requiredPermissions: string;
-  width: number;
-  height: number;
-}
-
-const EMPTY_DRAFT: Draft = {
+const ENDPOINT = "/api/platform/ai/widgets";
+const INDUSTRY_OPTIONS = widgetTemplateIndustryOptions();
+const EMPTY_DRAFT: WidgetDraft = {
   id: null,
   name: "",
   description: "",
   industry: "all",
-  sourceApp: "workspace",
+  sourceApp: "all",
   prompt: "",
-  outputFormat: "bullets",
-  requiredPermissions: "workspace.view",
-  width: 2,
+  outputFormat: "summary",
+  requiredPermissions: [],
+  width: 1,
   height: 1,
+  enabled: false,
 };
 
-const OUTPUT_FORMAT_LABELS: Record<string, string> = {
-  summary: "خلاصه",
-  bullets: "بندبند",
-  metric: "عدد",
+const ERROR_LABELS: Record<string, string> = {
+  invalid_request: "درخواست معتبر نیست؛ دوباره تلاش کنید.",
+  invalid_widget: "فیلدهای مشخص‌شده را اصلاح کنید.",
+  unknown_industry: "نوع کسب‌وکار ثبت‌شده معتبر نیست.",
+  unknown_app: "برنامه یا قابلیت ثبت‌شده معتبر نیست.",
+  unknown_permission: "یک یا چند مجوز ثبت‌شده معتبر نیستند.",
+  template_not_found: "این قالب دیگر در دسترس نیست؛ فهرست را دوباره بارگیری کنید.",
 };
 
-const PERMISSION_LABELS: Record<string, string> = {
-  "workspace.view": "مشاهدهٔ میز کار",
-  "workspace.approve": "تأیید میز کار",
-  "ledger.view": "مشاهدهٔ دفاتر",
-  "ai.use": "استفاده از دستیار",
-};
+function widgetError(code?: string): string {
+  return code && Object.hasOwn(ERROR_LABELS, code) ? ERROR_LABELS[code] : errorMessage(code);
+}
+
+function toDraft(template: AiWidgetTemplate): WidgetDraft {
+  const { id, name, description, industry, sourceApp, prompt, outputFormat, requiredPermissions, defaultWidth, defaultHeight, enabled } = template;
+  return { id, name, description, industry, sourceApp: cataloguedWidgetSource(sourceApp), prompt, outputFormat,
+    requiredPermissions, width: defaultWidth, height: defaultHeight, enabled };
+}
 
 export default function PlatformAiWidgetsPage() {
-  const can = useCan();
-  const canManage = can("ai.config.manage");
-  const [templates, setTemplates] = useState<WidgetTemplate[] | null>(null);
-  const [industries, setIndustries] = useState<IndustryOption[]>([]);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [error, setError] = useState("");
+  const canManage = useCan()("ai.config.manage");
+  const [templates, setTemplates] = useState<AiWidgetTemplate[]>([]);
+  const [filters, setFilters] = useState<WidgetFilters>(EMPTY_FILTERS);
+  const [groupBy, setGroupBy] = useState<WidgetGroup>("industry");
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ draft: WidgetDraft; initial: WidgetDraft } | null>(null);
+  const [discard, setDiscard] = useState(false);
+  const [transition, setTransition] = useState<AiWidgetTemplate | null>(null);
+  const [busy, setBusy] = useState<"load" | "save" | "status" | null>("load");
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [statusError, setStatusError] = useState("");
+  const [fields, setFields] = useState<WidgetFieldErrors>({});
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const { ok, data } = await api<{ templates: WidgetTemplate[]; industries: IndustryOption[] }>(
-      "/api/platform/ai/widgets",
-    );
-    if (!ok) {
-      setError("بارگذاری فهرست ویجت‌ها ناموفق بود.");
-      setTemplates([]);
-      return;
+  const draft = editing?.draft ?? null;
+  const dirty = Boolean(editing && JSON.stringify(editing.draft) !== JSON.stringify(editing.initial));
+  const filtered = Object.values(filters).some(Boolean);
+  const groups = groupWidgetCatalogue(templates, filters, groupBy);
+  const catalogueLocked = Boolean(draft || transition || busy);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setBusy("load");
+    setLoadError("");
+    try {
+      const { ok, data, aborted } = await api<{ templates?: AiWidgetTemplate[]; error?: string }>(ENDPOINT, { signal });
+      if (aborted || signal?.aborted) return;
+      if (!ok || !data.templates) setLoadError(`بارگیری فهرست ویجت‌ها ناموفق بود. ${widgetError(data.error)}`);
+      else setTemplates(data.templates);
+    } finally {
+      if (!signal?.aborted) setBusy(null);
     }
-    setTemplates(data.templates);
-    setIndustries(data.industries);
   }, []);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
-  const byIndustry = useMemo(() => {
-    const groups = new Map<string, WidgetTemplate[]>();
-    for (const template of templates ?? []) {
-      const list = groups.get(template.industry) ?? [];
-      list.push(template);
-      groups.set(template.industry, list);
-    }
-    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [templates]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
-  const labelFor = (industry: string) =>
-    industries.find((option) => option.value === industry)?.label ?? industry;
+  function openEditor(template?: AiWidgetTemplate) {
+    const initial = template ? toDraft(template) : EMPTY_DRAFT;
+    setEditing({ initial, draft: initial });
+    setFields({});
+    setSaveError("");
+    setNotice("");
+    setPreviewId(null);
+  }
+
+  function changeDraft(patch: Partial<WidgetDraft>) {
+    setEditing((current) => current && ({ ...current, draft: { ...current.draft, ...patch } }));
+    setFields((current) => {
+      const next = { ...current };
+      for (const key of Object.keys(patch) as Array<keyof WidgetDraft>) if (key !== "id") delete next[key];
+      return next;
+    });
+    setSaveError("");
+  }
+
+  function closeEditor() {
+    setDiscard(false);
+    setEditing(null);
+    setSaveError("");
+    setFields({});
+  }
 
   async function save() {
-    if (!draft || busy) return;
-    if (!draft.name.trim() || !draft.prompt.trim()) {
-      setError("نام و متن پرسش لازم است.");
+    if (!draft || busy || discard || !canManage) return;
+    const result = validateWidgetTemplateInput(draft);
+    if (!result.ok) {
+      setFields(result.fields);
+      setSaveError(widgetError(result.error));
       return;
     }
-    setBusy(true);
-    setError("");
+    setFields({});
+    setSaveError("");
     setNotice("");
-    const { ok, data } = await api<{ template: WidgetTemplate }>("/api/platform/ai/widgets", {
-      method: "POST",
-      body: JSON.stringify({
-        id: draft.id,
-        name: draft.name,
-        description: draft.description,
-        industry: draft.industry,
-        sourceApp: draft.sourceApp,
-        prompt: draft.prompt,
-        outputFormat: draft.outputFormat,
-        requiredPermissions: draft.requiredPermissions
-          .split(/[,\s]+/)
-          .map((value) => value.trim())
-          .filter(Boolean),
-        width: draft.width,
-        height: draft.height,
-      }),
-    });
-    setBusy(false);
-    if (!ok) {
-      setError("ذخیره نشد؛ نام، متن پرسش و صنعت را بررسی کنید.");
-      return;
+    setBusy("save");
+    try {
+      const { input } = result;
+      // Creation is inactive. For edits, only the status action changes eligibility state.
+      const { ok, data } = await api<{ template?: AiWidgetTemplate; error?: string; fields?: WidgetFieldErrors }>(ENDPOINT, {
+        method: "POST",
+        body: JSON.stringify({ ...input, enabled: input.id ? undefined : false }),
+      });
+      if (!ok || !data.template) {
+        setSaveError(widgetError(data.error));
+        setFields(data.fields ?? {});
+        return;
+      }
+      const saved = data.template;
+      setTemplates((current) => input.id ? current.map((template) => template.id === saved.id ? saved : template) : [saved, ...current]);
+      closeEditor();
+      setNotice(input.id ? "تغییرات ویجت ذخیره شد." : "ویجت بدون پیشنهاد ذخیره شد. برای پیشنهاد به کاربران، آن را فعال کنید.");
+    } finally {
+      setBusy(null);
     }
-    setNotice(draft.id ? "ویجت پیشنهادی به‌روز شد." : "ویجت پیشنهادی ساخته شد.");
-    setDraft(null);
-    await load();
   }
 
-  async function toggle(template: WidgetTemplate) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
+  function askStatus(template: AiWidgetTemplate) {
+    setTransition(template);
+    setStatusError("");
     setNotice("");
-    const { ok } = await api(`/api/platform/ai/widgets/${template.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ enabled: !template.enabled }),
-    });
-    setBusy(false);
-    if (!ok) {
-      setError("تغییر وضعیت انجام نشد.");
-      return;
-    }
-    setNotice(template.enabled ? "ویجت بازنشسته شد و دیگر پیشنهاد نمی‌شود." : "ویجت دوباره پیشنهاد می‌شود.");
-    await load();
+    setPreviewId(null);
   }
+
+  async function changeStatus() {
+    if (!transition || busy || !canManage) return;
+    setStatusError("");
+    setBusy("status");
+    try {
+      const { ok, data } = await api<{ template?: AiWidgetTemplate; error?: string }>(`${ENDPOINT}/${transition.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: !transition.enabled }),
+      });
+      if (!ok || !data.template) {
+        setStatusError(widgetError(data.error));
+        return;
+      }
+      const updated = data.template;
+      setTemplates((current) => current.map((template) => template.id === updated.id ? updated : template));
+      setTransition(null);
+      setNotice(updated.enabled ? "ویجت فعال شد و به مخاطبان واجد شرایط پیشنهاد می‌شود." : "ویجت بازنشسته شد و دیگر پیشنهاد نمی‌شود.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const editor = canManage && draft ? (
+    discard ? <Card title="لغو پیش‌نویس">
+      <p className="mb-3 text-sm">تغییرات ذخیره نشده‌اند. آیا پیش‌نویس را کنار می‌گذارید؟</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="danger" onClick={closeEditor}>کنار گذاشتن تغییرات</Button>
+        <Button variant="ghost" onClick={() => setDiscard(false)}>ادامهٔ ویرایش</Button>
+      </div>
+    </Card> : <WidgetEditor key={draft.id ?? "new"} draft={draft} errors={fields} saveError={saveError} dirty={dirty} saving={busy === "save"}
+      onChange={changeDraft} onSave={() => void save()} onCancel={() => dirty ? setDiscard(true) : closeEditor()} />
+  ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5">
+    <div className="mx-auto w-full max-w-6xl space-y-4" dir="rtl">
       <AiConsoleNav />
-      <div className="flex items-start gap-3">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-300">
-          <SparklesIcon className="size-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold">ویجت‌های پیشنهادی</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            ویجت‌هایی که به کسب‌وکارهای هر صنعت پیشنهاد می‌شوند. این‌ها فقط <em>پیشنهاد</em> هستند: کاربر
-            می‌تواند آن‌ها را اضافه کند یا ویجت خودش را بنویسد. متن پرسش با دسترسی‌های همان کاربر اجرا
-            می‌شود، پس این صفحه دسترسی کسی را باز نمی‌کند.
-            {canManage ? "" : " (فقط مشاهده — تغییر در اختیار مدیر ارشد است.)"}
-          </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl font-bold text-foreground">ویجت‌های پیشنهادی</h1>
+          <p className="text-sm text-muted-foreground">قالب‌های پیشنهادی دستیار را برای نوع کسب‌وکار، برنامه و مجوزهای کاربران مدیریت کنید.</p>
         </div>
+        {canManage && <Button disabled={catalogueLocked || Boolean(loadError)} onClick={() => openEditor()}>ویجت پیشنهادی جدید</Button>}
       </div>
+      <InfoBox>این قالب‌ها اختیاری‌اند و دسترسی تازه‌ای به کاربران نمی‌دهند. تغییر یا بازنشستگی قالب، ویجت‌های شخصی اعضا را تغییر نمی‌دهد.
+        {!canManage && " این صفحه برای شما فقط خواندنی است."}
+      </InfoBox>
+      {notice && <div role="status"><InfoBox>{notice}</InfoBox></div>}
+      {loadError && <div role="alert"><ErrorBox>{loadError} <Button variant="ghost" disabled={Boolean(busy)} onClick={() => void load()}>بارگیری دوباره</Button></ErrorBox></div>}
+      {draft && !draft.id && editor}
 
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {notice ? (
-        <p className="mb-3 rounded-xl border border-border/80 bg-muted/40 p-3 text-sm">{notice}</p>
-      ) : null}
-
-      {canManage ? (
-        <div className="mb-4">
-          <Button onClick={() => setDraft(draft ? null : { ...EMPTY_DRAFT })}>
-            <PlusIcon className="size-4" aria-hidden="true" />
-            {draft ? "بستن فرم" : "ویجت پیشنهادی جدید"}
-          </Button>
-        </div>
-      ) : null}
-
-      {draft && canManage ? (
-        <Card title={draft.id ? "ویرایش ویجت پیشنهادی" : "ویجت پیشنهادی جدید"}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="نام">
-              <input
-                className={inputClass}
-                value={draft.name}
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              />
-            </Field>
-            <Field label="صنعت">
-              <select
-                className={selectClass}
-                value={draft.industry}
-                onChange={(event) => setDraft({ ...draft, industry: event.target.value })}
-              >
-                {industries.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="توضیح کوتاه">
-              <input
-                className={inputClass}
-                value={draft.description}
-                onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-              />
-            </Field>
-            <Field label="برنامهٔ مبدأ">
-              <input
-                className={inputClass}
-                value={draft.sourceApp}
-                onChange={(event) => setDraft({ ...draft, sourceApp: event.target.value })}
-              />
-            </Field>
-            <Field label="شکل نمایش">
-              <select
-                className={selectClass}
-                value={draft.outputFormat}
-                onChange={(event) => setDraft({ ...draft, outputFormat: event.target.value })}
-              >
-                {Object.entries(OUTPUT_FORMAT_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="مجوزهای لازم (با فاصله یا کاما)">
-              <input
-                className={inputClass}
-                value={draft.requiredPermissions}
-                onChange={(event) => setDraft({ ...draft, requiredPermissions: event.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="mt-3">
-            <Field label="متن پرسش">
-              <textarea
-                className={`${inputClass} min-h-32`}
-                value={draft.prompt}
-                onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="mt-4 flex items-center gap-2">
-            <Button onClick={save}>{busy ? "در حال ذخیره…" : "ذخیره"}</Button>
-            <Button onClick={() => setDraft(null)}>انصراف</Button>
-          </div>
+      {busy === "load" ? <SkeletonRows label="در حال بارگیری فهرست ویجت‌های پیشنهادی" /> : !loadError && <>
+        <Card title="فهرست ویجت‌ها">
+          <fieldset disabled={catalogueLocked} className="min-w-0">
+            <div className="grid gap-x-3 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="جست‌وجوی ویجت">
+                <input type="search" className={inputClass} value={filters.search} placeholder="نام، توضیح یا مجوز" onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+              </Field>
+              <Field label="نوع کسب‌وکار">
+                <select className={inputClass} value={filters.industry} onChange={(e) => setFilters({ ...filters, industry: e.target.value })}>
+                  <option value="">همهٔ گروه‌های کسب‌وکار</option>
+                  {INDUSTRY_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <Field label="برنامه یا قابلیت مبدأ">
+                <select className={inputClass} value={filters.app} onChange={(e) => setFilters({ ...filters, app: e.target.value })}>
+                  <option value="">همهٔ مبدأها</option><WidgetSourceOptions />
+                </select>
+              </Field>
+              <Field label="قالب نمایش">
+                <select className={inputClass} value={filters.format} onChange={(e) => setFilters({ ...filters, format: e.target.value })}>
+                  <option value="">همهٔ قالب‌ها</option>
+                  {Object.entries(WIDGET_FORMAT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <Field label="وضعیت">
+                <select className={inputClass} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+                  <option value="">همهٔ وضعیت‌ها</option>
+                  {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <Field label="گروه‌بندی بر اساس">
+                <select className={inputClass} value={groupBy} onChange={(e) => setGroupBy(e.target.value as WidgetGroup)}>
+                  {Object.entries(GROUP_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+            </div>
+            {filtered && <Button variant="ghost" onClick={() => setFilters(EMPTY_FILTERS)}>پاک کردن فیلترها</Button>}
+          </fieldset>
+          {draft && <p className="mt-1 text-xs text-muted-foreground">برای تغییر فیلترها، ابتدا پیش‌نویس را ذخیره یا لغو کنید.</p>}
         </Card>
-      ) : null}
-
-      {!templates ? (
-        <p className="text-sm text-muted-foreground">در حال بارگذاری…</p>
-      ) : templates.length === 0 ? (
-        <EmptyState title="هنوز ویجتی پیشنهاد نشده است" hint="با «ویجت پیشنهادی جدید» اولین پیشنهاد این صنعت را بسازید." />
-      ) : (
-        <div className="flex flex-col gap-4">
-          {byIndustry.map(([industry, list]) => (
-            <Card key={industry} title={labelFor(industry)}>
-              <ul className="flex flex-col divide-y divide-border/80">
-                {list.map((template) => (
-                  <li key={template.id} className="flex flex-col gap-2 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{template.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {OUTPUT_FORMAT_LABELS[template.outputFormat] ?? template.outputFormat}
-                      </span>
-                      {template.enabled ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">
-                          <BadgeCheckIcon className="size-3.5" aria-hidden="true" />
-                          پیشنهاد می‌شود
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                          بازنشسته
-                        </span>
-                      )}
-                      {template.requiredPermissions.map((permission) => (
-                        <span
-                          key={permission}
-                          className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                        >
-                          {PERMISSION_LABELS[permission] ?? permission}
-                        </span>
-                      ))}
+        {groups.length === 0 && (filtered && templates.length > 0
+          ? <EmptyState title="ویجتی مطابق فیلترها پیدا نشد" hint="عبارت جست‌وجو یا فیلترها را تغییر دهید." />
+          : <EmptyState title="هنوز قالب پیشنهادی ثبت نشده است" hint={canManage ? "برای شروع، یک ویجت پیشنهادی جدید بسازید." : undefined} />)}
+        {groups.map((group) => (
+          <Card key={group.key} title={group.label}>
+            <ul className="divide-y divide-border">
+              {group.templates.map((template) => (
+                <li key={template.id} className="space-y-2 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 wrap-anywhere font-semibold">{template.name}</h3>
+                    <StatusBadge status={template.enabled ? "active" : "بازنشسته / غیرفعال"} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {widgetIndustryLabel(template.industry)} · {widgetSourceLabel(template.sourceApp)} · {WIDGET_FORMAT_LABELS[template.outputFormat]}
+                    {" · "}{WIDGET_LAYOUT_PRESETS.width.find(({ value }) => value === template.defaultWidth)?.label}
+                    {" × "}{WIDGET_LAYOUT_PRESETS.height.find(({ value }) => value === template.defaultHeight)?.label}
+                  </p>
+                  {template.description && <p className="wrap-anywhere text-sm text-muted-foreground">{template.description}</p>}
+                  <p className="wrap-anywhere text-xs text-muted-foreground">مجوزهای لازم: {template.requiredPermissions.map(widgetPermissionLabel).join("، ") || "بدون مجوز اضافه"}</p>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-muted-foreground">متن پرسش قالب</summary>
+                    <p dir="auto" className="mt-1 whitespace-pre-wrap wrap-anywhere">{template.prompt}</p>
+                  </details>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="ghost" disabled={catalogueLocked} onClick={() => setPreviewId(previewId === template.id ? null : template.id)}>
+                      {previewId === template.id ? "بستن پیش‌نمایش" : "پیش‌نمایش و شرایط نمایش"}
+                    </Button>
+                    {canManage && <>
+                      <Button variant="ghost" disabled={catalogueLocked} onClick={() => openEditor(template)}>ویرایش</Button>
+                      <Button variant="ghost" disabled={catalogueLocked} onClick={() => askStatus(template)}>{template.enabled ? "بازنشسته کردن" : "فعال‌سازی پیشنهاد"}</Button>
+                    </>}
+                  </div>
+                  {previewId === template.id && <WidgetPreview template={toDraft(template)} />}
+                  {draft?.id === template.id && editor}
+                  {canManage && transition?.id === template.id && <Card title={transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی پیشنهاد"}>
+                    <p className="mb-3 text-sm">{transition.enabled
+                      ? <>«{transition.name}» دیگر پیشنهاد نمی‌شود. نسخه‌های افزوده‌شده به ویجت‌های شخصی بدون تغییر می‌مانند.</>
+                      : <>«{transition.name}» به کاربران واجد شرایط در «{widgetIndustryLabel(transition.industry)}» پیشنهاد می‌شود.</>}</p>
+                    {statusError && <div role="alert"><ErrorBox>{statusError}</ErrorBox></div>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant={transition.enabled ? "danger" : "primary"} disabled={Boolean(busy)} onClick={() => void changeStatus()}>
+                        {busy === "status" ? "در حال ثبت…" : transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی"}
+                      </Button>
+                      <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setTransition(null)}>لغو</Button>
                     </div>
-                    {template.description ? (
-                      <p className="text-sm text-muted-foreground">{template.description}</p>
-                    ) : null}
-                    <p className="text-xs leading-6 text-muted-foreground">{template.prompt}</p>
-                    {canManage ? (
-                      <div className="flex gap-2">
-                        <Button
-                          onClick={() =>
-                            setDraft({
-                              id: template.id,
-                              name: template.name,
-                              description: template.description,
-                              industry: template.industry,
-                              sourceApp: template.sourceApp,
-                              prompt: template.prompt,
-                              outputFormat: template.outputFormat,
-                              requiredPermissions: template.requiredPermissions.join(", "),
-                              width: template.defaultWidth,
-                              height: template.defaultHeight,
-                            })
-                          }
-                        >
-                          ویرایش
-                        </Button>
-                        <Button onClick={() => toggle(template)}>
-                          {template.enabled ? "بازنشسته کردن" : "پیشنهاد دوباره"}
-                        </Button>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ))}
-        </div>
-      )}
+                  </Card>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ))}
+      </>}
     </div>
   );
 }

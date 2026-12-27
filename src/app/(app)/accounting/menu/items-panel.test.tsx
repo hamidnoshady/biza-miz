@@ -163,6 +163,8 @@ describe("ItemsPanel — the move-category dialog", () => {
 
     // Open the move dialog for لاته and choose a destination.
     await openRowMenu(user, "لاته");
+    expect(screen.getByRole("menuitem", { name: "جزئیات محصول" }).getAttribute("href"))
+      .toBe(`/accounting/products/${DATA.items[1].id}`);
     await user.click(await screen.findByRole("menuitem", { name: "انتقال به دسته" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeTruthy();

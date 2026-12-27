@@ -306,7 +306,8 @@ const GROUP_KEYWORDS: Record<Exclude<ToolGroup, "shared">, readonly string[]> = 
   "accounting:inventory": [
     "موجودی", "انبار", "خرید", "تأمین", "تامین", "کالا", "ضایعات", "دستور پخت",
     "مواد اولیه", "قیمت تمام", "انقضا", "بارکد", "انتقال", "تولید", "قیمت‌گذاری",
-    "inventory", "stock", "supplier", "purchase", "waste", "barcode", "expiry",
+    "محصول", "کاتالوگ", "بسته خدمات", "کاتالوگ خدمات", "محصولات خدماتی",
+    "inventory", "stock", "supplier", "purchase", "waste", "barcode", "expiry", "product", "catalogue", "catalog", "service package",
   ],
   "accounting:ledger": [
     "سند", "دفتر", "حساب", "تراز", "بدهی", "مطالبات", "مالیات", "ارزش افزوده",

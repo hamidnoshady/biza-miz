@@ -237,8 +237,9 @@ export interface CommissionStatement {
 // SQL fragments and row shapes
 // ---------------------------------------------------------------------------
 
-/** The most lines one export returns: a run that large is split by member rather than exported whole. */
-const EXPORT_LINE_CAP = 20000;
+/** A larger export must be narrowed, not silently truncated. */
+const EXPORT_LINE_CAP = 20_000;
+const EXPORT_RUN_CAP = 5_000;
 
 const isoTs = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
@@ -749,8 +750,9 @@ export async function exportCommissionRunLines(
       WHERE l.business_id = $1 AND l.run_id = $2 AND ($3::uuid IS NULL OR l.employee_id = $3::uuid)
       ORDER BY l.ordinal
       LIMIT $4`,
-    [businessId, runId, employeeId, EXPORT_LINE_CAP],
+    [businessId, runId, employeeId, EXPORT_LINE_CAP + 1],
   );
+  if (rows.length > EXPORT_LINE_CAP) throw new CommissionSettlementError("too_many_export_rows", 400);
   return rows.map((row) => ({
     runNumber: row.run_number,
     lineKind: row.line_kind,
@@ -764,6 +766,10 @@ export async function exportCommissionRunLines(
     amount: row.amount,
     ruleVersion: row.rule_version,
     entryId: row.entry_id,
+    accrualId: row.accrual_id,
+    ruleId: row.rule_id,
+    sourceId: row.source_id,
+    carriedFromRunId: row.carried_from_run_id,
   }));
 }
 
@@ -775,9 +781,10 @@ export async function exportCommissionRuns(
     `SELECT ${RUN_COLUMNS} FROM commission_settlement_runs
       WHERE business_id = $1 AND ($2::text IS NULL OR status = $2::text)
       ORDER BY run_number DESC
-      LIMIT 5000`,
-    [businessId, status],
+      LIMIT $3`,
+    [businessId, status, EXPORT_RUN_CAP + 1],
   );
+  if (rows.length > EXPORT_RUN_CAP) throw new CommissionSettlementError("too_many_export_rows", 400);
   return rows.map((row) => {
     const summary = toRunSummary(row);
     return {
@@ -799,6 +806,7 @@ export async function exportCommissionRuns(
 
 type LineDbRow = {
   id: string;
+  accrual_id: string | null;
   ordinal: number;
   run_id: string;
   run_number: number;
@@ -824,7 +832,7 @@ type LineDbRow = {
 };
 
 const LINE_SELECT = `
-  SELECT l.id, l.ordinal, l.run_id, r.run_number, l.line_kind, l.employee_id, l.employee_name, l.employee_code,
+  SELECT l.id, l.accrual_id, l.ordinal, l.run_id, r.run_number, l.line_kind, l.employee_id, l.employee_name, l.employee_code,
          l.employee_active, l.source_type, l.source_id, l.source_label, l.source_order_number, l.source_item_name,
          l.location_id, l.sale_date::text AS sale_date, l.entry_id, l.rule_id, l.rule_version, l.rule_terms,
          l.carried_from_run_id, l.basis_amount::text AS basis_amount, l.amount::text AS amount,
@@ -1813,6 +1821,7 @@ export async function recordCommissionPayout(
   input: PayoutInput,
   idempotencyKey: string | null,
 ): Promise<{ run: CommissionRunDetail; payout: CommissionPayout; replayed: boolean }> {
+  requirePermission(actor, PERMISSIONS.commissionPayout);
   return inTransaction(async (client) => {
     const run = await lockRun(client, businessId, runId);
     const requestHash = payoutRequestHash({
@@ -1959,6 +1968,14 @@ export async function recordCommissionPayout(
       payout: await loadPayout(clientRunner(client), businessId, payoutId),
       replayed: false,
     };
+  }).catch((err: unknown) => {
+    // Same-run requests serialize on lockRun. Another run can race the lookup;
+    // the business-wide unique index decides the winner and rolls back the loser.
+    const violation = err as { code?: string; constraint?: string } | null;
+    if (violation?.code === "23505" && violation.constraint === "uq_commission_settlement_payouts_idempotency") {
+      throw new CommissionSettlementError("idempotency_key_conflict", 409);
+    }
+    throw err;
   });
 }
 
@@ -1974,6 +1991,7 @@ export async function reverseCommissionPayout(
   payoutId: string,
   note: string | null,
 ): Promise<{ run: CommissionRunDetail; reversal: CommissionPayout; replayed: boolean }> {
+  requirePermission(actor, PERMISSIONS.commissionReverse);
   if (!isUuid(payoutId)) throw new CommissionSettlementError("payout_not_found", 404);
   return inTransaction(async (client) => {
     const { rows } = await client.query<PayoutRowDb>(
