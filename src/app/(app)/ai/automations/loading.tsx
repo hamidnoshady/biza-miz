@@ -1,4 +1,4 @@
-import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { V18FormPageSkeleton } from "@/app/dashboard/v18/v18-skeleton";
 import styles from "@/components/ai/ai-v18.module.css";
 
 /**
@@ -14,10 +14,7 @@ export default function AutomationsLoading() {
   return (
     <div className={`v18-surface-root ${styles.aiScope} ${styles.surface}`} aria-busy="true">
       <span className="sr-only">در حال بارگیری قاعده‌ها</span>
-      <V18Skeleton className={styles.skeletonBar} />
-      <V18Skeleton className={styles.skeletonRow} />
-      <V18Skeleton className={styles.skeletonRow} />
-      <V18Skeleton className={styles.skeletonRow} />
+      <V18FormPageSkeleton />
     </div>
   );
 }

@@ -46,6 +46,14 @@ import {
 } from "@/lib/ai-coworker";
 import { actionLabel, type ActionType } from "@/lib/ai";
 import { api } from "@/app/dashboard/ui";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableHead,
+  DataTableRow,
+  Td,
+  Th,
+} from "@/app/dashboard/data-table";
 import { V18Alert, V18Button, V18Field, V18Panel, V18Pill, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
@@ -364,7 +372,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
           {locked ? null : (
             <div className={styles.commandActions}>
               <V18Button
-                ref={addButton}
+                buttonRef={addButton}
                 variant="primary"
                 size="sm"
                 icon={PlusIcon}
@@ -404,25 +412,27 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
           </p>
         </V18Panel>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <caption className="sr-only">قاعده‌های خودکار این کسب‌وکار</caption>
-            <thead>
-              <tr>
-                <th scope="col">قاعده</th>
-                <th scope="col">هر وقت</th>
-                <th scope="col">آنگاه</th>
-                <th scope="col">وضعیت</th>
-                <th scope="col">عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
+        <DataTable
+          caption="قاعده‌های خودکار این کسب‌وکار"
+          className={styles.tableWrap}
+          tableClassName={styles.table}
+          frame={false}
+          dedicatedMobileView
+        >
+          <DataTableHead>
+            <Th>قاعده</Th>
+            <Th>هر وقت</Th>
+            <Th>آنگاه</Th>
+            <Th>وضعیت</Th>
+            <Th>عملیات</Th>
+          </DataTableHead>
+          <DataTableBody>
               {automations.map((a) => {
                 const cond = conditionSummary(a, fieldLabels);
                 const confirming = confirmId === a.id;
                 return (
-                  <tr key={a.id}>
-                    <td data-label="قاعده" className={styles.nameCell}>
+                  <DataTableRow key={a.id}>
+                    <Td data-label="قاعده" className={styles.nameCell}>
                       <span className={styles.ruleName}>{a.name}</span>
                       {cond ? <span className={styles.subtle}>{cond}</span> : null}
                       {a.cooldownMinutes > 0 ? (
@@ -430,10 +440,10 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                           حداقل فاصله: <bdi dir="ltr">{a.cooldownMinutes.toLocaleString("fa-IR")}</bdi> دقیقه
                         </span>
                       ) : null}
-                    </td>
-                    <td data-label="هر وقت">{coworkerTriggerSummary(a)}</td>
-                    <td data-label="آنگاه">{actionLabel(a.actionType)}</td>
-                    <td data-label="وضعیت">
+                    </Td>
+                    <Td data-label="هر وقت">{coworkerTriggerSummary(a)}</Td>
+                    <Td data-label="آنگاه">{actionLabel(a.actionType)}</Td>
+                    <Td data-label="وضعیت">
                       <div className={styles.pills}>
                         <V18Pill tone={a.enabled ? "positive" : "neutral"}>{a.enabled ? "فعال" : "غیرفعال"}</V18Pill>
                         <V18Pill tone={a.approvalMode === "auto" ? "info" : "neutral"}>
@@ -443,8 +453,8 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                           <V18Pill>{projects.find((p) => p.id === a.projectId)?.name ?? "پروژه"}</V18Pill>
                         ) : null}
                       </div>
-                    </td>
-                    <td data-label="عملیات" className={styles.actionCell}>
+                    </Td>
+                    <Td data-label="عملیات" className={styles.actionCell}>
                       {confirming ? (
                         <div className={styles.confirm} role="group" aria-label={`حذف ${a.name}`}>
                           <span>«{a.name}» حذف شود؟</span>
@@ -489,13 +499,12 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                           )}
                         </div>
                       )}
-                    </td>
-                  </tr>
+                    </Td>
+                  </DataTableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+          </DataTableBody>
+        </DataTable>
       )}
 
       <V18SlideOver
