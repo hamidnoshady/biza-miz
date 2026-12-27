@@ -14,6 +14,7 @@ import {
 import {
   ADJUSTMENT_TYPES,
   ADJUSTMENT_SCHEDULE_STATUSES,
+  validAdjustmentPage,
 } from "@/lib/period-adjustments";
 
 /**
@@ -38,8 +39,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
   const offsetParam = request.nextUrl.searchParams.get("offset") ?? "0";
   const limit = Number(limitParam);
   const offset = Number(offsetParam);
-  if (!/^\d+$/.test(limitParam) || !Number.isSafeInteger(limit) || limit < 1 || limit > 200 ||
-      !/^\d+$/.test(offsetParam) || !Number.isSafeInteger(offset)) {
+  if (!/^\d+$/.test(limitParam) || !/^\d+$/.test(offsetParam) || !validAdjustmentPage(limit, offset)) {
     return NextResponse.json({ error: "invalid_pagination" }, { status: 400 });
   }
 

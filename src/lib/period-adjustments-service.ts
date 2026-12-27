@@ -69,6 +69,8 @@ import {
   initialPostingIdempotencyKey,
   initialLines,
   recognitionLines,
+  recognitionFailureCode,
+  validAdjustmentPage,
   reversalLines,
   periodAdjustmentProblem,
   occurrenceIdempotencyKey,
@@ -296,7 +298,7 @@ function occurrenceOf(row: OccurrenceRow): PeriodAdjustmentOccurrenceRecord {
     settlementReference: row.settlement_reference,
     settledAt: row.settled_at,
     attemptCount: row.attempt_count,
-    lastError: row.last_error,
+    lastError: row.last_error === null ? null : recognitionFailureCode(new Error(row.last_error)),
     memo: row.memo,
     locationId: row.location_id,
     createdAt: row.created_at,
@@ -474,8 +476,11 @@ export async function listPeriodAdjustments(params: {
     where.push(`status = $${values.push(params.status)}`);
   }
   const whereSql = where.join(" AND ");
-  const limit = Math.min(Math.max(params.limit ?? 50, 1), 200);
-  const offset = Math.max(params.offset ?? 0, 0);
+  const limit = params.limit ?? 50;
+  const offset = params.offset ?? 0;
+  if (!validAdjustmentPage(limit, offset)) {
+    throw new PeriodAdjustmentError("invalid_pagination", "محدودهٔ صفحه معتبر نیست.", 400);
+  }
   const direction = params.startDateOrder === "asc" ? "ASC" : "DESC";
   // Use one database snapshot for both the page and the full filtered summary.
   // The summary always has a row, even when the requested page is empty.
@@ -896,7 +901,7 @@ async function recognizeOccurrence(client: PoolClient, row: ScheduleRow, occurre
   } catch (error) {
     await client.query("ROLLBACK TO SAVEPOINT period_adjustment_post");
     entryId = null;
-    failure = (error instanceof Error ? error.message : "recognition_failed").slice(0, 500);
+    failure = recognitionFailureCode(error);
   }
   await client.query("RELEASE SAVEPOINT period_adjustment_post");
   const status = entryId ? "recognized" : "failed";

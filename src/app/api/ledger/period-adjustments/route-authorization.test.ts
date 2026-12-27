@@ -103,6 +103,16 @@ describe("period adjustment authorization", () => {
     expect(service.settleOccurrence).toHaveBeenCalledOnce();
   });
 
+  it("rejects malformed or out-of-range pagination before any service call", async () => {
+    grants.add(PERMISSIONS.ledgerView);
+    for (const params of ["limit=abc", "limit=201", "offset=-1", "offset=0.5", "offset=9007199254740992"]) {
+      const response = await list(new NextRequest(`http://localhost/api/ledger/period-adjustments?${params}`));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "invalid_pagination" });
+    }
+    expect(service.listPeriodAdjustments).not.toHaveBeenCalled();
+  });
+
   it("passes the session branch scope to both reads", async () => {
     grants.add(PERMISSIONS.ledgerView);
     const req = new NextRequest("http://localhost/api/ledger/period-adjustments?locationIds=other");

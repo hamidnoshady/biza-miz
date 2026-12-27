@@ -21,6 +21,8 @@ import {
   periodAdjustmentProblem,
   planProblem,
   recognitionLines,
+  recognitionFailureCode,
+  validAdjustmentPage,
   reversalLines,
   type AdjustmentAccounts,
 } from "./period-adjustments";
@@ -32,6 +34,25 @@ const ACCOUNTS: AdjustmentAccounts = {
   revenueAccountId: "acc-revenue",
   paymentAccountId: "acc-payment",
 };
+
+describe("recognition failures", () => {
+  it("retains known rejection codes but never driver details", () => {
+    for (const code of ["fiscal_period_locked", "fiscal_period_not_defined", "fiscal_period_soft_closed", "invalid_exact_journal_line"]) {
+      expect(recognitionFailureCode(new Error(code))).toBe(code);
+    }
+    expect(recognitionFailureCode(new Error("unbalanced_journal_entry: internal data"))).toBe("unbalanced_journal_entry");
+    for (const error of [null, "unexpected", new Error("fiscal_period_locked detail"), new Error("relation private_table missing")]) {
+      expect(recognitionFailureCode(error)).toBe("recognition_failed");
+    }
+  });
+});
+
+it("bounds both adjustment pagination values before building SQL", () => {
+  expect(validAdjustmentPage(200, 0)).toBe(true);
+  for (const [limit, offset] of [[NaN, 0], [201, 0], [0, 0], [1.5, 0], [1, -1], [1, Infinity], [1, 0.1], [1, 2 ** 53]]) {
+    expect(validAdjustmentPage(limit, offset)).toBe(false);
+  }
+});
 
 describe("allocateRemainder", () => {
   it("sums exactly to the total, however the total divides", () => {
@@ -350,6 +371,16 @@ describe("periodAdjustmentProblem", () => {
     approvedTotal: 1_000,
     accounts: ACCOUNTS,
   };
+
+  it("rejects unsupported calendar endpoints before preview, including one-time and open-ended plans", () => {
+    for (const frequency of ["one_time", "monthly", "quarterly"]) {
+      for (const startDate of ["0001-01-01", "9999-12-31"]) {
+        expect(periodAdjustmentProblem({ ...base, frequency, startDate })).toMatch(/شروع/);
+      }
+      expect(periodAdjustmentProblem({ ...base, frequency, endDate: "9999-12-31" })).toMatch(/پایان/);
+    }
+    expect(periodAdjustmentProblem({ ...base, startDate: "3798-05-01" })).toMatch(/تقویم/);
+  });
 
   it("accepts a well-formed document", () => {
     expect(periodAdjustmentProblem(base)).toBe("");

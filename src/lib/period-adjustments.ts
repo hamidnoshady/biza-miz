@@ -55,6 +55,7 @@
  * codebase; the business's own timezone decides "today" at the tick, not
  * here.
  */
+import { fiscalPeriodLockErrorCode } from "./fiscal-periods";
 import { toPersianDigits } from "./digits";
 import {
   isValidIsoDate,
@@ -65,6 +66,23 @@ import {
   type JalaliDate,
 } from "./jalali";
 import type { JournalLine } from "./ledger";
+
+/** Never persist a driver message or return one from an older failure row. */
+export function recognitionFailureCode(error: unknown): string {
+  const fiscal = fiscalPeriodLockErrorCode(error);
+  if (fiscal) return fiscal;
+  if (error instanceof Error) {
+    if (error.message === "unbalanced_journal_entry" || error.message.startsWith("unbalanced_journal_entry: ")) {
+      return "unbalanced_journal_entry";
+    }
+    if (error.message === "invalid_exact_journal_line") return "invalid_exact_journal_line";
+  }
+  return "recognition_failed";
+}
+
+export function validAdjustmentPage(limit: number, offset: number): boolean {
+  return Number.isSafeInteger(limit) && limit >= 1 && limit <= 200 && Number.isSafeInteger(offset) && offset >= 0;
+}
 
 /** The four supported period-end adjustment types. */
 export const ADJUSTMENT_TYPES = [
@@ -259,6 +277,18 @@ export interface AdjustmentPlan {
   total: number;
 }
 
+// Gregorian validity alone does not guarantee a supported Jalali year.
+function supportedPlanDate(value: unknown): value is string {
+  if (!isValidIsoDate(value)) return false;
+  try {
+    const date = isoDateToJalali(value);
+    return !!date && isValidJalaliDate(date.jy, date.jm, date.jd);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Invalid Jalali year ")) return false;
+    throw error;
+  }
+}
+
 /** The Jalali fiscal-period label ("1405-01") for an ISO date. */
 export function fiscalPeriodLabelForDate(iso: string): string | null {
   const jalali = isoDateToJalali(iso);
@@ -331,6 +361,7 @@ function planAnchors(
     if (endDate !== null) {
       // Stop once the next anchor's month begins after the end date.
       const next = advanceJalaliMonth(cursor.jy, cursor.jm, step);
+      if (!isValidJalaliDate(next.jy, next.jm, 1)) break;
       const nextMonthStart = jalaliToIsoDate(next.jy, next.jm, 1);
       if (nextMonthStart > endDate) break;
     }
@@ -351,10 +382,10 @@ export function planProblem(input: AdjustmentPlanInput): string {
   ) {
     return "تناوب برنامه معتبر نیست.";
   }
-  if (!isValidIsoDate(input.startDate)) {
+  if (!supportedPlanDate(input.startDate)) {
     return "تاریخ شروع معتبر نیست.";
   }
-  if (input.endDate !== null && input.endDate !== undefined && !isValidIsoDate(input.endDate)) {
+  if (input.endDate !== null && input.endDate !== undefined && !supportedPlanDate(input.endDate)) {
     return "تاریخ پایان معتبر نیست.";
   }
   if (
@@ -371,6 +402,13 @@ export function planProblem(input: AdjustmentPlanInput): string {
     input.approvedTotal <= 0
   ) {
     return "مجموع تصویب‌شده باید عدد صحیح مثبت ریال باشد.";
+  }
+  if (input.frequency !== "one_time" && input.endDate == null) {
+    const start = isoDateToJalali(input.startDate)!;
+    const step = input.frequency === "monthly" ? 1 : 3;
+    const first = firstPlanAnchor(start, step);
+    const last = advanceJalaliMonth(first.jy, first.jm, (ADJUSTMENT_PLAN_MAX_PERIODS - 1) * step);
+    if (!isValidJalaliDate(last.jy, last.jm, 1)) return "بازهٔ برنامه خارج از محدودهٔ تقویم است.";
   }
   if (input.frequency !== "one_time" && typeof input.endDate === "string") {
     // A recurring plan needs to cover at least the first posting date.
