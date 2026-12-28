@@ -42,7 +42,7 @@ import {
 } from "@/lib/ai-coworker";
 import { actionLabel, type ActionType } from "@/lib/ai";
 import { api } from "@/app/dashboard/ui";
-import { EmptyState, LoadingSkeleton, SectionCard, StatusBadge } from "@/app/dashboard/page-chrome";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import { Field, inputClass } from "@/app/dashboard/ui";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
 
@@ -313,17 +313,22 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
     void load();
   }
 
-  if (loading) return <LoadingSkeleton rows={4} />;
+  if (loading) return (
+    <div dir="rtl" className="v18-surface-root space-y-3" role="status">
+      <span className="sr-only">در حال بارگیری</span>
+      {[1, 2, 3, 4].map((row) => <V18Skeleton key={row} className="h-16" />)}
+    </div>
+  );
 
   return (
-    <div className="space-y-4">
+    <div dir="rtl" className="v18-surface-root space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
           {automations.length > 0
             ? `${automations.length.toLocaleString("fa-IR")} قاعده`
             : "هنوز قاعده‌ای نساخته‌اید."}
         </p>
-        <Button type="button" onClick={() => setShowForm((v) => !v)} disabled={locked} className="gap-2">
+        <Button type="button" onClick={() => setShowForm((v) => !v)} disabled={locked} className="min-h-[44px] min-w-[44px] gap-2">
           <PlusIcon className="size-4" aria-hidden="true" />
           {showForm ? "بستن" : "قاعدهٔ جدید"}
         </Button>
@@ -342,28 +347,29 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       ) : null}
 
       {automations.length === 0 ? (
-        <EmptyState>
+        <p className="rounded-xl border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">
           یک قاعدهٔ «هر وقت… اگر… آنگاه…» بسازید — مثلاً «هر روز صبح، اگر مجموع مطالبات از ۵۰ میلیون گذشت، یک
           سند یادآوری پیشنهاد بده».
-        </EmptyState>
+        </p>
       ) : (
         <div className="space-y-3">
           {automations.map((a) => {
             const cond = conditionSummary(a, fieldLabels);
             return (
-              <SectionCard key={a.id} title={a.name}>
+              <section key={a.id} className="space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+                <h2 className="break-words font-semibold">{a.name}</h2>
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge tone={a.enabled ? "positive" : "neutral"}>
+                    <span className={a.enabled ? "v18-pill is-success" : "v18-pill"}>
                       {a.enabled ? "فعال" : "غیرفعال"}
-                    </StatusBadge>
-                    <StatusBadge tone={a.approvalMode === "auto" ? "active" : "neutral"}>
+                    </span>
+                    <span className={a.approvalMode === "auto" ? "v18-pill is-info" : "v18-pill"}>
                       {COWORKER_APPROVAL_LABELS[a.approvalMode]}
-                    </StatusBadge>
+                    </span>
                     {a.projectId ? (
-                      <StatusBadge tone="neutral">
+                      <span className="v18-pill">
                         {projects.find((p) => p.id === a.projectId)?.name ?? "پروژه"}
-                      </StatusBadge>
+                      </span>
                     ) : null}
                   </div>
                   <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -393,9 +399,9 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                   {previews[a.id] ? (
                     <div className="rounded-md border border-border p-3 text-sm" aria-live="polite">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <StatusBadge tone={previews[a.id].wouldFire ? "positive" : "neutral"}>
+                        <span className={previews[a.id].wouldFire ? "v18-pill is-success" : "v18-pill"}>
                           {previews[a.id].wouldFire ? "اکنون اجرا می‌شود" : "اکنون اجرا نمی‌شود"}
-                        </StatusBadge>
+                        </span>
                         {previews[a.id].blockedBy ? (
                           <span className="text-muted-foreground">
                             {PREVIEW_BLOCKER_LABELS[previews[a.id].blockedBy!] ?? "مانع اجرا وجود دارد"}
@@ -424,7 +430,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
-                    <Button
+                    <Button className="min-h-[44px] min-w-[44px]"
                       type="button"
                       variant="outline"
                       size="sm"
@@ -437,14 +443,14 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="gap-1.5"
+                      className="min-h-[44px] min-w-[44px] gap-1.5"
                       disabled={!a.enabled || busyId === a.id}
                       onClick={() => runNow(a)}
                     >
                       <PlayIcon className="size-4" aria-hidden="true" />
                       اجرای فوری
                     </Button>
-                    <Button
+                    <Button className="min-h-[44px] min-w-[44px]"
                       type="button"
                       variant="outline"
                       size="sm"
@@ -457,7 +463,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="gap-1.5 text-destructive hover:text-destructive"
+                      className="min-h-[44px] min-w-[44px] gap-1.5 text-destructive hover:text-destructive"
                       disabled={busyId === a.id}
                       onClick={() => remove(a)}
                     >
@@ -466,7 +472,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                     </Button>
                   </div>
                 </div>
-              </SectionCard>
+              </section>
             );
           })}
         </div>
@@ -549,7 +555,8 @@ function AutomationForm({
   }
 
   return (
-    <SectionCard title="قاعدهٔ جدید">
+    <section className="space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+      <h2 className="font-semibold">قاعدهٔ جدید</h2>
       <div className="space-y-1">
         <Field label="نام قاعده">
           <input
@@ -726,11 +733,11 @@ function AutomationForm({
         ) : null}
 
         <div className="pt-2">
-          <Button type="button" onClick={submit} disabled={saving} size="lg" className="font-semibold">
+          <Button type="button" onClick={submit} disabled={saving} size="lg" className="min-h-[44px] min-w-[44px] font-semibold">
             {saving ? "در حال ساخت…" : "ساخت قاعده"}
           </Button>
         </div>
       </div>
-    </SectionCard>
+    </section>
   );
 }

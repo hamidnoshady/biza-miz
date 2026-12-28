@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EmptyState, LoadingSkeleton, SectionCard } from "@/app/dashboard/page-chrome";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
 import { ErrorBox } from "@/app/dashboard/ui";
 import { Button } from "@/components/ui/button";
 import { actionLabel, isKnownAction } from "@/lib/ai";
@@ -84,15 +84,15 @@ export function AiStandingConsentSettings() {
   }
 
   return (
-    <div dir="rtl">
-      <SectionCard
-        title="اجازه‌های ماندگار دستیار"
-        description="تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید."
-      >
+    <section dir="rtl" className="v18-surface-root space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+      <header>
+        <h2 className="font-semibold">اجازه‌های ماندگار دستیار</h2>
+        <p className="mt-1 text-sm text-[var(--v18-muted)]">تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید.</p>
+      </header>
         {loadError ? (
           <div className="space-y-3">
             <ErrorBox>فهرست اجازه‌ها بارگیری نشد.</ErrorBox>
-            <Button type="button" size="sm" variant="outline" onClick={() => {
+            <Button className="min-h-[44px] min-w-[44px]" type="button" size="sm" variant="outline" onClick={() => {
               setGrants(null);
               setLoadError(false);
               setAttempt((value) => value + 1);
@@ -101,11 +101,15 @@ export function AiStandingConsentSettings() {
             </Button>
           </div>
         ) : !grants ? (
-          <LoadingSkeleton rows={2} label="در حال بارگیری اجازه‌های ماندگار" />
+          <div role="status" className="space-y-3">
+            <span className="sr-only">در حال بارگیری اجازه‌های ماندگار</span>
+            <V18Skeleton className="h-16" />
+            <V18Skeleton className="h-16" />
+          </div>
         ) : grants.length === 0 ? (
-          <EmptyState>هیچ اجازهٔ ماندگار فعالی ندارید.</EmptyState>
+          <p className="rounded-xl border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">هیچ اجازهٔ ماندگار فعالی ندارید.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-[var(--v18-border)]">
             {grants.map((grant) => {
               const action = isKnownAction(grant.action_type) ? actionLabel(grant.action_type) : "عملیات دستیار";
               const scope = grant.location_id
@@ -114,15 +118,15 @@ export function AiStandingConsentSettings() {
               return (
                 <li key={grant.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0 text-sm">
-                    <p className="font-medium text-foreground">{action}</p>
-                    <p className="mt-1 text-muted-foreground">محدوده: {scope}</p>
-                    <p className="mt-1 text-muted-foreground">
+                    <p className="font-medium text-[var(--v18-text)]">{action}</p>
+                    <p className="mt-1 text-[var(--v18-muted)]">محدوده: {scope}</p>
+                    <p className="mt-1 text-[var(--v18-muted)]">
                       {grant.expires_at && Number.isFinite(Date.parse(grant.expires_at)) ? (
                         <>انقضا: <time dateTime={grant.expires_at}>{formatJalali(grant.expires_at, { withMonthName: true, withTime: true })}</time></>
                       ) : grant.expires_at === null ? "بدون تاریخ انقضا" : "تاریخ انقضای نامعتبر"}
                     </p>
                   </div>
-                  <Button
+                  <Button className="min-h-[44px] min-w-[44px]"
                     type="button"
                     size="sm"
                     variant="outline"
@@ -138,8 +142,7 @@ export function AiStandingConsentSettings() {
           </ul>
         )}
         {revokeError ? <div className="mt-3"><ErrorBox>لغو اجازه انجام نشد. دوباره تلاش کنید.</ErrorBox></div> : null}
-        <p role="status" className={notice ? "mt-3 text-sm text-muted-foreground" : "sr-only"}>{notice}</p>
-      </SectionCard>
-    </div>
+        <p role="status" className={notice ? "mt-3 text-sm text-[var(--v18-muted)]" : "sr-only"}>{notice}</p>
+    </section>
   );
 }
