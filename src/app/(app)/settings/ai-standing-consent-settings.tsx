@@ -84,7 +84,7 @@ export function AiStandingConsentSettings() {
   }
 
   return (
-    <section dir="rtl" className="v18-surface-root space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+    <section dir="rtl" className="v18-surface-root space-y-4 rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] p-4">
       <header>
         <h2 className="font-semibold">اجازه‌های ماندگار دستیار</h2>
         <p className="mt-1 text-sm text-[var(--v18-muted)]">تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید.</p>
@@ -107,7 +107,7 @@ export function AiStandingConsentSettings() {
             <V18Skeleton className="h-16" />
           </div>
         ) : grants.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">هیچ اجازهٔ ماندگار فعالی ندارید.</p>
+          <p className="rounded-[var(--v18-radius-lg)] border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">هیچ اجازهٔ ماندگار فعالی ندارید.</p>
         ) : (
           <ul className="divide-y divide-[var(--v18-border)]">
             {grants.map((grant) => {

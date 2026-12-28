@@ -19,7 +19,17 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  CircleMinusIcon,
+  PlayIcon,
+  PlusIcon,
+  PowerIcon,
+  PowerOffIcon,
+  Trash2Icon,
+  UserCheckIcon,
+  ZapIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useFeatureLocked } from "@/components/feature-lock";
@@ -41,10 +51,12 @@ import {
   coworkerTriggerSummary,
 } from "@/lib/ai-coworker";
 import { actionLabel, type ActionType } from "@/lib/ai";
-import { api } from "@/app/dashboard/ui";
+import { api, Field } from "@/app/dashboard/ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
-import { Field, inputClass } from "@/app/dashboard/ui";
 import { clearPendingIdempotencyKey, pendingIdempotencyKey } from "@/lib/pending-idempotency";
+
+const RULE_INPUT_CLASS = "v18-input min-w-0 [@media(max-width:769px)]:h-[44px]";
+const RULE_SELECT_CLASS = "v18-select min-w-0 [@media(max-width:769px)]:h-[44px]";
 
 const OPERATOR_LABELS: Record<AutomationOperator, string> = {
   gte: "بزرگ‌تر یا مساوی",
@@ -347,7 +359,7 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
       ) : null}
 
       {automations.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">
+        <p className="rounded-[var(--v18-radius-lg)] border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">
           یک قاعدهٔ «هر وقت… اگر… آنگاه…» بسازید — مثلاً «هر روز صبح، اگر مجموع مطالبات از ۵۰ میلیون گذشت، یک
           سند یادآوری پیشنهاد بده».
         </p>
@@ -356,14 +368,20 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
           {automations.map((a) => {
             const cond = conditionSummary(a, fieldLabels);
             return (
-              <section key={a.id} className="space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+              <section key={a.id} className="space-y-4 rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] p-4">
                 <h2 className="break-words font-semibold">{a.name}</h2>
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={a.enabled ? "v18-pill is-success" : "v18-pill"}>
+                      {a.enabled
+                        ? <PowerIcon size={12} aria-hidden="true" />
+                        : <PowerOffIcon size={12} aria-hidden="true" />}
                       {a.enabled ? "فعال" : "غیرفعال"}
                     </span>
                     <span className={a.approvalMode === "auto" ? "v18-pill is-info" : "v18-pill"}>
+                      {a.approvalMode === "auto"
+                        ? <ZapIcon size={12} aria-hidden="true" />
+                        : <UserCheckIcon size={12} aria-hidden="true" />}
                       {COWORKER_APPROVAL_LABELS[a.approvalMode]}
                     </span>
                     {a.projectId ? (
@@ -400,6 +418,9 @@ export function AutomationsManager({ canAutoApply }: { canAutoApply: boolean }) 
                     <div className="rounded-md border border-border p-3 text-sm" aria-live="polite">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <span className={previews[a.id].wouldFire ? "v18-pill is-success" : "v18-pill"}>
+                          {previews[a.id].wouldFire
+                            ? <CircleCheckIcon size={12} aria-hidden="true" />
+                            : <CircleMinusIcon size={12} aria-hidden="true" />}
                           {previews[a.id].wouldFire ? "اکنون اجرا می‌شود" : "اکنون اجرا نمی‌شود"}
                         </span>
                         {previews[a.id].blockedBy ? (
@@ -555,12 +576,12 @@ function AutomationForm({
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-[var(--v18-border)] p-4">
+    <section className="space-y-4 rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] p-4">
       <h2 className="font-semibold">قاعدهٔ جدید</h2>
       <div className="space-y-1">
         <Field label="نام قاعده">
           <input
-            className={inputClass}
+            className={RULE_INPUT_CLASS}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="مثلاً: یادآوری مطالبات صبحگاهی"
@@ -570,7 +591,7 @@ function AutomationForm({
 
         <Field label="هر وقت">
           <select
-            className={inputClass}
+            className={RULE_SELECT_CLASS}
             value={triggerKind}
             onChange={(e) => {
               const next = e.target.value as typeof triggerKind;
@@ -589,7 +610,7 @@ function AutomationForm({
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="ساعت (۰ تا ۲۳)">
               <PersianNumberInput
-                className={inputClass}
+                className={RULE_INPUT_CLASS}
                 value={scheduleHour}
                 onChange={(e) => setScheduleHour(e.target.value)}
                 inputMode="numeric"
@@ -597,7 +618,7 @@ function AutomationForm({
             </Field>
             <Field label="روز هفته">
               <select
-                className={inputClass}
+                className={RULE_SELECT_CLASS}
                 value={scheduleWeekday}
                 onChange={(e) => setScheduleWeekday(e.target.value)}
               >
@@ -614,7 +635,7 @@ function AutomationForm({
         {triggerKind === "event" ? (
           <Field label="رویداد کاری">
             <select
-              className={inputClass}
+              className={RULE_SELECT_CLASS}
               value={eventKind}
               onChange={(e) => setEventKind(e.target.value as typeof eventKind)}
             >
@@ -628,7 +649,7 @@ function AutomationForm({
         ) : null}
 
         <Field label="آنگاه این کار پیشنهاد/انجام شود">
-          <select className={inputClass} value={actionType} onChange={(e) => setActionType(e.target.value)}>
+          <select className={RULE_SELECT_CLASS} value={actionType} onChange={(e) => setActionType(e.target.value)}>
             {catalogue.selectableActions.map((t) => (
               <option key={t} value={t}>
                 {actionLabel(t)}
@@ -643,7 +664,7 @@ function AutomationForm({
             hint={`پیش‌فرض رویداد ۵ و زمان‌بندی ۰ است؛ حداکثر ${MAX_AUTOMATION_COOLDOWN_MINUTES.toLocaleString("fa-IR")} دقیقه.`}
           >
             <PersianNumberInput
-              className={inputClass}
+              className={RULE_INPUT_CLASS}
               value={cooldownMinutes}
               onChange={(e) => setCooldownMinutes(e.target.value)}
               inputMode="numeric"
@@ -652,13 +673,13 @@ function AutomationForm({
         ) : null}
 
         <Field label="شرط (اختیاری)" as="div">
-          <label className="mb-2 flex items-center gap-2 text-sm">
+          <label className="mb-2 flex items-center gap-2 text-sm [@media(max-width:769px)]:min-h-[44px]">
             <input type="checkbox" checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} />
             فقط وقتی یک شرط برقرار باشد اجرا شود
           </label>
           {useCondition ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <select className={inputClass} value={condField} onChange={(e) => setCondField(e.target.value)}>
+              <select className={RULE_SELECT_CLASS} value={condField} onChange={(e) => setCondField(e.target.value)}>
                 {catalogue.selectableFields.map((f) => (
                   <option key={f.field} value={f.field}>
                     {f.label}
@@ -666,7 +687,7 @@ function AutomationForm({
                 ))}
               </select>
               <select
-                className={inputClass}
+                className={RULE_SELECT_CLASS}
                 value={condOp}
                 onChange={(e) => setCondOp(e.target.value as AutomationOperator)}
               >
@@ -678,7 +699,7 @@ function AutomationForm({
               </select>
               {condOp === "in" ? (
                 <input
-                  className={inputClass}
+                  className={RULE_INPUT_CLASS}
                   value={condValue}
                   onChange={(e) => setCondValue(e.target.value)}
                   inputMode="numeric"
@@ -687,7 +708,7 @@ function AutomationForm({
                 />
               ) : (
                 <PersianNumberInput
-                  className={inputClass}
+                  className={RULE_INPUT_CLASS}
                   value={condValue}
                   onChange={(e) => setCondValue(e.target.value)}
                   inputMode="numeric"
@@ -696,7 +717,7 @@ function AutomationForm({
               )}
               {condOp === "between" ? (
                 <PersianNumberInput
-                  className={inputClass}
+                  className={RULE_INPUT_CLASS}
                   value={condUpper}
                   onChange={(e) => setCondUpper(e.target.value)}
                   inputMode="numeric"
@@ -710,7 +731,7 @@ function AutomationForm({
 
         <Field label="ثبت">
           <select
-            className={inputClass}
+            className={RULE_SELECT_CLASS}
             value={approvalMode}
             onChange={(e) => setApprovalMode(e.target.value as "ask" | "auto")}
           >
@@ -721,7 +742,7 @@ function AutomationForm({
 
         {projects.length > 0 ? (
           <Field label="پروژه (اختیاری)" hint="این قاعده را به یک پروژه نسبت دهید.">
-            <select className={inputClass} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <select className={RULE_SELECT_CLASS} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               <option value="">بدون پروژه</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
