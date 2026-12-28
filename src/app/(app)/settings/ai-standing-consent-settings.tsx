@@ -50,6 +50,7 @@ export function AiStandingConsentSettings({
   const [revokeError, setRevokeError] = useState(false);
   const [notice, setNotice] = useState("");
 
+  // Restore focus in the same commit that replaces the confirmation controls.
   useLayoutEffect(() => {
     if (revokingId !== null) return;
     if (confirmId !== null) {
