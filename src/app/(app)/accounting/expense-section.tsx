@@ -220,15 +220,15 @@ export function ExpenseSection({
   // panel never shows a stale or partial version of what the list already had.
   const [detail, setDetail] = useState<ExpenseDetailResponse | null>(null);
   const detailRequestId = useRef(0);
-  const openDetail = useCallback(async (id: string, fromVoucher = false) => {
+  const openDetail = useCallback(async (id: string) => {
     const id_ = ++detailRequestId.current;
-    const { ok, data } = await api<ExpenseDetailResponse>(`/api/ledger/expenses/${id}${fromVoucher ? "?voucherSource=1" : ""}`);
+    const { ok, data } = await api<ExpenseDetailResponse>(`/api/ledger/expenses/${id}`);
     if (id_ !== detailRequestId.current) return;
     if (ok) setDetail(data);
     else setLoadError("هزینه یافت نشد یا دسترسی ندارید.");
   }, []);
   useEffect(() => {
-    if (isUuid(linkedExpense)) void openDetail(linkedExpense, true);
+    if (isUuid(linkedExpense)) void openDetail(linkedExpense);
   }, [linkedExpense, openDetail]);
 
   const today = todayIsoDate();
@@ -1281,7 +1281,7 @@ export function ExpenseSection({
           busy={busy}
           run={run}
           onClose={() => { detailRequestId.current += 1; setDetail(null); }}
-          onOpenExpense={(id) => void openDetail(id, isUuid(linkedExpense))}
+          onOpenExpense={(id) => void openDetail(id)}
         />
       ) : null}
     </div>

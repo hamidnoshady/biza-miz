@@ -57,7 +57,7 @@ import { ledgerSourceLabel } from "@/lib/ledger-source-labels";
 import { journalMemoForDisplay } from "@/lib/journal-memo";
 import { accountingSectionHref } from "./accounting-routes";
 import type { AccountRow } from "./accounting-manager";
-import { JournalReversalDialog } from "./journal-reversal-dialog";
+import { JournalReversalSlideOver } from "./journal-reversal-dialog";
 import { PostedVoucherDetail } from "./posted-voucher-detail";
 import { relatedVoucherHref } from "./voucher-links";
 import {
@@ -817,7 +817,7 @@ function JournalRegister({
       </section>
 
       {reversing ? (
-        <JournalReversalDialog
+        <JournalReversalSlideOver
           entry={reversing}
           onClose={() => setReversing(null)}
           onReversed={(reversalEntryId) => {
@@ -919,7 +919,7 @@ function JournalEntryDetail({
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
-        <a className="v18-btn is-sm" href={relatedVoucherHref(new URLSearchParams(params), entry.id) ?? undefined}>
+        <a className="v18-btn min-h-11" href={relatedVoucherHref(new URLSearchParams(params), entry.id) ?? undefined}>
           مشاهده سند
         </a>
         {counterpart ? (

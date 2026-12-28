@@ -12,8 +12,13 @@ export function voucherSourceHref(sourceType: string | null, sourceId: string | 
       return `${accountingSectionHref("expenses")}?expense=${sourceId}`;
     case "financial_transfer":
       return `${accountingSectionHref("transfers")}?transfer=${sourceId}`;
+    case "warehouse_receipt":
+    case "warehouse_issue":
     case "retail_warehouse_document":
       return `${inventory}?tab=documents&doc=${sourceId}`;
+    case "supplier_return":
+      return `${inventory}?tab=purchases&return=${sourceId}`;
+    case "purchase":
     case "item_purchase":
       return `${inventory}?tab=purchases&purchase=${sourceId}`;
     case "item_supplier_return":

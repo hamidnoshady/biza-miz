@@ -52,10 +52,11 @@ export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
   // A malformed id is the same 404 as an unknown one — never a raw database
   // error (the manual-reversal route's own guard, same reasoning).
   if (!isUuid(id)) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });
+  const { locations } = await accessibleLocationsFor(session);
+  const locationIds = locations.map(location => location.id);
   // Opt in: existing statement and fixed-asset callers keep their compact response.
   if (_request.nextUrl?.searchParams.get("voucher") === "1") {
-    const { locations } = await accessibleLocationsFor(session);
-    const entry = await readPostedVoucher(session.businessId, id, locations.map(location => location.id));
+    const entry = await readPostedVoucher(session.businessId, id, locationIds);
     if (!entry) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });
     return NextResponse.json({ entry }, { headers: { "Cache-Control": "private, no-store" } });
   }
@@ -66,8 +67,8 @@ export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
        FROM journal_entries je
        LEFT JOIN locations l ON l.id = je.location_id
        LEFT JOIN users u ON u.id = je.created_by
-      WHERE je.business_id = $1 AND je.id = $2`,
-    [session.businessId, id],
+      WHERE je.business_id = $1 AND je.id = $2 AND je.location_id = ANY($3::uuid[])`,
+    [session.businessId, id, locationIds],
   );
   if (!rows[0]) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });
 

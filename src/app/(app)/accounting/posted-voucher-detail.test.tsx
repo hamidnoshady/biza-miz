@@ -5,7 +5,8 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import type { PostedVoucher } from "@/lib/journal-service";
 import { PostedVoucherDetail } from "./posted-voucher-detail";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/lib/printing/behavior-client", () => ({ printBrowserDocument: vi.fn() }));
 
 const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -31,6 +32,7 @@ function json(body: unknown, status = 200) {
 function serve({ document = entry, docStatus = 200, filesStatus = 200 } = {}) {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.endsWith("/reverse")) return json({ entryId: reversalId }, 201);
     if (url.includes("/evidence/")) return filesStatus === 200
       ? json({ items: [{ id: "file-1", title: "رسید پرداخت", fileName: "receipt.pdf", attachedAt: "2026-01-08T10:00:00Z", reason: "تکمیل بایگانی" }] })
       : json({ error: "forbidden" }, filesStatus);
@@ -39,8 +41,8 @@ function serve({ document = entry, docStatus = 200, filesStatus = 200 } = {}) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
-function open(entryId = id) {
-  return render(<PostedVoucherDetail id={entryId} params={`entry=${entryId}&origin=vouchers&documentType=manual`} canApprove={false} busy={false} onRefresh={vi.fn()} />);
+function open(entryId = id, canApprove = false) {
+  return render(<PostedVoucherDetail id={entryId} params={`entry=${entryId}&origin=vouchers&documentType=manual`} canApprove={canApprove} busy={false} onRefresh={vi.fn()} />);
 }
 
 beforeEach(() => vi.mocked(printBrowserDocument).mockResolvedValue(true));
@@ -56,6 +58,39 @@ describe("canonical voucher detail and printing", () => {
     expect(fetcher.mock.calls.map(([url]) => url)).toContain(`/api/ledger/entries/${id}?voucher=1`);
     expect(screen.getByRole("link", { name: /مشاهدهٔ سند برگشتی/ }).getAttribute("href")).toContain(`entry=${reversalId}&origin=vouchers`);
     expect(await screen.findByRole("link", { name: "دریافت رسید پرداخت" })).toHaveProperty("href", expect.stringContaining(`/api/ledger/evidence/entry/${id}?file=file-1&download=1`));
+  });
+
+  it("closes the date picker before the reversal drawer and only posts on confirmation", async () => {
+    const fetcher = serve({ document: { ...entry, reversedAt: null, reversedByEntryId: null, reversedByName: null } });
+    open(id, true);
+    const trigger = await screen.findByRole("button", { name: "برگشت سند" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole("dialog", { name: "برگشت سند حسابداری" });
+    expect(drawer.classList.contains("v18-slideover")).toBe(true);
+    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: "بستن" }));
+    const date = within(drawer).getByRole("button", { name: "تاریخ سند برگشتی" });
+    fireEvent.click(date);
+    const calendar = screen.getByRole("dialog", { name: "انتخاب تاریخ شمسی" });
+    fireEvent.keyDown(calendar, { key: "Escape" });
+    expect(document.activeElement).toBe(date);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(document.body.contains(drawer)).toBe(true);
+    fireEvent.keyDown(date, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "انصراف" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const posts = () => fetcher.mock.calls.filter(([url]) => String(url).endsWith("/reverse"));
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ثبت سند برگشتی" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(
+      expect.stringContaining(`entry=${reversalId}&origin=vouchers`), { scroll: false },
+    ));
+    expect(posts()).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("prints a single RTL voucher with exact Rial totals, audit and an evidence index, but no links or controls", async () => {

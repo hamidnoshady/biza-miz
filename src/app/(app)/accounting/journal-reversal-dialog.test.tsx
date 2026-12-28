@@ -15,7 +15,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
-import { JournalReversalDialog } from "./journal-reversal-dialog";
+import { JournalReversalSlideOver } from "./journal-reversal-dialog";
 import type { JournalEntryView } from "./journal-view";
 
 const ENTRY: JournalEntryView = {
@@ -80,7 +80,7 @@ function serve(body: unknown, status = 201) {
 function renderDialog(onReversed = vi.fn()) {
   render(
     <MoneyProvider unit="rial">
-      <JournalReversalDialog entry={ENTRY} onClose={vi.fn()} onReversed={onReversed} />
+      <JournalReversalSlideOver entry={ENTRY} onClose={vi.fn()} onReversed={onReversed} />
     </MoneyProvider>,
   );
   return onReversed;
@@ -102,7 +102,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("JournalReversalDialog — what the reader is shown before anything is posted", () => {
+describe("JournalReversalSlideOver — what the reader is shown before anything is posted", () => {
   it("summarises the original and says plainly that this is not an undo", () => {
     const fetchMock = serve({ entryId: "rev-1" });
     renderDialog();
@@ -118,8 +118,6 @@ describe("JournalReversalDialog — what the reader is shown before anything is 
   it("previews the lines with debit and credit swapped, at exact BIGINT precision", () => {
     serve({ entryId: "rev-1" });
     renderDialog();
-    // The dialog renders through a portal, so the document — not the render
-    // container — is where it lives.
     const rows = document.querySelectorAll("tbody tr");
     // The expense line was a debit; in the reversing document it is a credit.
     const expenseCells = rows[0].querySelectorAll("td");
@@ -129,7 +127,7 @@ describe("JournalReversalDialog — what the reader is shown before anything is 
   });
 });
 
-describe("JournalReversalDialog — what reaches the API", () => {
+describe("JournalReversalSlideOver — what reaches the API", () => {
   it("posts to the entry's reverse route with the typed reason", async () => {
     const fetchMock = serve({ entryId: "rev-1" });
     const onReversed = renderDialog();
@@ -170,7 +168,7 @@ describe("JournalReversalDialog — what reaches the API", () => {
   });
 });
 
-describe("JournalReversalDialog — one document, one reversal", () => {
+describe("JournalReversalSlideOver — one document, one reversal", () => {
   it("ignores a second click while the first is still in flight", async () => {
     const { fetchMock, release } = deferredFetch();
     renderDialog();
@@ -206,7 +204,7 @@ describe("JournalReversalDialog — one document, one reversal", () => {
   });
 });
 
-describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
+describe("JournalReversalSlideOver — the original's memo (issue #1060)", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -215,7 +213,7 @@ describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
   it("quotes a manual original verbatim in the summary and the default reason — user text is never translated", () => {
     render(
       <MoneyProvider unit="rial">
-        <JournalReversalDialog
+        <JournalReversalSlideOver
           entry={{ ...ENTRY, memo: "Order payment", sourceType: "manual" }}
           onClose={vi.fn()}
           onReversed={vi.fn()}
@@ -230,7 +228,7 @@ describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
   it("summarizes a system original by its Persian display memo", () => {
     render(
       <MoneyProvider unit="rial">
-        <JournalReversalDialog
+        <JournalReversalSlideOver
           entry={{ ...ENTRY, memo: "Order payment", sourceType: "order" }}
           onClose={vi.fn()}
           onReversed={vi.fn()}

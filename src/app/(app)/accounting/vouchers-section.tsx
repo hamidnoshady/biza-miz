@@ -668,7 +668,7 @@ export function VouchersSection({
                     </Td>
                     <Td>
                       <div className="flex flex-wrap gap-2">
-                        <a className="v18-btn is-sm" href={detailHref(row.id)}>مشاهده سند</a>
+                        <a className="v18-btn min-h-11" href={detailHref(row.id)}>مشاهده سند</a>
                         {canApprove ? <Button
                           type="button"
                           variant="outline"

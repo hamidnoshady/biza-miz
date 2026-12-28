@@ -23,7 +23,7 @@ interface Ctx {
  * The id is scoped by the tenant in the query itself, so another business's
  * expense is a 404 rather than a 403 that confirms it exists.
  */
-export const GET = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
+export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
   const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
   if (error) return error;
 
@@ -32,12 +32,8 @@ export const GET = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
   if (!isUuid(id)) return notFound();
   const expense = await getExpense(session.businessId, id);
   if (!expense) return notFound();
-  // A voucher link can identify an expense outside the visible register page.
-  // Recheck branch access before returning any details or evidence metadata.
-  if (request.nextUrl?.searchParams.get("voucherSource") === "1") {
-    const { locations } = await accessibleLocationsFor(session);
-    if (!expense.locationId || !locations.some(location => location.id === expense.locationId)) return notFound();
-  }
+  const { locations } = await accessibleLocationsFor(session);
+  if (!expense.locationId || !locations.some(location => location.id === expense.locationId)) return notFound();
 
   const lines = expense.journalEntryId
     ? await getExpenseJournalLines(session.businessId, expense.journalEntryId)

@@ -23,6 +23,10 @@ describe("voucher navigation", () => {
   it.each([
     ["expense", `/accounting/expenses?expense=${id}`],
     ["financial_transfer", `/accounting/transfers?transfer=${id}`],
+    ["purchase", `/accounting/inventory?tab=purchases&purchase=${id}`],
+    ["supplier_return", `/accounting/inventory?tab=purchases&return=${id}`],
+    ["warehouse_receipt", `/accounting/inventory?tab=documents&doc=${id}`],
+    ["warehouse_issue", `/accounting/inventory?tab=documents&doc=${id}`],
     ["retail_warehouse_document", `/accounting/inventory?tab=documents&doc=${id}`],
     ["item_purchase", `/accounting/inventory?tab=purchases&purchase=${id}`],
     ["item_supplier_return", `/accounting/inventory?tab=returns&return=${id}`],

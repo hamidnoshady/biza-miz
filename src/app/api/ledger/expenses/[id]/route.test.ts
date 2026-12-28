@@ -57,7 +57,7 @@ const EXPENSE = {
   vendor: null,
   partyId: null,
   partyName: null,
-  locationId: null,
+  locationId: "branch-a",
   locationName: null,
   memo: "اجارهٔ فروردین",
   createdByName: "حمید",
@@ -82,6 +82,7 @@ const ctx = { params: Promise.resolve({ id: EXPENSE_ID }) };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(accessibleLocationsFor).mockResolvedValue({ locations: [{ id: "branch-a" }] } as never);
   vi.mocked(auth.requirePermission).mockResolvedValue({ session: SESSION, error: null } as never);
 });
 
@@ -109,19 +110,22 @@ describe("GET /api/ledger/expenses/[id]", () => {
     expect(expenseService.getExpenseJournalLines).not.toHaveBeenCalled();
   });
 
-  it("does not return owner evidence through a voucher link to an inaccessible branch", async () => {
-    vi.mocked(expenseService.getExpense).mockResolvedValue({ ...EXPENSE, locationId: "branch-b" } as never);
-    vi.mocked(accessibleLocationsFor).mockResolvedValue({ locations: [{ id: "branch-a" }] } as never);
-    const response = await GET(request(`/api/ledger/expenses/${EXPENSE_ID}?voucherSource=1`), ctx);
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "expense_not_found" });
-    expect(expenseService.getExpenseJournalLines).not.toHaveBeenCalled();
-  });
+  for (const search of ["", "?voucherSource=1", "?voucherSource=0&locationId=branch-b", "?other=1"]) {
+    for (const locationId of ["branch-b", null]) {
+      it(`hides expense evidence and lines for location ${locationId} with ${search || "no query"}`, async () => {
+        vi.mocked(expenseService.getExpense).mockResolvedValue({ ...EXPENSE, locationId } as never);
+        const response = await GET(request(`/api/ledger/expenses/${EXPENSE_ID}${search}`), ctx);
+        expect(accessibleLocationsFor).toHaveBeenCalledWith(SESSION);
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ error: "expense_not_found" });
+        expect(expenseService.getExpenseJournalLines).not.toHaveBeenCalled();
+      });
+    }
+  }
 
   it("opens the source expense through the same owner route for an allowed branch", async () => {
-    vi.mocked(expenseService.getExpense).mockResolvedValue({ ...EXPENSE, locationId: "branch-a" } as never);
+    vi.mocked(expenseService.getExpense).mockResolvedValue(EXPENSE as never);
     vi.mocked(expenseService.getExpenseJournalLines).mockResolvedValue([]);
-    vi.mocked(accessibleLocationsFor).mockResolvedValue({ locations: [{ id: "branch-a" }] } as never);
     const response = await GET(request(`/api/ledger/expenses/${EXPENSE_ID}?voucherSource=1`), ctx);
     expect(response.status).toBe(200);
     expect((await response.json()).expense.receiptAssetId).toBe("asset-1");

@@ -24,6 +24,8 @@ it("offers the same filter-preserving voucher link on desktop and phone without 
   for (const link of links) {
     expect(link.getAttribute("href")).toBe(`/accounting/entries?entry=${id}&origin=vouchers&documentType=manual&from=2026-01-01&search=MJ`);
     expect(link.tabIndex).toBe(0);
+    expect(link.classList.contains("min-h-11")).toBe(true);
+    expect(link.classList.contains("is-sm")).toBe(false);
   }
   expect(screen.queryByRole("button", { name: "شماره‌گذاری دوباره" })).toBeNull();
   expect(fetcher.mock.calls.map(([url]) => url)).toContain("/api/ledger/vouchers?documentType=manual&from=2026-01-01&search=MJ");

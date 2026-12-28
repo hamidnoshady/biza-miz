@@ -16,7 +16,7 @@ import { ledgerSourceLabel } from "@/lib/ledger-source-labels";
 import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { isUuid } from "@/lib/uuid";
 import { VOUCHER_DOCUMENT_TYPE_SPECS } from "@/lib/voucher-numbering";
-import { JournalReversalDialog } from "./journal-reversal-dialog";
+import { JournalReversalSlideOver } from "./journal-reversal-dialog";
 import { canReverseJournalEntry } from "./journal-view";
 import { relatedVoucherHref, voucherReturnHref } from "./voucher-links";
 import { voucherSourceHref } from "./voucher-source";
@@ -257,7 +257,7 @@ export function PostedVoucherDetail({ id, params, canApprove, busy, onRefresh }:
           {evidence.kind === "error" ? <V18Button className="mt-2 min-h-11" onClick={reload}>تلاش دوباره</V18Button> : null}
           {sourceHref ? <a className={`${actionClass} mt-2`} href={sourceHref}>مشاهدهٔ سند و پیوست‌ها در ماژول منبع</a> : null}
         </V18Panel>
-        {reversing ? <JournalReversalDialog entry={entry} onClose={() => setReversing(false)} onReversed={reversalId => {
+        {reversing ? <JournalReversalSlideOver entry={entry} onClose={() => setReversing(false)} onReversed={reversalId => {
           setReversing(false);
           onRefresh();
           const href = relatedVoucherHref(query, reversalId);

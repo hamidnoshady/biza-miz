@@ -55,9 +55,24 @@ describe("individual voucher detail", () => {
     expect(await response.json()).toEqual({ error: "entry_not_found" });
   });
 
-  it("keeps existing drill-down responses on their original contract", async () => {
+  it("hides an inaccessible compact entry before reading its lines", async () => {
+    vi.mocked(query).mockResolvedValueOnce({ rows: [] } as never);
+    const response = await request(id, "?locationId=spoof&businessId=spoof");
+    expect(accessibleLocationsFor).toHaveBeenCalledWith(session);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("WHERE je.business_id = $1 AND je.id = $2 AND je.location_id = ANY($3::uuid[])"),
+      [session.businessId, id, ["allowed-branch"]],
+    );
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "entry_not_found" });
+    expect(readPostedVoucher).not.toHaveBeenCalled();
+  });
+
+  it("keeps the compact drill-down shape for an accessible entry", async () => {
     vi.mocked(query).mockResolvedValueOnce({ rows: [{ id }] } as never).mockResolvedValueOnce({ rows: [] } as never);
     const response = await request(id, "");
+    expect(query).toHaveBeenCalledWith(expect.any(String), [session.businessId, id, ["allowed-branch"]]);
     expect(await response.json()).toEqual({ entry: { id, lines: [] } });
     expect(readPostedVoucher).not.toHaveBeenCalled();
   });
