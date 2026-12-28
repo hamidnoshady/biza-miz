@@ -406,7 +406,6 @@ interface VoucherAudit extends EntryRow {
 /** A single scoped read, independent of register dates, paging and journal filters.
  * Do not join evidence here: its metadata and bytes require separate media rights. */
 export async function readPostedVoucher(businessId: string, id: string, locations: readonly string[]) {
-  if (!locations.length) return null;
   const { rows } = await query<VoucherAudit>(
     `SELECT ${ENTRY_COLUMNS}, proposer.full_name AS "proposedByName", je.proposed_at::text AS "proposedAt",
             approver.full_name AS "approvedByName", je.approved_at::text AS "approvedAt",
@@ -419,11 +418,11 @@ export async function readPostedVoucher(businessId: string, id: string, location
        LEFT JOIN locations loc ON loc.id = je.location_id AND loc.business_id = je.business_id
        LEFT JOIN ai_projects proj ON proj.id = je.project_id AND proj.business_id = je.business_id
        LEFT JOIN journal_entries original ON original.id = je.reverses_entry_id AND original.business_id = je.business_id
-          AND original.location_id = ANY($3::uuid[])
+          AND (original.location_id IS NULL OR original.location_id = ANY($3::uuid[]))
        LEFT JOIN journal_entries rev ON rev.reverses_entry_id = je.id AND rev.business_id = je.business_id
-          AND rev.location_id = ANY($3::uuid[])
+          AND (rev.location_id IS NULL OR rev.location_id = ANY($3::uuid[]))
        LEFT JOIN LATERAL (SELECT sum(debit) AS total_debit FROM journal_lines WHERE entry_id = je.id) totals ON true
-      WHERE je.business_id = $1 AND je.id = $2 AND je.location_id = ANY($3::uuid[])`,
+      WHERE je.business_id = $1 AND je.id = $2 AND (je.location_id IS NULL OR je.location_id = ANY($3::uuid[]))`,
     [businessId, id, locations],
   );
   const row = rows[0];

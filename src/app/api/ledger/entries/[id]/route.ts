@@ -67,7 +67,8 @@ export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
        FROM journal_entries je
        LEFT JOIN locations l ON l.id = je.location_id
        LEFT JOIN users u ON u.id = je.created_by
-      WHERE je.business_id = $1 AND je.id = $2 AND je.location_id = ANY($3::uuid[])`,
+      WHERE je.business_id = $1 AND je.id = $2
+        AND (je.location_id IS NULL OR je.location_id = ANY($3::uuid[]))`,
     [session.businessId, id, locationIds],
   );
   if (!rows[0]) return NextResponse.json({ error: "entry_not_found" }, { status: 404 });

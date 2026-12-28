@@ -60,7 +60,7 @@ describe("individual voucher detail", () => {
     const response = await request(id, "?locationId=spoof&businessId=spoof");
     expect(accessibleLocationsFor).toHaveBeenCalledWith(session);
     expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("WHERE je.business_id = $1 AND je.id = $2 AND je.location_id = ANY($3::uuid[])"),
+      expect.stringMatching(/WHERE je\.business_id = \$1 AND je\.id = \$2\s+AND \(je\.location_id IS NULL OR je\.location_id = ANY\(\$3::uuid\[\]\)\)/),
       [session.businessId, id, ["allowed-branch"]],
     );
     expect(query).toHaveBeenCalledTimes(1);
@@ -69,11 +69,13 @@ describe("individual voucher detail", () => {
     expect(readPostedVoucher).not.toHaveBeenCalled();
   });
 
-  it("keeps the compact drill-down shape for an accessible entry", async () => {
-    vi.mocked(query).mockResolvedValueOnce({ rows: [{ id }] } as never).mockResolvedValueOnce({ rows: [] } as never);
+  it.each([null, "Allowed branch"])("keeps the compact drill-down for location %s", async (locationName) => {
+    vi.mocked(query).mockResolvedValueOnce({ rows: [{ id, location_name: locationName }] } as never)
+      .mockResolvedValueOnce({ rows: [] } as never);
     const response = await request(id, "");
+    expect(response.status).toBe(200);
     expect(query).toHaveBeenCalledWith(expect.any(String), [session.businessId, id, ["allowed-branch"]]);
-    expect(await response.json()).toEqual({ entry: { id, lines: [] } });
+    expect(await response.json()).toEqual({ entry: { id, locationName, lines: [] } });
     expect(readPostedVoucher).not.toHaveBeenCalled();
   });
 });

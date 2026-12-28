@@ -659,7 +659,12 @@ describe("reverseEntry", () => {
     expect(await readPostedVoucher(biz.id, entryId, [loc.back])).toBeNull();
     expect(await readPostedVoucher(biz.id, reversalId, [])).toBeNull();
     expect(await readPostedVoucher(randomUUID(), entryId, [loc.front])).toBeNull();
-    expect(await readPostedVoucher(biz.id, await approvedEntryId(null), [loc.front, loc.back])).toBeNull();
+    const businessEntryId = await approvedEntryId(null);
+    expect(await readPostedVoucher(biz.id, businessEntryId, [loc.front, loc.back])).toMatchObject({
+      id: businessEntryId, locationId: null,
+    });
+    expect(await readPostedVoucher(biz.id, businessEntryId, [])).toMatchObject({ id: businessEntryId, locationId: null });
+    expect(await readPostedVoucher(randomUUID(), businessEntryId, [loc.front])).toBeNull();
   });
 
   it("posts a swapped-line entry and leaves both the original and the reversal visible with net effect zero", async () => {
