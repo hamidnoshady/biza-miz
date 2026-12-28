@@ -213,7 +213,7 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
           children: PRODUCT_WORKSPACE_SECTIONS
             .filter(({ key }) => key === "list" || key === "new")
             .map(({ key, href, label }) => ({
-              label: key === "new" ? (industry === "food_service" ? label : "افزودن الگوی خدمت") : label,
+              label: key === "new" && industry !== "food_service" ? "افزودن الگوی خدمت" : label,
               module: simpleCatalogue.module,
               href,
               requiredAnyPermission: [simpleCatalogue.read],
