@@ -198,7 +198,8 @@ describe("PeriodAdjustmentsSection", () => {
     expect(within(drawer).queryByRole("alert")).toBeNull();
   });
 
-  it("keeps a nested date-picker Escape from closing the drawer or losing a named draft", async () => {
+  it("uses phone calendar targets and keeps Escape inside the drawer", async () => {
+    vi.stubGlobal("innerWidth", 360);
     const api = stubFetch();
     renderSection();
     await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
@@ -208,11 +209,17 @@ describe("PeriodAdjustmentsSection", () => {
     const name = within(drawer).getByRole("textbox", { name: "نام برنامه" });
     fireEvent.change(name, { target: { value: "پیش‌نویس تعدیل" } });
 
-    fireEvent.click(within(drawer).getByLabelText("تاریخ شروع"));
-    expect(await screen.findByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeTruthy();
+    const trigger = within(drawer).getByLabelText("تاریخ شروع");
+    fireEvent.click(trigger);
+    const calendar = await screen.findByRole("dialog", { name: "انتخاب تاریخ شمسی" });
+    for (const button of within(calendar).getAllByRole("button")) {
+      expect(button.style.minHeight).toBe("44px");
+      expect(button.style.minWidth).toBe("44px");
+    }
     fireEvent.keyDown(document.activeElement ?? drawer, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeNull());
     expect(screen.getByRole("dialog", { name: "برنامهٔ تعدیل جدید" })).toBe(drawer);
+    expect(document.activeElement).toBe(trigger);
     expect(within(drawer).getByRole("textbox", { name: "نام برنامه" })).toHaveProperty("value", "پیش‌نویس تعدیل");
     expect(api.mock.calls.length).toBe(callsBefore);
   });

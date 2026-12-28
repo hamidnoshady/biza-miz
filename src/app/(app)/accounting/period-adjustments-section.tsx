@@ -707,16 +707,16 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                   selected={form.type} onSelect={changeType} disabled={locked || editingId !== null} />
               </div>
               <V18Field label="شعبه" htmlFor={`${fieldId}-branch`}>
-                <SearchableSelect id={`${fieldId}-branch`} value={form.locationId || activeBranch} options={branches}
+                <SearchableSelect collisionPadding={8} contentClassName={styles.pickerContent} id={`${fieldId}-branch`} value={form.locationId || activeBranch} options={branches}
                   disabled={locked || editingId !== null || branches.length === 0}
                   onChange={(locationId) => setForm((current) => ({ ...current, locationId }))} />
               </V18Field>
               <V18Field label="نام برنامه" htmlFor={`${fieldId}-name`}>
-                <input id={`${fieldId}-name`} className="v18-input" value={form.name} maxLength={ADJUSTMENT_NAME_MAX} disabled={locked}
+                <input id={`${fieldId}-name`} className={`v18-input ${styles.formInput}`} value={form.name} maxLength={ADJUSTMENT_NAME_MAX} disabled={locked}
                   onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
               </V18Field>
               <V18Field label="شرح سند" htmlFor={`${fieldId}-memo`}>
-                <input id={`${fieldId}-memo`} className="v18-input" value={form.memo} maxLength={ADJUSTMENT_MEMO_MAX} disabled={locked}
+                <input id={`${fieldId}-memo`} className={`v18-input ${styles.formInput}`} value={form.memo} maxLength={ADJUSTMENT_MEMO_MAX} disabled={locked}
                   onChange={(event) => setForm((current) => ({ ...current, memo: event.target.value }))} />
               </V18Field>
               <div className="v18-field">
@@ -725,20 +725,20 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                   selected={form.frequency} onSelect={(frequency) => setForm((current) => ({ ...current, frequency }))} disabled={locked} />
               </div>
               <V18Field label="تاریخ شروع" htmlFor={`${fieldId}-start`}>
-                <JalaliDatePicker id={`${fieldId}-start`} value={form.startDate} className="v19-date-trigger" popoverClass="v19-calendar"
+                <JalaliDatePicker phoneTouch id={`${fieldId}-start`} value={form.startDate} className="v19-date-trigger" popoverClass="v19-calendar"
                   timeZone={TIME_ZONE} clearable={false} disabled={locked} onChange={(startDate) => setForm((current) => ({ ...current, startDate }))} />
               </V18Field>
               <V18Field label="تاریخ پایان (اختیاری)" htmlFor={`${fieldId}-end`} hint={`حداکثر ${toPersianDigits(ADJUSTMENT_PLAN_MAX_PERIODS)} نوبت ثبت.`}>
-                <JalaliDatePicker id={`${fieldId}-end`} value={form.endDate} className="v19-date-trigger" popoverClass="v19-calendar"
+                <JalaliDatePicker phoneTouch id={`${fieldId}-end`} value={form.endDate} className="v19-date-trigger" popoverClass="v19-calendar"
                   timeZone={TIME_ZONE} disabled={locked} onChange={(endDate) => setForm((current) => ({ ...current, endDate }))} />
               </V18Field>
               <V18Field label={`مبلغ تصویب‌شده (${money.unitLabel})`} htmlFor={`${fieldId}-amount`}>
-                <PersianNumberInput id={`${fieldId}-amount`} className="v18-input" value={approvedTotal} allowDecimal={money.unit === "toman"}
+                <PersianNumberInput id={`${fieldId}-amount`} className={`v18-input ${styles.formInput}`} value={approvedTotal} allowDecimal={money.unit === "toman"}
                   disabled={locked} onChange={(event) => setApprovedTotal(event.target.value)} placeholder="مثلاً ۱۰۰۰۰۰۰" />
               </V18Field>
               {ADJUSTMENT_REQUIRED_ACCOUNTS[form.type].map((slot) => (
                 <V18Field key={slot} label={`حساب ${ADJUSTMENT_ACCOUNT_SLOT_LABELS[slot]}`} htmlFor={`${fieldId}-${slot}`}>
-                  <SearchableSelect id={`${fieldId}-${slot}`} value={accountSlots[ACCOUNT_FIELDS[slot]] ?? ""} options={leafAccounts}
+                  <SearchableSelect collisionPadding={8} contentClassName={styles.pickerContent} id={`${fieldId}-${slot}`} value={accountSlots[ACCOUNT_FIELDS[slot]] ?? ""} options={leafAccounts}
                     disabled={locked} placeholder="انتخاب حساب" onChange={(value) => setAccountSlots((current) => ({ ...current, [ACCOUNT_FIELDS[slot]]: value || null }))} />
                 </V18Field>
               ))}

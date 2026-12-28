@@ -40,6 +40,28 @@
 }
 
 @media (max-width: 769px) {
+  .formInput {
+    min-height: 44px;
+  }
+
+  .pickerContent {
+    display: flex;
+    flex-direction: column;
+    max-height: var(--radix-popover-content-available-height);
+  }
+
+  .pickerContent > div {
+    flex-shrink: 0;
+  }
+
+  .pickerContent [role="combobox"] {
+    min-height: 44px;
+  }
+
+  .pickerContent [role="listbox"] {
+    min-height: 0;
+  }
+
   .workspace .desktopTable {
     display: none;
   }
