@@ -97,7 +97,7 @@
   box-shadow: var(--v18-shadow-card);
 }
 
-.lotCheck {
+.workspace :global(.v18-panel-body) .lotCheck {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -133,6 +133,11 @@
   color: var(--v18-primary);
   opacity: 1;
   box-shadow: none;
+}
+
+.lotCheck .lotCheckbox::after {
+  /* The 20px box has a 16px positioning area inside its 2px border. */
+  inset: -14px;
 }
 
 .lotCheck .lotCheckbox[data-state="checked"] {
