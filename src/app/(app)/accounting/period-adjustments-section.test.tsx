@@ -47,7 +47,7 @@ function renderSection(canPropose = true) {
 
 function stubLifecycleFetch(
   overrides: Partial<PeriodAdjustmentScheduleDetail["schedule"]> = {},
-  options: { gate?: Promise<void> } = {},
+  options: { gate?: Promise<void>; refusal?: string } = {},
 ) {
   const current = { ...schedule, ...overrides };
   const api = vi.fn(async (url: string, init?: RequestInit) => {
@@ -60,6 +60,7 @@ function stubLifecycleFetch(
     }
     if (url.includes(`/${current.id}`) && method !== "GET") {
       if (options.gate) await options.gate;
+      if (options.refusal) return Response.json({ error: options.refusal }, { status: 409 });
       return Response.json({});
     }
     return Response.json({
@@ -173,6 +174,28 @@ describe("PeriodAdjustmentsSection", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(mutationCalls(api, "PATCH")).toHaveLength(1);
     expect(mutationCalls(api, "PATCH")[0]?.[1]?.body).toBe(JSON.stringify({ action: "cancel" }));
+  });
+
+  it("shows a completion refusal inside its confirmation and gives a recovery step", async () => {
+    const api = stubLifecycleFetch({ status: "active" }, { refusal: "schedule_has_unposted_occurrences" });
+    renderLifecycleSection();
+    const table = await screen.findByRole("table", { name: "برنامه‌های تعدیلات پایان دوره" });
+    fireEvent.click(within(table).getByRole("button", { name: `جزئیات برنامهٔ ${schedule.name}` }));
+    const drawer = await screen.findByRole("dialog", { name: schedule.name });
+    fireEvent.click(within(drawer).getByRole("button", { name: "پایان برنامه" }));
+    const confirmation = await screen.findByRole("alertdialog", { name: "تأیید پایان برنامه" });
+    const confirm = within(confirmation).getByRole("button", { name: "تأیید پایان برنامه" });
+    confirm.focus();
+    fireEvent.click(confirm);
+
+    const error = await within(confirmation).findByRole("alert");
+    expect(error.textContent).toContain("نوبت‌های ثبت‌نشده");
+    expect(error.textContent).toContain("به جزئیات برنامه بازگردید");
+    expect(document.activeElement).toBe(confirmation);
+    expect(mutationCalls(api, "PATCH")).toHaveLength(1);
+    fireEvent.click(within(confirmation).getByRole("button", { name: "بازگشت" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(drawer).queryByRole("alert")).toBeNull();
   });
 
   it("keeps a nested date-picker Escape from closing the drawer or losing a named draft", async () => {

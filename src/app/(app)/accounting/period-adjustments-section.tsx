@@ -68,6 +68,7 @@ const HOLD_REASON_TEXT: Record<string, string> = {
   schedule_not_found: "برنامه یافت نشد.",
   schedule_not_editable: "فقط برنامه‌های پیش‌نویس یا متوقف قابل ویرایش‌اند.",
   schedule_not_active: "فقط برنامه‌های فعال را می‌توان برای دوره‌های آینده اصلاح کرد.",
+  schedule_has_unposted_occurrences: "هنوز نوبت‌های ثبت‌نشده باقی مانده‌اند. به جزئیات برنامه بازگردید و وضعیت نوبت‌ها را بررسی کنید.",
   occurrence_not_found: "نوبت ثبت یافت نشد.",
   occurrence_not_recognized: "سند این نوبت هنوز ثبت نشده است.",
   occurrence_already_settled: "این نوبت قبلاً تسویه شده است.",
@@ -292,6 +293,10 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
       actionAreaRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus({ preventScroll: true });
     }
   }, [confirmAction]);
+
+  useEffect(() => {
+    if (confirmAction && actionError) confirmPanelRef.current?.focus({ preventScroll: true });
+  }, [confirmAction, actionError]);
 
   useEffect(() => {
     if (discardPending) {
@@ -536,6 +541,11 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
     });
   }
 
+  function showConfirmation(action: ConfirmedAction | null) {
+    setActionError("");
+    setConfirmAction(action);
+  }
+
   async function confirmScheduleChange() {
     if (!schedule || !confirmAction) return;
     const action = confirmAction;
@@ -631,7 +641,7 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
             </div>
           ) : null}
           {!discardPending && notice && drawer === "detail" ? <V18Alert tone="positive" title={notice} /> : null}
-          {!discardPending && actionError ? <V18Alert tone="danger" title={actionError} /> : null}
+          {!discardPending && !confirmAction && actionError ? <V18Alert tone="danger" title={actionError} /> : null}
           {drawer === "detail" && detailId ? (
             detailError ? <V18Alert tone="danger" title="بارگذاری جزئیات برنامه انجام نشد."
               action={<V18Button onClick={() => void openDetail(detailId)}>تلاش دوباره</V18Button>} />
@@ -640,8 +650,9 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                   <div ref={confirmPanelRef} role="alertdialog" aria-labelledby={`${fieldId}-confirm-title`} tabIndex={-1}>
                     <V18Panel title={<span id={`${fieldId}-confirm-title`}>{CONFIRM_TITLE[confirmAction]}</span>}>
                       <p>{confirmationText(confirmAction, schedule)}</p>
+                      {actionError ? <V18Alert tone="danger" title={actionError} /> : null}
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <V18Button variant="ghost" disabled={locked} onClick={() => setConfirmAction(null)}>بازگشت</V18Button>
+                        <V18Button variant="ghost" disabled={locked} onClick={() => showConfirmation(null)}>بازگشت</V18Button>
                         <V18Button variant={confirmAction === "cancel" ? "danger" : "primary"} busy={pending} disabled={locked}
                           onClick={() => void confirmScheduleChange()}>{CONFIRM_LABEL[confirmAction]}</V18Button>
                       </div>
@@ -664,14 +675,14 @@ export function PeriodAdjustmentsSection({ accounts, busy, refreshKey, canPropos
                     </dl>
                     <div ref={actionAreaRef} className="mt-3 flex flex-wrap gap-2">
                       {canEdit(schedule.status) ? <V18Button disabled={locked} onClick={() => startEdit(schedule)}>ویرایش برنامه</V18Button> : null}
-                      {canPost && schedule.status === "active" ? <V18Button variant="primary" icon={PlayIcon} disabled={locked} onClick={() => setConfirmAction("generate")}>ثبت نوبت‌های سررسیدشده</V18Button> : null}
+                      {canPost && schedule.status === "active" ? <V18Button variant="primary" icon={PlayIcon} disabled={locked} onClick={() => showConfirmation("generate")}>ثبت نوبت‌های سررسیدشده</V18Button> : null}
                       {canPropose && schedule.status === "active" ? <>
                         <V18Button disabled={locked} onClick={() => void changeSchedule(schedule.id, "pause")}>توقف موقت</V18Button>
-                        <V18Button disabled={locked} onClick={() => setConfirmAction("complete")}>پایان برنامه</V18Button>
+                        <V18Button disabled={locked} onClick={() => showConfirmation("complete")}>پایان برنامه</V18Button>
                       </> : null}
                       {canPost && schedule.status === "paused" ? <V18Button variant="primary" disabled={locked} onClick={() => void changeSchedule(schedule.id, "resume")}>ادامهٔ برنامه</V18Button> : null}
-                      {canPost && schedule.status === "draft" ? <V18Button variant="primary" disabled={locked} onClick={() => setConfirmAction("activate")}>فعال‌سازی</V18Button> : null}
-                      {canPropose && ["draft", "active", "paused"].includes(schedule.status) ? <V18Button variant="danger" disabled={locked} onClick={() => setConfirmAction("cancel")}>لغو برنامه</V18Button> : null}
+                      {canPost && schedule.status === "draft" ? <V18Button variant="primary" disabled={locked} onClick={() => showConfirmation("activate")}>فعال‌سازی</V18Button> : null}
+                      {canPropose && ["draft", "active", "paused"].includes(schedule.status) ? <V18Button variant="danger" disabled={locked} onClick={() => showConfirmation("cancel")}>لغو برنامه</V18Button> : null}
                     </div>
                   </V18Panel>
                   <V18Panel title="زمان‌بندی ثبت">
