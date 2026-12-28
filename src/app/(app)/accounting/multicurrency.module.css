@@ -108,7 +108,7 @@
   cursor: pointer;
 }
 
-.lotCheck[data-disabled="true"] {
+.workspace :global(.v18-panel-body) .lotCheck[data-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -153,6 +153,11 @@
 
 .lotCheck .lotCheckbox[data-state="checked"]:hover:not(:disabled) {
   background: var(--v18-primary-hover);
+}
+
+:global(.dark) .lotCheck .lotCheckbox[data-state="checked"]:hover:not(:disabled) {
+  /* Keep the white tick legible throughout the hover transition. */
+  background: color-mix(in srgb, var(--v18-primary) 85%, black);
 }
 
 .lotCheck .lotCheckbox:focus-visible {
