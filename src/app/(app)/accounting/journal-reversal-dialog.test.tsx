@@ -12,7 +12,7 @@
  * is explained here rather than in a page-level box the reader has scrolled
  * away from.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
 import { JournalReversalSlideOver } from "./journal-reversal-dialog";
@@ -100,6 +100,45 @@ function bodyOf(fetchMock: {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("JournalReversalSlideOver — phone calendar", () => {
+  it.each([320, 390])("keeps month, day and footer buttons touch-sized at %ipx and consumes only the first Escape", (width) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", 320);
+    const fetchMock = serve({ entryId: "rev-1" });
+    const onClose = vi.fn();
+    render(<MoneyProvider unit="rial">
+      <JournalReversalSlideOver entry={ENTRY} onClose={onClose} onReversed={vi.fn()} />
+    </MoneyProvider>);
+    const trigger = screen.getByRole("button", { name: "تاریخ سند برگشتی" });
+    fireEvent.click(trigger);
+    const panel = screen.getByRole("dialog", { name: "انتخاب تاریخ شمسی" });
+    expect(panel.style.width).toBe("calc(100% - 6px)");
+    expect(panel.style.minWidth).toBe("314px");
+    expect(panel.style.maxWidth).toBe("352px");
+    expect(panel.style.maxHeight).toBe("calc(100dvh - 16px)");
+    expect(panel.style.overflow).toBe("auto");
+    expect(within(panel).getByRole("grid").classList.contains("gap-y-1")).toBe(true);
+    for (const name of ["ماه قبل", "ماه بعد", "امروز", "پاک کردن"]) {
+      expect(within(panel).getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.click(within(panel).getByRole("button", { name: "ماه بعد" }));
+    const days = within(panel).getByRole("grid").querySelectorAll("button");
+    expect(days.length).toBeGreaterThanOrEqual(29);
+    for (const button of within(panel).getAllByRole("button")) {
+      expect(button.style.minHeight).toBe("44px");
+      expect(button.style.minWidth).toBe("44px");
+    }
+    fireEvent.keyDown(days[0], { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("JournalReversalSlideOver — what the reader is shown before anything is posted", () => {

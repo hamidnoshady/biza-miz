@@ -203,6 +203,7 @@ export function JournalReversalSlideOver({
               onChange={setEntryDate}
               placeholder="امروز"
               ariaLabel="تاریخ سند برگشتی"
+              phoneTouch
             />
             <span className="mt-1 block text-xs text-muted-foreground">
               خالی بگذارید تا سند با تاریخ امروز ثبت شود؛ سند برگشتی به دورهٔ سند اصلی برنمی‌گردد.
