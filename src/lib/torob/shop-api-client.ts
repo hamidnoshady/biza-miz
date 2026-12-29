@@ -225,6 +225,37 @@ function sharedShopThrottle(domain: string): ShopApiThrottle {
   };
 }
 
+// Bound each 500-row analytics page, including ignored fields and decoded
+// bytes from compressed responses. Content-Length is only an early hint.
+const MAX_ANALYTICS_BODY_BYTES = 4 * 1024 * 1024;
+
+async function readAnalyticsText(response: Response): Promise<string> {
+  if (Number(response.headers.get("content-length")) > MAX_ANALYTICS_BODY_BYTES) {
+    void response.body?.cancel().catch(() => {});
+    throw new TorobShopApiError("invalid_response");
+  }
+  if (!response.body) return "";
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > MAX_ANALYTICS_BODY_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw new TorobShopApiError("invalid_response");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<unknown> {
   const token = options.token.trim();
   const domain = options.domain.trim().toLowerCase();
@@ -284,8 +315,9 @@ async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<u
     }
     let text: string;
     try {
-      text = await response.text();
+      text = call_.analyticsRead ? await readAnalyticsText(response) : await response.text();
     } catch (error) {
+      if (error instanceof TorobShopApiError) throw error;
       const timedOut = (error as { name?: string }).name === "TimeoutError";
       throw new TorobShopApiError(timedOut ? "timeout" : "provider_error");
     }
@@ -527,13 +559,21 @@ function nonNegative(value: unknown): number {
   return value;
 }
 
-function requiredText(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) throw new TorobShopApiError("invalid_response");
+// Local response limits, measured in JavaScript string code units.
+const MAX_PRODUCT_ID_LENGTH = 256;
+const MAX_PRODUCT_NAME_LENGTH = 512;
+const MAX_REPORT_TYPE_LENGTH = 128;
+const MAX_TIMESTAMP_LENGTH = 40;
+
+function requiredText(value: unknown, maxLength: number): string {
+  if (typeof value !== "string" || value.length > maxLength || !value.trim()) {
+    throw new TorobShopApiError("invalid_response");
+  }
   return value;
 }
 
 function timestamp(value: unknown): string {
-  const text = requiredText(value);
+  const text = requiredText(value, MAX_TIMESTAMP_LENGTH);
   const iso = isoOrNull(text);
   if (!iso || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text)) {
     throw new TorobShopApiError("invalid_response");
@@ -553,7 +593,7 @@ function clickRow(value: unknown) {
   }
   // Deliberately omit the visitor's IP and raw product URLs (including query strings).
   return {
-    productId: requiredText(row.product_id),
+    productId: requiredText(row.product_id, MAX_PRODUCT_ID_LENGTH),
     clickedAt: timestamp(row.clicked_at),
     newSession: row.new_session,
     clickType: type,
@@ -574,9 +614,9 @@ function priceReportRow(value: unknown) {
   // Do not expose free-form user_descriptions or pass through undocumented fields.
   return {
     reportId: nonNegative(row.report_id),
-    productId: requiredText(row.product_id),
-    productName: requiredText(row.product_name),
-    reportType: requiredText(row.report_type),
+    productId: requiredText(row.product_id, MAX_PRODUCT_ID_LENGTH),
+    productName: requiredText(row.product_name, MAX_PRODUCT_NAME_LENGTH),
+    reportType: requiredText(row.report_type, MAX_REPORT_TYPE_LENGTH),
     status,
     isOpen: row.is_open,
     reportCount: nonNegative(row.report_count),
