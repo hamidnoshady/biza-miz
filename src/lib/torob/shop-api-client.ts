@@ -5,7 +5,8 @@
  * browser. This one is ours: `https://api.torob.com/shop-api/v1/`, transcribed
  * from `torob/Torob-Sync` → `shop_api.md`, and it exists for one reason — the
  * product API tells Torob what we have, and nothing tells us what Torob *did* with
- * it. `GET /shop/` and `POST /products/` are that answer.
+ * it. `GET /shop/`, `POST /products/`, `GET /clicks/` and `GET /price-reports/`
+ * are that answer.
  *
  * Three of the document's rules are load-bearing rather than decorative, and each
  * is a bug this file would otherwise have:
@@ -15,7 +16,8 @@
  *      looks like an outage. `createShopApiThrottle` spaces the calls, and a 429
  *      that still happens is retried with the provider's own `Retry-After` before
  *      it is reported.
- *   2. **Pagination is a cursor, and the cursor is inside the `next` link.** The
+ *   2. **Products use a cursor inside the `next` link.** Analytics uses page
+ *      numbers instead (Torob-Sync/shop_api.md §§3.6–3.7). The
  *      link is an absolute URL Torob chooses. Following it verbatim would send our
  *      bearer token to whatever host the response names; instead this client takes
  *      **only the `cursor` parameter** out of the link and rebuilds the request
@@ -197,6 +199,30 @@ interface CallOptions {
   /** Path relative to the base, already carrying its query string. */
   path: string;
   body?: unknown;
+  /** Analytics responses can contain personal or credential-bearing provider text. */
+  analyticsRead?: boolean;
+}
+
+// One process-local gate per shop, shared by Shop API endpoints and retries.
+// A small queue absorbs bursts without making a request wait indefinitely.
+const shopNextRequest = new Map<string, number>();
+const SHOP_REQUEST_INTERVAL = Math.ceil(1_000 / TOROB_SHOP_API_RATE_LIMIT);
+function sharedShopThrottle(domain: string): ShopApiThrottle {
+  return {
+    async take() {
+      const now = performance.now();
+      if (shopNextRequest.size >= 1_024 && !shopNextRequest.has(domain)) {
+        for (const [shop, nextAt] of shopNextRequest) {
+          if (nextAt <= now) shopNextRequest.delete(shop);
+        }
+        if (shopNextRequest.size >= 1_024) throw new TorobShopApiError("rate_limited");
+      }
+      const at = Math.max(now, shopNextRequest.get(domain) ?? now);
+      if (at - now > 2_000) throw new TorobShopApiError("rate_limited");
+      shopNextRequest.set(domain, at + SHOP_REQUEST_INTERVAL);
+      if (at > now) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(at - now)));
+    },
+  };
 }
 
 async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<unknown> {
@@ -210,7 +236,7 @@ async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<u
 
   const env = options.env ?? process.env;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const throttle = options.throttle ?? NO_THROTTLE;
+  const throttle = options.throttle ?? sharedShopThrottle(domain);
   const maxRetries = Math.max(0, options.maxRetries ?? 2);
   const maxRetryDelayMs = Math.max(0, options.maxRetryDelayMs ?? 5_000);
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -222,6 +248,8 @@ async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<u
     try {
       response = await fetchImpl(url, {
         method: call_.method,
+        redirect: "error",
+        cache: "no-store",
         headers: {
           authorization: `Bearer ${token}`,
           ...(call_.body === undefined ? {} : { "content-type": "application/json" }),
@@ -231,7 +259,7 @@ async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<u
       });
     } catch (error) {
       const timedOut = (error as { name?: string }).name === "TimeoutError";
-      throw new TorobShopApiError(timedOut ? "timeout" : "provider_error", String(error));
+      throw new TorobShopApiError(timedOut ? "timeout" : "provider_error", call_.analyticsRead ? undefined : String(error));
     }
 
     if (response.status === 429 && attempt < maxRetries) {
@@ -240,12 +268,27 @@ async function call(options: TorobShopApiOptions, call_: CallOptions): Promise<u
       // seconds is honoured up to a cap, so a provider asking for an hour cannot
       // park a request handler for an hour.
       const header = Number(response.headers.get("retry-after") ?? "");
+      void response.body?.cancel().catch(() => {});
+      // Do not retry an analytics request earlier than the provider permits.
+      if (call_.analyticsRead && header * 1_000 > maxRetryDelayMs) throw new TorobShopApiError("rate_limited");
       const delay = Number.isFinite(header) && header > 0 ? Math.min(header * 1000, maxRetryDelayMs) : 250 * (attempt + 1);
       await sleep(delay);
       continue;
     }
 
-    const text = await response.text();
+    // The new read surfaces never need provider error bodies, even for logs.
+    if (!response.ok && call_.analyticsRead) {
+      void response.body?.cancel().catch(() => {});
+      const { code } = toFailure(response.status, null);
+      throw new TorobShopApiError(code);
+    }
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      const timedOut = (error as { name?: string }).name === "TimeoutError";
+      throw new TorobShopApiError(timedOut ? "timeout" : "provider_error");
+    }
     let parsed: unknown = null;
     try {
       parsed = text ? JSON.parse(text) : null;
@@ -467,4 +510,111 @@ export async function setTorobPagesActive(
     else missing.push(id);
   }
   return { found, missing };
+}
+
+// Torob-Sync/shop_api.md §§3.6–3.7. Read one numbered page, never `next` URLs.
+export type TorobClickType = "normal" | "adv_click_bid" | "torobpay";
+export type TorobReportFilter = "active" | "inactive";
+export type TorobAnalyticsQuery = { page: number; pageSize: number } & (
+  | { kind: "clicks"; date: string; clickType?: TorobClickType; isGuaranteed?: boolean }
+  | { kind: "price-reports"; activeReports: TorobReportFilter }
+);
+
+function nonNegative(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new TorobShopApiError("invalid_response");
+  }
+  return value;
+}
+
+function requiredText(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new TorobShopApiError("invalid_response");
+  return value;
+}
+
+function timestamp(value: unknown): string {
+  const text = requiredText(value);
+  const iso = isoOrNull(text);
+  if (!iso || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text)) {
+    throw new TorobShopApiError("invalid_response");
+  }
+  return iso;
+}
+
+function rial(toman: unknown): number {
+  return nonNegative(nonNegative(toman) * 10);
+}
+
+function clickRow(value: unknown) {
+  const row = asRecord(value);
+  const type = row.click_type;
+  if (typeof row.new_session !== "boolean" || (type !== "normal" && type !== "adv_click_bid" && type !== "torobpay")) {
+    throw new TorobShopApiError("invalid_response");
+  }
+  // Deliberately omit the visitor's IP and raw product URLs (including query strings).
+  return {
+    productId: requiredText(row.product_id),
+    clickedAt: timestamp(row.clicked_at),
+    newSession: row.new_session,
+    clickType: type,
+    clickPriceRial: rial(row.click_price),
+    productPriceRial: rial(row.product_price),
+    buyboxClickPriceRial: rial(row.buybox_click_price),
+  };
+}
+
+function priceReportRow(value: unknown) {
+  const row = asRecord(value);
+  const status = row.status;
+  if (typeof row.is_open !== "boolean" ||
+    (status !== "received" && status !== "claimed_to_be_corrected" &&
+      status !== "claimed_to_be_invalid" && status !== "invalidated_by_torob")) {
+    throw new TorobShopApiError("invalid_response");
+  }
+  // Do not expose free-form user_descriptions or pass through undocumented fields.
+  return {
+    reportId: nonNegative(row.report_id),
+    productId: requiredText(row.product_id),
+    productName: requiredText(row.product_name),
+    reportType: requiredText(row.report_type),
+    status,
+    isOpen: row.is_open,
+    reportCount: nonNegative(row.report_count),
+    firstReportedAt: timestamp(row.first_reported_at),
+    reportedAt: timestamp(row.reported_at),
+    priceAtReportTimeRial: rial(row.price_at_report_time),
+    currentPriceRial: rial(row.current_price),
+  };
+}
+
+export async function readTorobAnalyticsPage(options: TorobShopApiOptions, query: TorobAnalyticsQuery) {
+  const { page, pageSize } = query;
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 500) {
+    throw new TorobShopApiError("invalid_request");
+  }
+  const params = new URLSearchParams({
+    domain: options.domain.trim().toLowerCase(), page: String(page), page_size: String(pageSize),
+  });
+  if (query.kind === "clicks") {
+    params.set("date", query.date);
+    if (query.clickType) params.set("click_type", query.clickType);
+    if (query.isGuaranteed !== undefined) params.set("is_guaranteed", String(query.isGuaranteed));
+  } else {
+    params.set("active_reports", query.activeReports);
+  }
+  const path = query.kind === "clicks" ? "clicks/" : "price-reports/";
+  const body = asRecord(await call(options, { method: "GET", path: `${path}?${params}`, analyticsRead: true }));
+  const count = nonNegative(body.count);
+  if (!Array.isArray(body.results) || body.results.length > pageSize || body.results.length > count ||
+    (page === 1 && count > 0 && body.results.length === 0)) {
+    throw new TorobShopApiError("invalid_response");
+  }
+  const pagination = { page, pageSize, count, hasNext: page < Math.ceil(count / pageSize) };
+  if (query.kind === "clicks") {
+    return { ...pagination, kind: query.kind, results: body.results.map(clickRow) };
+  }
+  return {
+    ...pagination, kind: query.kind, unansweredCount: nonNegative(body.unanswered_count),
+    results: body.results.map(priceReportRow),
+  };
 }
