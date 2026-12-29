@@ -281,6 +281,20 @@ describe("ItemSheet — without menu.edit", () => {
     expect((screen.getByLabelText("توضیحات") as HTMLTextAreaElement).disabled).toBe(true);
   });
 
+  it("keeps V18 save and cancel distinct and cancel usable during a pending edit", async () => {
+    const { onClose } = renderSheet({ mode: "edit", item: ITEM, canEdit: true, busy: true });
+    const save = await screen.findByRole("button", { name: "ذخیرهٔ تغییرات" });
+    const cancel = screen.getByRole("button", { name: "انصراف" });
+    expect(save.classList.contains("v18-btn")).toBe(true);
+    expect(save.classList.contains("is-primary")).toBe(true);
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    expect(cancel.classList.contains("v18-btn")).toBe(true);
+    expect(cancel.classList.contains("is-primary")).toBe(false);
+    expect(cancel.getAttribute("type")).toBe("button");
+    await userEvent.setup().click(cancel);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("still offers the price action to a member who may edit", async () => {
     const { onChangePrice } = renderSheet({ mode: "edit", item: ITEM, canEdit: true });
     await screen.findByRole("dialog");

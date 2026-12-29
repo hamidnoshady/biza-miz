@@ -14,6 +14,7 @@
  * request: two single-row patches could succeed one at a time and leave two
  * items sharing a sort slot, and the pair is not what the POS reads.
  */
+import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
 import {
   ArrowDownIcon,
@@ -660,6 +661,11 @@ function ItemActionsMenu({
         <DropdownMenuItem onSelect={onEdit}>
           <PencilIcon className="size-4" />
           ویرایش اطلاعات
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href={`/accounting/products/${encodeURIComponent(item.id)}`}>
+            جزئیات محصول
+          </Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onAddons}>
           <PlusIcon className="size-4" />

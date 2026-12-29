@@ -22,6 +22,7 @@ let db: Client;
 let dbLib: typeof import("../src/lib/db");
 let itemsService: typeof import("../src/lib/items-service");
 let productCreation: typeof import("../src/lib/product-creation-service");
+let productEdit: typeof import("../src/lib/product-item-edit-service");
 let productAttributes: typeof import("../src/lib/product-attributes-service");
 let productInput: typeof import("../src/lib/product-input");
 let barcodes: typeof import("../src/lib/item-barcodes-service");
@@ -58,6 +59,7 @@ beforeAll(async () => {
   dbLib = await import("../src/lib/db");
   itemsService = await import("../src/lib/items-service");
   productCreation = await import("../src/lib/product-creation-service");
+  productEdit = await import("../src/lib/product-item-edit-service");
   productAttributes = await import("../src/lib/product-attributes-service");
   productInput = await import("../src/lib/product-input");
   barcodes = await import("../src/lib/item-barcodes-service");
@@ -88,6 +90,7 @@ beforeEach(async () => {
   await db.query("DELETE FROM item_stones");
   await db.query("DELETE FROM item_weight_attributes");
   await db.query("DELETE FROM items");
+  await db.query("DELETE FROM media_assets");
   await db.query("DELETE FROM businesses");
 
   const bizRow = await db.query<{ id: string; industry: string }>(
@@ -104,6 +107,72 @@ beforeEach(async () => {
     [biz.id],
   );
   biz.locationId = locRow.rows[0].id;
+});
+
+describe("unified product edit", () => {
+  const scope = () => ({ businessId: biz.id, locationId: biz.locationId, industry: "accessories" as const });
+
+  async function image(businessId: string): Promise<string> {
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO media_assets (business_id, kind, file_name, mime_type, byte_size, storage_key, sha256)
+       VALUES ($1, 'image', 'product.png', 'image/png', 64, $2, repeat('e', 64)) RETURNING id`,
+      [businessId, `media/${businessId}/${randomUUID()}/product.png`],
+    );
+    return rows[0].id;
+  }
+
+  it("replaces ordered media atomically and refuses removed, foreign and out-of-branch references", async () => {
+    const item = await itemsService.createItem({ locationId: biz.locationId, name: "Product" });
+    const first = await image(biz.id);
+    const second = await image(biz.id);
+    const removed = await image(biz.id);
+    await db.query("UPDATE media_assets SET deleted_at = now() WHERE id = $1", [removed]);
+    const otherBusiness = await db.query<{ id: string }>(
+      "INSERT INTO businesses (name, slug) VALUES ('Other', $1) RETURNING id", [`other-${randomUUID()}`],
+    );
+    const foreign = await image(otherBusiness.rows[0].id);
+    const otherBranch = await db.query<{ id: string }>(
+      "INSERT INTO locations (business_id, name) VALUES ($1, 'Other') RETURNING id", [biz.id],
+    );
+    const initial = await productEdit.replaceProductItemMedia(scope(), item.id, second, [second, first]);
+    expect(initial).toMatchObject({ coverMediaId: second, galleryMediaIds: [second, first] });
+    expect(await productEdit.readProductItemForEdit(scope(), item.id)).toMatchObject({
+      item: { imageMediaId: second }, galleryMediaIds: [second, first],
+    });
+    for (const bad of [removed, foreign]) {
+      expect(await productEdit.replaceProductItemMedia(scope(), item.id, first, [bad]))
+        .toEqual({ error: "invalid_media_asset" });
+    }
+    expect(await productEdit.replaceProductItemMedia({ ...scope(), locationId: otherBranch.rows[0].id }, item.id, null, []))
+      .toEqual({ error: "item_not_found" });
+    // Force a write failure after the cover UPDATE and gallery DELETE. The
+    // API deduplicates before calling; here the DB constraint proves rollback.
+    await expect(productEdit.replaceProductItemMedia(scope(), item.id, first, [first, first])).rejects.toMatchObject({ code: "23505" });
+    expect(await productEdit.readProductItemForEdit(scope(), item.id)).toMatchObject({
+      item: { imageMediaId: second }, galleryMediaIds: [second, first],
+    });
+    expect(await productEdit.replaceProductItemMedia(scope(), item.id, null, [])).toMatchObject({
+      item: { imageMediaId: null }, galleryMediaIds: [],
+    });
+  });
+
+  it("applies variant identity only to real children and keeps scanner labels and omitted metadata intact", async () => {
+    const parent = await itemsService.createItem({ locationId: biz.locationId, name: "Family", kind: "variant_parent" });
+    const child = await itemsService.createVariantChild(parent.id, biz.locationId, "Blue", null, [{ name: "رنگ", value: "آبی" }]);
+    const other = await itemsService.createItem({ locationId: biz.locationId, name: "Unrelated" });
+    await itemsService.updateItemMeta(parent.id, { taxSalePercent: 9, arrivalDate: "2026-12-20" });
+    await barcodes.assignBarcode(child.id, { code: "036000291452" });
+    expect(await productEdit.patchProductItem(scope(), parent.id, { name: "No write" }, [{ id: other.id, sku: "wrong" }]))
+      .toEqual({ error: "item_not_found" });
+    expect(await productEdit.patchProductItem(scope(), parent.id, { name: "Renamed" }, [
+      { id: child.id, sku: "BLUE", barcode: "036000291469", isActive: false },
+    ])).toMatchObject({
+      item: { name: "Renamed", taxSalePercent: 9, arrivalDate: "2026-12-20" },
+      variants: [{ sku: "BLUE", barcode: "036000291469", isActive: false }],
+    });
+    await productEdit.patchProductItem(scope(), child.id, { barcode: "036000291476" });
+    expect((await barcodes.listBarcodes(child.id)).map(({ code }) => code)).toEqual(["036000291452", "036000291476"]);
+  });
 });
 
 describe("businesses.industry", () => {

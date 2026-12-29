@@ -507,6 +507,14 @@ export const AI_ACTION_PERMISSION_MAP: Readonly<Partial<Record<ActionType, Permi
   "sales.invoice.void": PERMISSIONS.ordersAmendClosed,
   "website.order.status": PERMISSIONS.cmsContentManage,
   "website.domain.set": PERMISSIONS.cmsConfigure,
+  "product.vehicle.update": PERMISSIONS.vehiclesEdit,
+  "product.vehicle.media": PERMISSIONS.vehiclesEdit,
+  "product.menu.update": PERMISSIONS.menuEdit,
+  "product.item.create": PERMISSIONS.inventoryAdjust,
+  "product.item.update": PERMISSIONS.menuEdit,
+  "product.item.media": PERMISSIONS.menuEdit,
+  "product.service.create": PERMISSIONS.ordersCreate,
+  "product.service.update": PERMISSIONS.ordersCreate,
   "product.attribute.create": PERMISSIONS.inventoryAdjust,
   "barcode.template.create": PERMISSIONS.menuEdit,
   "media.collection.create": PERMISSIONS.mediaManage,
@@ -667,6 +675,10 @@ export function canUseAiTool(name: string, permissions: ReadonlySet<Permission>)
   // database — the capability registry must not become the only check.
   if (name.startsWith("mcp_") && name.includes("__")) return permissions.has(PERMISSIONS.aiUse);
   const required = aiToolPermission(name);
+  // The canonical authorization is industry-specific. The executor requires
+  // orders.view for services, and inventory.view for physical catalogues.
+  if ((name === "list_products" || name === "get_product" || name === "get_catalogue_summary") &&
+      permissions.has(PERMISSIONS.ordersView)) return true;
   // #1724 — payroll overtime is recorded at business scope, not per branch.
   if (name === "get_payroll_summary" && !permissions.has(PERMISSIONS.reportsBusinessWide)) return false;
   // The canonical near-expiry report requires reports.view in addition to
