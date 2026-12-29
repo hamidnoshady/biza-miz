@@ -15,7 +15,10 @@ on:
         type: string
         default: arena/staging-1715-1718
       expected_tree:
-        description: Optional full tree SHA from independent review
+        description: Optional full tree SHA from independent review (required with candidate_pr)
+        type: string
+      candidate_pr:
+        description: Optional same-repository PR number for gated evidence when no push/manual run exists
         type: string
       mode:
         description: Fast is staging-only preview; gated requires exact green CI
@@ -59,6 +62,7 @@ jobs:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           BRANCH: ${{ inputs.candidate_branch }}
           EXPECTED_TREE: ${{ inputs.expected_tree }}
+          CANDIDATE_PR: ${{ inputs.candidate_pr }}
           MODE: ${{ inputs.mode }}
           REQUIRE_DESKTOP: ${{ inputs.require_desktop }}
         run: |
@@ -79,6 +83,10 @@ jobs:
             *) fail 'Invalid staging mode' ;;
           esac
           [[ "$REQUIRE_DESKTOP" == true || "$REQUIRE_DESKTOP" == false ]] || fail 'Invalid desktop input'
+          if [[ -n "$CANDIDATE_PR" ]]; then
+            [[ "$MODE" == gated && "$BRANCH" != main && -n "$EXPECTED_TREE" && "$CANDIDATE_PR" =~ ^[1-9][0-9]{0,9}$ ]] ||
+              fail 'candidate_pr requires gated mode, an allowlisted feature branch, a PR number and expected_tree'
+          fi
 
           repo="repos/$GITHUB_REPOSITORY"
           gh api "$repo/git/ref/heads/$BRANCH" |
@@ -117,35 +125,94 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ steps.candidate.outputs.source }}
+          TREE: ${{ steps.candidate.outputs.tree }}
           BRANCH: ${{ steps.candidate.outputs.branch }}
           MODE: ${{ steps.candidate.outputs.mode }}
           DESKTOP: ${{ steps.candidate.outputs.desktop }}
+          CANDIDATE_PR: ${{ inputs.candidate_pr }}
         run: &exact-checks |
           set -euo pipefail
-          workflows=()
+          fail() { echo "::error::$1" >&2; exit 1; }
+          repo="repos/$GITHUB_REPOSITORY"
+          # This repo is public. These read-only endpoints need no additional token scopes.
+          public_api() { curl -fsS --max-time 25 -H 'Accept: application/vnd.github+json' "https://api.github.com/$repo/$1"; }
+          pr_snapshot() {
+            local pr merge
+            pr=$(public_api "pulls/$CANDIDATE_PR") || return 1
+            merge=$(jq -er --argjson number "$CANDIDATE_PR" --argjson rid "$GITHUB_REPOSITORY_ID" \
+              --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE" --arg branch "$BRANCH" --arg base "$GITHUB_SHA" '
+                select(.state == "open" and .number == $number and .head.ref == $branch and .head.sha == $sha and
+                  .head.repo.id == $rid and .base.repo.id == $rid and
+                  .head.repo.full_name == $repo and .base.repo.full_name == $repo and .base.ref == "main" and
+                  .base.sha == $base and (.id | type) == "number") |
+                .merge_commit_sha | strings | select(test("^[0-9a-f]{40}$"))' <<< "$pr") || return 1
+            gh api "$repo/git/ref/pull/$CANDIDATE_PR/merge" | jq -e --arg ref "refs/pull/$CANDIDATE_PR/merge" \
+              --arg sha "$merge" '.ref == $ref and .object.type == "commit" and .object.sha == $sha' >/dev/null || return 1
+            gh api "$repo/git/ref/heads/main" | jq -e --arg sha "$GITHUB_SHA" \
+              '.ref == "refs/heads/main" and .object.type == "commit" and .object.sha == $sha' >/dev/null || return 1
+            gh api "$repo/git/ref/heads/$BRANCH" | jq -e --arg ref "refs/heads/$BRANCH" --arg sha "$SOURCE" \
+              '.ref == $ref and .object.type == "commit" and .object.sha == $sha' >/dev/null || return 1
+            gh api "$repo/git/commits/$merge" | jq -e --arg sha "$merge" --arg base "$GITHUB_SHA" \
+              --arg head "$SOURCE" --arg tree "$TREE" \
+              '.sha == $sha and .tree.sha == $tree and [.parents[].sha] == [$base, $head]' >/dev/null || return 1
+            jq -c '{id, merge: .merge_commit_sha}' <<< "$pr"
+          }
+          latest_pr_run() {
+            gh api --method GET "$runs" -f event=pull_request -f branch="$BRANCH" -f head_sha="$SOURCE" -F per_page=100 |
+              jq -ce 'select(.total_count == (.workflow_runs | length)) | .workflow_runs |
+                select(length > 0 and all(.[]; (.id | type) == "number" and (.created_at | type) == "string")) |
+                select((map(.id) | unique | length) == length) | max_by([.created_at, .id])'
+          }
+          if [[ -n "${CANDIDATE_PR:-}" ]]; then
+            snapshot=$(pr_snapshot) || fail 'Open same-repository PR or exact merge tree is unverified'
+            merge=$(jq -er '.merge' <<< "$snapshot")
+            pr_id=$(jq -er '.id' <<< "$snapshot")
+          fi
+          workflows=() pr_runs=()
           if [[ "$MODE" == gated ]]; then workflows+=(test verify-shippables); fi
           if [[ "$DESKTOP" == true ]]; then workflows+=(build-desktop-installer); fi
           for workflow in "${workflows[@]}"; do
-            runs="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs"
+            runs="$repo/actions/workflows/$workflow.yml/runs"
             push=$(gh api "$runs?event=push&branch=$BRANCH&head_sha=$SOURCE&per_page=1")
-            manual='{"workflow_runs":[]}'
+            manual='{"total_count":0,"workflow_runs":[]}'
             # main and arena already run test on push; fix/feat can run it on
             # the candidate ref manually, but may not record visual baselines.
             if [[ "$workflow" != test || "$BRANCH" == fix/* || "$BRANCH" == feat/* ]]; then
               manual=$(gh api "$runs?event=workflow_dispatch&branch=$BRANCH&head_sha=$SOURCE&per_page=1")
             fi
-            # Check the latest permitted run; never fall back after a failure.
-            selected=$(printf '%s\n' "$push" "$manual" |
-              jq -esc --arg sha "$SOURCE" --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" '
-                [.[0].workflow_runs[:1][] | select(.event == "push")] +
-                [.[1].workflow_runs[:1][] | select(.event == "workflow_dispatch")] |
-                sort_by([.created_at, .id]) | last |
-                select(.head_sha == $sha and .head_branch == $branch and
-                  .head_repository.full_name == $repo and .repository.full_name == $repo and
-                  .status == "completed" and .conclusion == "success" and
-                  (.id | type) == "number" and (.run_attempt | type) == "number")') || {
-              echo "::error::No current green exact-ref run for $workflow"; exit 1;
-            }
+            # Opt in to PR-only evidence. Never mix sources or bypass a failed push/manual run.
+            if [[ -n "${CANDIDATE_PR:-}" ]]; then
+              jq -es 'length == 2 and all(.[]; .total_count == 0 and .workflow_runs == [])' \
+                <<< "$push"$'\n'"$manual" >/dev/null || fail "Competing or missing push/manual metadata for $workflow"
+              selected=$(latest_pr_run) || fail "No complete exact-ref PR run listing for $workflow"
+              path=".github/workflows/$workflow.yml"
+              workflow_id=$(gh api "$repo/actions/workflows/$workflow.yml" | jq -er --arg path "$path" '
+                select(.path == $path) | .id | numbers')
+              jq -e --arg sha "$SOURCE" --arg tree "$TREE" --arg branch "$BRANCH" --arg base "$GITHUB_SHA" \
+                --argjson rid "$GITHUB_REPOSITORY_ID" --argjson pid "$pr_id" --argjson number "$CANDIDATE_PR" \
+                --arg path "$path" --argjson wid "$workflow_id" '
+                  .event == "pull_request" and .path == $path and .workflow_id == $wid and
+                  .head_repository.id == $rid and .repository.id == $rid and
+                  .head_commit.id == $sha and .head_commit.tree_id == $tree and
+                  (.check_suite_id | type) == "number" and (.pull_requests | type) == "array" and
+                  (.pull_requests | length) == 1 and (.pull_requests[0] |
+                    .id == $pid and .number == $number and .head.repo.id == $rid and .base.repo.id == $rid and
+                    .head.ref == $branch and .head.sha == $sha and .base.ref == "main" and .base.sha == $base)' \
+                  <<< "$selected" >/dev/null || fail "Unverified PR run provenance for $workflow"
+              trusted_blob=$(gh api "$repo/contents/$path?ref=$GITHUB_SHA" | jq -er '.sha | strings | select(test("^[0-9a-f]{40}$"))')
+              gh api "$repo/contents/$path?ref=$merge" | jq -e --arg blob "$trusted_blob" \
+                '.type == "file" and .sha == $blob' >/dev/null || fail "PR changed the trusted $workflow workflow"
+            else
+              selected=$(printf '%s\n' "$push" "$manual" |
+                jq -sc '[.[0].workflow_runs[:1][] | select(.event == "push")] +
+                  [.[1].workflow_runs[:1][] | select(.event == "workflow_dispatch")] |
+                  sort_by([.created_at, .id]) | last')
+            fi
+            jq -e --arg sha "$SOURCE" --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_branch == $branch and .head_repository.full_name == $repo and
+              .repository.full_name == $repo and .status == "completed" and .conclusion == "success" and
+              (.id | type) == "number" and (.run_attempt | type) == "number"' <<< "$selected" >/dev/null ||
+              fail "No current green exact-ref run for $workflow"
             run=$(jq -r '.id' <<< "$selected")
             attempt=$(jq -r '.run_attempt' <<< "$selected")
             event=$(jq -r '.event' <<< "$selected")
@@ -164,6 +231,42 @@ jobs:
                 select(length == 1) | .[0].id | numbers' <<< "$jobs") || {
               echo "::error::Missing successful $required job for $workflow"; exit 1;
             }
+            if [[ "$event" == pull_request ]]; then
+              suite=$(jq -er '.check_suite_id' <<< "$selected")
+              checks=$(public_api "check-suites/$suite/check-runs?filter=latest&per_page=100")
+              printf '%s\n' "$jobs" "$checks" | jq -es --arg sha "$SOURCE" --arg branch "$BRANCH" \
+                --argjson run "$run" --argjson attempt "$attempt" --argjson suite "$suite" --argjson pid "$pr_id" '
+                  .[0].jobs as $jobs | .[1].check_runs as $checks |
+                  length == 2 and .[1].total_count == ($checks | length) and
+                  ($checks | map(.id) | unique | length) == ($jobs | length) and
+                  ($checks | map(.id) | sort) == ($jobs | map(.id) | sort) and
+                  all($jobs[]; . as $job | .head_sha == $sha and .head_branch == $branch and
+                    .run_id == $run and .run_attempt == $attempt and .status == "completed" and
+                    any($checks[]; .id == $job.id and .name == $job.name and .head_sha == $sha and
+                      .app.slug == "github-actions" and .check_suite.id == $suite and
+                      [.pull_requests[].id] == [$pid] and .status == "completed" and .conclusion == $job.conclusion))' >/dev/null ||
+                fail "Incomplete or unrelated GitHub Actions checks for $workflow"
+
+              # Jobs report the PR head even when checkout uses the merge commit.
+              # Prove the trusted workflow actually used the pinned, equal-tree merge.
+              anchor=$required
+              if [[ "$workflow" == test ]]; then anchor='production build'; fi
+              checkout_job=$(jq -er --arg anchor "$anchor" '
+                [.jobs[] | select(.name == $anchor and .conclusion == "success" and
+                  (.steps[1] | .number == 2 and .name == "Run actions/checkout@v7" and .conclusion == "success"))] |
+                select(length == 1) | .[0].id | numbers' <<< "$jobs") || fail "Unverified checkout step for $workflow"
+              if ! gh api "$repo/actions/jobs/$checkout_job/logs" --allow-escape-sequences 2>/dev/null |
+                awk -v sha="$merge" '
+                  { gsub(/\033\[[0-9;]*m/, ""); sub(/\r$/, ""); sub(/^[0-9][^ ]*Z /, "") }
+                  !seen && /^##\[group\]Run actions\/checkout@v7[[:space:]]*$/ { seen = active = 1; next }
+                  active && pending { found = ($0 == sha); pending = active = 0; next }
+                  active && /^##\[group\]Run / { active = 0; next }
+                  active && /^\[command\].*[/\\]git(\.exe)?"? log -1 --format=%H[[:space:]]*$/ { pending = 1 }
+                  END { exit !found }'; then
+                fail "Effective checkout is not the verified PR merge commit for $workflow"
+              fi
+              pr_runs+=("$workflow:$run:$attempt")
+            fi
             if [[ "$workflow" == test && "$event" == workflow_dispatch ]]; then
               jq -e '[.jobs[] | select(.conclusion == "success") | .steps[]? |
                 select(.name == "Visual regression") | .conclusion] == ["success"] and
@@ -194,6 +297,17 @@ jobs:
             fi
             echo "Verified $workflow run $run" >> "$GITHUB_STEP_SUMMARY"
           done
+          for proof in "${pr_runs[@]}"; do
+            IFS=: read -r workflow run attempt <<< "$proof"
+            runs="$repo/actions/workflows/$workflow.yml/runs"
+            current=$(latest_pr_run | jq -er '[.id, .run_attempt, .status, .conclusion] | @tsv') ||
+              fail "Could not recheck latest PR run for $workflow"
+            [[ "$current" == "$run"$'\t'"$attempt"$'\tcompleted\tsuccess' ]] || fail "PR run changed for $workflow"
+          done
+          if [[ -n "${CANDIDATE_PR:-}" ]]; then
+            current=$(pr_snapshot) || fail 'The PR, candidate branch or main changed during verification'
+            [[ "$current" == "$snapshot" ]] || fail 'The PR merge proof changed during verification'
+          fi
 
   fast_desktop:
     # The independent desktop workflow can run during the Docker build. Check
