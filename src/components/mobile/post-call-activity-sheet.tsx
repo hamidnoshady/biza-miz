@@ -11,7 +11,7 @@
  * `POST /api/crm/activities` endpoint (`subject` / `body`) without recording
  * call audio or creating a parallel call database.
  */
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PhoneIncomingIcon, PhoneOutgoingIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNative } from "@/components/native/native-provider";
@@ -40,6 +40,7 @@ export function PostCallActivitySheet({
   const { onEvent, request, app, connection } = useNative();
   const [activeCall, setActiveCall] = useState<NativeCrmCallEndedEvent | null>(manualCall);
   const [callOwner, setCallOwner] = useState<QueueOwner | null>(null);
+  const draft = useRef<{ owner: QueueOwner; call: NativeCrmCallEndedEvent } | null>(null);
   const [outcome, setOutcome] = useState<PostCallOutcome>("answered");
   const [note, setNote] = useState("");
   const [followUpDate, setFollowUpDate] = useState("");
@@ -49,6 +50,7 @@ export function PostCallActivitySheet({
 
   useEffect(() => {
     if (manualCall) {
+      draft.current = null;
       setCallOwner(null);
       setActiveCall(manualCall);
     }
@@ -64,6 +66,7 @@ export function PostCallActivitySheet({
       }
     }
     function reset() {
+      draft.current = null;
       setActiveCall(null);
       setCallOwner(null);
       setNote("");
@@ -83,15 +86,14 @@ export function PostCallActivitySheet({
       const owner = queueOwner();
       if (!owner || event.businessId !== owner.businessId) return;
       const received = ++revision;
+      const pending = draft.current;
       setActiveCall(null);
       setCallOwner(null);
-      setNote("");
-      setFollowUpDate("");
-      setAssignedTo("");
       setError(null);
       // A different tab can replace the cookie without updating this shell. Never
       // send phone details to the identity endpoint, or render on a failed check.
       void (async () => {
+        let restored = false;
         try {
           const response = await fetch("/api/auth/me", { cache: "no-store" });
           if (!response.ok) return;
@@ -104,17 +106,35 @@ export function PostCallActivitySheet({
             liveSession?.nativeDeviceGeneration !== owner.generation ||
             user?.businessId !== owner.businessId || user?.id !== owner.userId) return;
           setCallOwner(owner);
+          // Never attach an unfinished report to a different caller.
+          if (pending && pending === draft.current && pending.owner === owner) {
+            restored = true;
+            setActiveCall(pending.call);
+            return;
+          }
           setActiveCall(event);
-          setOutcome("answered");
         } catch {
-          // Drop personal data on disconnect instead of replaying it on reconnect.
+          // Fail closed on disconnect.
+        } finally {
+          if (received === revision && !restored) {
+            draft.current = null;
+            setNote("");
+            setFollowUpDate("");
+            setAssignedTo("");
+            setOutcome("answered");
+          }
         }
       })();
     });
     return () => { revision++; unsubscribe(); };
   }, [onEvent]);
 
+  function markDraft() {
+    if (activeCall && callOwner) draft.current = { owner: callOwner, call: activeCall };
+  }
+
   function close() {
+    draft.current = null;
     setActiveCall(null);
     setError(null);
     onManualClose?.();
@@ -177,7 +197,7 @@ export function PostCallActivitySheet({
       }
     >
       {activeCall ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <form onChange={markDraft} onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-secondary/50 p-3 text-xs">
             {activeCall.direction === "incoming" ? (
               <PhoneIncomingIcon className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
@@ -203,7 +223,7 @@ export function PostCallActivitySheet({
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setOutcome(key)}
+                    onClick={() => { markDraft(); setOutcome(key); }}
                     className={`min-h-10 rounded-xl border px-3 py-2 text-xs font-medium transition ${
                       selected
                         ? "border-amber-500 bg-amber-50 text-amber-900 dark:border-amber-400 dark:bg-amber-950/50 dark:text-amber-200"

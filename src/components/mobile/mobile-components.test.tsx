@@ -316,10 +316,23 @@ describe("PostCallActivitySheet API contract", () => {
     fireEvent.change(screen.getByLabelText("مسئول پیگیری (اختیاری)"), {
       target: { value: "واحد فروش" },
     });
+    let resolveIdentity!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveIdentity = resolve; }));
+    act(() => { callEndedListener!({ ...call, customerName: "Second caller", phoneNormalized: "+989123456789", customerId: "22222222-2222-4333-8444-555555555555" }); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    expect(screen.queryByDisplayValue("واحد فروش")).toBeNull();
+    await act(async () => {
+      resolveIdentity(Response.json({
+        session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+        user: { id: owner.userId, businessId: owner.businessId },
+      }));
+    });
+    expect(screen.queryByText("Second caller")).toBeNull();
+    expect(screen.getByText("رضا محمدی")).toBeTruthy();
     fireEvent.click(screen.getByText("ثبت در فعالیت‌های CRM"));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const [url, init] = fetchMock.mock.calls[1]!;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchMock.mock.calls[2]!;
     expect(url).toBe("/api/crm/activities");
     const parsed = JSON.parse(init?.body as string);
     expect(parsed).toEqual({
