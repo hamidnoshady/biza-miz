@@ -632,13 +632,13 @@ describe("reconcileNativeSyncRequest & background sync producer/consumer boundar
     }) as unknown as NativeRequest;
 
     const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ device: { sessionGeneration: 9 } }), { status: 201 }),
+      new Response(JSON.stringify({ device: { id: "device-9", businessId: "biz-1", userId: "user-1", sessionGeneration: 9 } }), { status: 201 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
     render(
       <NativeValueProvider value={buildNativeContextValue(v3Snapshot, NO_BROWSER_FEATURES, request)}>
-        <NativeDeviceRegistrar businessId="biz-1" />
+        <NativeDeviceRegistrar businessId="biz-1" userId="user-1" />
       </NativeValueProvider>,
     );
 

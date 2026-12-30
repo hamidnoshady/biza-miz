@@ -674,7 +674,7 @@ export async function WorkspaceShell({
           root layout also wraps the public/marketing pages, which have
           neither (see the component's own header comment).
         */}
-        <NativeDeviceRegistrar businessId={session.businessId} />
+        <NativeDeviceRegistrar businessId={session.businessId} userId={session.sub} />
         <NotificationPushBinding identity={`${session.businessId}:${session.sub}`} />
         {/*
           Issue #909 §13 — the one place that reacts to api()'s

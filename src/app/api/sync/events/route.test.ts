@@ -50,6 +50,31 @@ function postRequest(body: unknown) {
   return { json: async () => body } as unknown as NextRequest;
 }
 
+describe("Android replay binding", () => {
+  const owner = { businessId: SESSION.businessId, userId: SESSION.sub, deviceId: "device-a", installationId: "install-a", generation: 3 };
+  const events = [{ clientEventId: "evt-a", type: "order.create", occurredAt: "2026-12-30T00:00:00.000Z", payload: {} }];
+
+  beforeEach(() => {
+    vi.mocked(auth.requireMember).mockResolvedValue({ session: {
+      ...SESSION, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation,
+    }, error: null } as never);
+  });
+
+  it.each([{ businessId: "biz-2" }, { userId: "user-2" }, { deviceId: "device-b" }, { generation: 2 }])(
+    "refuses a stale or mismatched Android batch (%j)", async (change) => {
+      expect((await POST(postRequest({ events, androidOwner: { ...owner, ...change } }))).status).toBe(403);
+      expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("requires ownership on bound sessions and applies a matching batch", async () => {
+    expect((await POST(postRequest({ events }))).status).toBe(403);
+    expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+    expect((await POST(postRequest({ events, androidOwner: owner }))).status).toBe(200);
+    expect(syncEvents.applySyncEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("POST /api/sync/events", () => {
   it("applies a legacy order action", async () => {
     const res = await POST(

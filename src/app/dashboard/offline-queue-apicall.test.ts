@@ -13,11 +13,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const pendingActionsAdd = vi.fn(async (_entry: Record<string, unknown>) => undefined);
+let storedAction: Record<string, unknown> | undefined;
 vi.mock("@/lib/offline-db", () => ({
   getOfflineDb: () => ({
     pendingActions: {
       add: pendingActionsAdd,
-      orderBy: () => ({ toArray: async () => [{
+      orderBy: () => ({ toArray: async () => [storedAction ?? {
         id: "queued-1", type: "inventory.waste.recorded", payload: {},
         status: "pending", retryCount: 0, occurredAt: "2026-12-30T00:00:00.000Z",
       }] }),
@@ -28,7 +29,43 @@ vi.mock("@/lib/offline-db", () => ({
   }),
 }));
 
-import { apiOrQueue, flushQueue } from "./offline-queue";
+import { apiOrQueue, enqueueAction, flushQueue, type QueueFlushedEvent } from "./offline-queue";
+import { ownsAction, setQueueOwner } from "@/lib/native/queue-owner";
+
+it("isolates registered Android writes from other sessions and unbound browser rows", async () => {
+  const owner = { businessId: "tenant", userId: "member", deviceId: "device", installationId: "install", generation: 1 };
+  const row = { androidOwner: owner };
+  expect(ownsAction(owner, row)).toBe(true);
+  for (const change of [{ businessId: "other" }, { userId: "other" }, { deviceId: "other" }, { installationId: "other" }, { generation: 2 }]) {
+    expect(ownsAction({ ...owner, ...change }, row)).toBe(false);
+  }
+  expect(ownsAction(undefined, row)).toBe(false);
+  expect(ownsAction(null, {})).toBe(false);
+  vi.stubGlobal("indexedDB", {});
+  vi.stubGlobal("fetch", vi.fn());
+  setQueueOwner(owner);
+  try {
+    expect((await flushQueue()).attemptedCount).toBe(0);
+    await enqueueAction({ type: "inventory.waste.recorded", payload: {}, occurredAt: "2026-12-30T00:00:00.000Z", description: "Waste" });
+    storedAction = pendingActionsAdd.mock.calls[0]?.[0];
+    expect(storedAction?.androidOwner).toEqual(owner);
+    setQueueOwner({ ...owner, businessId: "other" });
+    expect((await flushQueue({ notifyNative: false })).attemptedCount).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    storedAction = undefined;
+    setQueueOwner();
+  }
+});
+
+it("takes the flush lock before reading IndexedDB", async () => {
+  vi.stubGlobal("indexedDB", {});
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [{ clientEventId: "queued-1", ok: true }] })));
+  const [web, native] = await Promise.all([flushQueue(), flushQueue({ notifyNative: false })]);
+  expect(web.flushedCount).toBe(1);
+  expect(native.transientFailure).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -36,6 +73,25 @@ afterEach(() => {
 });
 
 describe("Android native reconciliation notification", () => {
+  it("keeps native reconciliation out until the browser's acknowledgement finishes", async () => {
+    vi.stubGlobal("indexedDB", {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [{ clientEventId: "queued-1", ok: true }] })));
+    let release!: () => void;
+    const acknowledgement = new Promise<void>((resolve) => { release = resolve; });
+    const dispatched = new Promise<void>((resolve) => {
+      window.addEventListener("biza:offline-queue-flushed", (event) => {
+        (event as QueueFlushedEvent).detail.waitUntil(acknowledgement);
+        resolve();
+      }, { once: true });
+    });
+    const browser = flushQueue();
+    try {
+      await dispatched;
+      expect((await flushQueue({ notifyNative: false })).transientFailure).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { release(); }
+    expect((await browser).flushedCount).toBe(1);
+  });
   it("reports browser flushes, but does not publish a second acknowledgement for a native-requested flush", async () => {
     vi.stubGlobal("indexedDB", {});
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [{ clientEventId: "queued-1", ok: true }] })));

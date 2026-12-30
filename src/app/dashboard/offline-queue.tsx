@@ -22,6 +22,7 @@ import {
 } from "@/lib/sync-queue";
 import { useNative } from "@/components/native/native-provider";
 import { triggerNativeBackgroundSync } from "@/lib/native/capabilities-client";
+import { ownsAction, queueOwner } from "@/lib/native/queue-owner";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -42,9 +43,11 @@ export async function enqueueAction(action: {
   occurredAt: string;
   description: string;
 }): Promise<void> {
+  if (queueOwner() === null) throw new Error("android_queue_registration_required");
   const { table, recordId } = resolveQueueRecordRef(action.type, action.payload);
   await getOfflineDb().pendingActions.add({
     ...action,
+    androidOwner: queueOwner() ?? undefined,
     id: safeRandomId(),
     table,
     recordId,
@@ -69,6 +72,7 @@ export async function apiOrQueue<T = Record<string, unknown>>(
   init: { method: "POST" | "PATCH"; body: unknown },
   queue: { type: PendingActionType; payload: Record<string, unknown>; description: string },
 ): Promise<{ ok: boolean; queued: boolean; data: T }> {
+  const owner = queueOwner();
   try {
     const res = await fetch(url, {
       method: init.method,
@@ -83,10 +87,16 @@ export async function apiOrQueue<T = Record<string, unknown>>(
     }
     return { ok: res.ok, queued: false, data: data as T };
   } catch {
-    // fetch() itself threw: no LAN / server unreachable, not a server-side rejection.
+    // Do not store an action under a different Android owner if the request spanned a session change.
+    if (owner !== queueOwner() || owner === null) return { ok: false, queued: false, data: {} as T };
     await enqueueAction({ type: queue.type, payload: queue.payload, occurredAt: new Date().toISOString(), description: queue.description });
     return { ok: true, queued: true, data: {} as T };
   }
+}
+
+async function scopedActions(owner = queueOwner()) {
+  const rows = await getOfflineDb().pendingActions.orderBy("createdAt").toArray();
+  return rows.filter((row) => ownsAction(owner, row));
 }
 
 let flushing = false;
@@ -151,9 +161,17 @@ export interface FlushQueueResult {
   completedAt: string;
 }
 
-function dispatchOfflineQueueFlushed(detail: FlushQueueResult) {
+export type QueueFlushedEvent = CustomEvent<FlushQueueResult & { waitUntil: (work: Promise<void>) => void }>;
+
+async function dispatchOfflineQueueFlushed(result: FlushQueueResult) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<FlushQueueResult>("biza:offline-queue-flushed", { detail }));
+  const work: Promise<void>[] = [];
+  window.dispatchEvent(new CustomEvent("biza:offline-queue-flushed", {
+    detail: { ...result, waitUntil: (pending: Promise<void>) => work.push(pending) },
+  }));
+  // Hold the flush lock until Android consumes the same result, so an empty
+  // native flush cannot win the acknowledgement with a zero write count.
+  await Promise.allSettled(work);
 }
 
 export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQueueResult> {
@@ -168,22 +186,32 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
       completedAt: new Date().toISOString(),
     };
   }
-  const db = getOfflineDb();
-  if (flushing) {
-    const currentRemaining = await db.pendingActions.count();
+  const owner = queueOwner();
+  if (flushing || owner === null) {
+    const currentRemaining = (await scopedActions(owner)).length;
     return {
       attemptedCount: 0,
       flushedCount: 0,
       remainingCount: currentRemaining,
       failedCount: 0,
       conflictCount: 0,
-      transientFailure: false,
+      transientFailure: true,
       completedAt: new Date().toISOString(),
     };
   }
   // The queue targets this origin (usually the LAN PC), not the Internet.
   // navigator.onLine=false must not suppress a flush while local Wi-Fi works.
-  const all = await db.pendingActions.orderBy("createdAt").toArray();
+  flushing = true;
+  try {
+    return await flushOwnedQueue(owner, notifyNative);
+  } finally {
+    flushing = false;
+  }
+}
+
+async function flushOwnedQueue(owner: ReturnType<typeof queueOwner>, notifyNative: boolean): Promise<FlushQueueResult> {
+  const db = getOfflineDb();
+  const all = await scopedActions(owner);
   const now = Date.now();
   const pending = all.filter((p) => isQueueEntryDueForRetry(p, now));
   if (pending.length === 0) {
@@ -201,7 +229,6 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
     };
   }
 
-  flushing = true;
   let flushedCount = 0;
   let failedCount = 0;
   let conflictCount = 0;
@@ -210,10 +237,12 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
     await db.pendingActions.bulkUpdate(pending.map((p) => ({ key: p.id, changes: { status: "syncing" as SyncQueueStatus, lastAttemptAt: now } })));
     notifyListeners();
 
+    if (owner !== queueOwner()) throw new Error("offline_queue_owner_changed");
     const res = await fetch("/api/sync/events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        androidOwner: owner,
         events: pending.map((p) => ({ clientEventId: p.id, type: p.type, occurredAt: p.occurredAt, payload: p.payload })),
       }),
     });
@@ -223,7 +252,7 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
       // failure that wasn't about any individual action.
       transientFailure = true;
       await db.pendingActions.bulkUpdate(pending.map((p) => ({ key: p.id, changes: { status: "pending" as SyncQueueStatus } })));
-      const remainingCount = await db.pendingActions.count();
+      const remainingCount = (await scopedActions(owner)).length;
       const result: FlushQueueResult = {
         attemptedCount: pending.length,
         flushedCount: 0,
@@ -233,7 +262,7 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
         transientFailure: true,
         completedAt: new Date().toISOString(),
       };
-      if (notifyNative) dispatchOfflineQueueFlushed(result);
+      if (notifyNative && owner === queueOwner()) await dispatchOfflineQueueFlushed(result);
       return result;
     }
     const { results } = (await res.json()) as {
@@ -267,10 +296,9 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
     transientFailure = true;
     await db.pendingActions.bulkUpdate(pending.map((p) => ({ key: p.id, changes: { status: "pending" as SyncQueueStatus } })));
   } finally {
-    flushing = false;
     notifyListeners();
   }
-  const remainingCount = await db.pendingActions.count();
+  const remainingCount = (await scopedActions(owner)).length;
   const result: FlushQueueResult = {
     attemptedCount: pending.length,
     flushedCount,
@@ -280,7 +308,7 @@ export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQue
     transientFailure,
     completedAt: new Date().toISOString(),
   };
-  if (notifyNative) dispatchOfflineQueueFlushed(result);
+  if (notifyNative && owner === queueOwner()) await dispatchOfflineQueueFlushed(result);
   return result;
 }
 
@@ -429,8 +457,14 @@ function useOfflineQueueState(): OfflineQueueState {
   const [pairingPending, setPairingPending] = useState(false);
 
   const refreshEntries = useCallback(() => {
-    void getOfflineDb().pendingActions.orderBy("createdAt").toArray().then(setEntries);
+    const owner = queueOwner();
+    void scopedActions(owner).then((rows) => { if (owner === queueOwner()) setEntries(rows); });
   }, []);
+
+  useEffect(() => {
+    window.addEventListener("biza:queue-owner-changed", refreshEntries);
+    return () => window.removeEventListener("biza:queue-owner-changed", refreshEntries);
+  }, [refreshEntries]);
 
   useEffect(() => {
     let cancelled = false;
@@ -533,14 +567,18 @@ export function OfflineQueueProvider({
   const { connection, request } = useNative();
 
   useEffect(() => {
-    if (connection === "connected" && state.pendingCount > 0) {
+    const owner = queueOwner();
+    const pendingCount = state.entries.filter((row) => ownsAction(owner, row) && row.status !== "completed").length;
+    if (connection === "connected" && owner && businessId === owner.businessId && pendingCount > 0) {
       void triggerNativeBackgroundSync(request, {
         action: "enqueue",
         businessId,
-        pendingCount: state.pendingCount,
+        pendingCount,
+        installationId: owner.installationId,
+        sessionGeneration: owner.generation,
       });
     }
-  }, [businessId, connection, request, state.pendingCount]);
+  }, [businessId, connection, request, state.entries]);
 
   return <OfflineQueueContext.Provider value={state}>{children}</OfflineQueueContext.Provider>;
 }

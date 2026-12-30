@@ -340,12 +340,15 @@ class TwaLauncherActivity : Activity() {
                     ),
                 )
             },
-            syncTriggerHandler = { payload ->
+            syncTriggerHandler = syncTrigger@{ payload ->
                 val action = payload.optString("action", "enqueue")
                 val businessId = payload.optString("businessId", "").takeIf { it.isNotBlank() }
                 val pendingCount = payload.optInt("pendingCount", 0)
-                val installationId = payload.optString("installationId", "").takeIf { it.isNotBlank() }
-                    ?: InstallationId.read(applicationContext)
+                val installationId = InstallationId.read(applicationContext)
+                val claimedInstallationId = payload.optString("installationId", "").takeIf { it.isNotBlank() }
+                if (claimedInstallationId != null && claimedInstallationId != installationId) {
+                    return@syncTrigger CommandOutcome.Failure(BridgeProtocol.ERR_INVALID_PAYLOAD, "Installation does not match this app.")
+                }
                 val sessionGeneration = if (payload.isNull("sessionGeneration")) {
                     null
                 } else {

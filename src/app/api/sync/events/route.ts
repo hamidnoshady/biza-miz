@@ -3,6 +3,7 @@ import { requireMember, withTenantScope } from "@/lib/auth";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { applySyncEvent, type SyncEventInput } from "@/lib/sync-events";
 import { isOfflineQueueEligible } from "@/lib/sync-event-registry";
+import type { QueueOwner } from "@/lib/native/queue-owner";
 
 /**
  * Offline-queue flush endpoint (Phase 5, extended by the Section 5 audit): a
@@ -27,14 +28,22 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const location = await resolveActiveLocation(session);
   if (!location) return NextResponse.json({ error: "no_location" }, { status: 409 });
 
-  let body: { events?: Partial<SyncEventInput>[] };
+  let body: { events?: Partial<SyncEventInput>[]; androidOwner?: QueueOwner } | null;
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const events = body.events ?? [];
+  // Registration resolves the installation to a per-tenant device ID. Compare
+  // that ID and its live generation (validated by requireMember), not a header.
+  const owner = body?.androidOwner;
+  if ((owner !== undefined || session.nativeDeviceId) && (!owner || !session.nativeDeviceId ||
+    owner.businessId !== session.businessId || owner.userId !== session.sub ||
+    owner.deviceId !== session.nativeDeviceId || owner.generation !== session.nativeDeviceGeneration)) {
+    return NextResponse.json({ error: "android_queue_owner_mismatch" }, { status: 403 });
+  }
+  const events = body?.events ?? [];
   if (!Array.isArray(events) || events.length === 0) {
     return NextResponse.json({ error: "no_events" }, { status: 400 });
   }
