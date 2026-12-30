@@ -94,48 +94,63 @@ async function decide(t: Awaited<ReturnType<typeof tenant>>) {
 
 describe("Desktop update policy", () => {
   it("registers a signed internal release and offers it only to the pinned device", async () => {
-    const { POST } = await import("../src/app/api/desktop-releases/promote/route");
-    const { GET } = await import("../src/app/api/server-sync/update-check/route");
+    const { POST: promote } = await import("../src/app/api/desktop-releases/promote/route");
+    const { POST: runtimeStatus } = await import("../src/app/api/server-sync/runtime-status/route");
     const { body, entry } = certificateFreeRegistration("2.0.259");
     const publisher = randomUUID();
     const canary = await tenant("offer-canary");
     const other = await tenant("offer-control");
-    const register = (token: string, payload: typeof body) => POST(new NextRequest("https://central.test/api/desktop-releases/promote", {
-      method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(payload),
+    const register = (authorization: string | null, payload: unknown) => promote(new NextRequest("https://central.test/api/desktop-releases/promote", {
+      method: "POST", headers: authorization === null ? {} : { authorization }, body: JSON.stringify(payload),
     }));
     async function offer(token: string) {
-      const response = await GET(new NextRequest("https://central.test/api/server-sync/update-check", {
-        headers: { authorization: `Bearer ${token}` },
+      const response = await runtimeStatus(new NextRequest("https://central.test/api/server-sync/runtime-status", {
+        method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({
+          appVersion: "1.0.218", platform: "win32", releaseChannel: "stable",
+        }),
       }));
       expect(response.status).toBe(200);
       return (await response.json()).targetRelease as (DesktopReleaseManifest & { id: string }) | null;
     }
+    const audit = async () => Number((await db.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM platform_audit_log WHERE action='desktop_release.pipeline_promote'",
+    )).rows[0].n);
 
     try {
       vi.stubEnv("NODE_ENV", "production"); // Exercise mandatory verification with throwaway keys only.
       vi.stubEnv("DESKTOP_RELEASE_PUBLISH_TOKEN", publisher);
       vi.stubEnv("DESKTOP_RELEASE_ED25519_PUBLIC_KEY_PEM", "");
       vi.stubEnv("DESKTOP_RELEASE_PUBLIC_KEYS_JSON", JSON.stringify({ schemaVersion: 1, keys: [entry] }));
-      expect((await register(canary.token, body)).status).toBe(401);
-      const tampered = await register(publisher, { ...body, installerSha256: "c".repeat(64) });
+      expect(await audit()).toBe(0);
+      for (const authorization of [null, "Bearer wrong-publisher-token", `Bearer ${canary.token}`]) {
+        expect((await register(authorization, body)).status).toBe(401);
+      }
+      const tampered = await register(`Bearer ${publisher}`, { ...body, installerSha256: "c".repeat(64) });
       expect(tampered.status).toBe(400);
       expect(await tampered.json()).toEqual({ error: "invalid_manifest_signature" });
-      const result = await register(publisher, { ...body, rolloutState: "full", rolloutPercentage: 100 });
+      expect((await offer(canary.token))).not.toEqual(expect.objectContaining({ version: body.version }));
+      expect(await releases.listDesktopReleases()).not.toContainEqual(expect.objectContaining({ version: body.version }));
+      expect(await audit()).toBe(0);
+      const result = await register(`Bearer ${publisher}`, { ...body, rolloutState: "full", rolloutPercentage: 100 });
       expect(result.status).toBe(201);
       const { releaseId } = await result.json();
       expect(await releases.listDesktopReleases()).toContainEqual(expect.objectContaining({
         id: releaseId, status: "published", rolloutState: "internal", rolloutPercentage: 0,
+        minimumSupportedVersion: "1.0.218", installer: expect.objectContaining({
+          sha256: body.installerSha256, size: body.installerSize, signatureRequired: false,
+        }),
       }));
-      expect((await offer(canary.token))?.id).not.toBe(releaseId);
+      expect(await audit()).toBe(1);
+      expect((await offer(canary.token))).not.toEqual(expect.objectContaining({ id: releaseId }));
       expect(await write({ scope: "device", businessId: canary.businessId, siteDeviceId: canary.siteDeviceId }, {
         targetReleaseId: releaseId,
       })).toMatchObject({ ok: true });
       const offered = await offer(canary.token);
-      expect(offered).toMatchObject({ id: releaseId, manifestSignature: body.manifestSignature });
+      expect(offered).toMatchObject({ id: releaseId, manifestSignature: body.manifestSignature, version: "2.0.259" });
       if (!offered) throw new Error("missing canary offer");
       expect(verify(null, Buffer.from(canonicalDesktopManifestPayload(offered)), entry.publicKeyPem,
         Buffer.from(offered.manifestSignature, "base64"))).toBe(true);
-      expect((await offer(other.token))?.id).not.toBe(releaseId);
+      expect((await offer(other.token))).not.toEqual(expect.objectContaining({ id: releaseId }));
     } finally {
       vi.unstubAllEnvs();
     }
