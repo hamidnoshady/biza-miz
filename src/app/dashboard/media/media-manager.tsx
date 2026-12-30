@@ -631,7 +631,7 @@ export function MediaManager() {
       }));
     } catch (error) {
       if (!(error instanceof NativeBridgeError && error.code === "user_cancelled")) {
-        setError("نوع یا حجم فایل انتخاب‌شده مجاز نیست.");
+        setError("انتخاب فایل ناموفق بود؛ دوباره تلاش کنید.");
       }
       return;
     }
