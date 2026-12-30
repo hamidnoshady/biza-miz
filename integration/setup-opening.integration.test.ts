@@ -443,48 +443,54 @@ describe("wizard opening posting", () => {
   });
 });
 
-it("does not double imported opening stock on a fresh setup submission or retry (#1583)", async () => {
-  const name = "آرد آزمون";
-  const unit = "کیلوگرم";
-  const quantity = 5;
-  const unitCost = 10_000;
+describe("wizard opening inventory with legacy imports (#1583)", () => {
+  const item = { name: "آرد آزمون", unit: "کیلوگرم", quantity: 5, unitCost: 10_000 };
+  const manual = { ...item, name: "شکر آزمون", quantity: 3, unitCost: 2_000 };
+  const imported = { quantity: "5", movements: 1, journals: 0, events: 0 };
+  let route: typeof import("../src/app/api/setup/opening/route");
 
-  await seedChart([
-    { code: "1100", name: "Cash", type: "asset" },
-    { code: "1300", name: "Inventory", type: "asset" },
-    { code: "3900", name: "Opening equity", type: "equity" },
-  ]);
-  const auth = await import("../src/lib/auth");
-  const { createSession } = await import("../src/lib/employee-service");
-  const importService = await import("../src/lib/data-transfer/import-service");
-  const route = await import("../src/app/api/setup/opening/route");
-  const { rows: [business] } = await db.query<{ slug: string }>(
-    "SELECT slug FROM businesses WHERE id = $1", [biz.id],
-  );
-  await dbLib.withTenant(biz.id, async () => {
-    await settings.setSetting(biz.id, settings.SETTING_KEYS.costing, {
-      system: "perpetual", method: "weighted_average", lockedAt: null,
+  beforeEach(async () => {
+    await seedChart([
+      { code: "1100", name: "Cash", type: "asset" },
+      { code: "1300", name: "Inventory", type: "asset" },
+      { code: "3900", name: "Opening equity", type: "equity" },
+    ]);
+    const auth = await import("../src/lib/auth");
+    const { createSession } = await import("../src/lib/employee-service");
+    route = await import("../src/app/api/setup/opening/route");
+    const { rows: [business] } = await db.query<{ slug: string }>(
+      "SELECT slug FROM businesses WHERE id = $1", [biz.id],
+    );
+    await dbLib.withTenant(biz.id, async () => {
+      await settings.setSetting(biz.id, settings.SETTING_KEYS.costing, {
+        system: "perpetual", method: "weighted_average", lockedAt: null,
+      });
+      const { session: employeeSession } = await createSession(biz.userId, biz.id, { loginMethod: "password" });
+      jar.set(auth.SESSION_COOKIE, await auth.signSession({
+        ...session(), businessSlug: business.slug, fullName: "Owner", employeeSessionId: employeeSession.id,
+      }));
     });
-    const { session: employeeSession } = await createSession(biz.userId, biz.id, { loginMethod: "password" });
-    jar.set(auth.SESSION_COOKIE, await auth.signSession({
-      ...session(), businessSlug: business.slug, fullName: "Owner", employeeSessionId: employeeSession.id,
-    }));
-
-    const csv = [
-      "ردیف,گروه اصلی,گروه فرعی,نام کالا,موجودی,میانگین خرید,قیمت فروش,آخرین بهای خرید,درصد تخفیف,واحد",
-      `1,مواد اولیه,آرد,${name},${quantity},${unitCost},0,${unitCost},0,${unit}`,
-    ].join("\n");
-    const actor = { locationId: biz.locationId, actorUserId: biz.userId, actorName: "Owner" };
-    const { job } = await importService.createImportJob({
-      ...actor, businessId: biz.id, entityKey: "inventory.items",
-      fileName: "opening-import.csv", format: "csv", buffer: new TextEncoder().encode(csv).buffer,
-      options: { moneyUnit: "rial", duplicateStrategy: "skip", validOnly: true },
-    });
-    const result = await importService.runImportJob(biz.id, job.id, actor);
-    expect(result.failed).toBe(0);
   });
 
-  async function snapshot() {
+  async function importOpening(locationId = biz.locationId) {
+    const importService = await import("../src/lib/data-transfer/import-service");
+    await dbLib.withTenant(biz.id, async () => {
+      const csv = [
+        "ردیف,گروه اصلی,گروه فرعی,نام کالا,موجودی,میانگین خرید,قیمت فروش,آخرین بهای خرید,درصد تخفیف,واحد",
+        `1,مواد اولیه,آرد,${item.name},${item.quantity},${item.unitCost},0,${item.unitCost},0,${item.unit}`,
+      ].join("\n");
+      const actor = { locationId, actorUserId: biz.userId, actorName: "Owner" };
+      const { job } = await importService.createImportJob({
+        ...actor, businessId: biz.id, entityKey: "inventory.items",
+        fileName: "opening-import.csv", format: "csv", buffer: new TextEncoder().encode(csv).buffer,
+        options: { moneyUnit: "rial", duplicateStrategy: "skip", validOnly: true },
+      });
+      const result = await importService.runImportJob(biz.id, job.id, actor);
+      expect(result.failed).toBe(0);
+    });
+  }
+
+  async function snapshot(name = item.name, locationId = biz.locationId) {
     const { rows: [row] } = await db.query<{
       quantity: string; movements: number; journals: number; events: number;
     }>(
@@ -494,39 +500,103 @@ it("does not double imported opening stock on a fresh setup submission or retry 
               (SELECT count(*)::int FROM inventory_events WHERE business_id = $1 AND event_type = 'opening') AS events
          FROM inventory_items i
          JOIN stock_movements sm ON sm.inventory_item_id = i.id
-        WHERE i.location_id = $2 AND i.name = $3`,
-      [biz.id, biz.locationId, name],
+        WHERE i.location_id = $2 AND lower(btrim(i.name)) = lower(btrim($3))`,
+      [biz.id, locationId, name],
     );
     return row;
   }
 
-  const imported = await snapshot();
-  expect(imported).toEqual({ quantity: String(quantity), movements: 1, journals: 0, events: 0 });
-  const review = await route.GET();
-  expect(review.status).toBe(200);
-  const { inventoryItems } = await review.json();
-  const matches = (inventoryItems as Awaited<ReturnType<typeof load>>["inventoryItems"])
-    .filter((item) => item.name === name);
-  expect(matches).toHaveLength(1);
-  expect(Number(matches[0].quantity)).toBe(quantity);
-  expect(await snapshot()).toEqual(imported);
-
-  async function submit() {
+  function submit(...items: (typeof item)[]) {
     return route.POST(new NextRequest("http://localhost/api/setup/opening", {
       method: "POST",
-      body: JSON.stringify({ inventory: { items: [{ name, unit, quantity, unitCost }] } }),
+      body: JSON.stringify({ inventory: { items } }),
     }));
   }
 
-  // Do not assume the API reuses or refuses an already-imported row. Neither
-  // response may add stock, and a retry may not add a journal or event.
-  const fresh = await submit();
-  const afterFresh = await snapshot();
-  const retry = await submit();
-  const afterRetry = await snapshot();
-  expect(afterRetry, `retry (HTTP ${retry.status}) must not post again`).toEqual(afterFresh);
-  expect(afterFresh.journals).toBeLessThanOrEqual(1);
-  expect(afterFresh.events).toBeLessThanOrEqual(1);
-  expect(afterFresh, `fresh submission (HTTP ${fresh.status}) must preserve imported stock`)
-    .toMatchObject({ quantity: imported.quantity, movements: imported.movements });
+  it("shows imported stock and reuses it on both first submission and retry without writing inventory or accounting", async () => {
+    await importOpening();
+    expect(await snapshot()).toEqual(imported);
+    const review = await route.GET();
+    expect(review.status).toBe(200);
+    const { inventoryItems } = await review.json();
+    const matches = (inventoryItems as Awaited<ReturnType<typeof load>>["inventoryItems"])
+      .filter((row) => row.name === item.name);
+    expect(matches).toHaveLength(1);
+    expect(Number(matches[0].quantity)).toBe(item.quantity);
+    expect(await snapshot()).toEqual(imported);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await submit(item);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        ok: true, idempotent: true, reusedImportedStock: true, totalValue: "0",
+        progress: { steps: { opening: expect.any(String) } },
+      });
+      expect(await snapshot()).toEqual(imported);
+    }
+  });
+
+  it("rejects changes in imported quantity, cost, or unit before writing any row in the batch", async () => {
+    await importOpening();
+    for (const change of [{ quantity: 5.001 }, { unitCost: 10_001 }, { unit: "گرم" }]) {
+      const response = await submit(manual, { ...item, ...change });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "conflict" });
+    }
+    expect(await snapshot()).toEqual(imported);
+    expect(await snapshot(manual.name)).toEqual({ quantity: "0", movements: 0, journals: 0, events: 0 });
+    expect(await dbLib.withTenant(biz.id, () => settings.getSetting(biz.id, settings.SETTING_KEYS.wizardProgress))).toBeNull();
+  });
+
+  it("refuses ambiguous import matches instead of choosing one catalogue row", async () => {
+    await importOpening();
+    await db.query(
+      "INSERT INTO inventory_items (location_id, name, unit) VALUES ($1, $2, $3)",
+      [biz.locationId, ` ${item.name} `, item.unit],
+    );
+    const response = await submit(item);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "conflict" });
+    expect(await snapshot()).toEqual(imported);
+  });
+
+  it("posts only the manual lines once when first mixed-batch submissions race", async () => {
+    await importOpening();
+    const responses = await Promise.all([submit(item, manual), submit(item, manual)]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    const results = await Promise.all(responses.map((response) => response.json()));
+    expect(results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ok: true, reusedImportedStock: true, totalValue: "6000" }),
+      expect.objectContaining({ ok: true, reusedImportedStock: true, idempotent: true, eventId: expect.any(String) }),
+    ]));
+    expect(await snapshot()).toEqual({ ...imported, journals: 1, events: 1 });
+    expect(await snapshot(manual.name)).toEqual({ quantity: "3", movements: 1, journals: 1, events: 1 });
+    const { rows: [journal] } = await db.query(
+      `SELECT sum(jl.debit)::text AS debit, sum(jl.credit)::text AS credit
+         FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+        WHERE je.business_id = $1 AND je.source_type = 'opening_inventory'`,
+      [biz.id],
+    );
+    expect(journal).toEqual({ debit: "6000", credit: "6000" });
+    expect((await submit({ ...item, quantity: 6 }, manual)).status).toBe(409);
+    expect(await snapshot()).toEqual({ ...imported, journals: 1, events: 1 });
+  });
+
+  it("keeps ordinary posting and retry when the matching import is in another branch", async () => {
+    const { rows: [sibling] } = await db.query<{ id: string }>(
+      "INSERT INTO locations (business_id, name) VALUES ($1, 'Sibling') RETURNING id", [biz.id],
+    );
+    await importOpening(sibling.id);
+    expect(await snapshot(item.name, sibling.id)).toEqual(imported);
+    const first = await submit(item);
+    expect(first.status).toBe(200);
+    const firstBody = await first.json();
+    expect(firstBody).toMatchObject({ ok: true, totalValue: "50000" });
+    expect(firstBody).not.toHaveProperty("reusedImportedStock");
+    const retry = await submit(item);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ ok: true, idempotent: true, eventId: expect.any(String) });
+    expect(await snapshot()).toEqual({ quantity: "5", movements: 1, journals: 1, events: 1 });
+    expect(await snapshot(item.name, sibling.id)).toEqual({ ...imported, journals: 1, events: 1 });
+  });
 });
