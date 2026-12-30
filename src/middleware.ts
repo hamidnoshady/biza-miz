@@ -100,6 +100,7 @@ const CENTRAL_EXECUTION_PATHS = [
   "/api/cms/revalidate",
   "/api/cms/order-events",
   "/api/pairing/redeem",
+  "/api/pairing/initial-sync",
   "/api/pairing/acknowledge",
   "/api/pairing/activate",
   // Issue #1115 §A.3 — browser enrollment. The unpaired Windows app has no
@@ -305,6 +306,7 @@ const PUBLIC_PATHS = [
   // code from their *own* dashboard, the address they hand the desktop app is
   // their business origin. See src/lib/pairing-redeem.ts.
   "/api/pairing/redeem",
+  "/api/pairing/initial-sync",
   "/api/pairing/acknowledge",
   "/api/pairing/activate",
   // Issue #1115 §A.3 — the app's pre-session half of browser enrollment. The
@@ -922,6 +924,7 @@ const AUTH_RATE_LIMITED_PATHS = [
   // bucket as every other credential exchange rather than going unlimited.
   "/api/platform/pairing/redeem",
   "/api/pairing/redeem",
+  "/api/pairing/initial-sync",
   "/api/pairing/acknowledge",
   "/api/setup/pair",
   // The first-run restore's verify/apply (not its upload pieces, which a

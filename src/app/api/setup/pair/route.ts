@@ -7,7 +7,7 @@ import {
   normalizeServerAddress,
 } from "@/lib/connection-code";
 import { syncHybridLoginCredentials } from "@/lib/iam/login-credential-sync";
-import { applyPairingSnapshot, localInstallationId } from "@/lib/pairing-apply";
+import { applyPairingSnapshot, localInstallationId, type AppliedSnapshot } from "@/lib/pairing-apply";
 import {
   answersCapability,
   DESKTOP_REDEEM_CAPABILITY,
@@ -16,6 +16,18 @@ import {
 import { hasAnyUser } from "@/lib/setup-state";
 import { acknowledgePendingPairing } from "@/lib/server-sync";
 import { publishDesktopBusinessIdentity } from "@/lib/desktop-identity-file";
+import {
+  applyLocalInitialSyncJob,
+  beginLocalInitialSyncJob,
+  finalizeLocalInitialSyncJob,
+  measureLocalInitialSyncCoverage,
+  stageLocalInitialSyncChunk,
+  type LocalInitialSyncError,
+} from "@/lib/initial-sync-local";
+import {
+  validateInitialSyncManifest,
+  type InitialSyncManifest,
+} from "@/lib/initial-sync-job";
 
 /** How long to wait on the online server before calling it unreachable. */
 const REDEEM_TIMEOUT_MS = 30_000;
@@ -37,7 +49,168 @@ const PASSTHROUGH_ERRORS = new Set([
   "code_revoked",
   "pairing_payment_routing_unsupported",
   "pairing_session_unavailable",
+  "pairing_requires_newer_client",
+  "initial_sync_job_conflict",
+  "initial_sync_job_not_found",
+  "initial_sync_job_closed",
+  "chunk_conflict",
+  "snapshot_checksum_mismatch",
+  "chunk_checksum_mismatch",
+  "chunk_out_of_range",
 ]);
+
+const LOCAL_INITIAL_SYNC_PATHS = "/api/pairing/initial-sync";
+
+type ChunkedAttempt =
+  | { kind: "fallback" }
+  | { kind: "error"; status: number; body: { error: string } }
+  | {
+      kind: "applied";
+      applied: AppliedSnapshot;
+      pairingSessionId: string;
+      jobId: string;
+    };
+
+function localSyncFailure(error: LocalInitialSyncError): ChunkedAttempt {
+  const status =
+    error === "initial_sync_job_conflict" ||
+    error === "chunk_conflict" ||
+    error === "initial_sync_job_closed"
+      ? 409
+      : error === "chunk_out_of_range" || error === "bad_request"
+        ? 400
+        : 502;
+  return { kind: "error", status, body: { error } };
+}
+
+async function postInitialSync(
+  remoteUrl: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  return fetch(`${remoteUrl}${LOCAL_INITIAL_SYNC_PATHS}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(REDEEM_TIMEOUT_MS),
+  });
+}
+
+/**
+ * Chunked/resumable pairing against a cloud that serves the initial-sync job
+ * protocol. Returns `fallback` only for an old cloud (404/405 without a
+ * pairing refusal), keeping the legacy whole-snapshot redeem path intact.
+ */
+async function tryChunkedInitialSync(
+  remoteUrl: string,
+  code: string,
+  installationId: string,
+  deviceName: string,
+): Promise<ChunkedAttempt> {
+  const base = { code, deviceName, installationId };
+  let startResponse: Response;
+  try {
+    startResponse = await postInitialSync(remoteUrl, {
+      action: "start",
+      ...base,
+      ...DESKTOP_REDEEM_CAPABILITY,
+    });
+  } catch {
+    return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
+  }
+  const startPayload = (await startResponse.json().catch(() => ({}))) as {
+    error?: unknown;
+    jobId?: unknown;
+    pairingSessionId?: unknown;
+    manifest?: unknown;
+  };
+  if (startResponse.status === 404 || startResponse.status === 405) {
+    if (typeof startPayload.error === "string" && PASSTHROUGH_ERRORS.has(startPayload.error)) {
+      return { kind: "error", status: startResponse.status, body: { error: startPayload.error } };
+    }
+    return { kind: "fallback" };
+  }
+  if (!startResponse.ok) {
+    if (typeof startPayload.error === "string" && PASSTHROUGH_ERRORS.has(startPayload.error)) {
+      return { kind: "error", status: startResponse.status, body: { error: startPayload.error } };
+    }
+    return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
+  }
+  if (
+    typeof startPayload.jobId !== "string" ||
+    typeof startPayload.pairingSessionId !== "string" ||
+    !startPayload.manifest ||
+    typeof startPayload.manifest !== "object"
+  ) {
+    return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
+  }
+  const pairingSessionId = startPayload.pairingSessionId;
+  const jobId = startPayload.jobId;
+  const checkedManifest = validateInitialSyncManifest(startPayload.manifest);
+  if (!checkedManifest.ok) {
+    return { kind: "error", status: 502, body: { error: "snapshot_invalid" } };
+  }
+  let manifest: InitialSyncManifest = checkedManifest.manifest;
+  const begun = await beginLocalInitialSyncJob({
+    pairingSessionId,
+    installationId,
+    manifest,
+  });
+  if (!begun.ok) return localSyncFailure(begun.error);
+  manifest = begun.manifest;
+
+  let missing = begun.missing;
+  const maxRequests = manifest.chunkCount + 2;
+  for (let requests = 0; missing.length > 0 && requests < maxRequests; requests += 1) {
+    const index = missing[0];
+    let chunkResponse: Response;
+    try {
+      chunkResponse = await postInitialSync(remoteUrl, {
+        action: "chunk",
+        ...base,
+        pairingSessionId,
+        jobId,
+        index,
+      });
+    } catch {
+      return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
+    }
+    const chunkPayload = (await chunkResponse.json().catch(() => ({}))) as {
+      error?: unknown;
+      dataBase64?: unknown;
+    };
+    if (!chunkResponse.ok) {
+      if (typeof chunkPayload.error === "string" && PASSTHROUGH_ERRORS.has(chunkPayload.error)) {
+        return { kind: "error", status: chunkResponse.status, body: { error: chunkPayload.error } };
+      }
+      return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
+    }
+    if (typeof chunkPayload.dataBase64 !== "string") {
+      return { kind: "error", status: 502, body: { error: "snapshot_checksum_mismatch" } };
+    }
+    const staged = await stageLocalInitialSyncChunk({
+      jobId,
+      pairingSessionId,
+      installationId,
+      index,
+      dataBase64: chunkPayload.dataBase64,
+    });
+    if (!staged.ok) return localSyncFailure(staged.error);
+    missing = staged.missing;
+  }
+  if (missing.length > 0) return localSyncFailure("chunks_incomplete");
+  if (await hasAnyUser()) {
+    return { kind: "error", status: 409, body: { error: "already_initialized" } };
+  }
+  const applied = await applyLocalInitialSyncJob({
+    jobId,
+    pairingSessionId,
+    installationId,
+    remoteUrl,
+    cloudInstallationId: installationId,
+  });
+  if (!applied.ok) return localSyncFailure(applied.error);
+  return { kind: "applied", applied: applied.applied, pairingSessionId, jobId };
+}
 
 /**
  * First-run pairing: claim an existing online business on this install.
@@ -97,82 +270,105 @@ export async function POST(request: NextRequest) {
   // condition worth falling back on — a real redemption failure comes back as
   // one of the PASSTHROUGH_ERRORS and is reported as itself.
   const installationId = localInstallationId();
-  let remoteResponse: Response | null = null;
-  let payload: {
-    snapshot?: unknown;
-    pairingSessionId?: unknown;
-    error?: string;
-  } = {};
-  for (const path of REDEEM_PATHS) {
-    try {
-      remoteResponse = await fetch(`${remoteUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code,
-          deviceName:
-            process.env.DESKTOP_DEVICE_NAME || "Windows Bizamiz",
-          installationId,
-          ...DESKTOP_REDEEM_CAPABILITY,
-        }),
-        signal: AbortSignal.timeout(REDEEM_TIMEOUT_MS),
-      });
-    } catch {
-      return NextResponse.json(
-        { error: "remote_unreachable" },
-        { status: 502 },
-      );
-    }
-    payload = (await remoteResponse.json().catch(() => ({}))) as {
+  const deviceName = process.env.DESKTOP_DEVICE_NAME || "Windows Bizamiz";
+  let applied: AppliedSnapshot | null = null;
+  let pairingSessionId: string | undefined;
+  let initialSyncJobId: string | undefined;
+
+  // Measured, resumable chunked protocol first. It supersedes the whole
+  // snapshot transfer when the cloud serves it; old clouds fall back below.
+  const chunked = await tryChunkedInitialSync(
+    remoteUrl,
+    code,
+    installationId,
+    deviceName,
+  );
+  if (chunked.kind === "error") {
+    return NextResponse.json(chunked.body, { status: chunked.status });
+  }
+  if (chunked.kind === "applied") {
+    applied = chunked.applied;
+    pairingSessionId = chunked.pairingSessionId;
+    initialSyncJobId = chunked.jobId;
+  }
+
+  if (!applied) {
+    let remoteResponse: Response | null = null;
+    let payload: {
       snapshot?: unknown;
       pairingSessionId?: unknown;
       error?: string;
-    };
-    if (remoteResponse.status !== 404 && remoteResponse.status !== 405) break;
-    // A 404 carrying a redemption error is the *code* not being found, not the
-    // route — stop and report it rather than retrying against the legacy path.
-    if (payload.error && PASSTHROUGH_ERRORS.has(payload.error)) break;
-  }
-
-  if (!remoteResponse)
-    return NextResponse.json({ error: "remote_unreachable" }, { status: 502 });
-
-  if (!remoteResponse.ok) {
-    if (payload.error && PASSTHROUGH_ERRORS.has(payload.error)) {
-      return NextResponse.json(
-        { error: payload.error },
-        { status: remoteResponse.status },
-      );
+    } = {};
+    for (const path of REDEEM_PATHS) {
+      try {
+        remoteResponse = await fetch(`${remoteUrl}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code,
+            deviceName,
+            installationId,
+            ...DESKTOP_REDEEM_CAPABILITY,
+          }),
+          signal: AbortSignal.timeout(REDEEM_TIMEOUT_MS),
+        });
+      } catch {
+        return NextResponse.json(
+          { error: "remote_unreachable" },
+          { status: 502 },
+        );
+      }
+      payload = (await remoteResponse.json().catch(() => ({}))) as {
+        snapshot?: unknown;
+        pairingSessionId?: unknown;
+        error?: string;
+      };
+      if (remoteResponse.status !== 404 && remoteResponse.status !== 405) break;
+      // A 404 carrying a redemption error is the *code* not being found, not the
+      // route — stop and report it rather than retrying against the legacy path.
+      if (payload.error && PASSTHROUGH_ERRORS.has(payload.error)) break;
     }
-    return NextResponse.json({ error: "remote_unreachable" }, { status: 502 });
-  }
 
-  const validation = validateSnapshot(payload.snapshot);
-  if (!validation.ok) {
-    return NextResponse.json({ error: "snapshot_invalid" }, { status: 502 });
-  }
-  // Checked before anything is written: an older cloud would restore archived
-  // and contra accounts as if they were ordinary active ones.
-  if (!answersCapability(validation.snapshot.version)) {
-    return NextResponse.json({ error: "server_predates_account_state" }, { status: 502 });
-  }
+    if (!remoteResponse)
+      return NextResponse.json({ error: "remote_unreachable" }, { status: 502 });
 
-  // Re-checked immediately before the write: the hasAnyUser() at the top is a
-  // fast rejection, but the redeem round trip above takes seconds, and
-  // applying into a non-empty database would violate the primary keys the
-  // snapshot carries.
-  if (await hasAnyUser()) {
-    return NextResponse.json({ error: "already_initialized" }, { status: 409 });
-  }
+    if (!remoteResponse.ok) {
+      if (payload.error && PASSTHROUGH_ERRORS.has(payload.error)) {
+        return NextResponse.json(
+          { error: payload.error },
+          { status: remoteResponse.status },
+        );
+      }
+      return NextResponse.json({ error: "remote_unreachable" }, { status: 502 });
+    }
 
-  const pairingSessionId =
-    typeof payload.pairingSessionId === "string"
-      ? payload.pairingSessionId
-      : undefined;
-  const applied = await applyPairingSnapshot(validation.snapshot, remoteUrl, {
-    pairingSessionId,
-    installationId,
-  });
+    const validation = validateSnapshot(payload.snapshot);
+    if (!validation.ok) {
+      return NextResponse.json({ error: "snapshot_invalid" }, { status: 502 });
+    }
+    // Checked before anything is written: an older cloud would restore archived
+    // and contra accounts as if they were ordinary active ones.
+    if (!answersCapability(validation.snapshot.version)) {
+      return NextResponse.json({ error: "server_predates_account_state" }, { status: 502 });
+    }
+
+    // Re-checked immediately before the write: the hasAnyUser() at the top is a
+    // fast rejection, but the redeem round trip above takes seconds, and
+    // applying into a non-empty database would violate the primary keys the
+    // snapshot carries.
+    if (await hasAnyUser()) {
+      return NextResponse.json({ error: "already_initialized" }, { status: 409 });
+    }
+
+    pairingSessionId =
+      typeof payload.pairingSessionId === "string"
+        ? payload.pairingSessionId
+        : undefined;
+    applied = await applyPairingSnapshot(validation.snapshot, remoteUrl, {
+      pairingSessionId,
+      installationId,
+    });
+  }
   // #1572 — this backend now holds the business, so it is the authority on the
   // saved profile's identity. It publishes a non-secret file beside its own
   // config, and the desktop shell reads it on the next launch. The renderer is
@@ -217,6 +413,37 @@ export async function POST(request: NextRequest) {
     }),
   );
   const identitySyncPending = credentialSync.status !== "healthy";
+
+  // Durable initial-sync job verification: finalize only from measured local
+  // evidence, never from the fact that pairing applied. Percent stays capped
+  // at 99 with blockers listed until every required class can be verified.
+  let initialSync: unknown = undefined;
+  if (initialSyncJobId && pairingSessionId) {
+    const measured = await measureLocalInitialSyncCoverage({
+      businessId: applied.businessId,
+      cloudAcknowledged: acknowledgement.status === "ok",
+      credentialSync,
+    }).catch((error: unknown) => {
+      console.error(
+        "initial sync evidence collection failed:",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return null;
+    });
+    if (measured) {
+      const finalized = await finalizeLocalInitialSyncJob({
+        jobId: initialSyncJobId,
+        pairingSessionId,
+        installationId,
+        evidence: measured.evidence,
+        identityComplete: measured.identityComplete,
+        incrementalComplete: measured.incrementalComplete,
+      });
+      initialSync = finalized.ok
+        ? finalized.progress
+        : { error: finalized.error };
+    }
+  }
 
   // The Owner's first session on this install is revocable like every other
   // (#854 follow-up, third pass): a local `employee_sessions` row with
@@ -270,6 +497,7 @@ export async function POST(request: NextRequest) {
     // The first-run convergence outcome, so the wizard can distinguish
     // "paired and ready" from "paired, identity sync still pending".
     identitySyncPending,
+    ...(initialSyncJobId ? { initialSyncJobId, initialSync } : {}),
     credentialSync: {
       status: credentialSync.status,
       pinMembersExpected: credentialSync.pinMembersExpected,

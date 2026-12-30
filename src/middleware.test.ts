@@ -371,6 +371,13 @@ describe("the staff picker's roster read — bucketed apart from the credentials
     expect(isAuthRateLimitedPath("/api/auth/pin-login/roster")).toBe(false);
   });
 
+  it("lets the desktop initial-sync chunk protocol through as a rate-limited credential exchange", () => {
+    expect(isPublicPath("/api/pairing/initial-sync")).toBe(true);
+    expect(isCentralExecutionPath("/api/pairing/initial-sync")).toBe(true);
+    expect(isAuthRateLimitedPath("/api/pairing/initial-sync")).toBe(true);
+    expect(isPublicPath("/api/pairing/initial-syncx")).toBe(false);
+  });
+
   it("still rate-limits the credential exchanges it precedes", () => {
     // Brute-forcing the PIN itself stays bounded here, and again by the
     // per-employee lockout in employee-service.ts.
