@@ -11,7 +11,7 @@
  * `POST /api/crm/activities` endpoint (`subject` / `body`) without recording
  * call audio or creating a parallel call database.
  */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { PhoneIncomingIcon, PhoneOutgoingIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNative } from "@/components/native/native-provider";
@@ -48,10 +48,21 @@ export function PostCallActivitySheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const lookup = useRef({ revision: 0 });
+  const manualSelection = useRef(manualCall);
+
+  useLayoutEffect(() => {
+    manualSelection.current = manualCall;
     if (manualCall) {
+      // Invalidate pending native identity checks before displaying this customer.
+      lookup.current.revision++;
       draft.current = null;
       setCallOwner(null);
+      setNote("");
+      setFollowUpDate("");
+      setAssignedTo("");
+      setOutcome("answered");
+      setError(null);
       setActiveCall(manualCall);
     }
   }, [manualCall]);
@@ -66,6 +77,7 @@ export function PostCallActivitySheet({
       }
     }
     function reset() {
+      lookup.current.revision++;
       draft.current = null;
       setActiveCall(null);
       setCallOwner(null);
@@ -81,11 +93,11 @@ export function PostCallActivitySheet({
   }, [app, connection, request]);
 
   useEffect(() => {
-    let revision = 0;
+    const pendingLookup = lookup.current;
     const unsubscribe = onEvent("crm.callEnded", (event) => {
       const owner = queueOwner();
-      if (!owner || event.businessId !== owner.businessId) return;
-      const received = ++revision;
+      if (manualSelection.current || !owner || event.businessId !== owner.businessId) return;
+      const received = ++lookup.current.revision;
       const pending = draft.current;
       setActiveCall(null);
       setCallOwner(null);
@@ -100,7 +112,7 @@ export function PostCallActivitySheet({
           const { user, session: liveSession } = await response.json();
           // Same-user/same-business cookie replacement must not render the old
           // call: require the live-validated employee session and registration.
-          if (received !== revision || owner !== queueOwner() ||
+          if (received !== lookup.current.revision || owner !== queueOwner() ||
             liveSession?.employeeSessionId !== owner.sessionId ||
             liveSession?.nativeDeviceId !== owner.deviceId ||
             liveSession?.nativeDeviceGeneration !== owner.generation ||
@@ -116,7 +128,7 @@ export function PostCallActivitySheet({
         } catch {
           // Fail closed on disconnect.
         } finally {
-          if (received === revision && !restored) {
+          if (received === lookup.current.revision && !restored) {
             draft.current = null;
             setNote("");
             setFollowUpDate("");
@@ -126,7 +138,7 @@ export function PostCallActivitySheet({
         }
       })();
     });
-    return () => { revision++; unsubscribe(); };
+    return () => { pendingLookup.revision++; unsubscribe(); };
   }, [onEvent]);
 
   function markDraft() {
