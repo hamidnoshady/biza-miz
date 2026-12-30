@@ -990,7 +990,7 @@ export async function runServerPush(
                AND se.error IS NULL
                AND se.origin = 'local'
                AND se.retracted_at IS NULL
-               AND (se.next_push_at IS NULL OR se.next_push_at <= now())
+               AND ($4::boolean OR se.next_push_at IS NULL OR se.next_push_at <= now())
                AND ($3::uuid IS NULL OR se.location_id = $3::uuid)
              ORDER BY se.id
              LIMIT $2
@@ -1003,7 +1003,7 @@ export async function runServerPush(
          FROM sync_events se
          JOIN claimed c ON c.id = se.id
         ORDER BY se.id`,
-      [businessId, batchSize, config.locationId ?? null],
+      [businessId, batchSize, config.locationId ?? null, options.force === true],
     );
     // The query's own `$3` filter already limits a paired site to its branch;
     // this is the same rule stated where the events are shaped, so no future
