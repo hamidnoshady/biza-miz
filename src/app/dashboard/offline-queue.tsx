@@ -243,7 +243,11 @@ async function flushOwnedQueue(owner: ReturnType<typeof queueOwner>, notifyNativ
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         androidOwner: owner,
-        events: pending.map((p) => ({ clientEventId: p.id, type: p.type, occurredAt: p.occurredAt, payload: p.payload })),
+        events: pending.map((p) => ({
+          clientEventId: p.id, type: p.type, occurredAt: p.occurredAt, payload: p.payload,
+          // Keep the original row's identity; never relabel an action at flush time.
+          androidOwner: p.androidOwner,
+        })),
       }),
     });
     if (!res.ok) {
@@ -320,12 +324,16 @@ async function flushOwnedQueue(owner: ReturnType<typeof queueOwner>, notifyNativ
  * to overwrite.
  */
 export async function retryQueueEntry(id: string): Promise<void> {
+  const owner = queueOwner();
+  if (!(await scopedActions(owner)).some((row) => row.id === id) || owner !== queueOwner()) return;
   await getOfflineDb().pendingActions.update(id, { status: "pending", retryCount: 0, lastError: null });
   notifyListeners();
 }
 
 /** Permanently discards a `failed` or `conflict` entry the user has decided not to replay. */
 export async function discardQueueEntry(id: string): Promise<void> {
+  const owner = queueOwner();
+  if (!(await scopedActions(owner)).some((row) => row.id === id) || owner !== queueOwner()) return;
   await getOfflineDb().pendingActions.delete(id);
   notifyListeners();
 }
@@ -462,8 +470,12 @@ function useOfflineQueueState(): OfflineQueueState {
   }, []);
 
   useEffect(() => {
-    window.addEventListener("biza:queue-owner-changed", refreshEntries);
-    return () => window.removeEventListener("biza:queue-owner-changed", refreshEntries);
+    function changeOwner() {
+      setEntries([]);
+      refreshEntries();
+    }
+    window.addEventListener("biza:queue-owner-changed", changeOwner);
+    return () => window.removeEventListener("biza:queue-owner-changed", changeOwner);
   }, [refreshEntries]);
 
   useEffect(() => {

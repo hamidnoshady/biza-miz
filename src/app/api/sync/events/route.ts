@@ -3,7 +3,8 @@ import { requireMember, withTenantScope } from "@/lib/auth";
 import { resolveActiveLocation } from "@/lib/setup-state";
 import { applySyncEvent, type SyncEventInput } from "@/lib/sync-events";
 import { isOfflineQueueEligible } from "@/lib/sync-event-registry";
-import type { QueueOwner } from "@/lib/native/queue-owner";
+import { ownsAction, type QueueOwner } from "@/lib/native/queue-owner";
+import { matchesQueueInstallation } from "@/lib/native-device-service";
 
 /**
  * Offline-queue flush endpoint (Phase 5, extended by the Section 5 audit): a
@@ -28,7 +29,8 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const location = await resolveActiveLocation(session);
   if (!location) return NextResponse.json({ error: "no_location" }, { status: 409 });
 
-  let body: { events?: Partial<SyncEventInput>[]; androidOwner?: QueueOwner } | null;
+  type QueuedEvent = Partial<SyncEventInput> & { androidOwner?: QueueOwner };
+  let body: { events?: QueuedEvent[]; androidOwner?: QueueOwner } | null;
   try {
     body = await request.json();
   } catch {
@@ -40,7 +42,10 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const owner = body?.androidOwner;
   if ((owner !== undefined || session.nativeDeviceId) && (!owner || !session.nativeDeviceId ||
     owner.businessId !== session.businessId || owner.userId !== session.sub ||
-    owner.deviceId !== session.nativeDeviceId || owner.generation !== session.nativeDeviceGeneration)) {
+    !session.employeeSessionId || owner.sessionId !== session.employeeSessionId || owner.locationId !== location.id ||
+    owner.deviceId !== session.nativeDeviceId || !Number.isSafeInteger(owner.generation) ||
+    owner.generation !== session.nativeDeviceGeneration || typeof owner.installationId !== "string" ||
+    !owner.installationId.trim() || !(await matchesQueueInstallation(owner)))) {
     return NextResponse.json({ error: "android_queue_owner_mismatch" }, { status: 403 });
   }
   const events = body?.events ?? [];
@@ -52,6 +57,10 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   for (const e of events) {
+    // Reject the whole batch before the first write, including mixed or legacy rows.
+    if (!e || !ownsAction(owner, e)) {
+      return NextResponse.json({ error: "android_queue_owner_mismatch" }, { status: 403 });
+    }
     if (
       typeof e.clientEventId !== "string" ||
       !e.clientEventId ||
@@ -71,7 +80,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   // deterministically (offline-sync.ts).
   const results = [];
   for (const e of events as SyncEventInput[]) {
-    results.push(await applySyncEvent(location.id, { userId: session.sub, role: session.role }, e));
+    results.push(await applySyncEvent(location.id, { userId: session.sub, role: session.role }, {
+      clientEventId: e.clientEventId, type: e.type, occurredAt: e.occurredAt, payload: e.payload,
+    }));
   }
 
   return NextResponse.json({ results });

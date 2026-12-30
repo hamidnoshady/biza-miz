@@ -363,14 +363,24 @@ export interface NativeDeviceRegistrarProps {
   /** Authoritative active business ID from `WorkspaceShell`'s server session. */
   businessId?: string | null;
   userId?: string;
+  sessionId?: string | null;
+  locationId?: string | null;
 }
 
-export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDeviceRegistrarProps = {}) {
+export function NativeDeviceRegistrar({ businessId = null, userId, sessionId, locationId }: NativeDeviceRegistrarProps = {}) {
   const { kind, connection, app, request, onEvent } = useNative();
   const previousBusinessIdRef = useRef<string | null>(businessId?.trim() || null);
   const installationIdRef = useRef<string | null>(null);
   const sessionGenerationRef = useRef<number | null>(null);
   const acknowledgedRequestIdsRef = useRef<Set<string>>(new Set());
+  const registrationEpoch = useRef(0);
+
+  function invalidateRegistration() {
+    registrationEpoch.current++;
+    setQueueOwner(null);
+    acknowledgedRequestIdsRef.current.clear();
+    window.dispatchEvent(new Event("biza:queue-owner-changed"));
+  }
 
   // If the server-rendered businessId prop changes across navigations (tenant switch),
   // clear the previous tenant's native operational state and caller ID cache immediately.
@@ -395,14 +405,14 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
         fallbackBusinessId: businessId,
         previousBusinessId: previousBusinessIdRef.current,
         onClearTenant: async (oldBizId) => {
-          acknowledgedRequestIdsRef.current.clear();
+          invalidateRegistration();
           await triggerNativeBackgroundSync(request, {
             action: "clear_tenant",
             businessId: oldBizId,
           });
         },
         onClearAll: async () => {
-          acknowledgedRequestIdsRef.current.clear();
+          invalidateRegistration();
           await triggerNativeBackgroundSync(request, {
             action: "clear_all",
             businessId: null,
@@ -431,7 +441,7 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
 
     const offSyncCompleted = onEvent("sync.completed", (event) => {
       if (event.revoked && typeof window !== "undefined") {
-        acknowledgedRequestIdsRef.current.clear();
+        invalidateRegistration();
         void triggerNativeBackgroundSync(request, {
           action: "clear_all",
           businessId: null,
@@ -506,6 +516,7 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
     sessionGenerationRef.current = null;
     acknowledgedRequestIdsRef.current.clear();
     const noOwner = kind === "android-twa" ? null : undefined;
+    const epoch = ++registrationEpoch.current;
     setQueueOwner(noOwner);
     window.dispatchEvent(new Event("biza:queue-owner-changed"));
     if (connection !== "connected" || !app) return;
@@ -514,7 +525,7 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
     (async () => {
       try {
         const identity = await request("device.identity");
-        if (cancelled) return;
+        if (cancelled || epoch !== registrationEpoch.current) return;
         installationIdRef.current = identity.installationId;
         const res = await fetch(REGISTER_URL, {
           method: "POST",
@@ -527,7 +538,9 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
             bridgeVersion: app.bridgeVersion,
           }),
         });
-        if (!cancelled && (res.status === 401 || res.status === 403 || res.status === 409)) {
+        if (cancelled || epoch !== registrationEpoch.current) return;
+        if (res.status === 401 || res.status === 403 || res.status === 409) {
+          invalidateRegistration();
           if (app.bridgeVersion >= 3 && app.capabilities.includes("background.sync")) {
             await triggerNativeBackgroundSync(request, {
               action: "clear_all",
@@ -542,10 +555,10 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
               device?: { id: string; businessId: string; userId: string; sessionGeneration?: number | null };
             };
             const device = payload.device;
-            if (cancelled || !businessId || !userId || !device?.id || device.businessId !== businessId ||
+            if (cancelled || epoch !== registrationEpoch.current || !businessId || !userId || !sessionId || !locationId || !device?.id || device.businessId !== businessId ||
               device.userId !== userId || !identity.installationId || typeof device.sessionGeneration !== "number") return;
             sessionGenerationRef.current = device.sessionGeneration;
-            setQueueOwner({ businessId, userId, deviceId: device.id, installationId: identity.installationId, generation: device.sessionGeneration });
+            setQueueOwner({ businessId, userId, sessionId, locationId, deviceId: device.id, installationId: identity.installationId, generation: device.sessionGeneration });
             window.dispatchEvent(new Event("biza:queue-owner-changed"));
           } catch {
             return;
@@ -566,7 +579,7 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
         ) {
           const status = await getNativeSyncStatus(request, activeBiz);
           if (
-            !cancelled &&
+            !cancelled && epoch === registrationEpoch.current &&
             (status.waitingForApp || status.state === "waiting_for_app") &&
             status.pendingSyncRequestId &&
             status.installationId === identity.installationId &&
@@ -602,7 +615,7 @@ export function NativeDeviceRegistrar({ businessId = null, userId }: NativeDevic
       cancelled = true;
       setQueueOwner(noOwner);
     };
-  }, [businessId, userId, kind, connection, app, request]);
+  }, [businessId, userId, sessionId, locationId, kind, connection, app, request]);
 
   return null;
 }

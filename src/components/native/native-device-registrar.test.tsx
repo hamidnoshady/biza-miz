@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { queueOwner } from "@/lib/native/queue-owner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_BROWSER_FEATURES } from "@/lib/native/capability";
 import { INITIAL_NATIVE_SNAPSHOT, type NativeRuntimeSnapshot } from "@/lib/native/native-runtime";
@@ -30,6 +31,31 @@ const CONNECTED_SNAPSHOT: NativeRuntimeSnapshot = {
 };
 
 describe("NativeDeviceRegistrar", () => {
+  it("ignores a late tenant A registration after B takes over and clears on logout", async () => {
+    const request = vi.fn(async () => ({ installationId: "install-test-a" })) as unknown as NativeRequest;
+    const value = buildNativeContextValue(CONNECTED_SNAPSHOT, NO_BROWSER_FEATURES, request);
+    const registration = (businessId: string) => Response.json({
+      device: { id: `device-${businessId}`, businessId, userId: "member", sessionGeneration: 1 },
+    });
+    let completeA!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => { completeA = resolve; });
+    const fetchMock = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(registration("B"));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = (businessId: string) => (
+      <NativeValueProvider value={value}>
+        <NativeDeviceRegistrar businessId={businessId} userId="member" sessionId={`login-${businessId}`} locationId="loc" />
+      </NativeValueProvider>
+    );
+    const wrapper = render(view("A"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    wrapper.rerender(view("B"));
+    await waitFor(() => expect(queueOwner()?.businessId).toBe("B"));
+    await act(async () => { completeA(registration("A")); });
+    expect(queueOwner()?.sessionId).toBe("login-B");
+    wrapper.unmount();
+    expect(queueOwner()).toBeNull();
+  });
+
   it("never calls the bridge or the network outside a connected channel", () => {
     const request = vi.fn() as unknown as NativeRequest;
     const fetchMock = vi.fn();
@@ -638,7 +664,7 @@ describe("reconcileNativeSyncRequest & background sync producer/consumer boundar
 
     render(
       <NativeValueProvider value={buildNativeContextValue(v3Snapshot, NO_BROWSER_FEATURES, request)}>
-        <NativeDeviceRegistrar businessId="biz-1" userId="user-1" />
+        <NativeDeviceRegistrar businessId="biz-1" userId="user-1" sessionId="login-a" locationId="loc-a" />
       </NativeValueProvider>,
     );
 
