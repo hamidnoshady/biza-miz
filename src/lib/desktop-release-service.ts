@@ -786,16 +786,23 @@ function releaseVerificationKey(input: SaveDesktopReleaseInput): ReturnType<type
     ? process.env.DESKTOP_RELEASE_ED25519_PUBLIC_KEY_PEM?.replaceAll("\\n", "\n").trim()
     : process.env.DESKTOP_RELEASE_PUBLIC_KEY_PEM?.replaceAll("\\n", "\n").trim();
   if (inline) return createPublicKey(inline);
-  const keyring = process.env.DESKTOP_RELEASE_PUBLIC_KEYS_JSON?.replaceAll("\\n", "\n").trim();
+  const keyring = process.env.DESKTOP_RELEASE_PUBLIC_KEYS_JSON?.trim();
   if (!keyring || !input.signingKeyId) return null;
   try {
-    const parsed = JSON.parse(keyring) as { keys?: Array<{ id?: unknown; algorithm?: unknown; publicKeyPem?: unknown }> };
+    // Decode the JSON before normalizing PEM newlines; raw newlines inside a
+    // JSON string invalidate a standard keyring produced by JSON.stringify.
+    const parsed = JSON.parse(keyring) as { keys?: Array<{
+      id?: unknown; algorithm?: unknown; publicKeyPem?: unknown;
+      revoked?: unknown; notBefore?: unknown; notAfter?: unknown;
+    }> };
     const entry = Array.isArray(parsed.keys)
-      ? parsed.keys.find((item) => item.id === input.signingKeyId && item.algorithm === algorithm)
+      ? parsed.keys.find((item) => item?.id === input.signingKeyId && item.algorithm === algorithm)
       : null;
-    return entry && typeof entry.publicKeyPem === "string"
-      ? createPublicKey(entry.publicKeyPem.replaceAll("\\n", "\n"))
-      : null;
+    if (!entry || entry.revoked === true || typeof entry.publicKeyPem !== "string") return null;
+    const now = Date.now();
+    if (typeof entry.notBefore === "string" && Date.parse(entry.notBefore) > now) return null;
+    if (typeof entry.notAfter === "string" && Date.parse(entry.notAfter) < now) return null;
+    return createPublicKey(entry.publicKeyPem.replaceAll("\\n", "\n").trim());
   } catch {
     return null;
   }
