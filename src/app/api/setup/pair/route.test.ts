@@ -181,7 +181,7 @@ describe("POST /api/setup/pair — durable initial sync", () => {
     // Chunk 0 is already durable from before the crash.
     beginLocalInitialSyncJob.mockResolvedValueOnce({
       ok: true,
-      jobId: "job-1",
+      jobId: "local-job-2",
       resumed: true,
       manifest: MANIFEST,
       missing: [1, 2],
@@ -236,9 +236,12 @@ describe("POST /api/setup/pair — durable initial sync", () => {
     for (const call of fetchMock.mock.calls) {
       expect(String(call[0])).toBe("https://cloud.example.test/api/pairing/initial-sync");
     }
-    expect(stageLocalInitialSyncChunk.mock.calls.map((call) => call[0].index)).toEqual([1, 2]);
+    expect(stageLocalInitialSyncChunk.mock.calls.map((call) => [call[0].jobId, call[0].index])).toEqual([
+      ["local-job-2", 1],
+      ["local-job-2", 2],
+    ]);
     expect(applyLocalInitialSyncJob).toHaveBeenCalledWith({
-      jobId: "job-1",
+      jobId: "local-job-2",
       pairingSessionId: "session-1",
       installationId: "install-12345678",
       remoteUrl: "https://cloud.example.test",
@@ -249,7 +252,7 @@ describe("POST /api/setup/pair — durable initial sync", () => {
     );
     expect(finalizeLocalInitialSyncJob).toHaveBeenCalledWith(
       expect.objectContaining({
-        jobId: "job-1",
+        jobId: "local-job-2",
         pairingSessionId: "session-1",
         installationId: "install-12345678",
       }),

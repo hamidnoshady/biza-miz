@@ -72,6 +72,7 @@ type ChunkedAttempt =
       applied: AppliedSnapshot;
       pairingSessionId: string;
       jobId: string;
+      localJobId: string;
       cloudAcknowledged: boolean;
     };
 
@@ -165,6 +166,9 @@ async function tryChunkedInitialSync(
     manifest,
   });
   if (!begun.ok) return localSyncFailure(begun.error);
+  // Cloud and desktop job rows have independent IDs: remote chunk/ack calls
+  // use `jobId`, while local staging/apply/finalization use `localJobId`.
+  const localJobId = begun.jobId;
   manifest = begun.manifest;
 
   let missing = begun.missing;
@@ -197,7 +201,7 @@ async function tryChunkedInitialSync(
       return { kind: "error", status: 502, body: { error: "snapshot_checksum_mismatch" } };
     }
     const staged = await stageLocalInitialSyncChunk({
-      jobId,
+      jobId: localJobId,
       pairingSessionId,
       installationId,
       index,
@@ -211,7 +215,7 @@ async function tryChunkedInitialSync(
     return { kind: "error", status: 409, body: { error: "already_initialized" } };
   }
   const applied = await applyLocalInitialSyncJob({
-    jobId,
+    jobId: localJobId,
     pairingSessionId,
     installationId,
     remoteUrl,
@@ -239,6 +243,7 @@ async function tryChunkedInitialSync(
     applied: applied.applied,
     pairingSessionId,
     jobId,
+    localJobId,
     cloudAcknowledged,
   };
 }
@@ -305,6 +310,7 @@ export async function POST(request: NextRequest) {
   let applied: AppliedSnapshot | null = null;
   let pairingSessionId: string | undefined;
   let initialSyncJobId: string | undefined;
+  let localInitialSyncJobId: string | undefined;
   let initialSyncCloudAcknowledged: boolean | undefined;
 
   // Measured, resumable chunked protocol first. It supersedes the whole
@@ -322,6 +328,7 @@ export async function POST(request: NextRequest) {
     applied = chunked.applied;
     pairingSessionId = chunked.pairingSessionId;
     initialSyncJobId = chunked.jobId;
+    localInitialSyncJobId = chunked.localJobId;
     initialSyncCloudAcknowledged = chunked.cloudAcknowledged;
   }
 
@@ -451,7 +458,7 @@ export async function POST(request: NextRequest) {
   // evidence, never from the fact that pairing applied. Percent stays capped
   // at 99 with blockers listed until every required class can be verified.
   let initialSync: unknown = undefined;
-  if (initialSyncJobId && pairingSessionId) {
+  if (localInitialSyncJobId && pairingSessionId) {
     const measured = await measureLocalInitialSyncCoverage({
       businessId: applied.businessId,
       cloudAcknowledged:
@@ -466,7 +473,7 @@ export async function POST(request: NextRequest) {
     });
     if (measured) {
       const finalized = await finalizeLocalInitialSyncJob({
-        jobId: initialSyncJobId,
+        jobId: localInitialSyncJobId,
         pairingSessionId,
         installationId,
         evidence: measured.evidence,
