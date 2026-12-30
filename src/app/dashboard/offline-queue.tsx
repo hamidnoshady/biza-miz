@@ -156,7 +156,7 @@ function dispatchOfflineQueueFlushed(detail: FlushQueueResult) {
   window.dispatchEvent(new CustomEvent<FlushQueueResult>("biza:offline-queue-flushed", { detail }));
 }
 
-export async function flushQueue(): Promise<FlushQueueResult> {
+export async function flushQueue({ notifyNative = true } = {}): Promise<FlushQueueResult> {
   if (typeof indexedDB === "undefined") {
     return {
       attemptedCount: 0,
@@ -233,7 +233,7 @@ export async function flushQueue(): Promise<FlushQueueResult> {
         transientFailure: true,
         completedAt: new Date().toISOString(),
       };
-      dispatchOfflineQueueFlushed(result);
+      if (notifyNative) dispatchOfflineQueueFlushed(result);
       return result;
     }
     const { results } = (await res.json()) as {
@@ -280,7 +280,7 @@ export async function flushQueue(): Promise<FlushQueueResult> {
     transientFailure,
     completedAt: new Date().toISOString(),
   };
-  dispatchOfflineQueueFlushed(result);
+  if (notifyNative) dispatchOfflineQueueFlushed(result);
   return result;
 }
 

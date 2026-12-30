@@ -61,6 +61,10 @@ under `public/` is served by every host, so the statements are the same on all o
   revoked session. The app opens the home page and the authenticated web client resolves the
   resource route. With no native channel or no authorization it must not open the resource from
   the incoming notification path.
+- **Media picker:** Check one file, multiple documents, camera capture, cancellation, and a picker
+  that returns after the timeout. The native bridge accepts at most 10 files and 192 KiB total raw
+  data per response to fit the shared Android IPC buffer. Use the existing browser upload for larger
+  files. Inbound share, open-with, and dedicated document scanning are not implemented here.
 - **Printing:** Test raw TCP and paired Bluetooth using authorized printers. System Print, PDF share,
   and direct USB are not available through the print command. A socket write is not proof of paper
   output.

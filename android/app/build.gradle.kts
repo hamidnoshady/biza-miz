@@ -128,6 +128,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.core)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.firebase.messaging)
     implementation(libs.google.code.scanner)

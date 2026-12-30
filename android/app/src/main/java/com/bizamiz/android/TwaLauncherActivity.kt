@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -16,11 +17,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.annotation.RequiresApi
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsServiceConnection
 import androidx.browser.trusted.TrustedWebActivityIntentBuilder
+import androidx.core.content.FileProvider
 import com.bizamiz.android.biometric.AndroidBiometricGateway
 import com.bizamiz.android.bridge.BridgeCommandRouter
 import com.bizamiz.android.bridge.BridgeCommandRouter.CommandOutcome
@@ -47,6 +51,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,9 +79,14 @@ class TwaLauncherActivity : Activity() {
         var confirmed = false
     }
 
+    private class MediaSelection {
+        val done = CountDownLatch(1)
+        @Volatile var abandoned = false
+        var result: Pair<Int, Intent?>? = null
+    }
+
     private val pendingCredentialConfirmation = AtomicReference<CredentialConfirmation?>(null)
-    private val pendingActivityResultLatch = AtomicReference<CountDownLatch?>(null)
-    private val pendingActivityResultData = AtomicReference<Pair<Int, Intent?>?>(null)
+    private val pendingMediaSelection = AtomicReference<MediaSelection?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +96,7 @@ class TwaLauncherActivity : Activity() {
         AppUpdateScheduler.schedule(this)
         AppUpdateChecker.checkInBackground(this)
         AndroidMediaPickerAndShare.cleanupTempFiles(cacheDir)
+        AndroidMediaPickerAndShare.cleanupTempFiles(File(cacheDir, "camera-captures"))
         enqueueNotificationDeepLinkIfPresent(intent)
         launch(intent?.data)
     }
@@ -186,9 +197,9 @@ class TwaLauncherActivity : Activity() {
                 it.confirmed = resultCode == RESULT_OK
                 it.done.countDown()
             }
-            REQ_PICK_MEDIA -> {
-                pendingActivityResultData.set(resultCode to data)
-                pendingActivityResultLatch.getAndSet(null)?.countDown()
+            REQ_PICK_MEDIA -> pendingMediaSelection.getAndSet(null)?.let {
+                it.result = resultCode to data
+                it.done.countDown()
             }
         }
     }
@@ -202,6 +213,7 @@ class TwaLauncherActivity : Activity() {
     }
 
     private fun openInTwa(url: String) {
+        disconnectBrowser()
         if (!isNetworkReachable()) {
             showFallback(OfflineActivity.REASON_OFFLINE, url)
             return
@@ -212,7 +224,6 @@ class TwaLauncherActivity : Activity() {
             return
         }
 
-        disconnectBrowser()
         val origin = Uri.parse(BuildConfig.WEB_ORIGIN)
         val callback = TwaChannelCallback(router = buildRouter(BuildConfig.WEB_ORIGIN), origin = origin)
         channelCallback = callback
@@ -666,74 +677,115 @@ class TwaLauncherActivity : Activity() {
                 if (mime.isNotBlank()) acceptTypes.add(mime)
             }
         }
-        val intent = when (source) {
-            "camera" -> Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-            else -> Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = if (acceptTypes.size == 1) acceptTypes[0] else "*/*"
-                if (acceptTypes.size > 1) {
-                    putExtra(Intent.EXTRA_MIME_TYPES, acceptTypes.toTypedArray())
+        val captureFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        var captureFile: File? = null
+        var captureUri: Uri? = null
+        val selection = MediaSelection()
+        val unavailable = CommandOutcome.Failure(BridgeProtocol.ERR_NATIVE_FAILURE, "Media picker is unavailable.")
+        return try {
+            val intent = if (source == "camera") {
+                val directory = File(cacheDir, "camera-captures").apply { mkdirs() }
+                val file = File.createTempFile("biza_temp_capture_", ".jpg", directory)
+                captureFile = file
+                val output = FileProvider.getUriForFile(this, "$packageName.camera-files", file)
+                captureUri = output
+                Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, output)
+                    clipData = ClipData.newRawUri("capture", output)
+                    addFlags(captureFlags)
                 }
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+            } else {
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (acceptTypes.size == 1) acceptTypes[0] else "*/*"
+                    if (acceptTypes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, acceptTypes.toTypedArray())
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+                }
             }
-        }
-
-        val latch = CountDownLatch(1)
-        pendingActivityResultData.set(null)
-        pendingActivityResultLatch.set(latch)
-        runOnUiThread {
-            startActivityForResult(intent, REQ_PICK_MEDIA)
-        }
-        val completed = latch.await(60, TimeUnit.SECONDS)
-        if (!completed) {
-            return CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Media picker timed out.")
-        }
-        val (resultCode, resultIntent) = pendingActivityResultData.get()
-            ?: return CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Media selection cancelled.")
-        if (resultCode != RESULT_OK || resultIntent == null) {
-            return CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Media selection cancelled.")
-        }
-
-        val filesArray = JSONArray()
-        val singleUri = resultIntent.data
-        if (singleUri != null) {
-            readPickedUri(singleUri, if (source == "camera") "camera" else "document_picker")?.let {
-                filesArray.put(it)
+            if (!pendingMediaSelection.compareAndSet(null, selection)) return unavailable
+            runOnUiThread {
+                if (pendingMediaSelection.get() !== selection) return@runOnUiThread
+                if (selection.abandoned) {
+                    pendingMediaSelection.compareAndSet(selection, null)
+                    return@runOnUiThread
+                }
+                try {
+                    if (isFinishing || isDestroyed) error("Activity is not available")
+                    startActivityForResult(intent, REQ_PICK_MEDIA)
+                } catch (_: Exception) {
+                    pendingMediaSelection.compareAndSet(selection, null)
+                    selection.done.countDown()
+                }
             }
+            // Keep the slot occupied until the result comes in so a late callback cannot
+            // be mistaken for a second selection with the same request code.
+            if (!selection.done.await(60, TimeUnit.SECONDS)) {
+                return CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Media picker timed out.")
+            }
+            val (resultCode, resultIntent) = selection.result ?: return unavailable
+            if (resultCode != RESULT_OK) {
+                return CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Media selection cancelled.")
+            }
+            val outputUri = captureUri
+            val badSelection = CommandOutcome.Failure(
+                BridgeProtocol.ERR_INVALID_PAYLOAD, "The selected files cannot be transferred through the native bridge.",
+            )
+            val uris = if (outputUri != null) listOf(outputUri) else buildSet {
+                resultIntent?.data?.let { add(it) }
+                if (multiple) resultIntent?.clipData?.let { clip ->
+                    if (clip.itemCount > 10) return badSelection
+                    for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { add(it) }
+                }
+            }.toList()
+            if (uris.isEmpty() || uris.size > 10) return badSelection
+            // The entire response is a UTF-16 string on a shared Binder transaction buffer.
+            // Leave room for base64 expansion, JSON, and concurrent transactions.
+            var remainingBytes = 192 * 1024
+            val files = uris.map { uri ->
+                if (uri.scheme != "content" || (outputUri == null && !DocumentsContract.isDocumentUri(this, uri))) {
+                    return badSelection
+                }
+                val file = readPickedUri(uri, source, remainingBytes) ?: return badSelection
+                remainingBytes -= file.getInt("sizeBytes")
+                file
+            }
+            CommandOutcome.Success(AndroidMediaPickerAndShare.buildMediaPickResult(files))
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
+        } catch (_: Exception) {
+            unavailable
+        } finally {
+            selection.abandoned = true
+            captureUri?.let { revokeUriPermission(it, captureFlags) }
+            captureFile?.delete()
         }
-        return CommandOutcome.Success(JSONObject().put("files", filesArray))
     }
 
-    private fun readPickedUri(uri: Uri, sourceLabel: String): JSONObject? {
-        return try {
-            val mimeType = contentResolver.getType(uri) ?: "application/octet-stream"
-            val bytes = contentResolver.openInputStream(uri)?.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    total += read
-                    if (total > AndroidMediaPickerAndShare.MAX_FILE_BYTES) {
-                        return null
-                    }
-                    out.write(buf, 0, read)
-                }
-                out.toByteArray()
-            } ?: return null
+    private fun readPickedUri(uri: Uri, source: String, maxBytes: Int): JSONObject? {
+        val mimeType = contentResolver.getType(uri) ?: return null
+        if (!AndroidMediaPickerAndShare.isMimeAllowed(mimeType)) return null
+        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: uri.lastPathSegment ?: "attachment"
+        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                if (out.size() + read > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+            out.toByteArray()
+        } ?: return null
 
-            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            AndroidMediaPickerAndShare.buildPickedFileJson(
-                name = uri.lastPathSegment ?: "attachment",
-                mimeType = mimeType,
-                sizeBytes = bytes.size,
-                base64Data = base64,
-                source = sourceLabel,
-            )
-        } catch (_: Exception) {
-            null
-        }
+        return AndroidMediaPickerAndShare.buildPickedFileJson(
+            name = name,
+            mimeType = mimeType,
+            sizeBytes = bytes.size,
+            base64Data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+            source = source,
+        )
     }
 
     private fun handlePrinterDiscover(payload: JSONObject): CommandOutcome {

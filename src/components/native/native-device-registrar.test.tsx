@@ -427,10 +427,9 @@ describe("reconcileNativeSyncRequest & background sync producer/consumer boundar
     expect(acknowledgedIds.has("syncreq_biz1_flush_ok")).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(JSON.parse(init.body as string)).toMatchObject({
-      installationId: "inst-alpha-1234567890",
-      lastSyncedAt: "2026-10-16T08:05:00.000Z",
-    });
+    const body = JSON.parse(init.body as string);
+    expect(body).toMatchObject({ installationId: "inst-alpha-1234567890", syncedNow: true });
+    expect(body).not.toHaveProperty("lastSyncedAt");
   });
 
   it("preserves remainingCount > 0 on partial failure", async () => {

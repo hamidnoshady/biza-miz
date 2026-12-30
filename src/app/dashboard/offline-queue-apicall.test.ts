@@ -14,14 +14,42 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const pendingActionsAdd = vi.fn(async (_entry: Record<string, unknown>) => undefined);
 vi.mock("@/lib/offline-db", () => ({
-  getOfflineDb: () => ({ pendingActions: { add: pendingActionsAdd } }),
+  getOfflineDb: () => ({
+    pendingActions: {
+      add: pendingActionsAdd,
+      orderBy: () => ({ toArray: async () => [{
+        id: "queued-1", type: "inventory.waste.recorded", payload: {},
+        status: "pending", retryCount: 0, occurredAt: "2026-12-30T00:00:00.000Z",
+      }] }),
+      bulkUpdate: async () => undefined,
+      bulkDelete: async () => undefined,
+      count: async () => 0,
+    },
+  }),
 }));
 
-import { apiOrQueue } from "./offline-queue";
+import { apiOrQueue, flushQueue } from "./offline-queue";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   pendingActionsAdd.mockClear();
+});
+
+describe("Android native reconciliation notification", () => {
+  it("reports browser flushes, but does not publish a second acknowledgement for a native-requested flush", async () => {
+    vi.stubGlobal("indexedDB", {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [{ clientEventId: "queued-1", ok: true }] })));
+    const onFlushed = vi.fn();
+    window.addEventListener("biza:offline-queue-flushed", onFlushed);
+    try {
+      await expect(flushQueue({ notifyNative: false })).resolves.toMatchObject({ flushedCount: 1 });
+      expect(onFlushed).not.toHaveBeenCalled();
+      await expect(flushQueue()).resolves.toMatchObject({ flushedCount: 1 });
+      expect(onFlushed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("biza:offline-queue-flushed", onFlushed);
+    }
+  });
 });
 
 describe("apiOrQueue — offline (issue #909 item 5)", () => {

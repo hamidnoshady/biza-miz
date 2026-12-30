@@ -38,6 +38,21 @@ function repoFile(relative: string): string {
 
 const sorted = (values: readonly string[]) => [...values].sort();
 
+describe("Android camera capture provider", () => {
+  it("keeps capture grants non-exported and scoped to the capture cache directory", () => {
+    const manifest = repoFile("android/app/src/main/AndroidManifest.xml");
+    const provider = manifest.match(/<provider\b[^>]*\.media\.CameraCaptureFileProvider[^>]*>[\s\S]*?<\/provider>/)?.[0];
+    expect(provider).toContain('android:exported="false"');
+    expect(provider).toContain('android:grantUriPermissions="true"');
+    expect(provider).toContain('android:resource="@xml/camera_capture_paths"');
+    const capturePaths = repoFile("android/app/src/main/res/xml/camera_capture_paths.xml");
+    expect(capturePaths.match(/<\w[\w-]*\s[^>]*\bpath="[^"]*"[^>]*>/g)).toEqual([
+      '<cache-path name="camera-captures" path="camera-captures/" />',
+    ]);
+    expect(manifest).not.toContain('android:name="android.permission.CAMERA"');
+  });
+});
+
 describe("bridge contract matches its TypeScript mirror", () => {
   it("uses the protocol version in the JSON", () => {
     expect(NATIVE_BRIDGE_VERSION).toBe(contract.bridgeVersion);

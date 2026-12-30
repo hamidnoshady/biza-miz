@@ -289,7 +289,9 @@ export async function reconcileNativeSyncRequest(
     };
   }
 
-  const flushFn = options.flushImpl ?? flushQueue;
+  // This path already acknowledges its own result. Do not emit the separate
+  // event used to acknowledge a browser-initiated flush.
+  const flushFn = options.flushImpl ?? (() => flushQueue({ notifyNative: false }));
   const flushOutcome = await flushFn();
 
   const ack = await acknowledgeNativeBackgroundSync(options.request, {
@@ -331,7 +333,7 @@ export async function reconcileNativeSyncRequest(
           appVersionName: options.app.appVersionName,
           appVersionCode: options.app.appVersionCode,
           bridgeVersion: options.app.bridgeVersion,
-          lastSyncedAt: ack.lastSyncedAt,
+          syncedNow: true,
         }),
       });
     } catch {
