@@ -83,22 +83,29 @@ export function PostCallActivitySheet({
       const owner = queueOwner();
       if (!owner || event.businessId !== owner.businessId) return;
       const received = ++revision;
-      // A different tab can switch the cookie without updating this shell. Never
+      setActiveCall(null);
+      setCallOwner(null);
+      setNote("");
+      setFollowUpDate("");
+      setAssignedTo("");
+      setError(null);
+      // A different tab can replace the cookie without updating this shell. Never
       // send phone details to the identity endpoint, or render on a failed check.
       void (async () => {
         try {
           const response = await fetch("/api/auth/me", { cache: "no-store" });
           if (!response.ok) return;
-          const { user } = await response.json();
+          const { user, session: liveSession } = await response.json();
+          // Same-user/same-business cookie replacement must not render the old
+          // call: require the live-validated employee session and registration.
           if (received !== revision || owner !== queueOwner() ||
+            liveSession?.employeeSessionId !== owner.sessionId ||
+            liveSession?.nativeDeviceId !== owner.deviceId ||
+            liveSession?.nativeDeviceGeneration !== owner.generation ||
             user?.businessId !== owner.businessId || user?.id !== owner.userId) return;
           setCallOwner(owner);
           setActiveCall(event);
           setOutcome("answered");
-          setNote("");
-          setFollowUpDate("");
-          setAssignedTo("");
-          setError(null);
         } catch {
           // Drop personal data on disconnect instead of replaying it on reconnect.
         }
