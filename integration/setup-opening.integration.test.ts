@@ -8,10 +8,21 @@
  * state, and the eligible list excludes the automatic inventory-control subtree.
  */
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../scripts/migrate";
 import type { SessionPayload } from "../src/lib/auth";
+
+// Model the framework's request cookie store; session and tenant checks stay real.
+const jar = new Map<string, string>();
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+  }),
+  headers: async () => new Headers(),
+}));
+
 const rootDatabaseUrl = process.env.DATABASE_URL;
 if (!rootDatabaseUrl) {
   throw new Error("DATABASE_URL is required for database integration tests");
@@ -430,4 +441,92 @@ describe("wizard opening posting", () => {
     );
     expect(count.rows[0].n).toBe("0");
   });
+});
+
+it("does not double imported opening stock on a fresh setup submission or retry (#1583)", async () => {
+  const name = "آرد آزمون";
+  const unit = "کیلوگرم";
+  const quantity = 5;
+  const unitCost = 10_000;
+
+  await seedChart([
+    { code: "1100", name: "Cash", type: "asset" },
+    { code: "1300", name: "Inventory", type: "asset" },
+    { code: "3900", name: "Opening equity", type: "equity" },
+  ]);
+  const auth = await import("../src/lib/auth");
+  const { createSession } = await import("../src/lib/employee-service");
+  const importService = await import("../src/lib/data-transfer/import-service");
+  const route = await import("../src/app/api/setup/opening/route");
+  const { rows: [business] } = await db.query<{ slug: string }>(
+    "SELECT slug FROM businesses WHERE id = $1", [biz.id],
+  );
+  await dbLib.withTenant(biz.id, async () => {
+    await settings.setSetting(biz.id, settings.SETTING_KEYS.costing, {
+      system: "perpetual", method: "weighted_average", lockedAt: null,
+    });
+    const { session: employeeSession } = await createSession(biz.userId, biz.id, { loginMethod: "password" });
+    jar.set(auth.SESSION_COOKIE, await auth.signSession({
+      ...session(), businessSlug: business.slug, fullName: "Owner", employeeSessionId: employeeSession.id,
+    }));
+
+    const csv = [
+      "ردیف,گروه اصلی,گروه فرعی,نام کالا,موجودی,میانگین خرید,قیمت فروش,آخرین بهای خرید,درصد تخفیف,واحد",
+      `1,مواد اولیه,آرد,${name},${quantity},${unitCost},0,${unitCost},0,${unit}`,
+    ].join("\n");
+    const actor = { locationId: biz.locationId, actorUserId: biz.userId, actorName: "Owner" };
+    const { job } = await importService.createImportJob({
+      ...actor, businessId: biz.id, entityKey: "inventory.items",
+      fileName: "opening-import.csv", format: "csv", buffer: new TextEncoder().encode(csv).buffer,
+      options: { moneyUnit: "rial", duplicateStrategy: "skip", validOnly: true },
+    });
+    const result = await importService.runImportJob(biz.id, job.id, actor);
+    expect(result.failed).toBe(0);
+  });
+
+  async function snapshot() {
+    const { rows: [row] } = await db.query<{
+      quantity: string; movements: number; journals: number; events: number;
+    }>(
+      `SELECT trim_scale(coalesce(sum(sm.quantity), 0))::text AS quantity,
+              count(sm.id)::int AS movements,
+              (SELECT count(*)::int FROM journal_entries WHERE business_id = $1 AND source_type = 'opening_inventory') AS journals,
+              (SELECT count(*)::int FROM inventory_events WHERE business_id = $1 AND event_type = 'opening') AS events
+         FROM inventory_items i
+         JOIN stock_movements sm ON sm.inventory_item_id = i.id
+        WHERE i.location_id = $2 AND i.name = $3`,
+      [biz.id, biz.locationId, name],
+    );
+    return row;
+  }
+
+  const imported = await snapshot();
+  expect(imported).toEqual({ quantity: String(quantity), movements: 1, journals: 0, events: 0 });
+  const review = await route.GET();
+  expect(review.status).toBe(200);
+  const { inventoryItems } = await review.json();
+  const matches = (inventoryItems as Awaited<ReturnType<typeof load>>["inventoryItems"])
+    .filter((item) => item.name === name);
+  expect(matches).toHaveLength(1);
+  expect(Number(matches[0].quantity)).toBe(quantity);
+  expect(await snapshot()).toEqual(imported);
+
+  async function submit() {
+    return route.POST(new NextRequest("http://localhost/api/setup/opening", {
+      method: "POST",
+      body: JSON.stringify({ inventory: { items: [{ name, unit, quantity, unitCost }] } }),
+    }));
+  }
+
+  // Do not assume the API reuses or refuses an already-imported row. Neither
+  // response may add stock, and a retry may not add a journal or event.
+  const fresh = await submit();
+  const afterFresh = await snapshot();
+  const retry = await submit();
+  const afterRetry = await snapshot();
+  expect(afterRetry, `retry (HTTP ${retry.status}) must not post again`).toEqual(afterFresh);
+  expect(afterFresh.journals).toBeLessThanOrEqual(1);
+  expect(afterFresh.events).toBeLessThanOrEqual(1);
+  expect(afterFresh, `fresh submission (HTTP ${fresh.status}) must preserve imported stock`)
+    .toMatchObject({ quantity: imported.quantity, movements: imported.movements });
 });
