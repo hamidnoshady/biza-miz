@@ -800,13 +800,13 @@ function releaseVerificationKey(input: SaveDesktopReleaseInput): ReturnType<type
       : null;
     if (!entry || entry.revoked === true || typeof entry.publicKeyPem !== "string") return null;
     const now = Date.now();
-    // Only an omitted bound is unrestricted. Invalid dates compare false in
-    // both directions, so reject them before checking the inclusive window.
-    if (entry.notBefore !== undefined) {
+    // Match the client keyring: null or omitted means no bound; any other
+    // non-string or invalid date is still rejected before the inclusive window.
+    if (entry.notBefore != null) {
       const start = typeof entry.notBefore === "string" ? Date.parse(entry.notBefore) : Number.NaN;
       if (!Number.isFinite(start) || start > now) return null;
     }
-    if (entry.notAfter !== undefined) {
+    if (entry.notAfter != null) {
       const end = typeof entry.notAfter === "string" ? Date.parse(entry.notAfter) : Number.NaN;
       if (!Number.isFinite(end) || end < now) return null;
     }

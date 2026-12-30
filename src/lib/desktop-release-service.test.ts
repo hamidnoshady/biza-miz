@@ -38,7 +38,8 @@ describe("certificate-free registration with a configured keyring", () => {
     ["malformed activation", { notBefore: "not-a-date" }],
     ["malformed expiry", { notAfter: "" }],
     ["non-string activation", { notBefore: 0 }],
-    ["null expiry", { notAfter: null }],
+    ["boolean expiry", { notAfter: false }],
+    ["non-string bound paired with null", { notBefore: 123, notAfter: null }],
     ["reversed interval", { notBefore: "2030-01-01T00:00:00Z", notAfter: "2020-01-01T00:00:00Z" }],
   ])("refuses a correctly signed manifest when its key is %s", (_state, keyPatch) => {
     const { entry, body } = certificateFreeRegistration();
@@ -48,6 +49,9 @@ describe("certificate-free registration with a configured keyring", () => {
 
   it.each([
     ["unbounded", {}],
+    ["explicit null bounds", { notBefore: null, notAfter: null }],
+    ["null activation with expiry", { notBefore: null, notAfter: "2999-01-01T00:00:00Z" }],
+    ["activation with null expiry", { notBefore: "2000-01-01T00:00:00Z", notAfter: null }],
     ["activation only", { notBefore: "2000-01-01T00:00:00Z" }],
     ["expiry only", { notAfter: "2999-01-01T00:00:00Z" }],
     ["active interval", { notBefore: "2000-01-01T00:00:00Z", notAfter: "2999-01-01T00:00:00Z" }],
