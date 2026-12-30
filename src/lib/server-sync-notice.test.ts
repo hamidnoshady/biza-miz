@@ -60,3 +60,157 @@ describe("server-sync «sync now» notice", () => {
     }
   });
 });
+
+import {
+  blockedReasonCopy,
+  MANUAL_SYNC_COPY,
+  manualSyncAction,
+  syncErrorNotice,
+  syncResultNotice,
+  syncStepViews,
+} from "./server-sync-notice";
+
+describe("manual sync result and error copy", () => {
+  it("maps the three manual controls to the reconcile actions", () => {
+    expect(manualSyncAction("send")).toBe("send");
+    expect(manualSyncAction("receive")).toBe("receive");
+    expect(manualSyncAction("both")).toBe("sync-now");
+    expect(MANUAL_SYNC_COPY.send.label).toBe("ارسال به ابر");
+    expect(MANUAL_SYNC_COPY.receive.label).toBe("دریافت از ابر");
+    expect(MANUAL_SYNC_COPY.both.label).toBe("همگام‌سازی اکنون (ارسال و دریافت)");
+    expect(MANUAL_SYNC_COPY.send.directionTitle).toBe("این دستگاه ← سرور مرکزی:");
+  });
+
+  it("shows verified send counts only from the executed steps", () => {
+    const notice = syncResultNotice(
+      {
+        state: "verified",
+        profile: null,
+        master: { status: "ok", pushed: 3 },
+        push: { status: "ok", pushed: 12 },
+        pull: null,
+      },
+      "send",
+    );
+    expect(notice.tone).toBe("positive");
+    expect(notice.pillLabel).toBe("تأییدشده");
+    expect(notice.title).toBe("ارسال کامل شد و تأیید شد");
+    expect(notice.body).toContain("۱۲ رویداد");
+    expect(notice.body).toContain("۳ تغییر مشتری/منو");
+    expect(notice.body).toContain("چیزی از سرور مرکزی دریافت نشد");
+    expect(notice.body).not.toContain("تنظیمات شعبه");
+  });
+
+  it("shows verified receive and both counts with Persian digits", () => {
+    const receive = syncResultNotice(
+      {
+        state: "verified",
+        profile: { lastError: null },
+        master: { status: "ok", pulled: 2 },
+        push: null,
+        pull: { status: "ok", pulled: 5 },
+      },
+      "receive",
+    );
+    expect(receive.tone).toBe("positive");
+    expect(receive.body).toContain("۵ رویداد");
+    expect(receive.body).toContain("۲ تغییر مشتری/منو");
+    expect(receive.body).toContain("چیزی به سرور مرکزی فرستاده نشد");
+    expect(receive.body).not.toMatch(/[0-9]/);
+
+    const both = syncResultNotice(VERIFIED, "both");
+    expect(both.tone).toBe("positive");
+    expect(both.body).toContain("ارسال: ۲ رویداد");
+    expect(both.body).toContain("دریافت: تنظیمات شعبه، ۳ رویداد");
+  });
+
+  it("treats an HTTP 200 partial with a profile failure as a warning, never success", () => {
+    const data = {
+      state: "partial" as const,
+      profile: { lastError: "site_profile_rejected: HTTP 503" },
+      master: { status: "ok", pushed: 2, pulled: 3 },
+      push: { status: "ok", pushed: 2 },
+      pull: { status: "ok", pulled: 3 },
+    };
+    const notice = syncResultNotice(data, "both");
+    expect(notice.tone).toBe("warn");
+    expect(notice.pillLabel).toBe("ناقص");
+    expect(notice.title).toBe("همگام‌سازی ناقص ماند");
+    expect(notice.retryGuidance).toBe(true);
+    expect(notice.steps).toHaveLength(4);
+    expect(notice.steps?.find((step) => step.id === "profile")).toMatchObject({
+      label: "تنظیمات شعبه از ابر",
+      ok: false,
+    });
+    expect(notice.steps?.find((step) => step.id === "master")).toMatchObject({
+      label: "تغییرات مشتری و منو",
+      ok: true,
+    });
+    expect(notice.steps?.find((step) => step.id === "push")).toMatchObject({
+      label: "ارسال رویدادها",
+      ok: true,
+    });
+    expect(notice.steps?.find((step) => step.id === "pull")).toMatchObject({
+      label: "دریافت رویدادها",
+      ok: true,
+    });
+  });
+
+  it("marks failed and outstanding steps with their Persian labels", () => {
+    const steps = syncStepViews(
+      {
+        state: "partial",
+        profile: null,
+        master: { status: "ok", pushed: 1 },
+        push: { status: "ok", pushed: 12, deferred: 2 },
+        pull: { status: "error" },
+      },
+      "both",
+    );
+    expect(steps.find((step) => step.id === "push")).toMatchObject({ ok: false });
+    expect(steps.find((step) => step.id === "push")?.detail).toContain("۲ در انتظار");
+    expect(steps.find((step) => step.id === "pull")).toMatchObject({
+      label: "دریافت رویدادها",
+      ok: false,
+    });
+  });
+
+  it("maps 409 busy, 503 lock and blocked reasons to Persian copy", () => {
+    const busy = syncErrorNotice({ status: 409, error: "sync_in_progress" });
+    expect(busy.tone).toBe("warn");
+    expect(busy.title).toBe("همگام‌سازی دیگری در حال اجراست");
+
+    const lock = syncErrorNotice({ status: 503, error: "sync_lock_unavailable" });
+    expect(lock.tone).toBe("danger");
+    expect(lock.title).toBe("سرویس همگام‌سازی موقتاً در دسترس نیست");
+
+    for (const reason of [
+      "not_configured",
+      "pairing_pending",
+      "credential_unsettled",
+      "iam_failed",
+      "something_else",
+    ]) {
+      const blocked = syncErrorNotice({
+        status: 409,
+        error: `sync_blocked: ${reason}`,
+      });
+      expect(blocked.tone).toBe("danger");
+      expect(blocked.title).toBe("همگام‌سازی متوقف شد");
+      expect(blocked.body).toBe(blockedReasonCopy(reason));
+    }
+    expect(blockedReasonCopy("not_configured")).not.toBe(
+      blockedReasonCopy("pairing_pending"),
+    );
+    expect(blockedReasonCopy("credential_unsettled")).not.toBe(
+      blockedReasonCopy("iam_failed"),
+    );
+  });
+
+  it("falls back to a Persian error without echoing raw backend codes", () => {
+    const notice = syncErrorNotice({ status: 500, error: "internal_weird_error" });
+    expect(notice.tone).toBe("danger");
+    expect(notice.body).toContain("ارتباط با سرور");
+    expect(notice.body).not.toContain("internal_weird_error");
+  });
+});

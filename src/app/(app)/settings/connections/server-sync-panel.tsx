@@ -11,13 +11,26 @@ import { useFeatureLocked } from "@/components/feature-lock";
  * engine. Owner-only, gated by the `site_cloud_sync` feature; the old
  * «همگام‌سازی با سرور راه دور» settings tab redirects here.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangleIcon,
+  CheckCircle2Icon,
+  CloudDownloadIcon,
+  CloudUploadIcon,
+  RefreshCwIcon,
+} from "lucide-react";
+import { V18Button, V18Pill } from "@/app/dashboard/v18/v18-ui";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { isLegacySyncToken, parseSyncToken } from "@/lib/sync-token";
 import {
-  syncNowNotice,
+  MANUAL_SYNC_COPY,
+  manualSyncAction,
+  syncErrorNotice,
+  syncResultNotice,
+  type ManualSyncKind,
   type SyncNowResponse,
+  type SyncResultNotice,
 } from "@/lib/server-sync-notice";
 import {
   ErrorBox,
@@ -229,15 +242,15 @@ export function ServerSyncPanel() {
   const [overriding, setOverriding] = useState(false);
   const locked = useFeatureLocked();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     // Locked preview: /api/server-sync/* answers `feature_disabled` without
     // `site_cloud_sync`, so asking would only paint the preview with a load
     // error. The empty form underneath is the preview.
     if (locked) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     const { ok, data } = await api<{
       config: ConfigView | null;
       role: DeploymentRole;
@@ -272,7 +285,7 @@ export function ServerSyncPanel() {
     } else {
       setError(errorMessage(data.error));
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [locked]);
 
   useEffect(() => {
@@ -354,13 +367,41 @@ export function ServerSyncPanel() {
     await load();
   }
 
+  /**
+   * Issue #1115 — manual directional runs. The API answers 200 even for a
+   * partial round, so the response's `state` (never the HTTP status) decides
+   * between verified and partial. Transport/lock/gate errors map to the same
+   * in-card notice area instead of the generic page error box.
+   */
+  async function runManualSync(kind: ManualSyncKind): Promise<SyncResultNotice> {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const action = manualSyncAction(kind);
+    try {
+      const { ok, status, data } = await api<SyncNowResponse>(
+        "/api/server-sync/reconcile",
+        {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        },
+      );
+      const result = ok
+        ? syncResultNotice(data, kind)
+        : syncErrorNotice({ status, error: data.error, blocked: data.blocked });
+      await load(true);
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function reconcile(
     action:
       | "retry-deferred"
       | "retry-dead-letter"
       | "discard-dead-letter"
-      | "resolve-master-conflict"
-      | "sync-now",
+      | "resolve-master-conflict",
     id?: number,
   ) {
     setBusy(true);
@@ -393,9 +434,7 @@ export function ServerSyncPanel() {
      * counts; say them, and say when there was nothing to do.
      */
     const summary = data.reconciliation;
-    if (action === "sync-now") {
-      setNotice(syncNowNotice(data));
-    } else if (action === "resolve-master-conflict") {
+    if (action === "resolve-master-conflict") {
       setNotice("این مورد به‌عنوان رسیدگی‌شده ثبت شد.");
     } else if (!summary || summary.attempted === 0) {
       setNotice("موردی برای آشتی‌سازی نبود.");
@@ -607,7 +646,7 @@ export function ServerSyncPanel() {
           health={health}
           conflicts={masterConflicts}
           busy={busy}
-          onSyncNow={() => reconcile("sync-now")}
+          onManualSync={runManualSync}
           onResolve={(id) => reconcile("resolve-master-conflict", id)}
         />
       ) : null}
@@ -670,13 +709,13 @@ function SyncHealthCard({
   health,
   conflicts,
   busy,
-  onSyncNow,
+  onManualSync,
   onResolve,
 }: {
   health: SyncHealthView;
   conflicts: MasterConflictView[];
   busy: boolean;
-  onSyncNow: () => Promise<void>;
+  onManualSync: (kind: ManualSyncKind) => Promise<SyncResultNotice>;
   onResolve: (id: number) => Promise<void>;
 }) {
   const Box = health.level === "error" ? ErrorBox : InfoBox;
@@ -694,15 +733,11 @@ function SyncHealthCard({
           ) : null}
         </Box>
         {/*
-          * Issue #1115 F1/F3 — the control the owner expected «به‌روزرسانی» to be.
-          * It runs one real master → push → pull round and answers with what each
-          * direction did; a closed security gate answers 409 and names the step.
+          * Issue #1115 F1/F3 — the approved V20 manual sync block. Each forced
+          * direction asks for an inline confirmation first, locks all three
+          * triggers while it runs, and reports the backend's truthful state.
           */}
-        <div>
-          <SecondaryButton onClick={() => void onSyncNow()} disabled={busy}>
-            همگام‌سازی اکنون (ارسال و دریافت)
-          </SecondaryButton>
-        </div>
+        <ManualSyncControls disabled={busy} onRun={onManualSync} />
         <div>
           <StatusRow label="تغییرات در انتظار ارسال" value={toPersianDigits(String(health.unsent))} />
           <StatusRow label="قدیمی‌ترین تغییر ارسال‌نشده" value={health.oldestUnsentAt ? formatTime(health.oldestUnsentAt) : "—"} />
@@ -767,6 +802,288 @@ function SyncHealthCard({
         ) : null}
       </div>
     </SectionCard>
+  );
+}
+
+const MANUAL_SYNC_ORDER: ManualSyncKind[] = ["send", "receive", "both"];
+const MANUAL_FOCUS_CLASS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--v18-primary)]";
+
+const MANUAL_SYNC_ICONS = {
+  send: CloudUploadIcon,
+  receive: CloudDownloadIcon,
+  both: RefreshCwIcon,
+} as const;
+
+type ManualNoticeTone = SyncResultNotice["tone"];
+
+const NOTICE_CLASS: Record<ManualNoticeTone, string> = {
+  positive: "is-success",
+  warn: "is-warn",
+  danger: "is-danger",
+};
+
+const NOTICE_PILL_TONE: Record<
+  NonNullable<SyncResultNotice["pillTone"]>,
+  "positive" | "warn" | "danger"
+> = {
+  positive: "positive",
+  warn: "warn",
+  danger: "danger",
+};
+
+/**
+ * The V20 manual sync controls inside «سلامت همگام‌سازی»:
+ * - one inline amber confirmation, never a modal;
+ * - all three triggers locked while confirming or running;
+ * - focus moves to confirm, Escape/cancel returns it to the origin trigger;
+ * - a single polite live region announces loading and result.
+ */
+export function ManualSyncControls({
+  disabled = false,
+  onRun,
+}: {
+  disabled?: boolean;
+  onRun: (kind: ManualSyncKind) => Promise<SyncResultNotice>;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [confirmKind, setConfirmKind] = useState<ManualSyncKind | null>(null);
+  const [runningKind, setRunningKind] = useState<ManualSyncKind | null>(null);
+  const [notice, setNotice] = useState<SyncResultNotice | null>(null);
+  const returnFocusRef = useRef<ManualSyncKind | null>(null);
+  const runningRef = useRef(false);
+
+  useEffect(() => {
+    if (!confirmKind) return;
+    rootRef.current
+      ?.querySelector<HTMLButtonElement>("[data-manual-confirm]")
+      ?.focus();
+  }, [confirmKind]);
+
+  useEffect(() => {
+    if (confirmKind || runningKind || !returnFocusRef.current) return;
+    const kind = returnFocusRef.current;
+    returnFocusRef.current = null;
+    rootRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-manual-trigger="${kind}"]`)
+      ?.focus();
+  }, [confirmKind, runningKind]);
+
+  useEffect(() => {
+    if (!confirmKind) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      returnFocusRef.current = confirmKind;
+      setConfirmKind(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmKind]);
+
+  function openConfirm(kind: ManualSyncKind) {
+    if (disabled || runningKind || confirmKind) return;
+    setNotice(null);
+    setConfirmKind(kind);
+  }
+
+  function cancelConfirm() {
+    if (!confirmKind) return;
+    returnFocusRef.current = confirmKind;
+    setConfirmKind(null);
+  }
+
+  async function confirmRun() {
+    const kind = confirmKind;
+    if (!kind || runningKind || runningRef.current || disabled) return;
+    runningRef.current = true;
+    returnFocusRef.current = kind;
+    setConfirmKind(null);
+    setRunningKind(kind);
+    setNotice(null);
+    try {
+      const result = await onRun(kind);
+      setNotice(result);
+    } catch {
+      setNotice(syncErrorNotice({ status: 0, error: "network_error" }));
+    } finally {
+      runningRef.current = false;
+      setRunningKind(null);
+    }
+  }
+
+  const locked = disabled || runningKind !== null || confirmKind !== null;
+
+  return (
+    <div
+      ref={rootRef}
+      className="rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] bg-[var(--v18-surface)] p-4"
+      aria-labelledby="manualSyncTitle"
+    >
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+        <h3 id="manualSyncTitle" className="text-[13px] font-bold text-[var(--v18-text)]">
+          همگام‌سازی دستی
+        </h3>
+        <p className="text-[11.5px] leading-[1.75] text-[var(--v18-muted)]">
+          همگام‌سازی خودکار هر ۳۰ ثانیه ادامه دارد؛ این دکمه‌ها فقط وقتی لازم است یک جهت را خودتان همین حالا اجرا کنید.
+        </p>
+      </div>
+
+      <div
+        className="grid gap-3 min-[821px]:grid-cols-3"
+        role="group"
+        aria-label="همگام‌سازی دستی"
+      >
+        {MANUAL_SYNC_ORDER.map((kind) => {
+          const copy = MANUAL_SYNC_COPY[kind];
+          const Icon = MANUAL_SYNC_ICONS[kind];
+          return (
+            <div key={kind} className="flex min-w-0 flex-col gap-1.5">
+              <V18Button
+                variant={kind === "send" ? "primary" : "default"}
+                icon={Icon}
+                busy={runningKind === kind}
+                busyLabel={copy.busyLabel}
+                disabled={locked}
+                data-manual-trigger={kind}
+                className={`w-full whitespace-normal max-[820px]:min-h-11 ${MANUAL_FOCUS_CLASS}`}
+                onClick={() => openConfirm(kind)}
+              >
+                {copy.label}
+              </V18Button>
+              <span className="px-0.5 text-[11px] leading-[1.75] text-[var(--v18-muted)]">
+                <b className="font-semibold text-[var(--v18-text)]">
+                  {copy.directionTitle}
+                </b>{" "}
+                {copy.directionBody}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex flex-col gap-3" aria-live="polite" aria-atomic="true">
+        {confirmKind ? (
+          <div
+            className="flex flex-col gap-3 rounded-[var(--v18-radius-lg)] border border-[var(--v18-warn-border)] bg-[var(--v18-warn-soft)] px-4 py-3"
+            role="group"
+            aria-label={MANUAL_SYNC_COPY[confirmKind].confirmTitle}
+          >
+            <div className="flex items-start gap-3">
+              <span
+                className="grid h-7 w-7 min-w-7 place-items-center rounded-[var(--v18-radius)] border border-[var(--v18-warn-border)] bg-[var(--v18-elevated)] text-[var(--v18-warn)]"
+                aria-hidden="true"
+              >
+                <AlertTriangleIcon size={15} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <strong className="block text-[12.5px] leading-[1.7] text-[var(--v18-text)]">
+                  {MANUAL_SYNC_COPY[confirmKind].confirmTitle}
+                </strong>
+                <p className="mt-0.5 text-[11.5px] leading-[1.9] text-[var(--v18-text)]">
+                  {MANUAL_SYNC_COPY[confirmKind].confirmBody}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <V18Button
+                variant="primary"
+                data-manual-confirm="true"
+                disabled={disabled || runningKind !== null}
+                className={`max-[820px]:min-h-11 max-[820px]:flex-1 ${MANUAL_FOCUS_CLASS}`}
+                onClick={() => void confirmRun()}
+              >
+                {MANUAL_SYNC_COPY[confirmKind].confirmLabel}
+              </V18Button>
+              <V18Button
+                variant="ghost"
+                disabled={runningKind !== null}
+                className={`max-[820px]:min-h-11 max-[820px]:flex-1 ${MANUAL_FOCUS_CLASS}`}
+                onClick={cancelConfirm}
+              >
+                انصراف
+              </V18Button>
+            </div>
+          </div>
+        ) : null}
+
+        {runningKind ? (
+          <div className="v18-alert" role="none">
+            <span className="v18-alert-icon" aria-hidden="true">
+              <span className="v18-spinner" />
+            </span>
+            <div className="v18-alert-copy">
+              <div style={{ marginTop: 0 }}>
+                {MANUAL_SYNC_COPY[runningKind].loadingText}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {notice && !confirmKind && !runningKind ? (
+          <div className={`v18-alert ${NOTICE_CLASS[notice.tone]}`}>
+            <span className="v18-alert-icon" aria-hidden="true">
+              {notice.tone === "positive" ? (
+                <CheckCircle2Icon size={16} />
+              ) : (
+                <AlertTriangleIcon size={16} />
+              )}
+            </span>
+            <div className="v18-alert-copy">
+              <strong className="flex flex-wrap items-center gap-2">
+                <span>{notice.title}</span>
+                {notice.pillLabel && notice.pillTone ? (
+                  <V18Pill
+                    tone={NOTICE_PILL_TONE[notice.pillTone]}
+                    icon={
+                      notice.pillTone === "positive"
+                        ? CheckCircle2Icon
+                        : AlertTriangleIcon
+                    }
+                  >
+                    {notice.pillLabel}
+                  </V18Pill>
+                ) : null}
+              </strong>
+              <div>{notice.body}</div>
+              {notice.steps && notice.steps.length > 0 ? (
+                <div className="mt-2 overflow-hidden rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] bg-[var(--v18-elevated)]">
+                  {notice.steps.map((step) => (
+                    <div
+                      key={step.id}
+                      className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--v18-border)] px-3 py-2 text-xs last:border-b-0"
+                    >
+                      <span className="inline-flex flex-col gap-0.5">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--v18-text)]">
+                          {step.ok ? (
+                            <CheckCircle2Icon size={14} aria-hidden="true" />
+                          ) : null}
+                          {step.label}
+                        </span>
+                        <span className="text-[11px] text-[var(--v18-subtle)]">
+                          {step.detail}
+                        </span>
+                      </span>
+                      <V18Pill
+                        tone={step.ok ? "positive" : "danger"}
+                        icon={step.ok ? CheckCircle2Icon : AlertTriangleIcon}
+                      >
+                        {step.ok ? "موفق" : "ناموفق"}
+                      </V18Pill>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {notice.retryGuidance ? (
+                <div className="mt-2">
+                  برای تلاش دوباره همان دکمه را بزنید. اگر خطا تکرار شد، اتصال به سرور مرکزی را بررسی کنید.
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

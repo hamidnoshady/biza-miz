@@ -130,7 +130,7 @@ export const SYNC_CONTROL_FINDINGS: readonly SyncControlFinding[] = [
     id: "F3",
     severity: "gap",
     summary:
-      "Directional Cloud → site and site → Cloud buttons are still not exposed in the UI, and no Electron channel starts a data sync. `POST /api/server-sync/reconcile` now accepts locked, forced `send` / `receive` / `sync-now` actions and Settings has one both-ways «همگام‌سازی اکنون (ارسال و دریافت)» button; the separate-direction controls need an approved UX design.",
+      "No Electron channel starts a data sync. The approved V20 UI now exposes separate «ارسال به ابر» / «دریافت از ابر» controls plus «همگام‌سازی اکنون (ارسال و دریافت)» on `POST /api/server-sync/reconcile`, with inline confirmation and verified/partial reporting; packaged Windows click-through remains external.",
     workstream: "P1 — Force Send / Receive / Both",
   },
   {
@@ -171,6 +171,7 @@ export const SYNC_CONTROL_FINDINGS: readonly SyncControlFinding[] = [
 ] as const;
 
 const SETTINGS = "src/app/(app)/settings";
+const SYNC_COPY = "src/lib/server-sync-notice.ts";
 
 export const SYNC_CONTROLS: readonly SyncControl[] = [
   // ---- Cloud ↔ site data sync: identity plane ------------------------------
@@ -251,20 +252,63 @@ export const SYNC_CONTROLS: readonly SyncControl[] = [
   },
   // ---- Cloud ↔ site data sync: operational plane ---------------------------
   {
+    id: "connections.server-sync.send",
+    kind: "button",
+    category: "cloud_site_data_sync",
+    label: "ارسال به ابر",
+    source: SYNC_COPY,
+    alsoIn: [
+      `${SETTINGS}/connections/server-sync-panel.tsx`,
+      "src/app/api/server-sync/reconcile/route.ts",
+    ],
+    api: "POST /api/server-sync/reconcile",
+    actor: "owner",
+    modes: ["hybrid"],
+    domain: "master data, operational events",
+    direction: "site_to_cloud",
+    effect:
+      "After an inline confirmation, runs one forced master-data push and operational-event push round (no profile or pull) behind the security gate and per-business lock; reports verified counts or a per-step partial result.",
+    outcome: "verified",
+    findings: ["F3"],
+  },
+  {
+    id: "connections.server-sync.receive",
+    kind: "button",
+    category: "cloud_site_data_sync",
+    label: "دریافت از ابر",
+    source: SYNC_COPY,
+    alsoIn: [
+      `${SETTINGS}/connections/server-sync-panel.tsx`,
+      "src/app/api/server-sync/reconcile/route.ts",
+    ],
+    api: "POST /api/server-sync/reconcile",
+    actor: "owner",
+    modes: ["hybrid"],
+    domain: "master data, operational events, branch profile",
+    direction: "cloud_to_site",
+    effect:
+      "After an inline confirmation, runs one forced branch-profile refresh, master-data pull and operational-event pull round (no push) behind the security gate and per-business lock; reports verified counts or a per-step partial result.",
+    outcome: "verified",
+    findings: ["F3"],
+  },
+  {
     id: "connections.server-sync.sync-now",
     kind: "button",
     category: "cloud_site_data_sync",
     label: "همگام‌سازی اکنون (ارسال و دریافت)",
-    source: `${SETTINGS}/connections/server-sync-panel.tsx`,
-    alsoIn: ["src/app/api/server-sync/reconcile/route.ts"],
+    source: SYNC_COPY,
+    alsoIn: [
+      `${SETTINGS}/connections/server-sync-panel.tsx`,
+      "src/app/api/server-sync/reconcile/route.ts",
+    ],
     api: "POST /api/server-sync/reconcile",
     actor: "owner",
     modes: ["hybrid"],
     domain: "master data, operational events, branch profile",
     direction: "both",
     effect:
-      "Runs one forced master-data, push and pull round after the security gate, serialized per business; the panel reports the step counts and marks partial failures. The same API returns a verified/partial state and accepts `send` (Local → Cloud) and `receive` (Cloud → Local).",
-    outcome: "reported",
+      "After an inline confirmation, runs one forced branch-profile, master-data, event-push and event-pull round in both directions; reports verified counts or the executed steps with successful/failed pills, never treating HTTP 200 partial as success.",
+    outcome: "verified",
     findings: ["F4"],
   },
   {
