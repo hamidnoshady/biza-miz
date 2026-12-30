@@ -78,17 +78,33 @@ export function PostCallActivitySheet({
   }, [app, connection, request]);
 
   useEffect(() => {
-    return onEvent("crm.callEnded", (event) => {
+    let revision = 0;
+    const unsubscribe = onEvent("crm.callEnded", (event) => {
       const owner = queueOwner();
       if (!owner || event.businessId !== owner.businessId) return;
-      setCallOwner(owner);
-      setActiveCall(event);
-      setOutcome("answered");
-      setNote("");
-      setFollowUpDate("");
-      setAssignedTo("");
-      setError(null);
+      const received = ++revision;
+      // A different tab can switch the cookie without updating this shell. Never
+      // send phone details to the identity endpoint, or render on a failed check.
+      void (async () => {
+        try {
+          const response = await fetch("/api/auth/me", { cache: "no-store" });
+          if (!response.ok) return;
+          const { user } = await response.json();
+          if (received !== revision || owner !== queueOwner() ||
+            user?.businessId !== owner.businessId || user?.id !== owner.userId) return;
+          setCallOwner(owner);
+          setActiveCall(event);
+          setOutcome("answered");
+          setNote("");
+          setFollowUpDate("");
+          setAssignedTo("");
+          setError(null);
+        } catch {
+          // Drop personal data on disconnect instead of replaying it on reconnect.
+        }
+      })();
     });
+    return () => { revision++; unsubscribe(); };
   }, [onEvent]);
 
   function close() {

@@ -228,7 +228,9 @@ describe("QuickCreateSheet API contract", () => {
 describe("PostCallActivitySheet API contract", () => {
   it("opens on crm.callEnded and submits valid subject/body/customerId payload to POST /api/crm/activities", async () => {
     const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async () => new Response(JSON.stringify({ id: "call-1" }), { status: 201 }),
+      async (input) => input === "/api/auth/me"
+        ? Response.json({ user: { id: "user-1", businessId: "biz-1" } })
+        : new Response(JSON.stringify({ id: "call-1" }), { status: 201 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -266,7 +268,11 @@ describe("PostCallActivitySheet API contract", () => {
     };
     act(() => { callEndedListener!({ ...call, businessId: "another-business" }); });
     expect(screen.queryByText("رضا محمدی")).toBeNull();
-    act(() => { callEndedListener!(call); });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(Response.json({ user: { id: owner.userId, businessId: "another-business" } }));
+    await act(async () => { callEndedListener!(call); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    await act(async () => { callEndedListener!(call); });
     expect(screen.getByText("رضا محمدی")).toBeTruthy();
     act(() => {
       setQueueOwner({ ...owner, businessId: "another-business" });
@@ -274,8 +280,23 @@ describe("PostCallActivitySheet API contract", () => {
       callEndedListener!(call);
     });
     expect(screen.queryByText("رضا محمدی")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-    act(() => {
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url, init]) => url === "/api/auth/me" && !init?.body)).toBe(true);
+    // A reply from the old cookie can arrive after logout. Even the same
+    // membership signing in again must not inherit that event.
+    let release!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+    await act(async () => {
+      setQueueOwner(owner);
+      callEndedListener!(call);
+      setQueueOwner(null);
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      setQueueOwner({ ...owner, sessionId: "new-login" });
+      release(Response.json({ user: { id: owner.userId, businessId: owner.businessId } }));
+    });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    fetchMock.mockClear();
+    await act(async () => {
       setQueueOwner(owner);
       window.dispatchEvent(new Event("biza:queue-owner-changed"));
       callEndedListener!(call);
@@ -288,8 +309,8 @@ describe("PostCallActivitySheet API contract", () => {
     });
     fireEvent.click(screen.getByText("ثبت در فعالیت‌های CRM"));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const [url, init] = fetchMock.mock.calls[1]!;
     expect(url).toBe("/api/crm/activities");
     const parsed = JSON.parse(init?.body as string);
     expect(parsed).toEqual({
