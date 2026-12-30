@@ -82,7 +82,7 @@ describe("runMasterSync direction controls", () => {
   it("sends only when asked for send and preserves the pull cursor count", async () => {
     const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
-      return Response.json({ outcomes: [{ ok: true }], firstDeferred: -1 });
+      return Response.json({ outcomes: ["applied"], firstDeferred: -1 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -118,6 +118,57 @@ describe("runMasterSync direction controls", () => {
     expect(state.lastPushed).toBe(5);
     expect(state.lastPulled).toBe(0);
     expect(state.centralNode).toBe("central-node");
+  });
+
+  it("reports deferred master push changes instead of a clean send", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ outcomes: ["deferred"], firstDeferred: 0 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runMasterSync("biz-1", NOW, { direction: "send" });
+    expect(result).toEqual({ status: "ok", pushed: 1, pulled: 0, deferred: 1 });
+  });
+
+  it("reports conflicted master push changes even when the cursor advances", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ outcomes: ["conflict"], firstDeferred: -1 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runMasterSync("biz-1", NOW, { direction: "send" });
+    expect(result).toEqual({ status: "ok", pushed: 1, pulled: 0, conflict: 1 });
+  });
+
+  it("reports deferred and conflicted changes applied from a master pull", async () => {
+    mocks.applyChanges.mockResolvedValueOnce({
+      outcomes: ["deferred"],
+      firstDeferred: 0,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          changes: [{ table: "parties", rowId: "party-1" }],
+          cursor: "2:parties:party-1",
+          hasMore: false,
+          node: "central-node",
+        }),
+      ),
+    );
+
+    const deferred = await runMasterSync("biz-1", NOW, { direction: "receive" });
+    expect(deferred).toEqual({ status: "ok", pushed: 0, pulled: 1, deferred: 1 });
+
+    mocks.applyChanges.mockResolvedValueOnce({
+      outcomes: ["conflict"],
+      firstDeferred: -1,
+    });
+    const conflicted = await runMasterSync("biz-1", NOW, {
+      direction: "receive",
+      force: true,
+    });
+    expect(conflicted).toEqual({ status: "ok", pushed: 0, pulled: 1, conflict: 1 });
   });
 
   it("keeps the failure backoff for scheduled rounds but lets an operator force through it", async () => {

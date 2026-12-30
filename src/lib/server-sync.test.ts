@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { isDependencyRefusal, legacySyncTokenAllowed } from "./server-sync";
+import { classifySyncOutcome, isDependencyRefusal, legacySyncTokenAllowed } from "./server-sync";
 
 describe("server-sync", () => {
   const originalEnv = process.env;
@@ -21,6 +21,16 @@ describe("server-sync", () => {
 
     process.env.ALLOW_LEGACY_SYNC_TOKEN = "1";
     expect(legacySyncTokenAllowed()).toBe(true);
+  });
+});
+
+describe("classifySyncOutcome", () => {
+  it("distinguishes settled work from deferred, dead-lettered, conflicted and refused rows", () => {
+    expect(classifySyncOutcome({ ok: true })).toBe("settled");
+    expect(classifySyncOutcome({ ok: false, deferred: true })).toBe("deferred");
+    expect(classifySyncOutcome({ ok: false, deadLettered: true })).toBe("deadLettered");
+    expect(classifySyncOutcome({ ok: false, conflict: true })).toBe("conflict");
+    expect(classifySyncOutcome({ ok: false })).toBe("refused");
   });
 });
 

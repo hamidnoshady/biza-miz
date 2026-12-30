@@ -146,6 +146,48 @@ describe("POST /api/server-sync/reconcile directional sync", () => {
     });
   });
 
+  it("does not report verified when a pulled event was dead-lettered", async () => {
+    mocks.pull.mockResolvedValue({ status: "ok", pulled: 2, deadLettered: 1 });
+    const response = await post("receive");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      direction: "receive",
+      state: "partial",
+      pull: { status: "ok", pulled: 2, deadLettered: 1 },
+    });
+  });
+
+  it("does not report verified when pushed events were deferred, dead-lettered, or conflicted", async () => {
+    mocks.push.mockResolvedValue({
+      status: "ok",
+      pushed: 3,
+      deferred: 1,
+      deadLettered: 1,
+      conflict: 1,
+    });
+    const response = await post("send");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      direction: "send",
+      state: "partial",
+      push: { deferred: 1, deadLettered: 1, conflict: 1 },
+    });
+  });
+
+  it.each([
+    ["deferred", { deferred: 1 }],
+    ["conflict", { conflict: 1 }],
+  ])("does not report verified when master data left %s changes", async (_label, issues) => {
+    mocks.master.mockResolvedValue({ status: "ok", pushed: 1, pulled: 1, ...issues });
+    const response = await post("sync-now");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      direction: "both",
+      state: "partial",
+      master: issues,
+    });
+  });
+
   it("refuses a second concurrent request for the same business", async () => {
     let release!: () => void;
     const running = new Promise<void>((resolve) => { release = resolve; });

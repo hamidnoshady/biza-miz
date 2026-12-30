@@ -51,6 +51,7 @@ import { ensureOrderNumberLease } from "./order-number-service";
 import { runAutomotiveStockSync } from "./automotive-stock-service";
 import { runDriftCheck } from "./sync-health-service";
 import { attemptDue, nextAttemptAt } from "./sync-backoff";
+import { LOCK_KEYS, withDistributedLock } from "./db-locks";
 
 export type { ServerSyncConfig } from "./server-sync-config";
 
@@ -836,10 +837,40 @@ export interface ServerSyncRunOptions {
   force?: boolean;
 }
 
+export interface SyncStepIssues {
+  deferred?: number;
+  deadLettered?: number;
+  conflict?: number;
+}
+
+export type SyncOutcomeKind =
+  | "settled"
+  | "deferred"
+  | "deadLettered"
+  | "conflict"
+  | "refused";
+
+/**
+ * A transport "ok" only means every row got an answer. This classifies what
+ * that answer was so a manual round does not call deferred/dead-lettered or
+ * conflicted work "verified".
+ */
+export function classifySyncOutcome(result: {
+  ok?: boolean;
+  conflict?: boolean;
+  deferred?: boolean;
+  deadLettered?: boolean;
+}): SyncOutcomeKind {
+  if (result.deadLettered) return "deadLettered";
+  if (result.conflict) return "conflict";
+  if (result.deferred) return "deferred";
+  return result.ok ? "settled" : "refused";
+}
+
 export type PushResult =
   | { status: "disabled" }
   | { status: "backoff"; until: string }
-  | { status: "ok"; pushed: number }
+  | ({ status: "ok"; pushed: number } & SyncStepIssues)
   | { status: "error"; error: string };
 
 /**
@@ -1012,6 +1043,9 @@ export async function runServerPush(
   const refused: string[] = [];
   const refusedErrors = new Map<string, string>();
   let firstFailure: string | null = null;
+  let deferred = 0;
+  let deadLettered = 0;
+  let conflict = 0;
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -1043,13 +1077,12 @@ export async function runServerPush(
       if (result.clientEventId !== rows[index].client_event_id) {
         return fail("remote_rejected: mismatched result order");
       }
-      if (
-        result.ok ||
-        result.conflict ||
-        result.deadLettered ||
-        result.deferred
-      ) {
+      const kind = classifySyncOutcome(result);
+      if (kind !== "refused") {
         delivered.push(String(rows[index].id));
+        if (kind === "deferred") deferred += 1;
+        else if (kind === "deadLettered") deadLettered += 1;
+        else if (kind === "conflict") conflict += 1;
       } else {
         refused.push(String(rows[index].id));
         refusedErrors.set(
@@ -1198,7 +1231,13 @@ export async function runServerPush(
      VALUES ($1, 'push', 'ok', $2, $3)`,
     [businessId, rows.length, lastId],
   );
-  return { status: "ok", pushed: rows.length };
+  return {
+    status: "ok",
+    pushed: rows.length,
+    ...(deferred > 0 ? { deferred } : {}),
+    ...(deadLettered > 0 ? { deadLettered } : {}),
+    ...(conflict > 0 ? { conflict } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1208,7 +1247,7 @@ export async function runServerPush(
 export type PullResult =
   | { status: "disabled" }
   | { status: "backoff"; until: string }
-  | { status: "ok"; pulled: number }
+  | ({ status: "ok"; pulled: number } & SyncStepIssues)
   | { status: "error"; error: string };
 
 interface RemoteEvent {
@@ -1355,6 +1394,9 @@ export async function runServerPull(
   // replays are idempotent, silent loss is not.
   let lastAppliedRemoteId = afterId;
   let lastAppliedTxid = afterTxid;
+  let deferred = 0;
+  let deadLettered = 0;
+  let conflict = 0;
   for (const e of remoteEvents) {
     // A central running an older build sends the bigint id as a numeric
     // string; accept that exact shape rather than dead-lettering every event.
@@ -1408,9 +1450,13 @@ export async function runServerPull(
       // Deferred and already-canonical terminal events are recoverable through
       // their own effect/dead-letter rows. Every other failure, including a
       // legacy order conflict, gets a replayable server_pull dead letter.
-      if (!applied.ok && !applied.deferred && !applied.deadLettered) {
+      const kind = classifySyncOutcome(applied);
+      if (!applied.ok && kind !== "deferred" && kind !== "deadLettered") {
         throw new Error(applied.error ?? "apply_failed");
       }
+      if (kind === "deferred") deferred += 1;
+      else if (kind === "deadLettered") deadLettered += 1;
+      else if (kind === "conflict") conflict += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(
@@ -1423,6 +1469,7 @@ export async function runServerPull(
           `dead_letter_persist_failed: ${recordError instanceof Error ? recordError.message : String(recordError)}`,
         );
       }
+      deadLettered += 1;
     }
     lastAppliedRemoteId = e.id;
     if (txid) lastAppliedTxid = txid;
@@ -1443,7 +1490,13 @@ export async function runServerPull(
      VALUES ($1, 'pull', 'ok', $2, $3)`,
     [businessId, remoteEvents.length, lastAppliedRemoteId],
   );
-  return { status: "ok", pulled: remoteEvents.length };
+  return {
+    status: "ok",
+    pulled: remoteEvents.length,
+    ...(deferred > 0 ? { deferred } : {}),
+    ...(deadLettered > 0 ? { deadLettered } : {}),
+    ...(conflict > 0 ? { conflict } : {}),
+  };
 }
 
 export interface StagedCredentialOutcome {
@@ -1831,83 +1884,94 @@ export async function runServerSyncTick(): Promise<void> {
       );
       continue;
     }
-    // Master data before operational events, in both directions: an order the
-    // desktop pushes names menu items and customers the central server must
-    // already hold, and an order it pulls names ones this desktop must hold.
-    try {
-      await withTenant(row.business_id, () => runMasterSync(row.business_id));
-    } catch (err) {
+    const locked = await withDistributedLock(
+      LOCK_KEYS.serverSyncRound(row.business_id),
+      async () => {
+        // Master data before operational events, in both directions: an order the
+        // desktop pushes names menu items and customers the central server must
+        // already hold, and an order it pulls names ones this desktop must hold.
+        try {
+          await withTenant(row.business_id, () => runMasterSync(row.business_id));
+        } catch (err) {
+          console.error(
+            `master-data sync failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+        /*
+         * Migration 0318 — keep the till's block of order numbers ahead of its
+         * sales. The allocator itself runs locally and needs no cloud; only this
+         * renewal does, and it is a no-op until the current block reaches its low
+         * watermark. Before push/pull on purpose: a lease granted now is already
+         * on disk when the bills below arrive.
+         */
+        try {
+          await withTenant(row.business_id, () => ensureOrderNumberLease(row.business_id));
+        } catch (err) {
+          console.error(
+            `order-number lease renewal failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+        try {
+          // Phase 45: the branch settings and switches the cloud owns, before this
+          // tick's events, so the bills pulled below land on the cloud's business day.
+          await withTenant(row.business_id, () =>
+            runSiteProfileSync(row.business_id),
+          );
+          // Issue #839 §19: the same tick carries the branch's read-only vehicle
+          // mirror to a paired dealership desktop (and back the cloud's answers to
+          // its queued holds). It is a no-op for any business that is not the
+          // automotive trade, and it never touches the ledger.
+          await withTenant(row.business_id, () =>
+            runAutomotiveStockSync(row.business_id),
+          );
+        } catch (err) {
+          console.error(
+            `site profile sync failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+        try {
+          await withTenant(row.business_id, () => runServerPush(row.business_id));
+        } catch (err) {
+          console.error(
+            `server-sync push failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+        try {
+          await withTenant(row.business_id, async () => {
+            await runServerPull(row.business_id);
+            await reconcileDeferredSyncEvents(row.business_id);
+            // Hourly: do this desktop and the central server agree on each day's
+            // settled sales? (sync-health-service.ts; skipped while work is queued.)
+            await runDriftCheck(row.business_id);
+          });
+        } catch (err) {
+          console.error(
+            `server-sync pull/reconciliation failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+        try {
+          // Dashboard visibility only — no credential involved. See app-update.ts.
+          await withTenant(row.business_id, async () => {
+            const config = await getServerSyncConfig(row.business_id);
+            await refreshAppUpdateStatus(row.business_id, config);
+          });
+        } catch (err) {
+          console.error(
+            `app-update check failed for business ${row.business_id}:`,
+            err,
+          );
+        }
+      },
+    );
+    if (!locked.ok) {
       console.error(
-        `master-data sync failed for business ${row.business_id}:`,
-        err,
-      );
-    }
-    /*
-     * Migration 0318 — keep the till's block of order numbers ahead of its
-     * sales. The allocator itself runs locally and needs no cloud; only this
-     * renewal does, and it is a no-op until the current block reaches its low
-     * watermark. Before push/pull on purpose: a lease granted now is already
-     * on disk when the bills below arrive.
-     */
-    try {
-      await withTenant(row.business_id, () => ensureOrderNumberLease(row.business_id));
-    } catch (err) {
-      console.error(
-        `order-number lease renewal failed for business ${row.business_id}:`,
-        err,
-      );
-    }
-    try {
-      // Phase 45: the branch settings and switches the cloud owns, before this
-      // tick's events, so the bills pulled below land on the cloud's business day.
-      await withTenant(row.business_id, () =>
-        runSiteProfileSync(row.business_id),
-      );
-      // Issue #839 §19: the same tick carries the branch's read-only vehicle
-      // mirror to a paired dealership desktop (and back the cloud's answers to
-      // its queued holds). It is a no-op for any business that is not the
-      // automotive trade, and it never touches the ledger.
-      await withTenant(row.business_id, () =>
-        runAutomotiveStockSync(row.business_id),
-      );
-    } catch (err) {
-      console.error(
-        `site profile sync failed for business ${row.business_id}:`,
-        err,
-      );
-    }
-    try {
-      await withTenant(row.business_id, () => runServerPush(row.business_id));
-    } catch (err) {
-      console.error(
-        `server-sync push failed for business ${row.business_id}:`,
-        err,
-      );
-    }
-    try {
-      await withTenant(row.business_id, async () => {
-        await runServerPull(row.business_id);
-        await reconcileDeferredSyncEvents(row.business_id);
-        // Hourly: do this desktop and the central server agree on each day's
-        // settled sales? (sync-health-service.ts; skipped while work is queued.)
-        await runDriftCheck(row.business_id);
-      });
-    } catch (err) {
-      console.error(
-        `server-sync pull/reconciliation failed for business ${row.business_id}:`,
-        err,
-      );
-    }
-    try {
-      // Dashboard visibility only — no credential involved. See app-update.ts.
-      await withTenant(row.business_id, async () => {
-        const config = await getServerSyncConfig(row.business_id);
-        await refreshAppUpdateStatus(row.business_id, config);
-      });
-    } catch (err) {
-      console.error(
-        `app-update check failed for business ${row.business_id}:`,
-        err,
+        `server-sync round lock unavailable for business ${row.business_id} (${locked.reason}); skipping this tick`
+          + (locked.error ? `: ${locked.error}` : ""),
       );
     }
   }

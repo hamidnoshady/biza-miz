@@ -27,6 +27,18 @@ function errorMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
 
+function hasOutstanding(step: {
+  deferred?: number;
+  deadLettered?: number;
+  conflict?: number;
+}): boolean {
+  return (
+    (step.deferred ?? 0) > 0 ||
+    (step.deadLettered ?? 0) > 0 ||
+    (step.conflict ?? 0) > 0
+  );
+}
+
 /** Owner-only operational controls; event payloads and credentials never leave the server. */
 export const POST = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requireRole("owner");
@@ -102,9 +114,10 @@ export const POST = withTenantScope(async (request: NextRequest) => {
           }));
       const verified =
         master.status === "ok" &&
+        !hasOutstanding(master) &&
         (profile === null || profile.lastError === null) &&
-        (push === null || push.status === "ok") &&
-        (pull === null || pull.status === "ok");
+        (push === null || (push.status === "ok" && !hasOutstanding(push))) &&
+        (pull === null || (pull.status === "ok" && !hasOutstanding(pull)));
       return NextResponse.json({
         ok: true,
         direction,

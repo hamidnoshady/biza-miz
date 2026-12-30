@@ -16,6 +16,10 @@ import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { isLegacySyncToken, parseSyncToken } from "@/lib/sync-token";
 import {
+  syncNowNotice,
+  type SyncNowResponse,
+} from "@/lib/server-sync-notice";
+import {
   ErrorBox,
   Field,
   InfoBox,
@@ -362,19 +366,18 @@ export function ServerSyncPanel() {
     setBusy(true);
     setError("");
     setNotice("");
-    const { ok, data } = await api<{
-      error?: string;
-      reconciliation?: {
-        attempted: number;
-        applied: number;
-        deferred: number;
-        deadLettered: number;
-        failed: number;
-      } | null;
-      master?: { status: string; pushed?: number; pulled?: number; error?: string };
-      push?: { status: string; pushed?: number; error?: string };
-      pull?: { status: string; pulled?: number; error?: string };
-    }>("/api/server-sync/reconcile", {
+    const { ok, data } = await api<
+      SyncNowResponse & {
+        error?: string;
+        reconciliation?: {
+          attempted: number;
+          applied: number;
+          deferred: number;
+          deadLettered: number;
+          failed: number;
+        } | null;
+      }
+    >("/api/server-sync/reconcile", {
       method: "POST",
       body: JSON.stringify({ action, id }),
     });
@@ -391,19 +394,7 @@ export function ServerSyncPanel() {
      */
     const summary = data.reconciliation;
     if (action === "sync-now") {
-      const pushed = data.push?.pushed ?? 0;
-      const pulled = data.pull?.pulled ?? 0;
-      const master =
-        (data.master?.pushed ?? 0) + (data.master?.pulled ?? 0);
-      const failed = [data.master, data.push, data.pull].some(
-        (step) => step?.status === "error",
-      );
-      setNotice(
-        `همگام‌سازی انجام شد — ${toPersianDigits(String(pushed))} ارسال، ` +
-          `${toPersianDigits(String(pulled))} دریافت، ` +
-          `${toPersianDigits(String(master))} تغییر مشتری/منو` +
-          (failed ? " (بخشی ناموفق — جزئیات در وضعیت زیر)" : "."),
-      );
+      setNotice(syncNowNotice(data));
     } else if (action === "resolve-master-conflict") {
       setNotice("این مورد به‌عنوان رسیدگی‌شده ثبت شد.");
     } else if (!summary || summary.attempted === 0) {
