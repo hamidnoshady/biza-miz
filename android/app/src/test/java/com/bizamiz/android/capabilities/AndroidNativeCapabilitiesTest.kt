@@ -147,6 +147,7 @@ class AndroidNativeCapabilitiesTest {
         assertEquals("biz-42", deepLinkPayload.getString("businessId"))
 
         val callEndedPayload = BridgeProtocol.buildCrmCallEndedEventPayload(
+            businessId = "biz-42",
             phoneNormalized = "+989121112233",
             direction = "incoming",
             durationSeconds = 95,
@@ -154,6 +155,7 @@ class AndroidNativeCapabilitiesTest {
             customerName = "رضا محمدی",
             endedAt = "2026-10-15T12:00:00.000Z",
         )
+        assertEquals("biz-42", callEndedPayload.getString("businessId"))
         assertEquals("+989121112233", callEndedPayload.getString("phoneNormalized"))
         assertEquals("رضا محمدی", callEndedPayload.getString("customerName"))
         assertFalse(callEndedPayload.has("displayName"))

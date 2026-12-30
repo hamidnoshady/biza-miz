@@ -13,6 +13,7 @@ import {
 } from "@/components/native/native-provider";
 import { AppSheet } from "./app-sheet";
 import { PostCallActivitySheet } from "./post-call-activity-sheet";
+import { setQueueOwner } from "@/lib/native/queue-owner";
 import { QuickCreateSheet, resolveAuthorizedQuickActions } from "./quick-create-sheet";
 
 const pushMock = vi.fn();
@@ -28,6 +29,7 @@ vi.mock("next/navigation", () => ({
 
 afterEach(() => {
   cleanup();
+  setQueueOwner();
   pushMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -237,7 +239,10 @@ describe("PostCallActivitySheet API contract", () => {
       }
       return () => {};
     };
-    const request = vi.fn() as unknown as NativeRequest;
+    const owner = { businessId: "biz-1", userId: "user-1", sessionId: "session-1", locationId: "loc-1",
+      deviceId: "dev-1", generation: 1, installationId: "inst-1" };
+    setQueueOwner(owner);
+    const request = vi.fn(async () => ({})) as unknown as NativeRequest;
     const ctxValue = {
       ...buildNativeContextValue(CONNECTED_TWA_SNAPSHOT, NO_BROWSER_FEATURES, request),
       onEvent,
@@ -250,18 +255,31 @@ describe("PostCallActivitySheet API contract", () => {
     );
 
     expect(callEndedListener).not.toBeNull();
-    act(() => {
-      callEndedListener!({
-        phoneNormalized: "+989121112233",
-        direction: "incoming",
-        durationSeconds: 95,
-        customerId: "11111111-2222-4333-8444-555555555555",
-        customerName: "رضا محمدی",
-        endedAt: "2026-10-15T12:00:00.000Z",
-      });
-    });
-
+    const call: NativeEventPayloads["crm.callEnded"] = {
+      businessId: owner.businessId,
+      phoneNormalized: "+989121112233",
+      direction: "incoming",
+      durationSeconds: 95,
+      customerId: "11111111-2222-4333-8444-555555555555",
+      customerName: "رضا محمدی",
+      endedAt: "2026-10-15T12:00:00.000Z",
+    };
+    act(() => { callEndedListener!({ ...call, businessId: "another-business" }); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    act(() => { callEndedListener!(call); });
     expect(screen.getByText("رضا محمدی")).toBeTruthy();
+    act(() => {
+      setQueueOwner({ ...owner, businessId: "another-business" });
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      callEndedListener!(call);
+    });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => {
+      setQueueOwner(owner);
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      callEndedListener!(call);
+    });
     fireEvent.change(screen.getByLabelText("یادداشت تماس"), {
       target: { value: "هماهنگی ارسال سفارش فردا صبح" },
     });
@@ -275,6 +293,7 @@ describe("PostCallActivitySheet API contract", () => {
     expect(url).toBe("/api/crm/activities");
     const parsed = JSON.parse(init?.body as string);
     expect(parsed).toEqual({
+      androidCall: { businessId: "biz-1", userId: "user-1", sessionId: "session-1", deviceId: "dev-1", generation: 1 },
       kind: "call",
       subject: "تماس ورودی — رضا محمدی (پاسخ داده شد)",
       body: "نتیجه تماس: پاسخ داده شد\nشماره: +989121112233\nمدت مکالمه: 1 دقیقه و 35 ثانیه\nیادداشت: هماهنگی ارسال سفارش فردا صبح",

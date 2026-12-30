@@ -21,6 +21,7 @@ import {
   type PostCallOutcome,
 } from "@/lib/native/capabilities-client";
 import type { NativeCrmCallEndedEvent } from "@/lib/native/bridge-contract";
+import { queueOwner, type QueueOwner } from "@/lib/native/queue-owner";
 import { AppSheet } from "./app-sheet";
 
 export interface PostCallActivitySheetProps {
@@ -36,8 +37,9 @@ export function PostCallActivitySheet({
   onManualClose,
   onLogged,
 }: PostCallActivitySheetProps) {
-  const { onEvent } = useNative();
+  const { onEvent, request, app, connection } = useNative();
   const [activeCall, setActiveCall] = useState<NativeCrmCallEndedEvent | null>(manualCall);
+  const [callOwner, setCallOwner] = useState<QueueOwner | null>(null);
   const [outcome, setOutcome] = useState<PostCallOutcome>("answered");
   const [note, setNote] = useState("");
   const [followUpDate, setFollowUpDate] = useState("");
@@ -47,12 +49,39 @@ export function PostCallActivitySheet({
 
   useEffect(() => {
     if (manualCall) {
+      setCallOwner(null);
       setActiveCall(manualCall);
     }
   }, [manualCall]);
 
   useEffect(() => {
+    // Registration is checked against the shell's server-rendered membership.
+    // Never use a caller ID cache or the incoming event to select the tenant.
+    function bind() {
+      const owner = queueOwner();
+      if (owner && connection === "connected" && app?.capabilities.includes("crm.caller-id")) {
+        void request("crm.callerId.status", { businessId: owner.businessId, bindCallEvents: true }).catch(() => undefined);
+      }
+    }
+    function reset() {
+      setActiveCall(null);
+      setCallOwner(null);
+      setNote("");
+      setFollowUpDate("");
+      setAssignedTo("");
+      setError(null);
+      bind();
+    }
+    bind();
+    window.addEventListener("biza:queue-owner-changed", reset);
+    return () => window.removeEventListener("biza:queue-owner-changed", reset);
+  }, [app, connection, request]);
+
+  useEffect(() => {
     return onEvent("crm.callEnded", (event) => {
+      const owner = queueOwner();
+      if (!owner || event.businessId !== owner.businessId) return;
+      setCallOwner(owner);
       setActiveCall(event);
       setOutcome("answered");
       setNote("");
@@ -71,6 +100,10 @@ export function PostCallActivitySheet({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!activeCall) return;
+    if (callOwner && (queueOwner() !== callOwner || callOwner.businessId !== activeCall.businessId)) {
+      close();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -89,7 +122,10 @@ export function PostCallActivitySheet({
       const res = await fetch("/api/crm/activities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(callOwner ? { ...payload, androidCall: {
+          businessId: activeCall.businessId, userId: callOwner.userId, sessionId: callOwner.sessionId,
+          deviceId: callOwner.deviceId, generation: callOwner.generation,
+        } } : payload),
       });
       if (!res.ok) {
         setError("ثبت گزارش تماس در CRM انجام نشد.");

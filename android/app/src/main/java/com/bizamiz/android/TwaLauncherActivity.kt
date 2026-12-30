@@ -262,8 +262,13 @@ class TwaLauncherActivity : Activity() {
         val callerIdCache = CallerIdCache.fromContext(applicationContext)
         val syncStore = TenantSyncStateStore.fromContext(
             context = applicationContext,
-            onClearTenant = { businessId -> callerIdCache.clearTenant(businessId) },
+            onClearTenant = { businessId ->
+                TwaSessionHolder.clearCallBusiness(businessId)
+                CallLifecycleTracker.shared.clearTenant(businessId)
+                callerIdCache.clearTenant(businessId)
+            },
             onClearAll = {
+                TwaSessionHolder.clearCallBusiness()
                 callerIdCache.clearAll()
                 NotificationChannelManager.clearPushToken(applicationContext)
                 TwaSessionHolder.clearPendingEvents()
@@ -320,6 +325,9 @@ class TwaLauncherActivity : Activity() {
             },
             callerIdStatusHandler = { payload ->
                 val businessId = payload.optString("businessId", "").takeIf { it.isNotBlank() }
+                if (payload.optBoolean("bindCallEvents", false)) {
+                    TwaSessionHolder.bindCallBusiness(businessId)
+                }
                 CommandOutcome.Success(
                     callerIdCache.status(
                         businessId = businessId,

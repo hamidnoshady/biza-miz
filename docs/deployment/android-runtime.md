@@ -65,6 +65,10 @@ under `public/` is served by every host, so the statements are the same on all o
   that returns after the timeout. The native bridge accepts at most 10 files and 192 KiB total raw
   data per response to fit the shared Android IPC buffer. Use the existing browser upload for larger
   files. Inbound share, open-with, and dedicated document scanning are not implemented here.
+- **Post-call privacy:** Only a connected, registered channel for the screened business may receive
+  caller details. Check a tenant switch during an active call, logout with a sheet open, and channel
+  loss before disconnect. Call details are dropped rather than replayed into the next page. Confirm
+  matching calls are written to CRM only after explicit save. Older unscoped call events are ignored.
 - **Offline replay:** Register the Android installation while online before queuing writes. Then
   verify offline append and reconnect, both with the browser open and after a `waiting_for_app`
   worker probe. A health probe does not complete replay. Test switching tenants and revoking or

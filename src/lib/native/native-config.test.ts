@@ -236,6 +236,7 @@ describe("Android build reads the shared contract", () => {
 
     // Canonical payload produced by BridgeProtocol.buildCrmCallEndedEventPayload is accepted by TS parser.
     const validCallEnded = parseCrmCallEndedEvent({
+      businessId: "biz-1",
       phoneNormalized: "+989121112233",
       direction: "incoming",
       durationSeconds: 95,
@@ -243,7 +244,9 @@ describe("Android build reads the shared contract", () => {
       customerName: "رضا محمدی",
       endedAt: "2026-10-15T12:00:00.000Z",
     });
+    expect(parseCrmCallEndedEvent({ ...validCallEnded, businessId: undefined })).toBeNull();
     expect(validCallEnded).toEqual({
+      businessId: "biz-1",
       phoneNormalized: "+989121112233",
       direction: "incoming",
       durationSeconds: 95,
