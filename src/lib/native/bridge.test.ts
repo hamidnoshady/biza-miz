@@ -96,6 +96,18 @@ describe("createNativeBridgeClient", () => {
     await expect(pending).rejects.toMatchObject({ code: "invalid_payload" });
   });
 
+  it("rejects one character over the Android print frame limit before dispatch", async () => {
+    const { client, sent } = setup();
+    const first = client.request("printer.print", { dataBase64: "" }).catch(() => undefined);
+    const capacity = 65_536 - JSON.stringify(sent[0]).length;
+    const limit = client.request("printer.print", { dataBase64: "A".repeat(capacity) }).catch(() => undefined);
+    expect(JSON.stringify(sent[1])).toHaveLength(65_536);
+    await expect(client.request("printer.print", { dataBase64: "A".repeat(capacity + 1) })).rejects.toMatchObject({ code: "invalid_payload" });
+    expect(sent).toHaveLength(2);
+    client.close();
+    await Promise.all([first, limit]);
+  });
+
   it("times out a request the app never answers", async () => {
     const { client } = setup();
     const pending = client.request("app.info");
@@ -107,6 +119,7 @@ describe("createNativeBridgeClient", () => {
   it.each([
     ["notifications.register", 20_000],
     ["printer.discover", 15_000],
+    ["printer.print", 9_000],
     ["scanner.scan", 30_000],
     ["biometric.authenticate", 45_000],
     ["media.pick", 60_000],

@@ -1,9 +1,38 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAndroidPrintingBridge } from "./android-printing-bridge";
 import type { NativeRequest } from "@/components/native/native-provider";
+import { NativeBridgeError } from "./bridge";
+import { classifyDeliveryOutcome, type PrinterErrorCode } from "@/lib/printing/errors";
+
+const tcp = { type: "network", ip: "192.168.1.50", port: 9100 } as const;
+
+it.each([null, "192.168.1.50", "192.168.1.50:9101", "192.168.1.50:9100"])("requires evidence for the exact TCP endpoint (%s)", async (address) => {
+  const request = vi.fn(async () => ({
+    printers: address ? [{ id: `probe:${address}`, address, transport: "network_tcp", online: true }] : [],
+  })) as unknown as NativeRequest;
+  const result = await createAndroidPrintingBridge(request).probe(tcp);
+  expect(result.reachable).toBe(address === "192.168.1.50:9100");
+  expect(request).toHaveBeenCalledWith("printer.discover", expect.objectContaining({
+    probeAddress: "192.168.1.50:9100", requestBluetoothPermission: false, includeBluetooth: false,
+  }));
+});
+
+it.each([new NativeBridgeError("timeout"), new NativeBridgeError("channel_closed"),
+  { printed: true, transport: "network_tcp", bytesSent: 2 }, { printed: true, transport: "bluetooth", bytesSent: 3 },
+])("never reroutes an unconfirmed print (%j)", async (reply) => {
+  const request = vi.fn(async () => { if (reply instanceof Error) throw reply; return reply; }) as unknown as NativeRequest;
+  const result = await createAndroidPrintingBridge(request).sendRaw(tcp, "AQID");
+  expect(classifyDeliveryOutcome({ ok: result.ok, error: result.error as PrinterErrorCode })).toBe("ambiguous");
+});
+
+it("does not write page images to a paired raw socket", async () => {
+  const request = vi.fn() as NativeRequest;
+  expect((await createAndroidPrintingBridge(request).sendPage!("bt:AA:BB:CC:DD:EE:FF", "AQID")).ok).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+});
 
 describe("createAndroidPrintingBridge", () => {
-  it("discovers system and Bluetooth printers without requesting Bluetooth permissions by default", async () => {
+  it("lists paired Bluetooth without advertising unsupported legacy transports or prompting", async () => {
     const request = vi.fn(async () => ({
       printers: [
         {
@@ -31,12 +60,6 @@ describe("createAndroidPrintingBridge", () => {
     expect(res.ok).toBe(true);
     expect(res.printers).toEqual([
       {
-        name: "system_print",
-        driver: "Android Print Manager (system_print)",
-        isDefault: true,
-        likelyThermal: true,
-      },
-      {
         name: "bt:AA:BB:CC:DD:EE:FF",
         driver: "Bixolon SPP-R200III (bluetooth)",
         isDefault: false,
@@ -56,11 +79,11 @@ describe("createAndroidPrintingBridge", () => {
   });
 
   it("routes raw ESC/POS bytes to network TCP and Bluetooth printers via printer.print", async () => {
-    const request = vi.fn(async () => ({
+    const request = vi.fn(async (_command: string, payload: { transport: string }) => ({
       printed: true,
-      transport: "network_tcp" as const,
+      transport: payload.transport,
       jobId: "job-101",
-      bytesSent: 64,
+      bytesSent: 3,
     })) as unknown as NativeRequest;
 
     const bridge = createAndroidPrintingBridge(request);

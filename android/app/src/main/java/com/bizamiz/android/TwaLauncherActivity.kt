@@ -792,9 +792,9 @@ class TwaLauncherActivity : Activity() {
     }
 
     private fun handlePrinterDiscover(payload: JSONObject): CommandOutcome {
-        val transport = payload.optString("transport", "all")
-        val includeBluetooth = payload.optBoolean("includeBluetooth", true) || transport == "bluetooth" || transport == "all"
-        if (includeBluetooth &&
+        val probeAddress = payload.optString("probeAddress", "").takeIf { it.isNotBlank() && payload.optBoolean("includeNetwork", false) }
+        val includeBluetooth = probeAddress == null && payload.optBoolean("includeBluetooth", true)
+        if (includeBluetooth && payload.optBoolean("requestBluetoothPermission", false) &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             AndroidPrintingGateway.checkBluetoothPermissionState(applicationContext) != BridgeProtocol.PERMISSION_GRANTED
         ) {
@@ -802,10 +802,7 @@ class TwaLauncherActivity : Activity() {
             pendingBluetoothPermissionResult.set(latch)
             runOnUiThread {
                 requestPermissions(
-                    arrayOf(
-                        Manifest.permission.BLUETOOTH_CONNECT,
-                        Manifest.permission.BLUETOOTH_SCAN,
-                    ),
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
                     REQ_BLUETOOTH_PERMISSIONS,
                 )
             }
@@ -814,6 +811,8 @@ class TwaLauncherActivity : Activity() {
         val discovered = AndroidPrintingGateway.discoverPrinters(
             context = applicationContext,
             includeBluetooth = includeBluetooth,
+            probeAddress = probeAddress,
+            probeBluetoothId = payload.optString("probeBluetoothId", "").takeIf { it.isNotBlank() },
         )
         return CommandOutcome.Success(discovered)
     }

@@ -65,9 +65,17 @@ under `public/` is served by every host, so the statements are the same on all o
   that returns after the timeout. The native bridge accepts at most 10 files and 192 KiB total raw
   data per response to fit the shared Android IPC buffer. Use the existing browser upload for larger
   files. Inbound share, open-with, and dedicated document scanning are not implemented here.
-- **Printing:** Test raw TCP and paired Bluetooth using authorized printers. System Print, PDF share,
-  and direct USB are not available through the print command. A socket write is not proof of paper
-  output.
+- **Offline replay:** Register the Android installation while online before queuing writes. Then
+  verify offline append and reconnect, both with the browser open and after a `waiting_for_app`
+  worker probe. A health probe does not complete replay. Test switching tenants and revoking or
+  reactivating the registered device: Android must not replay old or unbound records under the new
+  context. These local records are not automatically migrated or deleted.
+- **Printing:** Verify raw TCP and paired Bluetooth SPP with authorized printers. Grant Android
+  Nearby devices permission explicitly for paired Bluetooth; status checks never prompt for it.
+  A probe connects only to the configured endpoint and sends no print bytes. Verify the exact TCP
+  port, Bluetooth permission denial, and a disconnected printer. Each raw job must fit one 65,536
+  character bridge request. An unconfirmed write is not automatically sent to a fallback printer.
+  System Print, PDF share, and direct USB are unavailable. A socket write is not proof of paper output.
 
 ## Local development
 

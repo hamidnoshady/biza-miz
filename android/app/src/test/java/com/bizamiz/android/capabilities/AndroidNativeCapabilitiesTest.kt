@@ -115,6 +115,10 @@ class AndroidNativeCapabilitiesTest {
         assertEquals("192.168.1.50" to 9100, AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50"))
         assertEquals("10.0.0.12" to 9101, AndroidPrintingGateway.parseNetworkHostPort("10.0.0.12:9101"))
         assertNull(AndroidPrintingGateway.parseNetworkHostPort(""))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:bad"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:65536"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:0"))
     }
 
     @Test

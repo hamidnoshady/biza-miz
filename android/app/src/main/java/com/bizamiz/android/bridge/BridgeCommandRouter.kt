@@ -72,31 +72,15 @@ class BridgeCommandRouter(
         )
     },
     private val printerDiscoverHandler: (JSONObject) -> CommandOutcome = {
-        val printers = JSONArray().put(
-            JSONObject()
-                .put("id", "system_print")
-                .put("name", "Android System Print")
-                .put("transport", "system_print")
-                .put("address", JSONObject.NULL)
-                .put("paperWidthMm", 80)
-                .put("online", true),
-        )
+        val printers = JSONArray()
         CommandOutcome.Success(
             JSONObject()
                 .put("printers", printers)
                 .put("bluetoothPermission", BridgeProtocol.PERMISSION_NOT_DETERMINED),
         )
     },
-    private val printerPrintHandler: (JSONObject) -> CommandOutcome = { payload ->
-        val transport = payload.optString("transport", "system_print")
-        val dataBase64 = payload.optString("dataBase64", "")
-        CommandOutcome.Success(
-            JSONObject()
-                .put("printed", true)
-                .put("transport", transport)
-                .put("jobId", "android-job-${System.currentTimeMillis()}")
-                .put("bytesSent", dataBase64.length),
-        )
+    private val printerPrintHandler: (JSONObject) -> CommandOutcome = {
+        CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, "No printer handler installed.")
     },
     private val callerIdStatusHandler: (JSONObject) -> CommandOutcome = { payload ->
         val businessId = payload.optString("businessId", "").takeIf { it.isNotBlank() }
@@ -263,6 +247,9 @@ class BridgeCommandRouter(
                 val dataBase64 = payload.optString("dataBase64", "")
                 if (!VALID_PRINTER_TRANSPORTS.contains(transport) || dataBase64.isBlank()) {
                     return CommandOutcome.Failure(BridgeProtocol.ERR_INVALID_PAYLOAD, "Invalid printer.print payload.")
+                }
+                if (payload.optString("delivery", "") != "raw" || transport !in setOf("network_tcp", "bluetooth")) {
+                    return CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, "Raw TCP or Bluetooth required.")
                 }
                 printerPrintHandler(payload)
             }
