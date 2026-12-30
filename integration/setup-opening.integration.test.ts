@@ -472,12 +472,16 @@ describe("wizard opening inventory with legacy imports (#1583)", () => {
     });
   });
 
-  async function importOpening(locationId = biz.locationId) {
+  async function importOpening(locationId = biz.locationId, quantities = [item.quantity]) {
     const importService = await import("../src/lib/data-transfer/import-service");
     await dbLib.withTenant(biz.id, async () => {
+      // A split file has no source code; the writer keys each movement on the
+      // derived product identity plus its source row number.
+      const legacyCode = quantities.length === 1 ? "1" : "";
       const csv = [
         "ردیف,گروه اصلی,گروه فرعی,نام کالا,موجودی,میانگین خرید,قیمت فروش,آخرین بهای خرید,درصد تخفیف,واحد",
-        `1,مواد اولیه,آرد,${item.name},${item.quantity},${item.unitCost},0,${item.unitCost},0,${item.unit}`,
+        ...quantities.map((quantity) =>
+          `${legacyCode},مواد اولیه,آرد,${item.name},${quantity},${item.unitCost},0,${item.unitCost},0,${item.unit}`),
       ].join("\n");
       const actor = { locationId, actorUserId: biz.userId, actorName: "Owner" };
       const { job } = await importService.createImportJob({
@@ -534,6 +538,50 @@ describe("wizard opening inventory with legacy imports (#1583)", () => {
       });
       expect(await snapshot()).toEqual(imported);
     }
+  });
+
+  it("reuses the exact aggregate of distinct row-keyed movements from one legacy import", async () => {
+    await importOpening(biz.locationId, [1.25, 3.75]);
+    const { rows } = await db.query<{ note: string; item_id: string }>(
+      `SELECT sm.note, sm.inventory_item_id AS item_id
+         FROM stock_movements sm JOIN inventory_items i ON i.id = sm.inventory_item_id
+        WHERE sm.location_id = $1 AND i.name = $2`,
+      [biz.locationId, item.name],
+    );
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.item_id)).size).toBe(1);
+    expect(new Set(rows.map((row) => row.note)).size).toBe(2);
+    for (const row of rows) expect(row.note).toMatch(/^legacy-opening:[0-9a-f]{64}:\d+$/);
+    const before = { ...imported, movements: 2 };
+    expect(await snapshot()).toEqual(before);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await submit(item);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ ok: true, idempotent: true, reusedImportedStock: true, totalValue: "0" });
+      expect(await snapshot()).toEqual(before);
+    }
+  });
+
+  it.each([
+    ["duplicate source key", "opening", null],
+    ["non-import movement", "manual_adjustment", "manual count"],
+    ["missing source key", "opening", "legacy-opening:"],
+  ] as const)("refuses an aggregate with a %s even when its total and cost match", async (_case, source, note) => {
+    await importOpening();
+    await db.query(
+      `INSERT INTO stock_movements (location_id, inventory_item_id, type, quantity, unit_cost, source_type, note)
+       SELECT sm.location_id, sm.inventory_item_id, 'adjustment', 2, sm.unit_cost, $3, coalesce($4, sm.note)
+         FROM stock_movements sm JOIN inventory_items i ON i.id = sm.inventory_item_id
+        WHERE sm.location_id = $1 AND i.name = $2`,
+      [biz.locationId, item.name, source, note],
+    );
+    const before = { ...imported, quantity: "7", movements: 2 };
+    expect(await snapshot()).toEqual(before);
+    const response = await submit({ ...item, quantity: 7 });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "conflict" });
+    expect(await snapshot()).toEqual(before);
   });
 
   it("rejects changes in imported quantity, cost, or unit before writing any row in the batch", async () => {

@@ -151,10 +151,10 @@ async function openingInventory(
     // so two first submissions cannot both pass the retry check.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('setup_opening_inventory'), hashtext($1))", [businessId]);
 
-    // Both legacy inventory import writers tag movement-only openings with
-    // legacy-opening:*. Match names as the importer does, but reuse only one
-    // unambiguous item/baseline. Any other movement means this is no longer
-    // just the imported opening count. Compare persisted decimals in SQL.
+    // Both legacy inventory writers use legacy-opening:<source key> as the
+    // idempotency note. Multiple source rows may contribute to one item, but
+    // every movement must have a distinct import key and the same unit cost.
+    // Any other history makes reuse unsafe. Compare persisted decimals in SQL.
     const { rows: imported } = await client.query<{ row_index: number; reusable: boolean }>(
       `WITH submitted AS (
          SELECT *, count(*) OVER (PARTITION BY lower(btrim(name))) AS submitted_matches
@@ -162,10 +162,15 @@ async function openingInventory(
              row_index int, name text, unit text, quantity numeric, unit_cost numeric)
        )
        SELECT s.row_index,
-              max(s.submitted_matches) = 1 AND count(DISTINCT i.id) = 1 AND count(sm.id) = 1
+              max(s.submitted_matches) = 1 AND count(DISTINCT i.id) = 1
+              AND count(DISTINCT sm.note) = count(sm.id)
+              AND sum(sm.quantity) = max(s.quantity)
               AND bool_and(coalesce(
-                sm.type = 'adjustment' AND sm.source_id IS NULL AND sm.inventory_event_id IS NULL
-                AND sm.quantity = s.quantity AND sm.unit_cost = s.unit_cost
+                sm.type = 'adjustment' AND sm.source_type = 'opening'
+                AND sm.note LIKE 'legacy-opening:%'
+                AND btrim(substr(sm.note, length('legacy-opening:') + 1)) <> ''
+                AND sm.source_id IS NULL AND sm.inventory_event_id IS NULL
+                AND sm.quantity > 0 AND sm.unit_cost = s.unit_cost
                 AND i.avg_cost = s.unit_cost AND btrim(i.unit) = s.unit, false)
               ) AS reusable
          FROM submitted s
