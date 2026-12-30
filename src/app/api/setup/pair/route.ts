@@ -72,6 +72,7 @@ type ChunkedAttempt =
       applied: AppliedSnapshot;
       pairingSessionId: string;
       jobId: string;
+      cloudAcknowledged: boolean;
     };
 
 function localSyncFailure(error: LocalInitialSyncError): ChunkedAttempt {
