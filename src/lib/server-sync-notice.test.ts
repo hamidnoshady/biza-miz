@@ -63,6 +63,7 @@ describe("server-sync «sync now» notice", () => {
 
 import {
   blockedReasonCopy,
+  FAILED_STEP_DETAIL,
   MANUAL_SYNC_COPY,
   manualSyncAction,
   syncErrorNotice,
@@ -173,6 +174,75 @@ describe("manual sync result and error copy", () => {
       label: "دریافت رویدادها",
       ok: false,
     });
+    expect(steps.find((step) => step.id === "push")?.detail).toContain("۲ در انتظار");
+    expect(steps.find((step) => step.id === "pull")?.detail).toBe(FAILED_STEP_DETAIL);
+    expect(FAILED_STEP_DETAIL).toBe("خطای ارتباط با سرور مرکزی");
+  });
+
+  it("uses the approved server-connection error for a failed master step too", () => {
+    const steps = syncStepViews(
+      {
+        state: "partial",
+        master: { status: "error" },
+        push: null,
+        pull: null,
+      },
+      "send",
+    );
+    expect(steps.find((step) => step.id === "master")).toMatchObject({
+      ok: false,
+      detail: "خطای ارتباط با سرور مرکزی",
+    });
+    expect(steps.find((step) => step.id === "master")?.detail).not.toContain("انجام نشد");
+  });
+
+  it("renders the approved result meta line with Persian digits", () => {
+    const notice = syncResultNotice(
+      VERIFIED,
+      "both",
+      new Date(2026, 11, 30, 11, 42),
+    );
+    expect(notice.meta).toBe("آخرین بررسی: امروز ۱۱:۴۲");
+    const partial = syncResultNotice(
+      { state: "partial", profile: { lastError: "x" }, master: { status: "ok" }, push: null, pull: null },
+      "receive",
+      new Date(2026, 11, 30, 9, 5),
+    );
+    expect(partial.meta).toBe("آخرین بررسی: امروز ۰۹:۰۵");
+  });
+
+  it("does not claim branch settings were received when the profile step was not executed", () => {
+    const receive = syncResultNotice(
+      {
+        state: "verified",
+        profile: null,
+        master: { status: "ok", pulled: 2 },
+        push: null,
+        pull: { status: "ok", pulled: 5 },
+      },
+      "receive",
+      new Date(2026, 11, 30, 11, 42),
+    );
+    expect(receive.tone).toBe("positive");
+    expect(receive.body).toContain("۵ رویداد");
+    expect(receive.body).not.toContain("تنظیمات شعبه");
+    expect(receive.meta).toBe("آخرین بررسی: امروز ۱۱:۴۲");
+
+    const both = syncResultNotice(
+      {
+        state: "verified",
+        profile: null,
+        master: { status: "ok", pushed: 2, pulled: 2 },
+        push: { status: "ok", pushed: 2 },
+        pull: { status: "ok", pulled: 5 },
+      },
+      "both",
+      new Date(2026, 11, 30, 11, 42),
+    );
+    expect(both.tone).toBe("positive");
+    expect(both.body).toContain("ارسال: ۲ رویداد");
+    expect(both.body).toContain("دریافت: ۵ رویداد");
+    expect(both.body).not.toContain("تنظیمات شعبه");
   });
 
   it("maps 409 busy, 503 lock and blocked reasons to Persian copy", () => {
@@ -202,9 +272,11 @@ describe("manual sync result and error copy", () => {
     expect(blockedReasonCopy("not_configured")).not.toBe(
       blockedReasonCopy("pairing_pending"),
     );
-    expect(blockedReasonCopy("credential_unsettled")).not.toBe(
-      blockedReasonCopy("iam_failed"),
-    );
+    const approvedBlocked =
+      "دسترسی این دستگاه از طرف سرور مرکزی تأیید نشد یا متوقف شده است. تا رفع محدودیت، ارسال و دریافت انجام نمی‌شود.";
+    expect(blockedReasonCopy("credential_unsettled")).toBe(approvedBlocked);
+    expect(blockedReasonCopy("iam_failed")).toBe(approvedBlocked);
+    expect(blockedReasonCopy("something_else")).toBe(approvedBlocked);
   });
 
   it("falls back to a Persian error without echoing raw backend codes", () => {

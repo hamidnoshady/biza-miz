@@ -19,6 +19,7 @@ import { PAIRING_SNAPSHOT_VERSION, type PairingSnapshot } from "./pairing-snapsh
 import {
   advanceStage,
   canonicalJson,
+  chunkPlansEqual,
   createInitialSyncStages,
   INITIAL_SYNC_CHUNK_BYTES,
   initialSyncProgress,
@@ -67,6 +68,7 @@ export type InitialSyncError =
   | "initial_sync_job_not_found"
   | "initial_sync_job_conflict"
   | "initial_sync_job_closed"
+  | "initial_sync_job_incomplete"
   | "snapshot_checksum_mismatch"
   | "chunk_out_of_range"
   | "chunk_checksum_mismatch"
@@ -197,7 +199,7 @@ export async function startPairingInitialSyncJob(input: {
       Number(row.snapshot_bytes) !== manifest.snapshotBytes ||
       row.chunk_size !== manifest.chunkSize ||
       row.chunk_count !== manifest.chunkCount ||
-      JSON.stringify(row.chunk_hashes) !== JSON.stringify(manifest.chunks)
+      !chunkPlansEqual(row.chunk_hashes, manifest.chunks)
     ) {
       return { ok: false as const, error: "initial_sync_job_conflict" as const };
     }
@@ -345,12 +347,7 @@ export async function getPairingInitialSyncChunk(input: {
       const manifestMatches =
         plan.snapshotSha256 === job.snapshot_sha256 &&
         plan.chunkCount === job.chunk_count &&
-        plan.chunks.length === job.chunk_hashes.length &&
-        plan.chunks.every(
-          (chunk, index) =>
-            job.chunk_hashes[index]?.sha256 === chunk.sha256 &&
-            job.chunk_hashes[index]?.length === chunk.length,
-        );
+        chunkPlansEqual(job.chunk_hashes, plan.chunks);
       if (!manifestMatches) {
         await client.query(
           `UPDATE initial_sync_jobs
@@ -428,6 +425,95 @@ export async function getPairingInitialSyncChunk(input: {
   });
 }
 
+
+/**
+ * Terminal desktop acknowledgement after the local snapshot apply committed.
+ *
+ * The cloud job owns only chunk delivery and its receipt: it stays
+ * `downloading` (resumable/cancellable) until every chunk has been delivered
+ * and the desktop confirms the local apply. Then it moves to the terminal
+ * `applied` state, becomes uncancellable and can no longer be resumed. The
+ * desktop row remains the authority for `blocked`/`verified` coverage.
+ * Retrying an already-acknowledged job is idempotent.
+ */
+export async function acknowledgePairingInitialSyncJob(input: {
+  code: string;
+  clientIp: string | null;
+  deviceName?: string;
+  installationId?: string | null;
+  pairingSessionId: string;
+  jobId: string;
+}): Promise<
+  | { ok: true; progress: ReturnType<typeof initialSyncProgress> }
+  | { ok: false; error: InitialSyncError }
+> {
+  return withoutTenantScope("pairing-redeem", async () => {
+    const auth = await authorizeSnapshotSession(input);
+    if (!auth.ok) return auth;
+    const client = await getPool().connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query<JobRow>(
+        `SELECT ${JOB_COLUMNS} FROM initial_sync_jobs
+          WHERE id=$1 AND pairing_session_id=$2 AND installation_id=$3 FOR UPDATE`,
+        [input.jobId, input.pairingSessionId, auth.installationId],
+      );
+      const job = rows[0];
+      if (!job) {
+        await client.query("ROLLBACK");
+        return { ok: false as const, error: "initial_sync_job_not_found" as const };
+      }
+      if (job.state === "applied") {
+        await client.query("COMMIT");
+        return { ok: true as const, progress: jobView(job) };
+      }
+      if (job.state !== "downloading") {
+        await client.query("ROLLBACK");
+        return { ok: false as const, error: "initial_sync_job_closed" as const };
+      }
+      const delivered = await client.query<{ received_chunks: number }>(
+        `SELECT count(*)::int AS received_chunks
+           FROM initial_sync_job_chunks WHERE job_id=$1`,
+        [job.id],
+      );
+      const receivedChunks = Number(delivered.rows[0]?.received_chunks ?? 0);
+      const complete =
+        job.chunk_count > 0
+          ? receivedChunks >= job.chunk_count
+          : Number(job.snapshot_bytes) === 0;
+      if (!complete) {
+        await client.query("ROLLBACK");
+        return { ok: false as const, error: "initial_sync_job_incomplete" as const };
+      }
+      const now = new Date().toISOString();
+      const stages = job.stages.map((stage) =>
+        stage.id === "snapshot_download"
+          ? {
+              ...stage,
+              done: Number(job.snapshot_bytes),
+              state: "done" as const,
+              completedAt: stage.completedAt ?? now,
+            }
+          : stage,
+      );
+      const updated = await client.query<JobRow>(
+        `UPDATE initial_sync_jobs
+            SET state='applied',checksum_valid=true,stages=$2::jsonb,
+                applied_at=COALESCE(applied_at,now()),last_error_code=NULL,updated_at=now()
+          WHERE id=$1 AND state='downloading'
+          RETURNING ${JOB_COLUMNS}`,
+        [job.id, JSON.stringify(stages)],
+      );
+      await client.query("COMMIT");
+      return { ok: true as const, progress: jobView(updated.rows[0] ?? job) };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+}
 
 /**
  * Cancel an in-flight cloud job. Already-cancelled jobs answer idempotently;

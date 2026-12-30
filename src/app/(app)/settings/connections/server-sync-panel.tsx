@@ -1021,7 +1021,10 @@ export function ManualSyncControls({
         ) : null}
 
         {notice && !confirmKind && !runningKind ? (
-          <div className={`v18-alert ${NOTICE_CLASS[notice.tone]}`}>
+          <div
+            className={`v18-alert ${NOTICE_CLASS[notice.tone]}`}
+            role={notice.tone === "danger" ? "alert" : "status"}
+          >
             <span className="v18-alert-icon" aria-hidden="true">
               {notice.tone === "positive" ? (
                 <CheckCircle2Icon size={16} />
@@ -1077,6 +1080,11 @@ export function ManualSyncControls({
               {notice.retryGuidance ? (
                 <div className="mt-2">
                   برای تلاش دوباره همان دکمه را بزنید. اگر خطا تکرار شد، اتصال به سرور مرکزی را بررسی کنید.
+                </div>
+              ) : null}
+              {notice.meta ? (
+                <div className="mt-1 text-[11px] leading-[1.7] text-[var(--v18-subtle)]">
+                  {notice.meta}
                 </div>
               ) : null}
             </div>

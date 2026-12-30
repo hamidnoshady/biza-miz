@@ -49,10 +49,13 @@ const PASSTHROUGH_ERRORS = new Set([
   "code_revoked",
   "pairing_payment_routing_unsupported",
   "pairing_session_unavailable",
+  "pairing_session_mismatch",
   "pairing_requires_newer_client",
+  "bad_request",
   "initial_sync_job_conflict",
   "initial_sync_job_not_found",
   "initial_sync_job_closed",
+  "initial_sync_job_incomplete",
   "chunk_conflict",
   "snapshot_checksum_mismatch",
   "chunk_checksum_mismatch",
@@ -97,8 +100,9 @@ async function postInitialSync(
 
 /**
  * Chunked/resumable pairing against a cloud that serves the initial-sync job
- * protocol. Returns `fallback` only for an old cloud (404/405 without a
- * pairing refusal), keeping the legacy whole-snapshot redeem path intact.
+ * protocol. Returns `fallback` only for an old cloud — a missing route
+ * (404/405) or the old middleware's unauthenticated 401 — without a pairing
+ * refusal, keeping the legacy whole-snapshot redeem path intact.
  */
 async function tryChunkedInitialSync(
   remoteUrl: string,
@@ -123,16 +127,20 @@ async function tryChunkedInitialSync(
     pairingSessionId?: unknown;
     manifest?: unknown;
   };
-  if (startResponse.status === 404 || startResponse.status === 405) {
-    if (typeof startPayload.error === "string" && PASSTHROUGH_ERRORS.has(startPayload.error)) {
-      return { kind: "error", status: startResponse.status, body: { error: startPayload.error } };
-    }
+  if (typeof startPayload.error === "string" && PASSTHROUGH_ERRORS.has(startPayload.error)) {
+    return { kind: "error", status: startResponse.status, body: { error: startPayload.error } };
+  }
+  // Older clouds predate this route: either 404/405 or, because middleware did
+  // not know the path was public, 401 {"error":"unauthorized"}. Both must fall
+  // back to the legacy whole-snapshot redeem path.
+  if (
+    startResponse.status === 404 ||
+    startResponse.status === 405 ||
+    startResponse.status === 401
+  ) {
     return { kind: "fallback" };
   }
   if (!startResponse.ok) {
-    if (typeof startPayload.error === "string" && PASSTHROUGH_ERRORS.has(startPayload.error)) {
-      return { kind: "error", status: startResponse.status, body: { error: startPayload.error } };
-    }
     return { kind: "error", status: 502, body: { error: "remote_unreachable" } };
   }
   if (
@@ -209,7 +217,29 @@ async function tryChunkedInitialSync(
     cloudInstallationId: installationId,
   });
   if (!applied.ok) return localSyncFailure(applied.error);
-  return { kind: "applied", applied: applied.applied, pairingSessionId, jobId };
+  // The local snapshot transaction committed; acknowledge the cloud job so it
+  // leaves downloading and becomes terminal/uncancellable. A failed ack is not
+  // allowed to report false cloud acknowledgement to local finalization.
+  let cloudAcknowledged = false;
+  try {
+    const ackResponse = await postInitialSync(remoteUrl, {
+      action: "ack",
+      ...base,
+      pairingSessionId,
+      jobId,
+    });
+    await ackResponse.json().catch(() => ({}));
+    cloudAcknowledged = ackResponse.ok;
+  } catch {
+    cloudAcknowledged = false;
+  }
+  return {
+    kind: "applied",
+    applied: applied.applied,
+    pairingSessionId,
+    jobId,
+    cloudAcknowledged,
+  };
 }
 
 /**
@@ -274,6 +304,7 @@ export async function POST(request: NextRequest) {
   let applied: AppliedSnapshot | null = null;
   let pairingSessionId: string | undefined;
   let initialSyncJobId: string | undefined;
+  let initialSyncCloudAcknowledged: boolean | undefined;
 
   // Measured, resumable chunked protocol first. It supersedes the whole
   // snapshot transfer when the cloud serves it; old clouds fall back below.
@@ -290,6 +321,7 @@ export async function POST(request: NextRequest) {
     applied = chunked.applied;
     pairingSessionId = chunked.pairingSessionId;
     initialSyncJobId = chunked.jobId;
+    initialSyncCloudAcknowledged = chunked.cloudAcknowledged;
   }
 
   if (!applied) {
@@ -421,7 +453,8 @@ export async function POST(request: NextRequest) {
   if (initialSyncJobId && pairingSessionId) {
     const measured = await measureLocalInitialSyncCoverage({
       businessId: applied.businessId,
-      cloudAcknowledged: acknowledgement.status === "ok",
+      cloudAcknowledged:
+        acknowledgement.status === "ok" && initialSyncCloudAcknowledged !== false,
       credentialSync,
     }).catch((error: unknown) => {
       console.error(

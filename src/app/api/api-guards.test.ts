@@ -334,6 +334,12 @@ const PUBLIC_ROUTES: Record<string, string> = {
     "the host-neutral twin of platform/pairing/redeem, session-less for the identical reason — " +
     "it exists because middleware moves everything under /api/platform to the console's host, " +
     "and an owner now issues a desktop code from their own business origin (src/lib/pairing-redeem.ts)",
+  "pairing/initial-sync":
+    "desktop durable initial-sync chunk protocol (issue #1115) — session-less on the same terms as " +
+    "pairing/redeem: `start` authenticates the one-time pairing code plus installation id through " +
+    "redeemPairingCode, while status/chunk/cancel/ack require the code hash, canonical installation id, " +
+    "an unexpired pairing session and the session/job binding; non-chunk actions keep the strict " +
+    "20/min per-IP credential budget in the route",
   "pairing/activate": "legacy machine-authenticated pairing acknowledgement alias",
   "pairing/acknowledge": "machine-authenticated resumable pairing acknowledgement bound to the desktop installation identity",
   "local-activation/cloud":

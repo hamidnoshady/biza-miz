@@ -153,26 +153,60 @@ describe("ManualSyncControls", () => {
     expect(document.body.textContent).toContain("ارسال رویدادها");
     expect(document.body.textContent).toContain("موفق");
     expect(document.body.textContent).toContain("ناموفق");
+    expect(document.body.textContent).toContain("خطای ارتباط با سرور مرکزی");
+    expect(document.body.textContent).not.toContain("انجام نشد.");
+    expect(document.body.textContent).toContain("آخرین بررسی: امروز");
+    const partialAlert = screen.getByText("ارسال ناقص ماند").closest(".v18-alert");
+    expect(partialAlert?.getAttribute("role")).toBe("status");
     expect(document.body.textContent).toContain("برای تلاش دوباره همان دکمه را بزنید");
   });
 
-  it("renders blocked and lock errors as danger notices with mapped Persian copy", async () => {
+  it("renders blocked and lock errors as danger role=alert notices with approved Persian copy", async () => {
     const blocked = syncErrorNotice({
       status: 409,
-      error: "sync_blocked: pairing_pending",
+      error: "sync_blocked: credential_unsettled",
     });
     render(<ManualSyncControls onRun={vi.fn(async () => blocked)} />);
     fireEvent.click(receiveButton());
     fireEvent.click(await screen.findByRole("button", { name: "بله، دریافت کن" }));
-    await screen.findByText("همگام‌سازی متوقف شد");
-    expect(document.body.textContent).toContain("جفت‌سازی این دستگاه با سرور مرکزی هنوز کامل نشده است");
+    const blockedAlert = await screen.findByRole("alert");
+    expect(blockedAlert.textContent).toContain("همگام‌سازی متوقف شد");
+    expect(blockedAlert.textContent).toContain(
+      "دسترسی این دستگاه از طرف سرور مرکزی تأیید نشد یا متوقف شده است. تا رفع محدودیت، ارسال و دریافت انجام نمی‌شود.",
+    );
+    expect(blockedAlert.getAttribute("role")).toBe("alert");
 
     cleanup();
     const lock = syncErrorNotice({ status: 503, error: "sync_lock_unavailable" });
     render(<ManualSyncControls onRun={vi.fn(async () => lock)} />);
     fireEvent.click(bothButton());
     fireEvent.click(await screen.findByRole("button", { name: "بله، هر دو را انجام بده" }));
-    await screen.findByText("سرویس همگام‌سازی موقتاً در دسترس نیست");
-    expect(document.body.textContent).toContain("هیچ تغییری ارسال یا دریافت نشد");
+    const lockAlert = await screen.findByRole("alert");
+    expect(lockAlert.textContent).toContain("سرویس همگام‌سازی موقتاً در دسترس نیست");
+    expect(lockAlert.textContent).toContain("هیچ تغییری ارسال یا دریافت نشد");
+  });
+
+  it("renders result meta and an honest verified receive summary without branch settings when profile was not run", async () => {
+    const notice = syncResultNotice(
+      {
+        state: "verified",
+        profile: null,
+        master: { status: "ok", pulled: 2 },
+        push: null,
+        pull: { status: "ok", pulled: 5 },
+      },
+      "receive",
+      new Date(2026, 11, 30, 11, 42),
+    );
+    render(<ManualSyncControls onRun={vi.fn(async () => notice)} />);
+    fireEvent.click(receiveButton());
+    fireEvent.click(await screen.findByRole("button", { name: "بله، دریافت کن" }));
+    await screen.findByText("دریافت کامل شد و تأیید شد");
+    const resultAlert = screen.getByText("دریافت کامل شد و تأیید شد").closest(".v18-alert");
+    expect(resultAlert?.getAttribute("role")).toBe("status");
+    expect(resultAlert?.textContent).toContain("تأییدشده");
+    expect(resultAlert?.textContent).toContain("۵ رویداد");
+    expect(resultAlert?.textContent).not.toContain("تنظیمات شعبه");
+    expect(resultAlert?.textContent).toContain("آخرین بررسی: امروز ۱۱:۴۲");
   });
 });

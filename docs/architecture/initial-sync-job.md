@@ -14,16 +14,35 @@ second credential system:
   conflict), missing-index resume planning, assembly checksum verification,
   measured stages, blocker-aware progress and final verification.
 - `src/lib/pairing-initial-sync.ts` + `POST /api/pairing/initial-sync` are the
-  cloud protocol (`start|status|chunk|cancel`). Authorization is the existing
-  pairing code + installation id; chunks are delivered one at a time and
-  recorded by distinct index.
+  cloud protocol (`start|status|chunk|cancel|ack`). Authorization is the
+  existing pairing code + installation id; chunks are delivered one at a time
+  and recorded by distinct index. After the desktop's local apply commits it
+  sends `ack`; the cloud row must have every distinct chunk delivered, then
+  moves from `downloading` to terminal `applied` (`applied_at`, uncancellable,
+  no longer resumable). Repeating `ack` on an `applied` job is idempotent; the
+  local row remains the authority for `blocked`/`verified` coverage. Migration
+  `0348` narrows the pending partial index to active `downloading`/`applying`
+  jobs so acknowledged cloud jobs leave it.
+- `POST /api/pairing/initial-sync` has its own per-IP chunk bucket in
+  middleware (sized above the 4096-chunk maximum) instead of the 20/min
+  credential-exchange budget; non-chunk actions (`start|status|cancel|ack`)
+  enforce that strict 20/min per-IP credential budget inside the route. Cloud
+  resume compares chunk plans field-by-field (`chunkPlansEqual`) so PostgreSQL
+  `jsonb` object-key canonicalisation never causes a false conflict on crash
+  resume.
 - `src/lib/initial-sync-local.ts` persists each accepted chunk locally before
   applying anything, resumes from missing indices after a crash, retries a
   failed download from clean staging, cancels in-flight downloads, applies the
   assembled snapshot through the existing single transaction, and detects a
-  committed-but-unupdated apply idempotently.
-- `POST /api/setup/pair` tries the chunked protocol first and keeps the legacy
-  whole-snapshot redeem path as fallback for older clouds.
+  committed-but-unupdated apply idempotently. State transitions are
+  conditional/row-locked so a concurrent cancel can never be overwritten by
+  checksum marking or apply.
+- `POST /api/setup/pair` tries the chunked protocol first, acknowledges the
+  cloud job after a successful local apply, and keeps the legacy whole-snapshot
+  redeem path as fallback for older clouds (including the old middleware's
+  unauthenticated `401 {"error":"unauthorized"}` response). A failed cloud ack
+  is reported honestly as `cloudAcknowledged: false` to local finalization
+  rather than failing the already-committed local pairing.
 
 ## Honest progress
 

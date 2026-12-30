@@ -174,6 +174,9 @@ describe("POST /api/setup/pair — durable initial sync", () => {
       )
       .mockResolvedValueOnce(
         jsonResponse(200, { index: 2, dataBase64: "Yw==", sha256: "3".repeat(64) }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, { ok: true, progress: { state: "applied", percent: 60 } }),
       );
     // Chunk 0 is already durable from before the crash.
     beginLocalInitialSyncJob.mockResolvedValueOnce({
@@ -214,13 +217,22 @@ describe("POST /api/setup/pair — durable initial sync", () => {
       initialSync: { state: "blocked", percent: 99, fullySynced: false },
     });
 
-    // Exactly start, chunk 1, chunk 2 — never chunk 0 again and no legacy redeem.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    const chunkBodies = fetchMock.mock.calls.slice(1).map((call) => JSON.parse(call[1].body));
-    expect(chunkBodies.map((body) => [body.action, body.index])).toEqual([
+    // Exactly start, chunk 1, chunk 2, ack — never chunk 0 again and no legacy redeem.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const requestBodies = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(requestBodies.map((body) => [body.action, body.index])).toEqual([
+      ["start", undefined],
       ["chunk", 1],
       ["chunk", 2],
+      ["ack", undefined],
     ]);
+    expect(requestBodies[3]).toMatchObject({
+      action: "ack",
+      code: "AAAA-BBBB-CCCC",
+      pairingSessionId: "session-1",
+      jobId: "job-1",
+      installationId: "install-12345678",
+    });
     for (const call of fetchMock.mock.calls) {
       expect(String(call[0])).toBe("https://cloud.example.test/api/pairing/initial-sync");
     }
@@ -296,6 +308,80 @@ describe("POST /api/setup/pair — durable initial sync", () => {
       { pairingSessionId: "legacy-session", installationId: "install-12345678" },
     );
     expect(finalizeLocalInitialSyncJob).not.toHaveBeenCalled();
+  });
+
+  it("falls back to legacy redeem when an older cloud middleware answers 401 unauthorized", async () => {
+    primeCommonSuccess();
+    validateSnapshot.mockReturnValue({ ok: true, snapshot: { version: 7 } });
+    applyPairingSnapshot.mockResolvedValueOnce(APPLIED);
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(401, { error: "unauthorized" }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, { snapshot: { version: 7 }, pairingSessionId: "legacy-session" }),
+      );
+
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.ok).toBe(true);
+    expect(body.initialSyncJobId).toBeUndefined();
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      "https://cloud.example.test/api/pairing/initial-sync",
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      "https://cloud.example.test/api/pairing/redeem",
+    );
+    expect(applyPairingSnapshot).toHaveBeenCalledWith(
+      { version: 7 },
+      "https://cloud.example.test",
+      { pairingSessionId: "legacy-session", installationId: "install-12345678" },
+    );
+  });
+
+  it("reports a real pairing refusal on 401 instead of falling back", async () => {
+    primeCommonSuccess();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValueOnce(jsonResponse(401, { error: "pairing_session_mismatch" }));
+    const response = await POST(request());
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "pairing_session_mismatch" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not claim cloud acknowledgement when the terminal ack fails after local apply", async () => {
+    primeCommonSuccess();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, { jobId: "job-1", pairingSessionId: "session-1", manifest: MANIFEST }),
+      )
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }));
+    beginLocalInitialSyncJob.mockResolvedValueOnce({
+      ok: true,
+      jobId: "job-1",
+      resumed: false,
+      manifest: MANIFEST,
+      missing: [],
+      progress: { percent: 20, state: "downloading" },
+    });
+    applyLocalInitialSyncJob.mockResolvedValueOnce({
+      ok: true,
+      alreadyApplied: false,
+      applied: APPLIED,
+      progress: { percent: 80, state: "applied" },
+    });
+
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.ok).toBe(true);
+    expect(measureLocalInitialSyncCoverage).toHaveBeenCalledWith(
+      expect.objectContaining({ businessId: APPLIED.businessId, cloudAcknowledged: false }),
+    );
+    expect(finalizeLocalInitialSyncJob).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: "job-1" }),
+    );
   });
 
   it("reports a start-time code refusal instead of falling back", async () => {

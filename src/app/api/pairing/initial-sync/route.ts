@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  acknowledgePairingInitialSyncJob,
   cancelPairingInitialSyncJob,
   getPairingInitialSyncChunk,
   getPairingInitialSyncJob,
   startPairingInitialSyncJob,
   type InitialSyncError,
 } from "@/lib/pairing-initial-sync";
-import { clientIpFrom } from "@/lib/rate-limit";
+import {
+  checkRateLimit,
+  clientIpFrom,
+  type RateLimitEntry,
+} from "@/lib/rate-limit";
 
 /**
  * Issue #1115 P0 — cloud protocol for the durable measured initial sync job.
@@ -16,6 +21,23 @@ import { clientIpFrom } from "@/lib/rate-limit";
  * credential. Responses carry snapshot bytes only one verified chunk at a
  * time and are never cacheable.
  */
+/**
+ * The middleware path bucket is sized for chunk downloads (one request per
+ * chunk). Every other action still presents the one-time pairing code without
+ * a session, so it keeps the strict 20/min per-IP credential budget — with
+ * its own durable key so it cannot collide with the middleware's `ip:` bucket.
+ */
+const INITIAL_SYNC_AUTH_IP_LIMIT = 20;
+const INITIAL_SYNC_AUTH_IP_WINDOW_MS = 60_000;
+const initialSyncAuthLimits = new Map<string, RateLimitEntry>();
+
+function rateLimited(retryAfterMs: number): NextResponse {
+  const response = NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  response.headers.set("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
 const STATUS_BY_ERROR: Record<InitialSyncError, number> = {
   bad_request: 400,
   code_not_found: 404,
@@ -29,6 +51,7 @@ const STATUS_BY_ERROR: Record<InitialSyncError, number> = {
   initial_sync_job_not_found: 404,
   initial_sync_job_conflict: 409,
   initial_sync_job_closed: 409,
+  initial_sync_job_incomplete: 409,
   snapshot_checksum_mismatch: 502,
   chunk_out_of_range: 400,
   chunk_checksum_mismatch: 502,
@@ -68,8 +91,18 @@ export async function POST(request: NextRequest) {
   }
   const action = typeof body.action === "string" ? body.action : "";
   const code = typeof body.code === "string" ? body.code.trim() : "";
-  if (!["start", "status", "chunk", "cancel"].includes(action) || !code) {
+  if (!["start", "status", "chunk", "cancel", "ack"].includes(action) || !code) {
     return errorResponse("bad_request");
+  }
+  if (action !== "chunk") {
+    const limited = await checkRateLimit(
+      initialSyncAuthLimits,
+      `initial-sync-auth-ip:${clientIp(request) ?? "unknown"}`,
+      INITIAL_SYNC_AUTH_IP_LIMIT,
+      INITIAL_SYNC_AUTH_IP_WINDOW_MS,
+      Date.now(),
+    );
+    if (!limited.allowed) return rateLimited(limited.retryAfterMs);
   }
   const deviceName =
     typeof body.deviceName === "string" && body.deviceName.trim()
@@ -102,6 +135,19 @@ export async function POST(request: NextRequest) {
 
   if (action === "status") {
     const result = await getPairingInitialSyncJob({
+      code,
+      clientIp: clientIp(request),
+      deviceName,
+      installationId,
+      pairingSessionId,
+      jobId,
+    });
+    if (!result.ok) return errorResponse(result.error);
+    return noStore(NextResponse.json(result));
+  }
+
+  if (action === "ack") {
+    const result = await acknowledgePairingInitialSyncJob({
       code,
       clientIp: clientIp(request),
       deviceName,

@@ -153,8 +153,10 @@ function issueDetail(step: SyncNowStepResult): string {
   return parts.length > 0 ? `؛ ${parts.join("، ")}` : "";
 }
 
+export const FAILED_STEP_DETAIL = "خطای ارتباط با سرور مرکزی";
+
 function masterDetail(step: SyncNowStepResult, kind: ManualSyncKind): string {
-  if (step.status !== "ok") return "تغییرات مشتری و منو انجام نشد.";
+  if (step.status !== "ok") return FAILED_STEP_DETAIL;
   const pushed = toPersianDigits(String(step.pushed ?? 0));
   const pulled = toPersianDigits(String(step.pulled ?? 0));
   const counts =
@@ -167,8 +169,7 @@ function masterDetail(step: SyncNowStepResult, kind: ManualSyncKind): string {
 }
 
 function eventDetail(step: SyncNowStepResult, direction: "push" | "pull"): string {
-  const label = direction === "push" ? "ارسال رویدادها" : "دریافت رویدادها";
-  if (step.status !== "ok") return `${label} انجام نشد.`;
+  if (step.status !== "ok") return FAILED_STEP_DETAIL;
   const count = toPersianDigits(String(direction === "push" ? (step.pushed ?? 0) : (step.pulled ?? 0)));
   return `${count} رویداد ${direction === "push" ? "ارسال" : "دریافت"} شد${issueDetail(step)}.`;
 }
@@ -221,6 +222,15 @@ export interface SyncResultNotice {
   steps?: SyncStepView[];
   retryGuidance?: boolean;
   errorCode?: string;
+  /** Result meta line from the approved deck: «آخرین بررسی: امروز ۱۱:۴۲». */
+  meta?: string;
+}
+
+/** Approved result meta line with Persian digits, e.g. «آخرین بررسی: امروز ۱۱:۴۲». */
+export function lastCheckedMeta(date: Date = new Date()): string {
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `آخرین بررسی: امروز ${toPersianDigits(hours)}:${toPersianDigits(minutes)}`;
 }
 
 function verifiedSummary(data: SyncNowResponse, kind: ManualSyncKind): string {
@@ -228,18 +238,27 @@ function verifiedSummary(data: SyncNowResponse, kind: ManualSyncKind): string {
   if (kind === "send") {
     return `${n(data.push?.pushed)} رویداد و ${n(data.master?.pushed)} تغییر مشتری/منو به سرور مرکزی فرستاده شد. چیزی از سرور مرکزی دریافت نشد.`;
   }
+  // The branch profile is only claimed when the route actually returned a
+  // profile result; a future/partial payload without one must not pretend the
+  // settings were received.
+  const branchPrefix = data.profile != null ? "تنظیمات شعبه، " : "";
   if (kind === "receive") {
-    return `تنظیمات شعبه، ${n(data.pull?.pulled)} رویداد و ${n(data.master?.pulled)} تغییر مشتری/منو از سرور مرکزی دریافت و اعمال شد. چیزی به سرور مرکزی فرستاده نشد.`;
+    return `${branchPrefix}${n(data.pull?.pulled)} رویداد و ${n(data.master?.pulled)} تغییر مشتری/منو از سرور مرکزی دریافت و اعمال شد. چیزی به سرور مرکزی فرستاده نشد.`;
   }
-  return `ارسال: ${n(data.push?.pushed)} رویداد و ${n(data.master?.pushed)} تغییر مشتری/منو · دریافت: تنظیمات شعبه، ${n(data.pull?.pulled)} رویداد و ${n(data.master?.pulled)} تغییر مشتری/منو.`;
+  return `ارسال: ${n(data.push?.pushed)} رویداد و ${n(data.master?.pushed)} تغییر مشتری/منو · دریافت: ${branchPrefix}${n(data.pull?.pulled)} رویداد و ${n(data.master?.pulled)} تغییر مشتری/منو.`;
 }
 
 /**
  * Translate a 200 response from the reconcile route. `state:"partial"` is never
  * presented as success, even though the HTTP status is 200.
  */
-export function syncResultNotice(data: SyncNowResponse, kind: ManualSyncKind): SyncResultNotice {
+export function syncResultNotice(
+  data: SyncNowResponse,
+  kind: ManualSyncKind,
+  now: Date = new Date(),
+): SyncResultNotice {
   const copy = MANUAL_SYNC_COPY[kind];
+  const meta = lastCheckedMeta(now);
   if (isSyncNowVerified(data)) {
     return {
       tone: "positive",
@@ -247,6 +266,7 @@ export function syncResultNotice(data: SyncNowResponse, kind: ManualSyncKind): S
       pillLabel: "تأییدشده",
       pillTone: "positive",
       body: verifiedSummary(data, kind),
+      meta,
     };
   }
   return {
@@ -257,6 +277,7 @@ export function syncResultNotice(data: SyncNowResponse, kind: ManualSyncKind): S
     body: "مرحله‌های موفق ذخیره شدند. این مرحله‌ها انجام نشدند:",
     steps: syncStepViews(data, kind),
     retryGuidance: true,
+    meta,
   };
 }
 
@@ -267,12 +288,8 @@ export function blockedReasonCopy(reason: string): string {
   if (reason === "pairing_pending") {
     return "جفت‌سازی این دستگاه با سرور مرکزی هنوز کامل نشده است؛ تا تکمیل آن، ارسال و دریافت انجام نمی‌شود.";
   }
-  if (reason === "credential_unsettled") {
-    return "اعتبارنامهٔ این دستگاه با سرور مرکزی هنوز نهایی نشده است. چند لحظه صبر کنید و اگر تکرار شد، اتصال را دوباره بررسی کنید.";
-  }
-  if (reason === "iam_failed") {
-    return "بررسی دسترسی و مجوزهای این دستگاه از طرف سرور مرکزی تأیید نشد یا متوقف شده است. تا رفع محدودیت، ارسال و دریافت انجام نمی‌شود.";
-  }
+  // Approved deck maps credential_unsettled/iam_failed and any other blocked
+  // reason to the same sentence; keep them in lockstep with the design copy.
   return "دسترسی این دستگاه از طرف سرور مرکزی تأیید نشد یا متوقف شده است. تا رفع محدودیت، ارسال و دریافت انجام نمی‌شود.";
 }
 

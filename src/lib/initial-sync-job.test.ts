@@ -4,6 +4,7 @@ import {
   acceptReceivedChunk,
   assembleSnapshotChunks,
   canonicalJson,
+  chunkPlansEqual,
   createInitialSyncStages,
   finalizeInitialSync,
   initialSyncProgress,
@@ -34,6 +35,33 @@ const CLEAN_EVIDENCE: CoverageEvidence = {
 function allRequiredVerifiersVerified(): CoverageEvidence["verified"] {
   return Object.fromEntries(requiredVerificationClassIds().map((id) => [id, true]));
 }
+
+describe("chunkPlansEqual", () => {
+  it("ignores JSON object key order from PostgreSQL jsonb on crash resume", () => {
+    const manifest = manifestFor(Buffer.from("abcdefgh"), 4);
+    // Postgres jsonb emits object keys canonically sorted by length/name rather
+    // than the planner's {index,offset,length,sha256} insertion order.
+    const jsonbShaped = manifest.chunks.map((chunk) => ({
+      index: chunk.index,
+      length: chunk.length,
+      offset: chunk.offset,
+      sha256: chunk.sha256,
+    }));
+    expect(JSON.stringify(jsonbShaped)).not.toBe(JSON.stringify(manifest.chunks));
+    expect(chunkPlansEqual(jsonbShaped, manifest.chunks)).toBe(true);
+  });
+
+  it("still detects a changed chunk plan field, order or length", () => {
+    const manifest = manifestFor(Buffer.from("abcdefgh"), 4);
+    const changedHash = manifest.chunks.map((chunk, index) =>
+      index === 1 ? { ...chunk, sha256: "0".repeat(64) } : chunk,
+    );
+    expect(chunkPlansEqual(changedHash, manifest.chunks)).toBe(false);
+    expect(chunkPlansEqual([...manifest.chunks].reverse(), manifest.chunks)).toBe(false);
+    expect(chunkPlansEqual(manifest.chunks.slice(0, 1), manifest.chunks)).toBe(false);
+    expect(chunkPlansEqual(null, manifest.chunks)).toBe(false);
+  });
+});
 
 function manifestFor(bytes: Buffer, chunkSize = 4): InitialSyncManifest {
   return planSnapshotChunks(bytes, chunkSize);

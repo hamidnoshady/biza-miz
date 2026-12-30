@@ -118,6 +118,35 @@ export function canonicalJson(value: unknown): string {
     .join(",")}}`;
 }
 
+/**
+ * Compare two chunk plans by their fields, never by JSON key order.
+ *
+ * PostgreSQL `jsonb` canonicalises object keys (for example `{index,offset,
+ * length,sha256}` comes back as `{index,length,offset,sha256}`), so raw
+ * `JSON.stringify` comparison against a freshly planned manifest would report
+ * a false conflict on crash resume. Compare the chunk array positionally and
+ * each field explicitly instead.
+ */
+export function chunkPlansEqual(
+  left: readonly InitialSyncChunkMeta[] | null | undefined,
+  right: readonly InitialSyncChunkMeta[] | null | undefined,
+): boolean {
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+    return false;
+  }
+  return left.every((chunk, index) => {
+    const other = right[index];
+    return (
+      !!chunk &&
+      !!other &&
+      chunk.index === other.index &&
+      chunk.offset === other.offset &&
+      chunk.length === other.length &&
+      chunk.sha256 === other.sha256
+    );
+  });
+}
+
 export function snapshotBytes(snapshot: PairingSnapshot): Buffer {
   return Buffer.from(canonicalJson(snapshot), "utf8");
 }

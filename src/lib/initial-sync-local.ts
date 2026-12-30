@@ -171,21 +171,37 @@ export async function beginLocalInitialSyncJob(input: {
       // chunk delete is gated on the same row state so a concurrent state
       // change cannot clear staging without resetting the job.
       if (row.state === "failed") {
+        // One statement: chunks are cleared only if the state transition
+        // actually won; a concurrent cancel leaves both row and chunks alone.
         const reset = await query<LocalJobRow>(
-          `WITH cleared AS (
+          `WITH reset AS (
+             UPDATE initial_sync_jobs
+                SET state='downloading',stages=$2::jsonb,received_chunks=0,received_bytes=0,
+                    blockers='[]'::jsonb,checksum_valid=false,cloud_acknowledged=false,
+                    last_error_code=NULL,updated_at=now()
+              WHERE id=$1 AND state='failed'
+              RETURNING ${JOB_COLUMNS}
+           ), cleared AS (
              DELETE FROM initial_sync_job_chunks
-              WHERE job_id=$1
-                AND EXISTS (SELECT 1 FROM initial_sync_jobs WHERE id=$1 AND state='failed')
+              WHERE job_id IN (SELECT id FROM reset)
            )
-           UPDATE initial_sync_jobs
-              SET state='downloading',stages=$2::jsonb,received_chunks=0,received_bytes=0,
-                  blockers='[]'::jsonb,checksum_valid=false,cloud_acknowledged=false,
-                  last_error_code=NULL,updated_at=now()
-            WHERE id=$1 AND state='failed'
-            RETURNING ${JOB_COLUMNS}`,
+           SELECT ${JOB_COLUMNS} FROM reset`,
           [row.id, JSON.stringify(stages)],
         );
-        if (reset.rows[0]) row = reset.rows[0];
+        if (reset.rows[0]) {
+          row = reset.rows[0];
+        } else {
+          const latest = await query<LocalJobRow>(
+            `SELECT ${JOB_COLUMNS} FROM initial_sync_jobs WHERE id=$1`,
+            [row.id],
+          );
+          const current = latest.rows[0];
+          if (!current) return { ok: false as const, error: "initial_sync_job_not_found" as const };
+          if (current.state === "cancelled" || current.state === "failed") {
+            return { ok: false as const, error: "initial_sync_job_closed" as const };
+          }
+          row = current;
+        }
       }
     }
     const chunks = await query<{ chunk_index: number }>(
@@ -386,7 +402,7 @@ export async function assembleLocalInitialSyncSnapshot(input: {
         await query(
           `UPDATE initial_sync_jobs
               SET state='failed',checksum_valid=false,last_error_code=$2,updated_at=now()
-            WHERE id=$1`,
+            WHERE id=$1 AND state NOT IN ('cancelled','failed')`,
           [job.id, assembled.error],
         );
       }
@@ -397,7 +413,8 @@ export async function assembleLocalInitialSyncSnapshot(input: {
       parsed = JSON.parse(assembled.bytes.toString("utf8"));
     } catch {
       await query(
-        `UPDATE initial_sync_jobs SET state='failed',checksum_valid=false,last_error_code='snapshot_invalid',updated_at=now() WHERE id=$1`,
+        `UPDATE initial_sync_jobs SET state='failed',checksum_valid=false,last_error_code='snapshot_invalid',updated_at=now()
+          WHERE id=$1 AND state NOT IN ('cancelled','failed')`,
         [job.id],
       );
       return { ok: false as const, error: "snapshot_invalid" as const };
@@ -405,20 +422,29 @@ export async function assembleLocalInitialSyncSnapshot(input: {
     const validation = validateSnapshot(parsed);
     if (!validation.ok) {
       await query(
-        `UPDATE initial_sync_jobs SET state='failed',checksum_valid=false,last_error_code='snapshot_invalid',updated_at=now() WHERE id=$1`,
+        `UPDATE initial_sync_jobs SET state='failed',checksum_valid=false,last_error_code='snapshot_invalid',updated_at=now()
+          WHERE id=$1 AND state NOT IN ('cancelled','failed')`,
         [job.id],
       );
       return { ok: false as const, error: "snapshot_invalid" as const };
     }
-    await query(
-      `UPDATE initial_sync_jobs SET checksum_valid=true,last_error_code=NULL,updated_at=now() WHERE id=$1`,
+    // Guard the write so a cancel that landed during assembly is never
+    // overwritten with checksum_valid=true on a closed job.
+    const marked = await query<LocalJobRow>(
+      `UPDATE initial_sync_jobs
+          SET checksum_valid=true,last_error_code=NULL,updated_at=now()
+        WHERE id=$1 AND state NOT IN ('cancelled','failed')
+        RETURNING ${JOB_COLUMNS}`,
       [job.id],
     );
+    if (!marked.rows[0]) {
+      return { ok: false as const, error: "initial_sync_job_closed" as const };
+    }
     return {
       ok: true as const,
       snapshot: validation.snapshot,
       manifest,
-      progress: viewFromRow({ ...job, checksum_valid: true }),
+      progress: viewFromRow(marked.rows[0]),
     };
   });
 }
@@ -437,41 +463,43 @@ export async function applyLocalInitialSyncJob(input: {
   if (!assembled.ok) return assembled;
   const snapshot = assembled.snapshot;
 
-  const beforeRows = await withoutTenantScope("platform", () =>
-    query<{ id: string; state: InitialSyncJobState; applied_at: string | null }>(
-      `SELECT id,state,applied_at FROM initial_sync_jobs WHERE id=$1`,
-      [input.jobId],
-    ),
+  const expectedRows = snapshotRowCount(snapshot);
+  const appliedAt = new Date().toISOString();
+  const owner = snapshot.users.find((user) => user.role === "owner") ?? snapshot.users[0];
+  const appliedIdentity: AppliedSnapshot = {
+    businessId: snapshot.business.id,
+    businessSlug: snapshot.business.slug,
+    businessSubdomain: snapshot.business.subdomain ?? snapshot.business.slug,
+    locationId: snapshot.location.id,
+    ownerUserId: owner?.id ?? "",
+    ownerName: owner?.fullName ?? "",
+    ownerPlatformUserId: null,
+  };
+
+  const before = await withoutTenantScope("platform", () =>
+    loadLocalJob(input.jobId).catch(() => null),
   );
-  const before = beforeRows.rows[0];
   if (!before) return { ok: false, error: "initial_sync_job_not_found" };
+  if (
+    before.pairing_session_id !== input.pairingSessionId ||
+    before.installation_id !== input.installationId
+  ) {
+    return { ok: false, error: "initial_sync_job_conflict" };
+  }
   if (before.state === "cancelled" || before.state === "failed") {
     return { ok: false, error: "initial_sync_job_closed" };
   }
-
-  const expectedRows = snapshotRowCount(snapshot);
-  const appliedAt = new Date().toISOString();
-
   if (
     before.applied_at !== null &&
     (before.state === "applied" || before.state === "blocked" || before.state === "verified")
   ) {
-    const owner = snapshot.users.find((user) => user.role === "owner") ?? snapshot.users[0];
     const progress = await withoutTenantScope("platform", async () =>
       viewFromRow({ ...(await loadLocalJob(input.jobId)), checksum_valid: true }),
     );
     return {
       ok: true,
       alreadyApplied: true,
-      applied: {
-        businessId: snapshot.business.id,
-        businessSlug: snapshot.business.slug,
-        businessSubdomain: snapshot.business.subdomain ?? snapshot.business.slug,
-        locationId: snapshot.location.id,
-        ownerUserId: owner?.id ?? "",
-        ownerName: owner?.fullName ?? "",
-        ownerPlatformUserId: null,
-      },
+      applied: appliedIdentity,
       progress,
     };
   }
@@ -486,19 +514,14 @@ export async function applyLocalInitialSyncJob(input: {
   let alreadyApplied = false;
   if (committed.rows[0]) {
     alreadyApplied = true;
-    const owner = snapshot.users.find((user) => user.role === "owner") ?? snapshot.users[0];
-    applied = {
-      businessId: snapshot.business.id,
-      businessSlug: snapshot.business.slug,
-      businessSubdomain: snapshot.business.subdomain ?? snapshot.business.slug,
-      locationId: snapshot.location.id,
-      ownerUserId: owner?.id ?? "",
-      ownerName: owner?.fullName ?? "",
-      ownerPlatformUserId: null,
-    };
+    applied = appliedIdentity;
   } else {
+    // Claim the job atomically before applying. Whoever holds the row lock
+    // first wins: a concurrent cancel commits `cancelled`, this conditional
+    // update then matches zero rows and apply refuses; if apply wins, cancel
+    // sees `applying` and refuses. A crashed `applying` row stays retryable.
     const now = new Date().toISOString();
-    await withoutTenantScope("platform", async () => {
+    const claimed = await withoutTenantScope("platform", async () => {
       const job = await loadLocalJob(input.jobId);
       let stages = job.stages.map((stage) =>
         stage.id === "snapshot_apply" && stage.state === "pending"
@@ -506,11 +529,39 @@ export async function applyLocalInitialSyncJob(input: {
           : stage,
       );
       stages = advanceStage(stages, "snapshot_apply", { state: "running", done: 0 });
-      await query(
-        `UPDATE initial_sync_jobs SET state='applying',stages=$2::jsonb,updated_at=now() WHERE id=$1`,
-        [input.jobId, JSON.stringify(stages)],
+      const updated = await query<LocalJobRow>(
+        `UPDATE initial_sync_jobs
+            SET state='applying',stages=$2::jsonb,updated_at=now()
+          WHERE id=$1 AND pairing_session_id=$3 AND installation_id=$4
+            AND state IN ('downloading','applying') AND applied_at IS NULL
+          RETURNING ${JOB_COLUMNS}`,
+        [
+          input.jobId,
+          JSON.stringify(stages),
+          input.pairingSessionId,
+          input.installationId,
+        ],
       );
+      return updated.rows[0] ?? null;
     });
+    if (!claimed) {
+      const latest = await withoutTenantScope("platform", () =>
+        loadLocalJob(input.jobId).catch(() => null),
+      );
+      if (!latest) return { ok: false, error: "initial_sync_job_not_found" };
+      if (latest.state === "cancelled" || latest.state === "failed") {
+        return { ok: false, error: "initial_sync_job_closed" };
+      }
+      if (
+        latest.applied_at !== null &&
+        (latest.state === "applied" ||
+          latest.state === "blocked" ||
+          latest.state === "verified")
+      ) {
+        return { ok: true, alreadyApplied: true, applied: appliedIdentity, progress: viewFromRow(latest) };
+      }
+      return { ok: false, error: "initial_sync_job_closed" };
+    }
     applied = await applyPairingSnapshot(snapshot, input.remoteUrl, {
       pairingSessionId: input.pairingSessionId,
       installationId: input.cloudInstallationId ?? input.installationId,
@@ -531,12 +582,24 @@ export async function applyLocalInitialSyncJob(input: {
       `UPDATE initial_sync_jobs
           SET business_id=COALESCE(business_id,$2),state='applied',stages=$3::jsonb,
               checksum_valid=true,applied_at=COALESCE(applied_at,now()),updated_at=now(),last_error_code=NULL
-        WHERE id=$1
+        WHERE id=$1 AND pairing_session_id=$4 AND installation_id=$5
+          AND state NOT IN ('cancelled','failed','blocked','verified')
         RETURNING ${JOB_COLUMNS}`,
-      [input.jobId, snapshot.business.id, JSON.stringify(stages)],
+      [
+        input.jobId,
+        snapshot.business.id,
+        JSON.stringify(stages),
+        input.pairingSessionId,
+        input.installationId,
+      ],
     );
-    return viewFromRow(updated.rows[0] ?? job);
+    if (!updated.rows[0]) throw new Error("initial_sync_job_closed");
+    return viewFromRow(updated.rows[0]);
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "initial_sync_job_closed") return null;
+    throw error;
   });
+  if (!progress) return { ok: false, error: "initial_sync_job_closed" };
   return { ok: true, applied, alreadyApplied, progress };
 }
 
@@ -594,7 +657,7 @@ export async function finalizeLocalInitialSyncJob(input: {
           SET state=$2,stages=$3::jsonb,blockers=$4::jsonb,cloud_acknowledged=$5,
               verified_at=CASE WHEN $2='verified' THEN COALESCE(verified_at,now()) ELSE verified_at END,
               last_error_code=$6,updated_at=now()
-        WHERE id=$1
+        WHERE id=$1 AND state IN ('applied','blocked','verified')
         RETURNING ${JOB_COLUMNS}`,
       [
         input.jobId,
@@ -605,7 +668,10 @@ export async function finalizeLocalInitialSyncJob(input: {
         finalizeInput.lastErrorCode ?? null,
       ],
     );
-    const row = updated.rows[0] ?? job;
+    if (!updated.rows[0]) {
+      return { ok: false as const, error: "initial_sync_job_closed" as const };
+    }
+    const row = updated.rows[0];
     return {
       ok: true as const,
       state: finalized.state,

@@ -14,6 +14,8 @@ import { query, withoutTenantScope } from "../src/lib/db";
 import { provisionBusiness } from "../src/lib/business-provisioning";
 import { issuePairingCode } from "../src/lib/pairing-service";
 import {
+  acknowledgePairingInitialSyncJob,
+  cancelPairingInitialSyncJob,
   getPairingInitialSyncChunk,
   getPairingInitialSyncJob,
   startPairingInitialSyncJob,
@@ -192,6 +194,17 @@ describe("durable initial sync job", () => {
     });
     expect(status.ok && status.progress.receivedChunks).toBe(1);
 
+    // The cloud job cannot be acknowledged before every distinct chunk arrived.
+    const earlyAck = await acknowledgePairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(earlyAck).toEqual({ ok: false, error: "initial_sync_job_incomplete" });
+
     // Local: durable staging across a crash; duplicate chunk is not counted twice.
     await switchDatabase(localDb);
     const begun = await beginLocalInitialSyncJob({
@@ -290,6 +303,68 @@ describe("durable initial sync job", () => {
       cloudInstallationId: installationId,
     });
     expect(retried).toMatchObject({ ok: true, alreadyApplied: true });
+
+    // Cloud terminal acknowledgement after local apply: applied, idempotent,
+    // uncancellable, non-resumable, and still bound to the installation/session.
+    await switchDatabase(serverDb);
+    const acked = await acknowledgePairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(acked.ok).toBe(true);
+    if (!acked.ok) return;
+    expect(acked.progress.state).toBe("applied");
+    const ackedAgain = await acknowledgePairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(ackedAgain.ok).toBe(true);
+    if (ackedAgain.ok) expect(ackedAgain.progress.state).toBe("applied");
+    const statusAfterAck = await getPairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(statusAfterAck.ok && statusAfterAck.progress.state).toBe("applied");
+    const cancelAfterAck = await cancelPairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(cancelAfterAck).toEqual({ ok: false, error: "initial_sync_job_closed" });
+    const resumeAfterAck = await startPairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId,
+      maxSnapshotVersion: 7,
+      chunkSize: 1024,
+    });
+    expect(resumeAfterAck).toEqual({ ok: false, error: "initial_sync_job_closed" });
+    const wrongInstallationAck = await acknowledgePairingInitialSyncJob({
+      code: issued.code,
+      clientIp: "127.0.0.1",
+      deviceName,
+      installationId: `${installationId}-other`,
+      pairingSessionId: started.pairingSessionId,
+      jobId: started.jobId,
+    });
+    expect(wrongInstallationAck).toEqual({ ok: false, error: "pairing_session_mismatch" });
+    await switchDatabase(localDb);
 
     const finalized = await finalizeLocalInitialSyncJob({
       jobId: begun.jobId,

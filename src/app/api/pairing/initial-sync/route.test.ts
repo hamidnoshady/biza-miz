@@ -5,14 +5,20 @@ const startPairingInitialSyncJob = vi.hoisted(() => vi.fn());
 const getPairingInitialSyncJob = vi.hoisted(() => vi.fn());
 const getPairingInitialSyncChunk = vi.hoisted(() => vi.fn());
 const cancelPairingInitialSyncJob = vi.hoisted(() => vi.fn());
+const acknowledgePairingInitialSyncJob = vi.hoisted(() => vi.fn());
+const checkRateLimit = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/pairing-initial-sync", () => ({
   startPairingInitialSyncJob,
   getPairingInitialSyncJob,
   getPairingInitialSyncChunk,
   cancelPairingInitialSyncJob,
+  acknowledgePairingInitialSyncJob,
 }));
-vi.mock("@/lib/rate-limit", () => ({ clientIpFrom: () => "203.0.113.9" }));
+vi.mock("@/lib/rate-limit", () => ({
+  clientIpFrom: () => "203.0.113.9",
+  checkRateLimit,
+}));
 
 const { POST } = await import("./route");
 
@@ -30,6 +36,9 @@ describe("POST /api/pairing/initial-sync", () => {
     getPairingInitialSyncJob.mockReset();
     getPairingInitialSyncChunk.mockReset();
     cancelPairingInitialSyncJob.mockReset();
+    acknowledgePairingInitialSyncJob.mockReset();
+    checkRateLimit.mockReset();
+    checkRateLimit.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
   });
 
   it("rejects malformed bodies, unknown actions and missing credentials without calling the service", async () => {
@@ -165,6 +174,139 @@ describe("POST /api/pairing/initial-sync", () => {
       }),
     );
     expect(closed.status).toBe(409);
+  });
+
+  it("acknowledges a job by session/job id and maps incomplete or closed jobs to 409", async () => {
+    acknowledgePairingInitialSyncJob.mockResolvedValueOnce({
+      ok: true,
+      progress: { state: "applied", percent: 60, indeterminate: true },
+    });
+    const acked = await POST(
+      request({
+        action: "ack",
+        code: "AAAA-BBBB-CCCC",
+        deviceName: "Till 1",
+        installationId: "install-12345678",
+        pairingSessionId: "session-1",
+        jobId: "job-1",
+      }),
+    );
+    expect(acked.status).toBe(200);
+    expect(acked.headers.get("cache-control")).toBe("no-store");
+    expect(await acked.json()).toMatchObject({ ok: true, progress: { state: "applied" } });
+    expect(acknowledgePairingInitialSyncJob).toHaveBeenCalledWith({
+      code: "AAAA-BBBB-CCCC",
+      clientIp: "203.0.113.9",
+      deviceName: "Till 1",
+      installationId: "install-12345678",
+      pairingSessionId: "session-1",
+      jobId: "job-1",
+    });
+
+    acknowledgePairingInitialSyncJob.mockResolvedValueOnce({
+      ok: false,
+      error: "initial_sync_job_incomplete",
+    });
+    const incomplete = await POST(
+      request({
+        action: "ack",
+        code: "AAAA-BBBB-CCCC",
+        pairingSessionId: "session-1",
+        jobId: "job-1",
+      }),
+    );
+    expect(incomplete.status).toBe(409);
+    expect(await incomplete.json()).toEqual({ error: "initial_sync_job_incomplete" });
+
+    acknowledgePairingInitialSyncJob.mockResolvedValueOnce({
+      ok: false,
+      error: "initial_sync_job_closed",
+    });
+    const closed = await POST(
+      request({
+        action: "ack",
+        code: "AAAA-BBBB-CCCC",
+        pairingSessionId: "session-1",
+        jobId: "job-1",
+      }),
+    );
+    expect(closed.status).toBe(409);
+  });
+
+  it("keeps the strict 20/min credential budget on non-chunk actions and answers 429 with Retry-After", async () => {
+    startPairingInitialSyncJob.mockResolvedValue({
+      ok: true,
+      jobId: "job-1",
+      pairingSessionId: "session-1",
+      manifest: { chunkCount: 30, chunks: [] },
+      progress: { percent: 10 },
+    });
+    const started = await POST(request({ action: "start", code: "AAAA-BBBB-CCCC" }));
+    expect(started.status).toBe(200);
+    expect(checkRateLimit).toHaveBeenLastCalledWith(
+      expect.any(Map),
+      "initial-sync-auth-ip:203.0.113.9",
+      20,
+      60_000,
+      expect.any(Number),
+    );
+
+    checkRateLimit.mockResolvedValueOnce({ allowed: false, retryAfterMs: 15_400 });
+    const limited = await POST(request({ action: "start", code: "AAAA-BBBB-CCCC" }));
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("16");
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+    expect(await limited.json()).toEqual({ error: "rate_limited" });
+    expect(startPairingInitialSyncJob).toHaveBeenCalledTimes(1);
+
+    getPairingInitialSyncJob.mockResolvedValue({
+      ok: true,
+      manifest: { chunkCount: 30, chunks: [] },
+      progress: { percent: 10 },
+    });
+    const status = await POST(
+      request({
+        action: "status",
+        code: "AAAA-BBBB-CCCC",
+        pairingSessionId: "session-1",
+        jobId: "job-1",
+      }),
+    );
+    expect(status.status).toBe(200);
+    expect(checkRateLimit).toHaveBeenLastCalledWith(
+      expect.any(Map),
+      "initial-sync-auth-ip:203.0.113.9",
+      20,
+      60_000,
+      expect.any(Number),
+    );
+  });
+
+  it("lets more than 20 chunk requests through without spending the credential budget", async () => {
+    getPairingInitialSyncChunk.mockResolvedValue({
+      ok: true,
+      index: 0,
+      sha256: "a".repeat(64),
+      byteLength: 4,
+      dataBase64: "YWJjZA==",
+      duplicate: false,
+      progress: { percent: 50 },
+    });
+    for (let index = 0; index < 25; index += 1) {
+      const response = await POST(
+        request({
+          action: "chunk",
+          code: "AAAA-BBBB-CCCC",
+          pairingSessionId: "session-1",
+          jobId: "job-1",
+          index,
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(getPairingInitialSyncChunk).toHaveBeenCalledTimes(25);
+    expect(checkRateLimit).not.toHaveBeenCalled();
   });
 
   it.each([
