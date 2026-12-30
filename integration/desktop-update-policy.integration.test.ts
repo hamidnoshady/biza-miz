@@ -1,7 +1,10 @@
 /** Central Desktop update policy against PostgreSQL: inheritance, tenant isolation, delivery bookkeeping. */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, verify } from "node:crypto";
+import { canonicalDesktopManifestPayload, type DesktopReleaseManifest } from "../src/lib/desktop-release";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { certificateFreeRegistration } from "./fixtures/desktop-release-registration";
 import { runMigrations } from "../scripts/migrate";
 import { dropAppRole } from "../src/lib/create-app-role";
 
@@ -46,11 +49,12 @@ async function tenant(name: string) {
     `INSERT INTO site_devices (business_id,location_id,display_name,status) VALUES ($1,$2,'صندوق','active') RETURNING id,public_id`,
     [businessId, location.rows[0].id],
   );
+  const token = `POS1_${randomUUID()}`;
   await db.query(
     `INSERT INTO site_sync_credentials (site_device_id,business_id,token_hash,state) VALUES ($1,$2,$3,'active')`,
-    [device.rows[0].id, businessId, createHash("sha256").update(`POS1_${randomUUID()}`).digest("hex")],
+    [device.rows[0].id, businessId, createHash("sha256").update(token).digest("hex")],
   );
-  return { businessId, locationId: location.rows[0].id, siteDeviceId: device.rows[0].id, publicDeviceId: device.rows[0].public_id };
+  return { businessId, locationId: location.rows[0].id, siteDeviceId: device.rows[0].id, publicDeviceId: device.rows[0].public_id, token };
 }
 
 async function release(version: string, rolloutState: "internal" | "full") {
@@ -89,6 +93,54 @@ async function decide(t: Awaited<ReturnType<typeof tenant>>) {
 }
 
 describe("Desktop update policy", () => {
+  it("registers a signed internal release and offers it only to the pinned device", async () => {
+    const { POST } = await import("../src/app/api/desktop-releases/promote/route");
+    const { GET } = await import("../src/app/api/server-sync/update-check/route");
+    const { body, entry } = certificateFreeRegistration("2.0.259");
+    const publisher = randomUUID();
+    const canary = await tenant("offer-canary");
+    const other = await tenant("offer-control");
+    const register = (token: string, payload: typeof body) => POST(new NextRequest("https://central.test/api/desktop-releases/promote", {
+      method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(payload),
+    }));
+    async function offer(token: string) {
+      const response = await GET(new NextRequest("https://central.test/api/server-sync/update-check", {
+        headers: { authorization: `Bearer ${token}` },
+      }));
+      expect(response.status).toBe(200);
+      return (await response.json()).targetRelease as (DesktopReleaseManifest & { id: string }) | null;
+    }
+
+    try {
+      vi.stubEnv("NODE_ENV", "production"); // Exercise mandatory verification with throwaway keys only.
+      vi.stubEnv("DESKTOP_RELEASE_PUBLISH_TOKEN", publisher);
+      vi.stubEnv("DESKTOP_RELEASE_ED25519_PUBLIC_KEY_PEM", "");
+      vi.stubEnv("DESKTOP_RELEASE_PUBLIC_KEYS_JSON", JSON.stringify({ schemaVersion: 1, keys: [entry] }));
+      expect((await register(canary.token, body)).status).toBe(401);
+      const tampered = await register(publisher, { ...body, installerSha256: "c".repeat(64) });
+      expect(tampered.status).toBe(400);
+      expect(await tampered.json()).toEqual({ error: "invalid_manifest_signature" });
+      const result = await register(publisher, { ...body, rolloutState: "full", rolloutPercentage: 100 });
+      expect(result.status).toBe(201);
+      const { releaseId } = await result.json();
+      expect(await releases.listDesktopReleases()).toContainEqual(expect.objectContaining({
+        id: releaseId, status: "published", rolloutState: "internal", rolloutPercentage: 0,
+      }));
+      expect((await offer(canary.token))?.id).not.toBe(releaseId);
+      expect(await write({ scope: "device", businessId: canary.businessId, siteDeviceId: canary.siteDeviceId }, {
+        targetReleaseId: releaseId,
+      })).toMatchObject({ ok: true });
+      const offered = await offer(canary.token);
+      expect(offered).toMatchObject({ id: releaseId, manifestSignature: body.manifestSignature });
+      if (!offered) throw new Error("missing canary offer");
+      expect(verify(null, Buffer.from(canonicalDesktopManifestPayload(offered)), entry.publicKeyPem,
+        Buffer.from(offered.manifestSignature, "base64"))).toBe(true);
+      expect((await offer(other.token))?.id).not.toBe(releaseId);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("gives two businesses different targets and policies; an override applies only inside its own business", async () => {
     const canary = await tenant("canary");
     const regular = await tenant("regular");

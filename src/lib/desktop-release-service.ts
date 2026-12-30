@@ -800,8 +800,16 @@ function releaseVerificationKey(input: SaveDesktopReleaseInput): ReturnType<type
       : null;
     if (!entry || entry.revoked === true || typeof entry.publicKeyPem !== "string") return null;
     const now = Date.now();
-    if (typeof entry.notBefore === "string" && Date.parse(entry.notBefore) > now) return null;
-    if (typeof entry.notAfter === "string" && Date.parse(entry.notAfter) < now) return null;
+    // Only an omitted bound is unrestricted. Invalid dates compare false in
+    // both directions, so reject them before checking the inclusive window.
+    if (entry.notBefore !== undefined) {
+      const start = typeof entry.notBefore === "string" ? Date.parse(entry.notBefore) : Number.NaN;
+      if (!Number.isFinite(start) || start > now) return null;
+    }
+    if (entry.notAfter !== undefined) {
+      const end = typeof entry.notAfter === "string" ? Date.parse(entry.notAfter) : Number.NaN;
+      if (!Number.isFinite(end) || end < now) return null;
+    }
     return createPublicKey(entry.publicKeyPem.replaceAll("\\n", "\n").trim());
   } catch {
     return null;
