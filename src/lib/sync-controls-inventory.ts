@@ -130,7 +130,7 @@ export const SYNC_CONTROL_FINDINGS: readonly SyncControlFinding[] = [
     id: "F3",
     severity: "gap",
     summary:
-      "No user-requested Cloud → site, site → Cloud or both-ways control exists. `runServerSyncTick` is reached only by the 30 s timer, the Postgres NOTIFY wake and the central long-poll in server.ts; no route, button or Electron channel starts it. The identity «sync now» buttons run the identity/credential plane only.",
+      "Directional Cloud → site and site → Cloud buttons are still not exposed in the UI, and no Electron channel starts a data sync. `POST /api/server-sync/reconcile` now accepts locked, forced `send` / `receive` / `sync-now` actions and Settings has one both-ways «همگام‌سازی اکنون (ارسال و دریافت)» button; the separate-direction controls need an approved UX design.",
     workstream: "P1 — Force Send / Receive / Both",
   },
   {
@@ -250,6 +250,23 @@ export const SYNC_CONTROLS: readonly SyncControl[] = [
     outcome: "reported",
   },
   // ---- Cloud ↔ site data sync: operational plane ---------------------------
+  {
+    id: "connections.server-sync.sync-now",
+    kind: "button",
+    category: "cloud_site_data_sync",
+    label: "همگام‌سازی اکنون (ارسال و دریافت)",
+    source: `${SETTINGS}/connections/server-sync-panel.tsx`,
+    alsoIn: ["src/app/api/server-sync/reconcile/route.ts"],
+    api: "POST /api/server-sync/reconcile",
+    actor: "owner",
+    modes: ["hybrid"],
+    domain: "master data, operational events, branch profile",
+    direction: "both",
+    effect:
+      "Runs one forced master-data, push and pull round after the security gate, serialized per business; the panel reports the step counts and marks partial failures. The same API returns a verified/partial state and accepts `send` (Local → Cloud) and `receive` (Cloud → Local).",
+    outcome: "reported",
+    findings: ["F4"],
+  },
   {
     id: "connections.server-sync.retry-deferred",
     kind: "button",

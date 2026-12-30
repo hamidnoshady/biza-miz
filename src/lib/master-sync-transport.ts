@@ -59,6 +59,15 @@ async function saveState(businessId: string, patch: Partial<MasterSyncState>): P
   await setSetting(businessId, SETTING_KEYS.masterSyncState, { ...current, ...patch } satisfies MasterSyncState);
 }
 
+export type MasterSyncDirection = "send" | "receive" | "both";
+
+export interface MasterSyncOptions {
+  /** Which half of the master-data feed this round runs. Defaults to both. */
+  direction?: MasterSyncDirection;
+  /** Operator-requested run: ignore the pending failure backoff. */
+  force?: boolean;
+}
+
 export type MasterSyncResult =
   | { status: "disabled" }
   | { status: "backoff"; until: string }
@@ -70,30 +79,39 @@ function baseUrl(config: ServerSyncConfig): string {
 }
 
 /**
- * One round of master sync for a business: push, then pull. Only a *site*
+ * One round of master sync for a business: push, pull, or both. Only a *site*
  * runs this (the central server merely answers), and only when this business
  * is paired and sync is enabled.
  */
-export async function runMasterSync(businessId: string, now: Date = new Date()): Promise<MasterSyncResult> {
+export async function runMasterSync(
+  businessId: string,
+  now: Date = new Date(),
+  options: MasterSyncOptions = {},
+): Promise<MasterSyncResult> {
   const config = await getSetting<ServerSyncConfig>(businessId, SETTING_KEYS.serverSyncConfig);
   if (!config?.enabled || !config.remoteUrl?.trim() || !config.token?.trim() || !config.siteDeviceId) {
     return { status: "disabled" };
   }
   const state = await getMasterSyncState(businessId);
-  if (!attemptDue(state.nextAttemptAt, now)) return { status: "backoff", until: state.nextAttemptAt! };
+  if (!options.force && !attemptDue(state.nextAttemptAt, now)) {
+    return { status: "backoff", until: state.nextAttemptAt! };
+  }
+  const direction = options.direction ?? "both";
 
   try {
-    const pushed = await pushMaster(businessId, config, state);
-    const pulled = await pullMaster(businessId, config);
+    let pushed: number | null = null;
+    let pulled: number | null = null;
+    if (direction !== "receive") pushed = await pushMaster(businessId, config, state);
+    if (direction !== "send") pulled = await pullMaster(businessId, config);
     await saveState(businessId, {
       lastSuccessAt: now.toISOString(),
       lastError: null,
       failures: 0,
       nextAttemptAt: null,
-      lastPushed: pushed,
-      lastPulled: pulled,
+      ...(pushed !== null ? { lastPushed: pushed } : {}),
+      ...(pulled !== null ? { lastPulled: pulled } : {}),
     });
-    return { status: "ok", pushed, pulled };
+    return { status: "ok", pushed: pushed ?? 0, pulled: pulled ?? 0 };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
     const failures = state.failures + 1;

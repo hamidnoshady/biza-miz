@@ -831,6 +831,11 @@ export function isDependencyRefusal(message: string | null | undefined): boolean
   return DEPENDENCY_REFUSAL.test(message);
 }
 
+export interface ServerSyncRunOptions {
+  /** Operator-requested run: ignore the pending failure backoff. */
+  force?: boolean;
+}
+
 export type PushResult =
   | { status: "disabled" }
   | { status: "backoff"; until: string }
@@ -853,7 +858,10 @@ export type PushResult =
  * row unmarked and it goes out again on the next tick, while the rows around
  * it are still delivered.
  */
-export async function runServerPush(businessId: string): Promise<PushResult> {
+export async function runServerPush(
+  businessId: string,
+  options: ServerSyncRunOptions = {},
+): Promise<PushResult> {
   const config = await getServerSyncConfig(businessId);
   if (!config?.enabled || !config.remoteUrl?.trim() || !config.token?.trim()) {
     return { status: "disabled" };
@@ -865,7 +873,7 @@ export async function runServerPush(businessId: string): Promise<PushResult> {
   const now = new Date();
   // The central server was unreachable or refusing us: wait out the backoff
   // rather than hammering it every tick (sync-backoff.ts).
-  if (!attemptDue(state.pushNextAttemptAt, now)) {
+  if (!options.force && !attemptDue(state.pushNextAttemptAt, now)) {
     return { status: "backoff", until: state.pushNextAttemptAt! };
   }
 
@@ -1264,7 +1272,10 @@ async function locationForBusinessEvent(
  * Fetch events from the remote that we haven't seen yet and replay them
  * locally via applySyncEvent() — same engine as the client offline queue.
  */
-export async function runServerPull(businessId: string): Promise<PullResult> {
+export async function runServerPull(
+  businessId: string,
+  options: ServerSyncRunOptions = {},
+): Promise<PullResult> {
   const config = await getServerSyncConfig(businessId);
   if (!config?.enabled || !config.remoteUrl?.trim() || !config.token?.trim()) {
     return { status: "disabled" };
@@ -1275,7 +1286,7 @@ export async function runServerPull(businessId: string): Promise<PullResult> {
   const afterId = state.lastPulledEventId ?? 0;
   const afterTxid = state.lastPulledTxid;
   const now = new Date();
-  if (!attemptDue(state.pullNextAttemptAt, now)) {
+  if (!options.force && !attemptDue(state.pullNextAttemptAt, now)) {
     return { status: "backoff", until: state.pullNextAttemptAt! };
   }
 
