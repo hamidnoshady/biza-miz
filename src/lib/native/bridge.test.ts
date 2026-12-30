@@ -104,6 +104,24 @@ describe("createNativeBridgeClient", () => {
     await assertion;
   });
 
+  it.each([
+    ["notifications.register", 20_000],
+    ["printer.discover", 15_000],
+    ["scanner.scan", 30_000],
+    ["biometric.authenticate", 45_000],
+    ["media.pick", 60_000],
+  ] as const)("keeps %s pending through the native prompt window, without extending ordinary requests", async (command, nativeDeadline) => {
+    const { client, deliver } = setup({ timeoutMs: undefined });
+    const ordinary = expect(client.request("app.info")).rejects.toMatchObject({ code: "timeout" });
+    const prompt = expect(client.request(command)).rejects.toMatchObject({ code: "user_cancelled" });
+
+    await vi.advanceTimersByTimeAsync(8000);
+    await ordinary;
+    await vi.advanceTimersByTimeAsync(nativeDeadline - 8000);
+    deliver({ v: NATIVE_BRIDGE_VERSION, kind: "response", id: "req-2", ok: false, error: { code: "user_cancelled" } });
+    await prompt;
+  });
+
   it("ignores a response whose id matches no pending request", async () => {
     const { client, deliver } = setup();
     const pending = client.request("app.info");

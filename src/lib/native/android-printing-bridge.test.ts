@@ -49,6 +49,12 @@ describe("createAndroidPrintingBridge", () => {
     });
   });
 
+  it.each(["system_print", "pdf_share"])("does not report %s reachable when the Android app omits it", async (systemName) => {
+    const request = vi.fn(async () => ({ printers: [], bluetoothPermission: "denied" })) as unknown as NativeRequest;
+    const bridge = createAndroidPrintingBridge(request);
+    await expect(bridge.probe({ type: "windows", systemName })).resolves.toEqual({ ok: true, reachable: false });
+  });
+
   it("routes raw ESC/POS bytes to network TCP and Bluetooth printers via printer.print", async () => {
     const request = vi.fn(async () => ({
       printed: true,

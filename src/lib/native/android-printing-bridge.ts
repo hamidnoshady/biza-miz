@@ -156,7 +156,7 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
         );
         return {
           ok: true,
-          reachable: match ? match.online : systemName === "system_print" || systemName === "pdf_share",
+          reachable: match?.online ?? false,
         };
       } catch (err) {
         return {

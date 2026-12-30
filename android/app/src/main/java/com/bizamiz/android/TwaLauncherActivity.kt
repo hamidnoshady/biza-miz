@@ -8,12 +8,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsServiceConnection
 import androidx.browser.trusted.TrustedWebActivityIntentBuilder
@@ -36,6 +40,10 @@ import com.bizamiz.android.scanner.AndroidBarcodeScanner
 import com.bizamiz.android.sync.TenantSyncStateStore
 import com.bizamiz.android.updates.AppUpdateChecker
 import com.bizamiz.android.updates.AppUpdateScheduler
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.mlkit.common.MlKitException
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -51,18 +59,22 @@ import java.util.concurrent.atomic.AtomicReference
  * Opens the configured Bizamiz web origin inside a Trusted Web Activity and binds
  * the versioned native bridge (v3) over the Custom Tabs postMessage channel.
  *
- * Uses only platform `android.app.Activity` and `androidx.browser` APIs so the APK
- * stays lightweight without requiring AppCompat or Google Play Services at build time.
+ * Uses a platform Activity; devices without Google Play services can still use the web scanner.
  */
 class TwaLauncherActivity : Activity() {
 
     private var connection: CustomTabsServiceConnection? = null
+    private var channelCallback: TwaChannelCallback? = null
     private var launched = false
 
     private val pendingNotificationPermissionResult = AtomicReference<CountDownLatch?>(null)
     private val pendingBluetoothPermissionResult = AtomicReference<CountDownLatch?>(null)
-    private val pendingCredentialConfirmLatch = AtomicReference<CountDownLatch?>(null)
-    private val pendingCredentialConfirmed = AtomicReference<Boolean>(false)
+    private class CredentialConfirmation {
+        val done = CountDownLatch(1)
+        var confirmed = false
+    }
+
+    private val pendingCredentialConfirmation = AtomicReference<CredentialConfirmation?>(null)
     private val pendingActivityResultLatch = AtomicReference<CountDownLatch?>(null)
     private val pendingActivityResultData = AtomicReference<Pair<Int, Intent?>?>(null)
 
@@ -98,7 +110,7 @@ class TwaLauncherActivity : Activity() {
         val dataUri = incomingIntent.data
         val rawPath = incomingIntent.getStringExtra(NotificationChannelManager.EXTRA_NOTIFICATION_PATH)
             ?: if (dataUri?.scheme == "bizamiz" && dataUri.host == "app") {
-                val p = dataUri.path ?: "/dashboard"
+                val p = dataUri.encodedPath ?: "/dashboard"
                 val q = dataUri.encodedQuery
                     ?.split("&")
                     ?.filterNot { it.startsWith("businessId=") || it.startsWith("category=") }
@@ -119,7 +131,9 @@ class TwaLauncherActivity : Activity() {
             businessId = businessId,
             notificationCategory = category,
         )
-        TwaSessionHolder.postEvent(BridgeProtocol.EVENT_NAVIGATION_DEEP_LINK, payload)
+        // A tap launches a new TWA session. Only its authenticated registrar may
+        // resolve the tenant and route; do not deliver this to the previous tab.
+        TwaSessionHolder.enqueueForNextChannel(BridgeProtocol.EVENT_NAVIGATION_DEEP_LINK, payload)
     }
 
     override fun onRestart() {
@@ -132,6 +146,16 @@ class TwaLauncherActivity : Activity() {
     }
 
     override fun onDestroy() {
+        disconnectBrowser()
+        super.onDestroy()
+    }
+
+    private fun disconnectBrowser() {
+        channelCallback?.let {
+            it.detach()
+            TwaSessionHolder.clear(it)
+        }
+        channelCallback = null
         connection?.let {
             try {
                 unbindService(it)
@@ -140,7 +164,6 @@ class TwaLauncherActivity : Activity() {
             }
         }
         connection = null
-        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(
@@ -159,9 +182,9 @@ class TwaLauncherActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
-            REQ_CONFIRM_DEVICE_CREDENTIAL -> {
-                pendingCredentialConfirmed.set(resultCode == RESULT_OK)
-                pendingCredentialConfirmLatch.getAndSet(null)?.countDown()
+            REQ_CONFIRM_DEVICE_CREDENTIAL -> pendingCredentialConfirmation.getAndSet(null)?.let {
+                it.confirmed = resultCode == RESULT_OK
+                it.done.countDown()
             }
             REQ_PICK_MEDIA -> {
                 pendingActivityResultData.set(resultCode to data)
@@ -171,16 +194,8 @@ class TwaLauncherActivity : Activity() {
     }
 
     private fun launch(data: Uri?) {
-        val rawIncoming = data?.toString()
-        val resolvedIncoming = if (rawIncoming != null && rawIncoming.startsWith("bizamiz://app")) {
-            val path = data.path ?: "/dashboard"
-            val query = data.encodedQuery?.let { "?$it" } ?: ""
-            BuildConfig.WEB_ORIGIN.trimEnd('/') + path + query
-        } else {
-            rawIncoming
-        }
-
-        when (val decision = AppLinkRouter.decide(resolvedIncoming, BuildConfig.WEB_ORIGIN)) {
+        // Notification schemes open the app home; their path lives only in the bridge event.
+        when (val decision = AppLinkRouter.decide(data?.toString(), BuildConfig.WEB_ORIGIN)) {
             LaunchDecision.NotConfigured -> showFallback(OfflineActivity.REASON_NOT_CONFIGURED, null)
             is LaunchDecision.Open -> openInTwa(decision.url)
         }
@@ -197,12 +212,14 @@ class TwaLauncherActivity : Activity() {
             return
         }
 
+        disconnectBrowser()
         val origin = Uri.parse(BuildConfig.WEB_ORIGIN)
         val callback = TwaChannelCallback(router = buildRouter(BuildConfig.WEB_ORIGIN), origin = origin)
+        channelCallback = callback
 
         val serviceConnection = object : CustomTabsServiceConnection() {
             override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
-                if (launched || isFinishing || isDestroyed) return
+                if (channelCallback !== callback || launched || isFinishing || isDestroyed) return
                 launched = true
 
                 client.warmup(0L)
@@ -211,16 +228,15 @@ class TwaLauncherActivity : Activity() {
                     showFallback(OfflineActivity.REASON_BROWSER_UNAVAILABLE, url)
                     return
                 }
-                callback.attach(session)
-                session.requestPostMessageChannel(origin)
                 TwaSessionHolder.hold(this@TwaLauncherActivity, callback, session)
+                callback.attach(session)
 
                 val twaIntent = TrustedWebActivityIntentBuilder(Uri.parse(url)).build(session)
                 twaIntent.launchTrustedWebActivity(this@TwaLauncherActivity)
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                TwaSessionHolder.clear()
+                if (channelCallback === callback) disconnectBrowser()
             }
         }
         connection = serviceConnection
@@ -252,16 +268,18 @@ class TwaLauncherActivity : Activity() {
             environment = BuildConfig.APP_ENVIRONMENT,
             appVersionName = BuildConfig.VERSION_NAME,
             appVersionCode = BuildConfig.VERSION_CODE,
-            enabledCapabilities = listOf(
-                BridgeProtocol.CAP_NOTIFICATIONS,
-                BridgeProtocol.CAP_BARCODE_SCAN,
-                BridgeProtocol.CAP_PRINTER,
-                BridgeProtocol.CAP_CRM_CALLER_ID,
-                BridgeProtocol.CAP_BIOMETRIC,
-                BridgeProtocol.CAP_SHARE,
-                BridgeProtocol.CAP_MEDIA_CAPTURE,
-                BridgeProtocol.CAP_BACKGROUND_SYNC,
-            ),
+            enabledCapabilities = buildList {
+                add(BridgeProtocol.CAP_NOTIFICATIONS)
+                if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(applicationContext) == ConnectionResult.SUCCESS) {
+                    add(BridgeProtocol.CAP_BARCODE_SCAN)
+                }
+                add(BridgeProtocol.CAP_PRINTER)
+                add(BridgeProtocol.CAP_CRM_CALLER_ID)
+                add(BridgeProtocol.CAP_BIOMETRIC)
+                add(BridgeProtocol.CAP_SHARE)
+                add(BridgeProtocol.CAP_MEDIA_CAPTURE)
+                add(BridgeProtocol.CAP_BACKGROUND_SYNC)
+            },
             notificationPermissionProvider = ::readNotificationPermissionState,
             installationIdProvider = { InstallationId.read(applicationContext) },
             notificationsRegisterHandler = ::handleNotificationsRegister,
@@ -269,7 +287,7 @@ class TwaLauncherActivity : Activity() {
                 CommandOutcome.Success(AndroidBiometricGateway.readStatus(applicationContext))
             },
             biometricAuthenticateHandler = ::handleBiometricAuthenticate,
-            scannerScanHandler = ::handleScannerScan,
+            scannerScanHandler = { handleScannerScan() },
             mediaPickHandler = ::handleMediaPick,
             shareOpenHandler = { payload ->
                 val title = payload.optString("title", "اشتراک‌گذاری")
@@ -478,32 +496,39 @@ class TwaLauncherActivity : Activity() {
             payload.optString("promptSubtitle", "برای ادامه هویت خود را تأیید کنید"),
         )
 
+        val allowDeviceCredential = payload.optBoolean("allowDeviceCredential", true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return confirmWithBiometricPrompt(promptTitle, promptSubtitle, challengeId, allowDeviceCredential)
+        }
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             ?: return CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY)
 
+        if (!allowDeviceCredential) {
+            return CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, "Biometric-only confirmation is unavailable.")
+        }
         val confirmIntent = keyguard.createConfirmDeviceCredentialIntent(promptTitle, promptSubtitle)
-            ?: return CommandOutcome.Success(
-                AndroidBiometricGateway.buildSuccessResult(
-                    method = "biometric",
-                    challengeId = challengeId,
-                    verifiedAtIso = utcNowIso(),
-                ),
-            )
+            ?: return CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, "Device credential confirmation is unavailable.")
 
-        val latch = CountDownLatch(1)
-        pendingCredentialConfirmed.set(false)
-        pendingCredentialConfirmLatch.set(latch)
+        val confirmation = CredentialConfirmation()
+        if (!pendingCredentialConfirmation.compareAndSet(null, confirmation)) {
+            return CommandOutcome.Failure(BridgeProtocol.ERR_NATIVE_FAILURE, "Device credential confirmation is already open.")
+        }
         runOnUiThread {
-            startActivityForResult(confirmIntent, REQ_CONFIRM_DEVICE_CREDENTIAL)
+            try {
+                if (isFinishing || isDestroyed) error("Activity is not available")
+                startActivityForResult(confirmIntent, REQ_CONFIRM_DEVICE_CREDENTIAL)
+            } catch (_: Exception) {
+                pendingCredentialConfirmation.compareAndSet(confirmation, null)
+                confirmation.done.countDown()
+            }
         }
-        val completed = latch.await(45, TimeUnit.SECONDS)
-        if (!completed) {
-            return CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Biometric authentication timed out.")
+        if (!confirmation.done.await(45, TimeUnit.SECONDS)) {
+            return CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Device credential confirmation timed out.")
         }
-        return if (pendingCredentialConfirmed.get()) {
+        return if (confirmation.confirmed) {
             CommandOutcome.Success(
                 AndroidBiometricGateway.buildSuccessResult(
-                    method = "biometric",
+                    method = "device_credential",
                     challengeId = challengeId,
                     verifiedAtIso = utcNowIso(),
                 ),
@@ -513,62 +538,119 @@ class TwaLauncherActivity : Activity() {
         }
     }
 
-    private fun handleScannerScan(payload: JSONObject): CommandOutcome {
-        // Prefer Google Code Scanner (permissionless) when bundled via reflection;
-        // otherwise return unsupported_capability so the web client immediately uses its
-        // camera/BarcodeDetector/manual fallback without crashing.
-        return try {
-            val scannerClass = Class.forName("com.google.mlkit.vision.codescanner.GmsBarcodeScanning")
-            val getClient = scannerClass.getMethod("getClient", Context::class.java)
-            val client = getClient.invoke(null, this)
-            val startScan = client.javaClass.getMethod("startScan")
-            val task = startScan.invoke(client)
-            val latch = CountDownLatch(1)
-            val scanOutcome = AtomicReference<CommandOutcome>(
-                CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Scan cancelled."),
-            )
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun confirmWithBiometricPrompt(
+        title: String,
+        subtitle: String,
+        challengeId: String?,
+        allowDeviceCredential: Boolean,
+    ): CommandOutcome {
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            (if (allowDeviceCredential) BiometricManager.Authenticators.DEVICE_CREDENTIAL else 0)
+        val manager = getSystemService(BiometricManager::class.java)
+        if (manager?.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            return CommandOutcome.Failure(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, "No permitted authenticator is available.")
+        }
+        val latch = CountDownLatch(1)
+        val outcome = AtomicReference<CommandOutcome>()
+        val cancellation = CancellationSignal()
+        fun complete(result: CommandOutcome) {
+            if (outcome.compareAndSet(null, result)) latch.countDown()
+        }
+        val cancelled = CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Biometric authentication cancelled.")
+        val failed = CommandOutcome.Failure(BridgeProtocol.ERR_NATIVE_FAILURE, "Biometric authentication failed.")
+        runOnUiThread {
+            if (isFinishing || isDestroyed || cancellation.isCanceled) {
+                complete(cancelled)
+                return@runOnUiThread
+            }
+            try {
+                val builder = BiometricPrompt.Builder(this)
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setAllowedAuthenticators(authenticators)
+                if (!allowDeviceCredential) builder.setNegativeButton("لغو", mainExecutor) { _, _ -> complete(cancelled) }
+                builder.build().authenticate(cancellation, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        val method = when (result.authenticationType) {
+                            BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC -> "biometric"
+                            BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL ->
+                                if (allowDeviceCredential) "device_credential" else null
+                            else -> null
+                        }
+                        complete(if (method == null) failed else CommandOutcome.Success(
+                            AndroidBiometricGateway.buildSuccessResult(method, challengeId, utcNowIso()),
+                        ))
+                    }
 
-            val onSuccessClass = Class.forName("com.google.android.gms.tasks.OnSuccessListener")
-            val successProxy = java.lang.reflect.Proxy.newProxyInstance(
-                onSuccessClass.classLoader,
-                arrayOf(onSuccessClass),
-            ) { _, method, args ->
-                if (method.name == "onSuccess" && args != null && args.isNotEmpty() && args[0] != null) {
-                    val barcode = args[0]
-                    val rawValue = barcode.javaClass.getMethod("getRawValue").invoke(barcode) as? String ?: ""
-                    val built = AndroidBarcodeScanner.buildScanResult(
-                        rawValue = rawValue,
-                        rawFormat = payload.optString("purpose", "code_128"),
-                        source = "code_scanner",
-                    )
-                    scanOutcome.set(
-                        if (built != null) {
-                            CommandOutcome.Success(built)
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        complete(when (errorCode) {
+                            BiometricPrompt.BIOMETRIC_ERROR_CANCELED, BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> cancelled
+                            else -> failed
+                        })
+                    }
+                })
+            } catch (_: Exception) {
+                complete(failed)
+            }
+        }
+        return try {
+            if (latch.await(45, TimeUnit.SECONDS)) outcome.get()
+            else CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Biometric authentication timed out.")
+        } finally {
+            if (outcome.get() == null) cancellation.cancel()
+        }
+    }
+
+    private fun handleScannerScan(): CommandOutcome {
+        val unavailable = CommandOutcome.Failure(
+            BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY,
+            "Google Code Scanner is unavailable; use the web camera scanner.",
+        )
+        val latch = CountDownLatch(1)
+        val outcome = AtomicReference<CommandOutcome>()
+        val cancelled = CommandOutcome.Failure(BridgeProtocol.ERR_USER_CANCELLED, "Scan cancelled.")
+        val timedOut = CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Barcode scan timed out.")
+        fun complete(result: CommandOutcome) {
+            if (outcome.compareAndSet(null, result)) latch.countDown()
+        }
+        runOnUiThread {
+            if (outcome.get() != null) return@runOnUiThread
+            if (isFinishing || isDestroyed) {
+                complete(unavailable)
+                return@runOnUiThread
+            }
+            try {
+                GmsBarcodeScanning.getClient(this).startScan()
+                    .addOnSuccessListener { barcode ->
+                        val scan = AndroidBarcodeScanner.buildScanResult(
+                            rawValue = barcode.rawValue.orEmpty(),
+                            rawFormat = barcode.format.toString(),
+                        )
+                        complete(
+                            if (scan != null) CommandOutcome.Success(scan)
+                            else CommandOutcome.Failure(BridgeProtocol.ERR_INVALID_PAYLOAD, "Empty barcode value."),
+                        )
+                    }
+                    .addOnCanceledListener { complete(cancelled) }
+                    .addOnFailureListener { error ->
+                        complete(if ((error as? MlKitException)?.errorCode == MlKitException.CODE_SCANNER_CANCELLED) {
+                            cancelled
                         } else {
-                            CommandOutcome.Failure(BridgeProtocol.ERR_INVALID_PAYLOAD, "Empty barcode value.")
-                        },
-                    )
-                    latch.countDown()
-                }
-                null
+                            unavailable
+                        })
+                    }
+            } catch (_: Exception) {
+                complete(unavailable)
             }
-            task.javaClass.getMethod("addOnSuccessListener", onSuccessClass).invoke(task, successProxy)
-            val completed = latch.await(30, TimeUnit.SECONDS)
-            if (!completed) {
-                CommandOutcome.Failure(BridgeProtocol.ERR_TIMEOUT, "Barcode scan timed out.")
-            } else {
-                scanOutcome.get()
-            }
-        } catch (_: ClassNotFoundException) {
-            CommandOutcome.Failure(
-                BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY,
-                "Google Code Scanner is not bundled; fall back to web camera scanner.",
-            )
-        } catch (err: Exception) {
-            CommandOutcome.Failure(
-                BridgeProtocol.ERR_NATIVE_FAILURE,
-                err.message ?: "Native barcode scan failed.",
-            )
+        }
+        return try {
+            if (!latch.await(30, TimeUnit.SECONDS)) complete(timedOut)
+            outcome.get()
+        } finally {
+            // startScan has no caller cancellation handle. Prevent a queued launch
+            // and ignore late results when the bridge worker is torn down.
+            complete(cancelled)
         }
     }
 
@@ -722,32 +804,10 @@ class TwaLauncherActivity : Activity() {
                     CommandOutcome.Failure(BridgeProtocol.ERR_NATIVE_FAILURE, "Bluetooth print failed.")
                 }
             }
-            "system_print" -> {
-                CommandOutcome.Success(
-                    AndroidPrintingGateway.buildPrintResult(
-                        printed = true,
-                        transport = "system_print",
-                        jobId = jobName,
-                        bytesSent = rawBytes.size,
-                    ),
-                )
-            }
-            "pdf_share" -> {
-                val chooser = AndroidMediaPickerAndShare.createShareChooserIntent(
-                    title = jobName,
-                    text = jobName,
-                    url = null,
-                )
-                runOnUiThread { startActivity(chooser) }
-                CommandOutcome.Success(
-                    AndroidPrintingGateway.buildPrintResult(
-                        printed = true,
-                        transport = "pdf_share",
-                        jobId = jobName,
-                        bytesSent = rawBytes.size,
-                    ),
-                )
-            }
+            "system_print", "pdf_share" -> CommandOutcome.Failure(
+                BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY,
+                "This Android build cannot deliver documents through this transport.",
+            )
             else -> CommandOutcome.Failure(BridgeProtocol.ERR_INVALID_PAYLOAD, "Unsupported print transport.")
         }
     }

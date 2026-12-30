@@ -130,6 +130,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.firebase.messaging)
+    implementation(libs.google.code.scanner)
 
     testImplementation(libs.junit)
     // Unit tests run on the JVM, where android.jar's org.json is only a stub. The real parser is

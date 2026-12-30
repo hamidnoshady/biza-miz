@@ -42,8 +42,13 @@ internal object TwaSessionHolder {
     fun isChannelReady(): Boolean = channelReady && sessionRef?.get() != null
 
     @Synchronized
-    fun onChannelReady(session: CustomTabsSession?) {
-        val activeSession = session ?: sessionRef?.get() ?: return
+    fun onChannelClosed(session: CustomTabsSession) {
+        if (sessionRef?.get() === session) channelReady = false
+    }
+
+    @Synchronized
+    fun onChannelReady(activeSession: CustomTabsSession) {
+        if (sessionRef?.get() !== activeSession) return
         channelReady = true
         while (pendingEvents.isNotEmpty()) {
             val (name, payload) = pendingEvents.pollFirst() ?: break
@@ -78,16 +83,16 @@ internal object TwaSessionHolder {
                 session.postMessage(frame, null)
                 true
             } catch (_: Exception) {
-                enqueuePendingEvent(name, payload)
+                enqueueForNextChannel(name, payload)
                 false
             }
         }
-        enqueuePendingEvent(name, payload)
+        enqueueForNextChannel(name, payload)
         return false
     }
 
     @Synchronized
-    private fun enqueuePendingEvent(name: String, payload: JSONObject) {
+    fun enqueueForNextChannel(name: String, payload: JSONObject) {
         if (!BridgeProtocol.ALLOWLISTED_EVENTS.contains(name)) return
         while (pendingEvents.size >= MAX_BUFFERED_EVENTS) {
             pendingEvents.pollFirst()
@@ -101,10 +106,12 @@ internal object TwaSessionHolder {
     }
 
     @Synchronized
-    fun clear() {
+    fun clear(callback: CustomTabsCallback) {
+        if (callbackRef?.get() !== callback) return
         contextRef = null
         callbackRef = null
         sessionRef = null
         channelReady = false
+        pendingReconcileProvider = null
     }
 }

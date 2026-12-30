@@ -65,6 +65,10 @@
             android:name="asset_statements"
             android:value="[{&quot;relation&quot;: [&quot;delegate_permission/common.handle_all_urls&quot;, &quot;delegate_permission/common.use_as_origin&quot;], &quot;target&quot;: {&quot;namespace&quot;: &quot;web&quot;, &quot;site&quot;: &quot;https://${appLinkHost}&quot;}}]" />
 
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".TwaLauncherActivity"
             android:exported="true"

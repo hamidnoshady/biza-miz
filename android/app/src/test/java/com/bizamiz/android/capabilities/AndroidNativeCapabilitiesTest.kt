@@ -32,6 +32,14 @@ class AndroidNativeCapabilitiesTest {
     }
 
     @Test
+    fun `uses SDK format values for QR and retail barcodes`() {
+        assertEquals("qr_code", AndroidBarcodeScanner.buildScanResult("QR payload", "256")?.getString("format"))
+        assertEquals("ean_13", AndroidBarcodeScanner.buildScanResult("6260123456789", "32")?.getString("format"))
+        assertEquals("unknown", AndroidBarcodeScanner.buildScanResult("123", "-1")?.getString("format"))
+        assertNull(AndroidBarcodeScanner.buildScanResult(" ", "256"))
+    }
+
+    @Test
     fun `enforces notification deduplication, burst rate limit, and payload sanitization`() {
         assertTrue(NotificationChannelManager.shouldDeliverNotification("orders", "msg-1", 10_000L))
         // Duplicate messageId is dropped even after interval.
