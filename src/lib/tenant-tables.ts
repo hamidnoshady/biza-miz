@@ -199,6 +199,12 @@ export const EXEMPT_TABLES = new Set([
   // RLS-protected and deliberately absent from this list.
   "knowledge_tours",
   "knowledge_tour_revisions",
+  // Migration 0353 — persisted Superadmin Template Studio governance over the
+  // canonical playbook catalogue (issue #1590). Deployment-wide platform
+  // rows with no business_id; writes are `/api/platform/template-studio/*`
+  // only and tenant galleries read the validated live published revision.
+  "playbook_templates",
+  "playbook_template_revisions",
   // Migration 0132 — the super-admin console's whole-system backup: its config,
   // its run history, the hashed tokens that let another server pull artifacts,
   // the peers this install may restore from, and the restore log. All of it

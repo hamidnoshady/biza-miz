@@ -2081,6 +2081,15 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     test: "integration/platform-system-backup.integration.test.ts + integration/platform-backup-cloud.integration.test.ts + integration/tenant-backup-service.integration.test.ts + integration/platform-mcp.integration.test.ts",
   },
   {
+    id: "platform.template-studio",
+    module: "Platform — Content",
+    entity: "Superadmin Template Studio governance (read, edit, preview, publish, rollback, audit)",
+    routes: ["platform/template-studio"],
+    status: "route-only (by design)",
+    note: "issue #1590: Studio saves, publishes, rolls back and previews localized playbook governance over existing canonical playbook keys only. It is an owner/engineer console workflow with server-side validation, recent-auth publish gating, immutable append-only revisions and platform audit; no new execution engine or MCP verb is exposed, and tenant playbooks still execute only their canonical bindings.",
+    test: "src/app/api/platform/template-studio/route.test.ts + src/lib/playbooks/studio-service.test.ts",
+  },
+  {
     id: "platform.security",
     module: "Platform — Security",
     entity: "Audit log, support tickets, admins, platform sessions, pairing",

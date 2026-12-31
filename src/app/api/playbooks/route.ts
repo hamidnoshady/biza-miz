@@ -4,7 +4,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { isAppAvailable } from "@/lib/app-availability-service";
 import { isModuleEnabled } from "@/lib/industry-guard";
 import { resolveAdaptiveContextForMember, readPreferences, upsertPreferences } from "@/lib/adaptive-context-service";
-import { PLAYBOOK_CATALOG, playbookByKey } from "@/lib/playbooks/catalog";
+import { effectivePlaybookByKey, effectivePlaybookCatalog } from "@/lib/playbooks/studio-service";
 import { rankPlaybooks, evaluateEligibility } from "@/lib/playbooks/eligibility";
 import { buildPreflightForTemplate } from "@/lib/playbooks/preflight-service";
 import { validateQuickInputs } from "@/lib/playbooks/quick-input";
@@ -48,7 +48,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
 
   if (op === "detail") {
     const key = request.nextUrl.searchParams.get("key") ?? "";
-    const template = playbookByKey(key);
+    const template = await effectivePlaybookByKey(key);
     if (!template || template.publicationState !== "published") return NextResponse.json({ error: "not_found" }, { status: 404 });
     const ctx = await resolveAdaptiveContextForMember({ businessId: session.businessId, userId: session.sub });
     const eligibility = evaluateEligibility(template, ctx);
@@ -72,7 +72,8 @@ export const GET = withTenantScope(async (request: NextRequest) => {
   // Default: deterministic discovery. No AI call.
   const app = request.nextUrl.searchParams.get("app");
   const ctx = await resolveAdaptiveContextForMember({ businessId: session.businessId, userId: session.sub });
-  const ranked = rankPlaybooks(PLAYBOOK_CATALOG.filter((t) => (app ? t.owningApp === app : true)), ctx);
+  const catalog = await effectivePlaybookCatalog();
+  const ranked = rankPlaybooks(catalog.filter((t) => (app ? t.owningApp === app : true)), ctx);
   const instances = await listPlaybookInstances(session.businessId, { limit: 500 });
   const activeByTemplate = new Map<string, number>();
   for (const i of instances) {
@@ -135,7 +136,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
 
   if (op !== "preflight" && op !== "launch") return NextResponse.json({ error: "unknown_op" }, { status: 400 });
 
-  const template = playbookByKey(body.key ?? "");
+  const template = await effectivePlaybookByKey(body.key ?? "");
   if (!template || template.publicationState !== "published" || template.availability === "coming_later") {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }

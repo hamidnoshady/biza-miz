@@ -74,6 +74,8 @@ export const PLATFORM_CAPABILITY_LABELS: Record<PlatformCapability, string> = {
   "business.delete": "حذف دائمی کسب‌وکار",
   "admins.manage": "مدیریت مدیران",
   "updates.manage": "مدیریت به‌روزرسانی‌ها",
+  "template_studio.edit": "ویرایش قالب‌های استودیوی الگوها",
+  "template_studio.publish": "انتشار قالب‌های استودیوی الگوها",
   "ai.config.manage": "پیکربندی هوش مصنوعی سکو",
 };
 

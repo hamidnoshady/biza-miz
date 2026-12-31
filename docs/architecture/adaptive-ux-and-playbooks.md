@@ -112,13 +112,29 @@ Per (business, member): density simple/advanced, myTools, pinned, favorites, dis
 ### 3.6 Superadmin Template Studio
 
 `/platform/template-studio` + `/api/platform/template-studio/*`, `requirePlatformAdmin`, separate
-author/edit vs publish permissions, no-code **approved blocks only**
+author/edit (`template_studio.edit`: engineer/owner) vs publish (`template_studio.publish`: owner
+only + recent re-auth) permissions. No-code **approved blocks only**
 (`trigger → condition → CRM task | Growth action → approval → result`), typed field
 config/defaults/validation, targeting validated **server-side**, synthetic simulation
 (solo/small/large × industry × capability × role; **no production writes/sends/charges**),
 draft→validation→review→publish→staged rollout→immutable versions→diff→audit→rollback,
-analytics from real events. **This session lands the canonical catalog + simulate + read model;
-full no-code persistence is Wave-5 (see matrix).**
+analytics from real events.
+
+**Landed bounded persistence slice (migration `0353_playbook_template_studio.sql`):**
+`playbook_templates` + append-only `playbook_template_revisions` (exempt platform catalogue tables
+in `src/lib/tenant-tables.ts`) govern the existing canonical template keys. The API validates
+whitelisted typed definitions server-side (`parseStudioTemplateInput`, no arbitrary SQL/JS and no
+execution-binding changes), enforces required `expectedVersion` concurrency on updates/publish/rollback + semantic version bumps,
+previews the synthetic simulation matrix without writes/sends, publishes only definitions that pass
+`validateForPublish` + `simulationProblems`, audits every save/publish/rollback/archive into
+`platform_audit_log` inside the same mutation transaction, and rolls back by appending a previously-published revision as a new version.
+`/api/playbooks` merges the live published revision over the typed seed catalogue, so a Studio
+publish/rollback changes tenant galleries while drafts/archived rows stay invisible and launched
+instances keep their immutable `template_version` snapshots. The V18/V19/V20 Persian RTL page edits
+copy/availability/steps/setup/safety metadata, shows version history, structural diff and replayable
+step-up on stale auth. **Remaining follow-up:** full no-code approved-block builder/new keys outside
+the seed catalogue, staged rollout cohorts, analytics from real events, and owner-approved visual
+baselines/CI evidence.
 
 ## 4. Security & consent (mandatory)
 
@@ -157,7 +173,7 @@ checklists.
 | G8 | ≥1 CRM + ≥1 Growth end-to-end, trustworthy | CRM executor + Growth message-campaign adapter | integration test | in-progress |
 | G9 | Missing capabilities disable safely | `eligibility` | `eligibility.test.ts` | in-progress |
 | G10 | No duplicate engine | reuses canonical services | `crm-app-boundaries`, arch test | verified |
-| G11 | Studio author/validate/publish/target/version/rollback | `studio.ts` contracts (publish gate, diff, simulate, rollback) | `studio.test.ts` | in-progress (UI/persistence pending) |
+| G11 | Studio author/validate/publish/target/version/rollback | `studio.ts`, `studio-persistence.ts`, `studio-service.ts`, migration 0353, `/api/platform/template-studio/*`, V18 `/platform/template-studio` | `studio.test.ts`, `studio-persistence.test.ts`, `template-studio/route.test.ts`, `template-studio/page.test.tsx` | in-progress (no-code block builder/staged rollout/analytics pending) |
 | G12 | Active instances immutable across publish | `template_version` snapshot | — | in-progress |
 | G13 | Inline AI same forms, no escalation | — | — | not-started |
 | G14 | Tenant/branch isolation; approval; consent | RLS + permission re-check | tenant-isolation test | in-progress |
