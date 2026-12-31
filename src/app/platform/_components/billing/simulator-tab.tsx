@@ -17,6 +17,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { platformFetch } from "@/lib/platform-client";
+import { BillingPriceHistoryCard } from "./price-history-card";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { parseSafeIntInput, tomanLabel } from "@/lib/platform-money";
@@ -1174,6 +1175,12 @@ export function BillingSimulatorTab() {
           {result.mode === "hybrid" && <HybridResult simulation={result} />}
         </Card>
       )}
+
+      <BillingPriceHistoryCard
+        plans={planOptions}
+        meters={meterOptions}
+        services={serviceOptions}
+      />
     </div>
   );
 }
