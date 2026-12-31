@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { updateDesktopReleaseRollout, type ReleaseLifecycleStatus, type ReleaseRolloutState } from "@/lib/desktop-release-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { isUuid } from "@/lib/uuid";
 
 interface Context { params: Promise<{ id: string }> }
@@ -8,6 +9,8 @@ interface Context { params: Promise<{ id: string }> }
 export const PATCH = withPlatformScope(async (request: NextRequest, context: Context) => {
   const { session, error } = await requirePlatformCapability("updates.manage");
   if (error) return error;
+  const recentError = requireRecentAuth(session);
+  if (recentError) return recentError;
   const { id } = await context.params;
   if (!isUuid(id)) return NextResponse.json({ error: "not_found" }, { status: 404 });
   let body: Record<string, unknown>;

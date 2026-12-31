@@ -9,9 +9,11 @@ import { listDesktopReleases } from "@/lib/desktop-release-service";
 import { validateDesktopUpdatePolicyPatch, POLICY_KEYS } from "@/lib/desktop-update-policy";
 import {
   readBusinessPolicyOverview,
+  readDesktopUpdatePolicyHistory,
   writeDesktopUpdatePolicy,
   type PolicyTarget,
 } from "@/lib/desktop-update-policy-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { isUuid } from "@/lib/uuid";
 
 /** The platform default plus every override one business has (read-only: any platform admin). */
@@ -22,7 +24,8 @@ export const GET = withPlatformScope(async (request: NextRequest) => {
   if (!businessId || !isUuid(businessId)) return NextResponse.json({ error: "invalid_business" }, { status: 400 });
   const overview = await readBusinessPolicyOverview(businessId);
   if (!overview) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  return NextResponse.json(overview);
+  const history = await readDesktopUpdatePolicyHistory(businessId);
+  return NextResponse.json({ ...overview, history });
 });
 
 function parseTarget(value: unknown): PolicyTarget | null {
@@ -53,6 +56,8 @@ function parseTarget(value: unknown): PolicyTarget | null {
 export const PUT = withPlatformScope(async (request: NextRequest) => {
   const { session, error } = await requirePlatformCapability("updates.manage");
   if (error) return error;
+  const recentError = requireRecentAuth(session);
+  if (recentError) return recentError;
   let body: Record<string, unknown>;
   try { body = await request.json(); }
   catch { return NextResponse.json({ error: "bad_request" }, { status: 400 }); }

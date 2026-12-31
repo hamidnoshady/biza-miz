@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 const dir = join(process.cwd(), "src/app/platform/businesses/[id]/backups");
 const read = (name: string) => readFileSync(join(dir, name), "utf8");
 
-const newSurfaces = ["controls.tsx", "step-up.tsx", "artifact-actions.tsx"] as const;
+const newSurfaces = ["controls.tsx", "artifact-actions.tsx"] as const;
 
 describe("backup console design-system compliance", () => {
   it.each(newSurfaces)("%s does not use legacy page-chrome or platform UI controls", (file) => {
@@ -36,7 +36,7 @@ describe("backup console design-system compliance", () => {
       expect(controls).toContain(token);
     }
 
-    const stepUp = read("step-up.tsx");
+    const stepUp = readFileSync(join(process.cwd(), "src/app/platform/_components/platform-step-up.tsx"), "utf8");
     for (const token of ["V18Panel", "V18Button", "V18Field", "V18Alert", "v18-input"]) {
       expect(stepUp).toContain(token);
     }

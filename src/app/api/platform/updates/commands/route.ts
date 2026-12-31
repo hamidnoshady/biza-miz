@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { platformAudit, requirePlatformAdmin, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { DESKTOP_UPDATE_COMMANDS } from "@/lib/desktop-update-command";
 import { createDesktopUpdateCommand, listDeviceUpdateCommands } from "@/lib/desktop-update-command-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { isUuid } from "@/lib/uuid";
 
 export const GET = withPlatformScope(async (request: NextRequest) => {
@@ -17,6 +18,8 @@ export const GET = withPlatformScope(async (request: NextRequest) => {
 export const POST = withPlatformScope(async (request: NextRequest) => {
   const { session, error } = await requirePlatformCapability("updates.manage");
   if (error) return error;
+  const recentError = requireRecentAuth(session);
+  if (recentError) return recentError;
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "bad_request" }, { status: 400 }); }
   if (!isUuid(body.businessId) || !isUuid(body.siteDeviceId) ||

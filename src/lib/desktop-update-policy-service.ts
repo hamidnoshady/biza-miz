@@ -265,6 +265,79 @@ export async function writeDesktopUpdatePolicy(input: PolicyWriteInput): Promise
   });
 }
 
+export interface DesktopUpdatePolicyAuditEntry {
+  id: string;
+  at: string;
+  adminId: string | null;
+  adminName: string | null;
+  entityId: string | null;
+  reason: string | null;
+  target: Record<string, unknown> | null;
+  version: number | null;
+  set: DesktopUpdatePolicyPatch;
+  clear: string[];
+  before: DesktopUpdatePolicyPatch;
+  after: DesktopUpdatePolicyPatch;
+}
+
+/**
+ * Recent policy writes for one business plus platform-wide defaults, newest
+ * first. The console shows this next to the editor so "who changed this device
+ * policy and why" is answerable without leaving the page. Reads run under the
+ * platform bypass because the platform-default rows carry no business id.
+ */
+export async function readDesktopUpdatePolicyHistory(
+  businessId: string,
+  limit = 30,
+): Promise<DesktopUpdatePolicyAuditEntry[]> {
+  const capped = Math.max(1, Math.min(100, Math.trunc(limit)));
+  return withoutTenantScope("platform", async () => {
+    const { rows } = await query<{
+      id: string;
+      admin_id: string | null;
+      admin_name: string | null;
+      entity_id: string | null;
+      payload: unknown;
+      created_at: Date | string;
+    }>(
+      `SELECT al.id::text AS id, al.platform_admin_id AS admin_id, pa.full_name AS admin_name,
+              al.entity_id, al.payload, al.created_at
+         FROM platform_audit_log al
+         LEFT JOIN platform_admins pa ON pa.id = al.platform_admin_id
+        WHERE al.action = 'desktop_update_policy.write'
+          AND (al.business_id = $1 OR al.business_id IS NULL)
+        ORDER BY al.created_at DESC, al.id DESC
+        LIMIT $2`,
+      [businessId, capped],
+    );
+    return rows.map((row) => {
+      const payload = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+        ? row.payload as Record<string, unknown>
+        : {};
+      const target = payload.target && typeof payload.target === "object" && !Array.isArray(payload.target)
+        ? payload.target as Record<string, unknown>
+        : null;
+      const version = Number(payload.version);
+      return {
+        id: row.id,
+        at: iso(row.created_at),
+        adminId: row.admin_id,
+        adminName: row.admin_name,
+        entityId: row.entity_id,
+        reason: typeof payload.reason === "string" ? payload.reason : null,
+        target,
+        version: Number.isSafeInteger(version) && version > 0 ? version : null,
+        set: storedPatch(payload.set),
+        clear: Array.isArray(payload.clear)
+          ? payload.clear.filter((key): key is string => typeof key === "string")
+          : [],
+        before: storedPatch(payload.before),
+        after: storedPatch(payload.after),
+      };
+    });
+  });
+}
+
 export interface BusinessPolicyOverview {
   platform: PolicyLayer;
   layers: Array<PolicyLayer & { locationId: string | null; siteDeviceId: string | null }>;
