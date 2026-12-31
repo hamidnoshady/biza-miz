@@ -173,7 +173,7 @@ describe("issue #1194 — the platform realm on a site runtime", () => {
     }
     const result = await call("POST", "/api/platform/auth/login", {
       ip: "198.51.100.101",
-      headers: { cookie: HOSTILE_CREDENTIALS.forgedPlatform },
+      headers: { cookie: HOSTILE_CREDENTIALS.forgedPlatform, origin: "http://localhost:3000" },
     });
     expect(result.status).not.toBe(404);
     expect(result.passed).toBe(true);

@@ -42,6 +42,7 @@ describe("Accounting sidebar of the service trades", () => {
       ["سفارش‌ها", "/accounting/orders"],
       ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
       ["صورتحساب و دریافت", ACCOUNTING_WORKSPACE_HREFS.pos],
+      ["درآمدها", "/accounting/income"],
     ]);
   });
 
@@ -51,6 +52,7 @@ describe("Accounting sidebar of the service trades", () => {
       ["سفارش‌ها", "/accounting/orders"],
       ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
       ["صورتحساب خدمات", ACCOUNTING_WORKSPACE_HREFS.pos],
+      ["درآمدها", "/accounting/income"],
     ]);
   });
 
@@ -64,6 +66,7 @@ describe("Accounting sidebar of the service trades", () => {
       ["سفارش‌ها", "/accounting/orders"],
       ["تاریخچه سفارش‌ها", ACCOUNTING_WORKSPACE_HREFS.ordersHistory],
       ["صورتحساب و دریافت", ACCOUNTING_WORKSPACE_HREFS.pos],
+      ["درآمدها", "/accounting/income"],
     ]);
   });
 
@@ -83,6 +86,7 @@ describe("Accounting sidebar of the service trades", () => {
     expect(groups.some((group) => group.key === "ledger")).toBe(true);
     // An accountant holds neither orders.create nor payments.take, so the till
     // gate (`canUsePos`) still keeps the invoice screen away from them.
-    expect(groups.find((group) => group.key === "sales")).toBeUndefined();
+    const sales = groups.find((group) => group.key === "sales");
+    expect(sales?.entries).toEqual([{ label: "درآمدها", href: "/accounting/income", section: "income" }]);
   });
 });

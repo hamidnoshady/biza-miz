@@ -35,6 +35,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
+import { isUuid } from "@/lib/uuid";
 import {
   formatBranchTimestamp,
   formatBusinessDate,
@@ -503,13 +504,11 @@ export function DocumentsSection({ readOnly = false }: { readOnly?: boolean } = 
     });
   }, []);
 
-  // A posted document's «مشاهده سند» link lands with `?tab=documents&doc=<id>`:
-  // open that document's detail drawer once on mount.
+  // Posting and voucher links share the authorized document drawer.
+  const docId = searchParams.get("doc");
   useEffect(() => {
-    const docId = searchParams.get("doc");
-    if (docId) openDetail(docId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (isUuid(docId)) openDetail(docId);
+  }, [docId, openDetail]);
 
   /** The register's short label for a kind, from its own chip list. */
   const kindShortLabel = useCallback(

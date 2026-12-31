@@ -108,7 +108,7 @@ function jsonRequest(body: unknown): NextRequest {
   return new NextRequest(new URL("http://localhost:3000/api/platform/ai/widgets"), {
     method: "POST",
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.44", "user-agent": "Widget audit test" },
   });
 }
 
@@ -157,7 +157,10 @@ describe("the platform recommended-widgets route", () => {
       expect.objectContaining({ name: "حاشیهٔ پروژه" }),
     );
     expect(platformAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "ai_widget_template.create", entity: "ai_widget_templates" }), client,
+      expect.objectContaining({
+        action: "ai_widget_template.create", entity: "ai_widget_templates",
+        ipAddress: "203.0.113.44", userAgent: "Widget audit test",
+      }), client,
     );
   });
 
@@ -217,6 +220,7 @@ describe("the platform recommended-widgets route", () => {
       new NextRequest(new URL("http://localhost:3000/api/platform/ai/widgets/11111111-1111-1111-1111-111111111111"), {
         method: "PATCH",
         body: JSON.stringify({ enabled: true }),
+        headers: { "x-forwarded-for": "203.0.113.45", "user-agent": "Widget status test" },
       }),
       { params: Promise.resolve({ id: "11111111-1111-1111-1111-111111111111" }) },
     );
@@ -226,7 +230,9 @@ describe("the platform recommended-widgets route", () => {
       true,
     );
     expect(platformAudit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: "ai_widget_template.enable" }), client,
+      expect.objectContaining({
+        action: "ai_widget_template.enable", ipAddress: "203.0.113.45", userAgent: "Widget status test",
+      }), client,
     );
 
     const bad = await PATCH(

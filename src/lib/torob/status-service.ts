@@ -31,7 +31,6 @@
 import { query, withTenantTransaction } from "../db";
 import { productIdFromPageUnique } from "./observed-state";
 import {
-  createShopApiThrottle,
   listTorobProducts,
   readTorobShopInfo,
   setTorobPagesActive,
@@ -393,9 +392,8 @@ export async function observeTorobShop(input: {
     domain: shop.domain,
     env,
     fetchImpl: input.fetchImpl,
-    // One gate for the whole refresh: the limit is per shop across every Shop API
-    // endpoint, so a fresh throttle per call would be a burst by construction.
-    throttle: input.throttle ?? createShopApiThrottle(),
+    // Production uses the client's shared per-shop gate across all endpoints.
+    throttle: input.throttle,
   };
 
   try {
@@ -609,7 +607,6 @@ export async function setPagesOnTorob(input: {
       active: input.active,
       env,
       fetchImpl: input.fetchImpl,
-      throttle: createShopApiThrottle(),
     });
     return { status: "applied", ...result };
   } catch (caught) {

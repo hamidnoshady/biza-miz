@@ -268,9 +268,10 @@ object BridgeProtocol {
     /**
      * Canonical builder for `crm.callEnded` event payloads matching
      * `parseCrmCallEndedEvent` in `src/lib/native/bridge-contract.ts`:
-     * `{ phoneNormalized, direction, durationSeconds, customerId, customerName, endedAt }`.
+     * `{ businessId, phoneNormalized, direction, durationSeconds, customerId, customerName, endedAt }`.
      */
     fun buildCrmCallEndedEventPayload(
+        businessId: String,
         phoneNormalized: String,
         direction: String,
         durationSeconds: Int,
@@ -284,7 +285,9 @@ object BridgeProtocol {
         }
         require(durationSeconds >= 0) { "durationSeconds must be >= 0" }
         require(endedAt.isNotBlank()) { "endedAt is required" }
+        require(businessId.isNotBlank() && businessId.length <= 64) { "businessId is required" }
         return JSONObject()
+            .put("businessId", businessId)
             .put("phoneNormalized", phoneNormalized)
             .put("direction", direction)
             .put("durationSeconds", durationSeconds)

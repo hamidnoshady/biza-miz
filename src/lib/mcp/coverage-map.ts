@@ -125,6 +125,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     test: "integration/ledger-reports.integration.test.ts",
   },
   {
+    id: "accounting.journal-evidence",
+    module: "Accounting",
+    entity: "Journal evidence attachments",
+    routes: ["ledger/evidence/[target]/[id]"],
+    status: "route-only (by design)",
+    note: "Evidence metadata and file access stay in the permissioned human flow with separate ledger and media permissions; no MCP verbs.",
+    test: "src/app/api/ledger/evidence/[target]/[id]/route.test.ts",
+  },
+  {
     id: "accounting.recurring-vouchers",
     module: "Accounting",
     entity: "Recurring journal voucher templates",

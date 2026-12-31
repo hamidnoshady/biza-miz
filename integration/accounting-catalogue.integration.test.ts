@@ -20,6 +20,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createAppRole, dropAppRole } from "../scripts/create-app-role";
 import { runMigrations } from "../scripts/migrate";
 import type { Role } from "../src/lib/auth-edge";
+import type { ItemSource } from "../src/lib/item-source";
+import { matchesSourceFilter } from "../src/lib/product-row-actions";
 
 const jar = new Map<string, string>();
 vi.mock("next/headers", () => ({
@@ -178,6 +180,7 @@ interface BoardRow {
   unitPrice: number | null;
   quantity: string;
   locationId?: string;
+  source: ItemSource | null;
 }
 
 async function fetchBoard(): Promise<{ status: number; canSeeCost: boolean; items: BoardRow[] }> {
@@ -312,5 +315,64 @@ describe("catalogue read cost policy and scope on the real application stack", (
       "Beta بند اول",
     ]);
     expect(board.items.map((row) => row.id)).not.toContain(alpha.branch1ChildId);
+  });
+
+  it("finds one zero-stock item under each of its branch-scoped sources", async () => {
+    const { rows: [item] } = await owner.query<{ id: string }>(
+      `INSERT INTO items (location_id, name, sku, publish_status)
+       VALUES ($1, 'Mixed provenance', 'SOURCE-1753', 'draft') RETURNING id`,
+      [alpha.branch1],
+    );
+    try {
+      await owner.query(
+        `WITH connections AS (
+           INSERT INTO integration_connections
+             (business_id, location_id, name, provider, base_url,
+              consumer_key_ciphertext, consumer_secret_ciphertext, webhook_secret_ciphertext)
+           VALUES ($1, $2, 'Holoo', 'holoo', NULL, NULL, NULL, NULL),
+                  ($1, $2, 'Main store', 'woocommerce', 'https://main.example.test', 'test', 'test', 'test'),
+                  ($1, $2, 'Second store', 'woocommerce', 'https://second.example.test', 'test', 'test', 'test'),
+                  ($1, $3, 'Other branch', 'woocommerce', 'https://other.example.test', 'test', 'test', 'test')
+           RETURNING id, name, provider
+         )
+         INSERT INTO integration_mappings (business_id, connection_id, entity_type, remote_id, local_id, created_at)
+         SELECT $1, id, CASE WHEN provider = 'holoo' THEN 'holoo_goods' ELSE 'product' END,
+                CASE name WHEN 'Main store' THEN '700' WHEN 'Second store' THEN '701'
+                          WHEN 'Holoo' THEN '123' ELSE '999' END,
+                $4, CASE name WHEN 'Other branch' THEN now() - interval '2 days'
+                               WHEN 'Holoo' THEN now() - interval '1 day' ELSE now() END
+           FROM connections`,
+        [alpha.businessId, alpha.branch1, alpha.branch2, item.id],
+      );
+
+      await signInAs(alpha, alpha.cashierId, "cashier");
+      const board = await fetchBoard();
+      const matching = board.items.filter((row) => row.id === item.id);
+      expect(matching).toHaveLength(1);
+      expect(matching[0]).toMatchObject({
+        quantity: "0",
+        unitCost: null,
+        publishStatus: "draft",
+        source: { provider: "holoo", remoteId: "123" },
+      });
+      expect(matching.filter((row) => matchesSourceFilter(row.source, "holoo"))).toHaveLength(1);
+      expect(matching.filter((row) => matchesSourceFilter(row.source, "woocommerce"))).toHaveLength(1);
+      expect(matching.filter((row) => matchesSourceFilter(row.source, "local"))).toHaveLength(0);
+      expect(matching[0].source).toEqual({ provider: "holoo", remoteId: "123", providers: ["holoo", "woocommerce"] });
+
+      const linksRoute = await import("../src/app/api/products/woo-links/route");
+      expect((await linksRoute.GET()).status).toBe(403);
+      await signInAs(alpha, alpha.ownerId, "owner");
+      const linksResponse = await linksRoute.GET();
+      expect(linksResponse.status).toBe(200);
+      const { links } = await linksResponse.json();
+      expect(links).toMatchObject([
+        { localId: item.id, storeName: "Main store", remoteId: "700" },
+        { localId: item.id, storeName: "Second store", remoteId: "701" },
+      ]);
+    } finally {
+      await owner.query("DELETE FROM integration_mappings WHERE local_id = $1", [item.id]);
+      await owner.query("DELETE FROM items WHERE id = $1", [item.id]);
+    }
   });
 });

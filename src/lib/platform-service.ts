@@ -1326,6 +1326,7 @@ async function clearBusinessDeleteBlockers(client: PoolClient, businessId: strin
     // Remove records that otherwise restrict customers, suppliers, accounts,
     // journal lines, inventory items, or the business root itself.
     "DELETE FROM bank_reconciliations WHERE business_id = $1",
+    "DELETE FROM journal_evidence WHERE business_id = $1",
     "DELETE FROM journal_entry_drafts WHERE business_id = $1",
     "DELETE FROM ar_receipts WHERE business_id = $1",
     "DELETE FROM ap_payments WHERE business_id = $1",

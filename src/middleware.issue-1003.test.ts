@@ -108,11 +108,12 @@ describe("issue #1003 item 5 — what a site does not have costs nothing", () =>
   it("still serves and rate-limits the platform sign-in on the central runtime", async () => {
     vi.stubEnv("DEPLOYMENT_ROLE", "central");
     const ip = "203.0.113.14";
-    const first = await call("POST", "/api/platform/auth/login", { ip });
+    const options = { ip, headers: { origin: "http://localhost:3000" } };
+    const first = await call("POST", "/api/platform/auth/login", options);
     expect(first.passed).toBe(true);
     let limited = false;
     for (let i = 0; i < 30 && !limited; i++) {
-      limited = (await call("POST", "/api/platform/auth/login", { ip })).status === 429;
+      limited = (await call("POST", "/api/platform/auth/login", options)).status === 429;
     }
     expect(limited).toBe(true);
   });

@@ -12,6 +12,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DimensionFields, useDimensionCatalog, DimensionCatalogError } from "./dimension-fields";
 import { dimensionPayload, enabledDimensionKinds, type DimensionDraft } from "./dimension-catalog";
 import { DraftBulkAssignPanel } from "./draft-bulk-assign-panel";
+import { DraftEvidence, NewDraftEvidence, type DraftFile } from "./draft-evidence";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -175,6 +176,8 @@ export function ManualEntrySection({
   canPropose,
   canApprove,
   currentUserId,
+  canViewEvidence = false,
+  canUploadEvidence = false,
 }: {
   accounts: AccountRow[];
   busy: boolean;
@@ -205,10 +208,13 @@ export function ManualEntrySection({
    * the server permits.
    */
   currentUserId: string;
+  canViewEvidence?: boolean;
+  canUploadEvidence?: boolean;
 }) {
   const money = useMoney();
   const formId = useId();
   const [memo, setMemo] = useState("");
+  const [evidence, setEvidence] = useState<DraftFile[]>([]);
   const [entryDate, setEntryDate] = useState("");
   // Issue #867 — the optional reference number the document was known by
   // before it entered this ledger. Advisory: it never joins the fiscal-year
@@ -437,12 +443,14 @@ export function ManualEntrySection({
     e.preventDefault();
     setNotice("");
     setLocalError("");
-    if (!canSubmit) return;
+    if (!canSubmit || busy) return;
+    const files = canViewEvidence ? evidence.map(({ id }) => ({ assetId: id })).sort((a, b) => a.assetId.localeCompare(b.assetId)) : [];
     const signature = JSON.stringify({
       memo: memo.trim(),
       entryDate,
       lines: journalLines,
       voucherReference: voucherReference.trim(),
+      evidence: files,
     });
     const stable =
       idempotencyRef.current?.signature === signature
@@ -458,11 +466,13 @@ export function ManualEntrySection({
           lines: journalLines,
           idempotencyKey: stable,
           voucherReference: voucherReference.trim() || undefined,
+          ...(files.length ? { evidence: files } : {}),
         }),
       }),
     );
     if (ok) {
       setMemo("");
+      setEvidence([]);
       setEntryDate("");
       setVoucherReference("");
       setLines(blankLines().map((value) => ({ key: makeKey(), value })));
@@ -782,6 +792,8 @@ export function ManualEntrySection({
             </div>
           </div>
 
+          {canViewEvidence ? <NewDraftEvidence files={evidence} onChange={setEvidence} canUpload={canUploadEvidence} disabled={busy} /> : null}
+
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-[12rem] flex-1 sm:max-w-xs">
               <PrimaryButton disabled={busy || !canSubmit}>
@@ -931,6 +943,11 @@ export function ManualEntrySection({
                         ))}
                       </DataTableBody>
                     </DataTable>
+
+                    {canViewEvidence && (isAuthor || canApprove) ? (
+                      <DraftEvidence draftId={d.id} editable={isAuthor && canPropose}
+                        canUpload={canUploadEvidence} disabled={busy || rowBusy} />
+                    ) : null}
 
                     {confirming ? (
                       /* Discarding a draft is irreversible and «رد کردن» sat

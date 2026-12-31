@@ -44,6 +44,8 @@ export interface JournalLineView {
 
 export interface JournalEntryView {
   id: string;
+  voucherNumber?: string | null;
+  voucherReference?: string | null;
   entryDate: string;
   postedAt: string;
   memo: string | null;

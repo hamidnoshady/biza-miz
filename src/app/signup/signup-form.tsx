@@ -234,13 +234,13 @@ export function SignupForm({ initialGate }: { initialGate?: SignupGateState }) {
       <div className={styles.formStack}>
         <div className={styles.authHead}>
           <div className={styles.eyebrowRow}>
-            <span className={styles.eyebrow}>بیزامیز · ثبت‌نام کسب‌وکار جدید</span>
+            <span className={styles.eyebrow}>بیزامیز · ثبت‌نام</span>
             <span className={`${styles.pill} ${styles.pillSuccess}`}>{stepLabel}</span>
           </div>
-          <h1>{step === "details" ? "ثبت‌نام کسب‌وکار جدید" : "تأیید شمارهٔ موبایل"}</h1>
+          <h1>{step === "details" ? "ساخت حساب شخصی" : "تأیید شمارهٔ موبایل"}</h1>
           <p>
             {step === "details"
-              ? "این بخش برای صاحبان کسب‌وکار جدید است (پرسنل از بخش ورود وارد می‌شوند). با نام و موبایل شروع کنید."
+              ? "اگر صاحب کسب‌وکار جدید هستید، ابتدا با نام و شمارهٔ موبایل حساب شخصی بسازید. برای ورود پرسنل، «ورود به حساب» را انتخاب کنید."
               : `کد ۶ رقمی ارسال‌شده به ${toPersianDigits(maskedPhone)} را وارد کنید.`}
           </p>
         </div>
@@ -317,7 +317,7 @@ export function SignupForm({ initialGate }: { initialGate?: SignupGateState }) {
                 required
               />
               <span className={styles.fieldHint}>
-                پس از تأیید پیامک، وارد ویزارد راه‌اندازی کسب‌وکار و انتخاب برنامه‌ها می‌شوید.
+                پس از تأیید پیامک، می‌توانید راه‌اندازی کسب‌وکار و انتخاب برنامه‌ها را شروع کنید.
               </span>
             </div>
             <button

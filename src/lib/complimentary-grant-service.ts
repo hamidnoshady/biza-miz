@@ -492,9 +492,11 @@ export async function extendComplimentaryGrant(input: {
   now?: Date;
 }): Promise<ComplimentaryGrant> {
   const nowIso = (input.now ?? new Date()).toISOString();
-  const expiresAt = input.expiresAt ? new Date(input.expiresAt).toISOString() : null;
-  if (expiresAt && !Number.isFinite(Date.parse(expiresAt))) {
-    throw new GrantMutationError("invalid_expiry");
+  let expiresAt: string | null = null;
+  if (input.expiresAt !== null) {
+    const parsedExpiry = Date.parse(input.expiresAt);
+    if (!Number.isFinite(parsedExpiry)) throw new GrantMutationError("invalid_expiry");
+    expiresAt = new Date(parsedExpiry).toISOString();
   }
   return withTenantTransaction(input.businessId, async (client) => {
     const { rows } = await client.query<GrantDbRow>(
