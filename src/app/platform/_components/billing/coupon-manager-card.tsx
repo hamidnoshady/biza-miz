@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BanIcon,
+  HistoryIcon,
   Loader2Icon,
   PauseIcon,
   PencilIcon,
@@ -28,6 +29,7 @@ import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali, isoDateInTimeZone, todayIsoDate } from "@/lib/jalali";
 import { parseSafeIntInput, tomanLabel } from "@/lib/platform-money";
+import { summarizePayload } from "./audit-payload-format";
 import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   api,
@@ -85,6 +87,35 @@ interface CouponsPayload {
   error?: string;
 }
 
+interface CouponRedemptionHistory {
+  id: string;
+  businessId: string;
+  businessName: string | null;
+  quoteId: string | null;
+  status: "reserved" | "redeemed" | "released";
+  amountRial: number;
+  reservedUntil: string | null;
+  redeemedAt: string | null;
+  createdAt: string | null;
+}
+
+interface CouponAuditHistory {
+  id: string;
+  action: string;
+  entityId: string | null;
+  payload: Record<string, unknown> | null;
+  createdAt: string;
+  actorName: string | null;
+  actorRole: string | null;
+}
+
+interface CouponDetail {
+  coupon?: Coupon;
+  redemptions?: CouponRedemptionHistory[];
+  audit?: CouponAuditHistory[];
+  error?: string;
+}
+
 interface CouponFormState {
   code: string;
   description: string;
@@ -105,6 +136,20 @@ const STATUS_LABELS: Record<CouponStatus, string> = {
   active: "فعال",
   paused: "متوقف",
   retired: "بازنشسته",
+};
+
+const REDEMPTION_STATUS_LABELS: Record<CouponRedemptionHistory["status"], string> = {
+  reserved: "رزرو فعال",
+  redeemed: "مصرف‌شده",
+  released: "آزادشده",
+};
+
+const COUPON_AUDIT_LABELS: Record<string, string> = {
+  "billing.coupon.created": "ایجاد کوپن",
+  "billing.coupon.updated": "ویرایش کوپن",
+  "billing.coupon.paused": "توقف کوپن",
+  "billing.coupon.resumed": "ازسرگیری کوپن",
+  "billing.coupon.retired": "بازنشستگی کوپن",
 };
 
 const STATUS_CLASSES: Record<CouponStatus, string> = {
@@ -191,6 +236,8 @@ function couponErrorText(code: string, status: number): string {
       return "کوپن بازنشسته‌شده قابل ویرایش نیست؛ فقط می‌توانید کوپن جدید بسازید.";
     case "coupon_capacity_conflict":
       return "سقف کل مصرف نمی‌تواند کمتر از تعداد مصرف‌شده به‌علاوهٔ رزروهای فعال باشد.";
+    case "coupon_business_capacity_conflict":
+      return "سقف مصرف هر کسب‌وکار نمی‌تواند کمتر از بیشترین مصرف یا رزرو فعال یک کسب‌وکار باشد.";
     case "coupon_status_conflict":
       return "وضعیت کوپن هم‌زمان تغییر کرده است؛ فهرست تازه بارگذاری شد.";
     case "coupon_not_found":
@@ -520,6 +567,11 @@ export function CouponManagerCard() {
   const createDirty = canManage && JSON.stringify(createForm) !== createBaseline;
   useUnsavedForm(createDirty);
 
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<CouponDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+
   const [editing, setEditing] = useState<Coupon | null>(null);
   const [editForm, setEditForm] = useState<CouponFormState | null>(null);
   const [editBaseline, setEditBaseline] = useState("");
@@ -629,6 +681,28 @@ export function CouponManagerCard() {
       return;
     }
     closeEdit();
+  }
+
+  async function toggleDetail(coupon: Coupon) {
+    if (detailId === coupon.id) {
+      setDetailId(null);
+      setDetail(null);
+      setDetailError("");
+      return;
+    }
+    setDetailId(coupon.id);
+    setDetail(null);
+    setDetailError("");
+    setDetailLoading(true);
+    const result = await api<CouponDetail>(
+      `/api/platform/billing/coupons/detail?id=${encodeURIComponent(coupon.id)}`,
+    );
+    setDetailLoading(false);
+    if (result.ok && result.data.coupon) {
+      setDetail(result.data);
+      return;
+    }
+    setDetailError("بارگذاری جزئیات و تاریخچهٔ کوپن ممکن نشد.");
   }
 
   async function createCoupon(event: FormEvent) {
@@ -950,8 +1024,17 @@ export function CouponManagerCard() {
                         </p>
                       )}
                     </div>
-                    {canManage && coupon.status !== "retired" && (
-                      <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="ghost"
+                        onClick={() => void toggleDetail(coupon)}
+                        aria-expanded={detailId === coupon.id}
+                      >
+                        <HistoryIcon className="size-4" />
+                        جزئیات و تاریخچه
+                      </Button>
+                      {canManage && coupon.status !== "retired" && (
+                        <>
                         <Button
                           variant="ghost"
                           onClick={() => openEdit(coupon)}
@@ -1001,8 +1084,9 @@ export function CouponManagerCard() {
                           )}
                           بازنشسته‌سازی دائمی
                         </Button>
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <dl className="mt-3 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
@@ -1070,6 +1154,102 @@ export function CouponManagerCard() {
                       </dd>
                     </div>
                   </dl>
+
+                  {detailId === coupon.id && (
+                    <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
+                      {detailLoading ? (
+                        <p className="text-xs text-muted-foreground">
+                          در حال بارگذاری جزئیات و تاریخچه…
+                        </p>
+                      ) : detailError ? (
+                        <ErrorBox>{detailError}</ErrorBox>
+                      ) : detail?.coupon?.id === coupon.id ? (
+                        <div className="grid gap-4 lg:grid-cols-2">
+                          <div>
+                            <p className="mb-2 text-xs font-semibold text-foreground">
+                              رزروها و مصرف‌های اخیر
+                            </p>
+                            {(detail.redemptions ?? []).length === 0 ? (
+                              <p className="text-xs text-muted-foreground">
+                                هنوز رزرو یا مصرفی برای این کوپن ثبت نشده است.
+                              </p>
+                            ) : (
+                              <ul className="space-y-1.5">
+                                {(detail.redemptions ?? []).map((redemption) => (
+                                  <li
+                                    key={redemption.id}
+                                    className="rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-medium text-foreground">
+                                        {redemption.businessName ?? redemption.businessId}
+                                      </span>
+                                      <span className="text-muted-foreground">
+                                        {REDEMPTION_STATUS_LABELS[redemption.status]} ·{" "}
+                                        {tomanLabel(redemption.amountRial)}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-muted-foreground">
+                                      {redemption.createdAt
+                                        ? `ایجاد ${formatJalali(redemption.createdAt, { withMonthName: true, withTime: true })}`
+                                        : ""}
+                                      {redemption.redeemedAt
+                                        ? ` · مصرف ${formatJalali(redemption.redeemedAt, { withMonthName: true, withTime: true })}`
+                                        : redemption.reservedUntil
+                                          ? ` · رزرو تا ${formatJalali(redemption.reservedUntil, { withMonthName: true, withTime: true })}`
+                                          : ""}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <div>
+                            <p className="mb-2 text-xs font-semibold text-foreground">
+                              تاریخچهٔ تغییرات کوپن
+                            </p>
+                            {(detail.audit ?? []).length === 0 ? (
+                              <p className="text-xs text-muted-foreground">
+                                رویداد ثبتی برای این کوپن یافت نشد.
+                              </p>
+                            ) : (
+                              <ul className="space-y-1.5">
+                                {(detail.audit ?? []).map((entry) => {
+                                  const summary = summarizePayload(entry.payload);
+                                  return (
+                                    <li
+                                      key={entry.id}
+                                      className="rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="font-medium text-foreground">
+                                          {COUPON_AUDIT_LABELS[entry.action] ?? entry.action}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                          {entry.actorName ?? "سیستم"}
+                                        </span>
+                                      </div>
+                                      <p className="mt-1 text-muted-foreground">
+                                        {formatJalali(entry.createdAt, {
+                                          withMonthName: true,
+                                          withTime: true,
+                                        })}
+                                      </p>
+                                      {summary && (
+                                        <p className="mt-1 text-muted-foreground" dir="auto">
+                                          {summary}
+                                        </p>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
                 </article>
               ))}
             </div>

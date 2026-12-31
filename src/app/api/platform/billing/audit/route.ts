@@ -7,7 +7,8 @@ import { query } from "@/lib/db";
  * audit log (platform_audit_log; no second audit store), narrowed to the
  * commercial actions: plan lifecycle and pricing, subscriptions, business
  * plan changes and overrides, usage/messaging/storage rates, credit packages,
- * gateways, manual payments, wallet adjustments and refunds.
+ * gateways, manual payments, wallet adjustments, refunds and coupon catalogue
+ * lifecycle changes.
  */
 // Route files may only export Next.js route handlers — the catalogue of
 // auditable billing actions stays module-local.
@@ -42,6 +43,11 @@ const BILLING_AUDIT_ACTIONS = [
   "wallet.adjusted",
   "refund.created",
   "billing.spend_policy.updated",
+  "billing.coupon.created",
+  "billing.coupon.updated",
+  "billing.coupon.paused",
+  "billing.coupon.resumed",
+  "billing.coupon.retired",
 ] as const;
 
 export const GET = withPlatformScope(async (req: Request) => {

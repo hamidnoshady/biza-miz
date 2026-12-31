@@ -451,6 +451,33 @@ export const POST = withPlatformScope(async (req: Request) => {
           return { conflict: true as const, error: "coupon_capacity_conflict", current: before };
         }
       }
+      // The per-business cap has the same settlement invariant: every live
+      // hold for a business can still redeem only while that business has
+      // fewer than max_redemptions_per_business redemptions. Reject lowering
+      // it below the busiest business's redeemed + live holds under the same
+      // coupon-row lock and platform RLS bypass. Equality is safe.
+      const { rows: businessRows } = await client.query<{ max_used: string }>(
+        `SELECT COALESCE(max(used), 0)::text AS max_used
+           FROM (
+             SELECT business_id,
+                    count(*) FILTER (WHERE status = 'redeemed')
+                    + count(*) FILTER (
+                        WHERE status = 'reserved' AND reserved_until > now()
+                      ) AS used
+               FROM billing_coupon_redemptions
+              WHERE coupon_id = $1
+              GROUP BY business_id
+           ) per_business`,
+        [id],
+      );
+      const maxBusinessUsage = Number(businessRows[0]?.max_used ?? 0);
+      if (nextFields.maxRedemptionsPerBusiness < maxBusinessUsage) {
+        return {
+          conflict: true as const,
+          error: "coupon_business_capacity_conflict",
+          current: before,
+        };
+      }
       const { rows: [updated] } = await client.query<CouponRow>(
         `UPDATE billing_coupons
             SET description = $2,
