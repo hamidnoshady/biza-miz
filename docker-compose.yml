@@ -3,15 +3,16 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: pos
-      POSTGRES_PASSWORD: pos
-      POSTGRES_DB: pos
+      POSTGRES_USER: ${POSTGRES_USER:-pos}
+      # No built-in password: copy .env.example to .env and set a local value.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pos}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pos-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pos -d pos"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pos} -d ${POSTGRES_DB:-pos}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -29,7 +30,9 @@ services:
   # holds upstream provider credentials and its management API can mint keys
   # and read spend.
   litellm:
-    image: ghcr.io/berriai/litellm:main-stable
+    # Pinned to the digest main-stable resolved to on 2026-12-31 so an AI
+    # deployment is reproducible; bump the digest deliberately after review.
+    image: ghcr.io/berriai/litellm@sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31
     profiles:
       - ai
     restart: unless-stopped
@@ -43,7 +46,7 @@ services:
       # manages its own schema and migrates it on boot. Create the *database*
       # once first (`createdb -U pos litellm` inside the db container) — the
       # gateway creates its tables, but not the database.
-      LITELLM_DATABASE_URL: postgres://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:-pos}@db:5432/${LITELLM_DB:-litellm}
+      LITELLM_DATABASE_URL: postgres://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${LITELLM_DB:-litellm}
       # Upstream provider credential consumed by LiteLLM only; the POS app does not read it.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on:

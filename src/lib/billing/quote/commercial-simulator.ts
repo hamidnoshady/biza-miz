@@ -32,12 +32,11 @@ import type { ResolvedCharge } from "../resolver/precedence";
 import type { ServiceKind, ServiceIdentity } from "../../service-activation/catalog";
 import {
   type PlanQuote,
-  type PlanQuoteError,
   type PlanTermMonths,
   type QuoteCoupon,
   type QuoteStackingPolicy,
 } from "./plan-quote";
-import { quotePlanSubscription } from "./plan-quote-service";
+import { quotePlanSubscription, type PlanQuoteError } from "./plan-quote-service";
 import { previewCoupon, type CouponPreview } from "./coupon-service";
 import {
   readPromotionPolicy,
@@ -196,7 +195,7 @@ function benefitPreview(row: PlanBenefitRow): PlanBenefitPreview {
     benefitId: row.benefitId,
     inclusion: row.inclusion,
     approved: row.approved,
-    discountBasisPoints: row.discountBasisPoints,
+    discountBasisPoints: row.discountBasisPoints ?? 0,
     chargesTariffWhenIncluded: row.chargesTariffWhenIncluded,
     providerCostPolicy: row.providerCostPolicy,
     policyVersion: row.policyVersion,

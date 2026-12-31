@@ -44,7 +44,7 @@ interface AuditEntry {
   before: Record<string, unknown>;
   after: Record<string, unknown>;
 }
-interface Overview { platform: Layer; layers: Layer[]; history?: AuditEntry[] }
+interface Overview { platform: Layer; layers: Layer[]; history?: AuditEntry[]; error?: string }
 interface Effective {
   policy: Record<string, unknown>;
   sources: Record<string, "default" | Scope>;
@@ -52,6 +52,7 @@ interface Effective {
   channel: string;
   targetVersion: string | null;
   withheldReason: string | null;
+  error?: string;
 }
 
 const SCOPE_LABEL: Record<Scope | "default", string> = {

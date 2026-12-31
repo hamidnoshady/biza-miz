@@ -78,6 +78,7 @@ interface Coupon {
 
 interface CouponsPayload {
   coupons?: Coupon[];
+  coupon?: Coupon;
   total?: number;
   limit?: number;
   offset?: number;
