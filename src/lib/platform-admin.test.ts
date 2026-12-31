@@ -38,6 +38,8 @@ describe("platformCan — role → capability presets", () => {
     expect(platformCan("support", "updates.manage")).toBe(false);
     expect(platformCan("support", "ai.config.manage")).toBe(false);
     expect(platformCan("support", "knowledge.manage")).toBe(false);
+    expect(platformCan("support", "template_studio.edit")).toBe(false);
+    expect(platformCan("support", "template_studio.publish")).toBe(false);
   });
 
   it("engineer adds operational writes but not the owner-only powers", () => {
@@ -55,6 +57,9 @@ describe("platformCan — role → capability presets", () => {
     expect(platformCan("engineer", "admins.manage")).toBe(false);
     expect(platformCan("engineer", "updates.manage")).toBe(false);
     expect(platformCan("engineer", "ai.config.manage")).toBe(false);
+    // #1590 — engineers author Studio working copies but cannot publish live.
+    expect(platformCan("engineer", "template_studio.edit")).toBe(true);
+    expect(platformCan("engineer", "template_studio.publish")).toBe(false);
   });
 
   it("owner holds every capability", () => {
@@ -69,6 +74,8 @@ describe("platformCan — role → capability presets", () => {
     expect(platformCan("owner", "admins.manage")).toBe(true);
     expect(platformCan("owner", "updates.manage")).toBe(true);
     expect(platformCan("owner", "ai.config.manage")).toBe(true);
+    expect(platformCan("owner", "template_studio.edit")).toBe(true);
+    expect(platformCan("owner", "template_studio.publish")).toBe(true);
   });
 
   it("backup is split so that overwriting the deployment stays owner-only", () => {

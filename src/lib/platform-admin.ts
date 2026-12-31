@@ -134,6 +134,12 @@ export type PlatformCapability =
   // Learning content: the per-section knowledge-base URLs every business's
   // «آموزش» modal opens.
   | "knowledge.manage"
+  // Issue #1590 — persisted Superadmin Template Studio. Authoring/editing a
+  // working copy is an engineer/owner task; publishing, rolling back or
+  // archiving a live tenant-facing template version is owner-only and also
+  // requires recent re-authentication at the route.
+  | "template_studio.edit"
+  | "template_studio.publish"
   // The support desk (migration 0130): reading and answering every business's
   // support tickets. Given to every admin role — answering tickets is the
   // `support` role's whole job, and there is no read-only half worth
@@ -253,6 +259,7 @@ const CAPABILITIES: Record<PlatformAdminRole, PlatformCapability[]> = {
     "impersonate.revoke",
     "impersonate.extend",
     "knowledge.manage",
+    "template_studio.edit",
     // Issue #984: operate diagnostics, propose repairs, view-only remote
     // assistance (with customer consent + lease), issue on-site tokens (with
     // recent MFA, enforced at the route) and use Support AI. Repair
@@ -314,6 +321,8 @@ const CAPABILITIES: Record<PlatformAdminRole, PlatformCapability[]> = {
     "impersonate.revoke",
     "impersonate.extend",
     "knowledge.manage",
+    "template_studio.edit",
+    "template_studio.publish",
     "backup.manage",
     "backup.run",
     "backup.verify",
