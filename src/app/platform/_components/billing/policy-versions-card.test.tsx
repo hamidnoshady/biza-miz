@@ -70,7 +70,7 @@ function renderCard(onChange = vi.fn()) {
 beforeEach(() => {
   vi.clearAllMocks();
   window.history.pushState({}, "", "/platform/billing?tab=policies");
-  mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+  mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
     if (
       url.startsWith("/api/platform/billing/policy-versions?") &&
       (init?.method ?? "GET") === "GET"
@@ -156,7 +156,7 @@ describe("PolicyVersionsCard", () => {
 
   it("keeps a dirty enrolment draft when a version refresh runs after retire", async () => {
     let retired = false;
-    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
       if (
         url.startsWith("/api/platform/billing/policy-versions?") &&
         (init?.method ?? "GET") === "GET"
@@ -208,7 +208,7 @@ describe("PolicyVersionsCard", () => {
 
   it("shows total count and supports server search and paging without silent truncation", async () => {
     const requests: string[] = [];
-    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
       if (
         url.startsWith("/api/platform/billing/policy-versions?") &&
         (init?.method ?? "GET") === "GET"

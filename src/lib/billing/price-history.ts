@@ -436,6 +436,8 @@ async function readServiceTermPriceVersions(
         metadata: { termMonths: Number(row.term_months), independentApp: row.independent_app },
         note: row.note,
         open: effectiveUntil === null,
+        inForce: false,
+        current: false,
       } as PriceHistoryVersion;
     })
     .filter((row): row is PriceHistoryVersion => row !== null)
@@ -672,7 +674,7 @@ async function readServiceTermAffected(
   const truncated = rows.length > AFFECTED_ROW_LIMIT;
   const businesses = rows
     .slice(0, AFFECTED_ROW_LIMIT)
-    .map((row) => {
+    .map((row): AffectedBusiness | null => {
       const periodEnd = iso(row.period_end);
       if (!periodEnd) return null;
       return {
