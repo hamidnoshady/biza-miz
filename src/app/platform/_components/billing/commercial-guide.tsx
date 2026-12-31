@@ -35,7 +35,7 @@ export const COMMERCIAL_GUIDE_LINKS: { key: CommercialGuideTab | "simulator" | "
   { key: "usage", href: "/platform/billing?tab=usage", label: "تعرفه مصرف و اعتبار" },
   { key: "services", href: "/platform/billing?tab=services", label: "سرویس‌ها و نرخ ساعتی" },
   { key: "simulator", href: "/platform/billing?tab=simulator", label: "شبیه‌ساز تجاری (خواندنی)" },
-  { key: "coupons", href: "/platform/billing/coupons", label: "مدیریت کوپن‌ها و کمپین‌ها (#1382)" },
+  { key: "coupons", href: "/platform/billing/coupons", label: "مدیریت کوپن‌ها و کمپین‌ها" },
 ];
 
 export function BillingCommercialGuide({ active }: { active: CommercialGuideTab }) {
