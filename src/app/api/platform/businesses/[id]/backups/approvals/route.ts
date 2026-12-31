@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { getBusiness } from "@/lib/platform-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import {
   DEFAULT_APPROVAL_TTL_MINUTES,
   grantRestoreApproval,
@@ -44,6 +45,8 @@ export const POST = withPlatformScope(
   async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePlatformCapability("tenant_backup.restore");
     if (error) return error;
+    const recentError = requireRecentAuth(session);
+    if (recentError) return recentError;
     const { id } = await ctx.params;
     if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
@@ -88,6 +91,8 @@ export const DELETE = withPlatformScope(
   async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePlatformCapability("tenant_backup.restore");
     if (error) return error;
+    const recentError = requireRecentAuth(session);
+    if (recentError) return recentError;
     const { id } = await ctx.params;
     if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   config: vi.fn(),
   plan: vi.fn(),
   remove: vi.fn(),
+  recentAuth: vi.fn(),
 }));
 
 vi.mock("@/lib/platform-auth", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/platform-auth", () => ({
   platformAudit: mocks.audit,
 }));
 vi.mock("@/lib/platform-service", () => ({ getBusiness: mocks.business }));
+vi.mock("@/lib/recent-auth", () => ({ requireRecentAuth: mocks.recentAuth }));
 vi.mock("@/lib/deployment-mode", () => ({ readDeploymentProfile: mocks.profile }));
 vi.mock("@/lib/deployment-role", () => ({ deploymentRole: mocks.role }));
 vi.mock("@/lib/backup-service", () => ({ getBackupConfig: mocks.config }));
@@ -33,6 +35,7 @@ const request = new NextRequest("http://app/api/platform/businesses/business-a/b
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.audit.mockResolvedValue(undefined);
+  mocks.recentAuth.mockReturnValue(null);
   mocks.permission.mockResolvedValue({ session: { padmin: "admin" } });
   mocks.business.mockResolvedValue({ id: "business-a" });
   mocks.profile.mockResolvedValue({ profile: "hybrid" });
@@ -85,6 +88,14 @@ it("deletes behind the policy capability and reports the protected-copy refusal"
   const refused = await DELETE(request, context);
   expect(refused.status).toBe(409);
   await expect(refused.json()).resolves.toEqual({ error: "protected_copies" });
+});
+
+it("requires recent authentication before deleting an artifact", async () => {
+  mocks.recentAuth.mockReturnValue(
+    NextResponse.json({ error: "recent_auth_required", maxAgeSeconds: 900 }, { status: 403 }),
+  );
+  expect((await DELETE(request, context)).status).toBe(403);
+  expect(mocks.remove).not.toHaveBeenCalled();
 });
 
 it("does not report a deletion it could not perform", async () => {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { getBusiness } from "@/lib/platform-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { readDeploymentProfile } from "@/lib/deployment-mode";
 import { deploymentRole } from "@/lib/deployment-role";
 import { businessCustodySummary, rotateArtifactCustodyKey } from "@/lib/tenant-backup-artifacts-service";
@@ -48,7 +49,6 @@ export const GET = withPlatformScope(
 export const POST = withPlatformScope(
   async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
     const { id } = await ctx.params;
-    if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
     let body: { action?: unknown; ref?: unknown; passphrase?: unknown };
     try {
@@ -61,6 +61,9 @@ export const POST = withPlatformScope(
     if (action === "rotate") {
       const { session, error } = await requirePlatformCapability("tenant_backup.policy");
       if (error) return error;
+      const recentError = requireRecentAuth(session);
+      if (recentError) return recentError;
+      if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
       const rotated = await rotateArtifactCustodyKey(id);
       if (!rotated.ok) return NextResponse.json({ error: rotated.error }, { status: 503 });
       await platformAudit({
@@ -76,6 +79,9 @@ export const POST = withPlatformScope(
     if (action === "unlock") {
       const { session, error } = await requirePlatformCapability("tenant_backup.verify");
       if (error) return error;
+      const recentError = requireRecentAuth(session);
+      if (recentError) return recentError;
+      if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
       const ref = typeof body.ref === "string" ? body.ref : "";
       const passphrase = typeof body.passphrase === "string" ? body.passphrase : "";
       if (!ref) return NextResponse.json({ error: "bad_request" }, { status: 400 });
