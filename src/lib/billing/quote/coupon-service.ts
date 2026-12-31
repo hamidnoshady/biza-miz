@@ -55,6 +55,31 @@ export type ResolvedCoupon =
   | { ok: true; couponId: string; coupon: QuoteCoupon }
   | { ok: false; error: CouponRefusal };
 
+export interface CouponPreview {
+  code: string;
+  found: boolean;
+  eligible: boolean;
+  refusal: CouponRefusal | null;
+  termMonths: number;
+  minTermMonths: number | null;
+  termEligible: boolean | null;
+  status: CouponRow["status"] | null;
+  discountKind: "percent" | "fixed" | null;
+  percentBasisPoints: number | null;
+  amountRial: number | null;
+  validFrom: string | null;
+  validUntil: string | null;
+  expired: boolean | null;
+  notYetValid: boolean | null;
+  maxRedemptions: number | null;
+  redeemedCount: number | null;
+  remainingUses: number | null;
+  maxRedemptionsPerBusiness: number | null;
+  businessRedeemedCount: number | null;
+  businessRemainingUses: number | null;
+  coupon: QuoteCoupon | null;
+}
+
 /**
  * The narrow query shape validation runs on; the pool, a tenant transaction or
  * a settlement client all satisfy it structurally.
@@ -110,6 +135,115 @@ export async function resolveCoupon(input: {
 }
 
 /**
+ * Read-only coupon eligibility preview for the commercial simulator.
+ *
+ * Uses the same live row, validation rules, global exhaustion check and
+ * per-business redemption count as the quote/reservation path, but returns the
+ * facts an operator needs to understand the answer (term compatibility, expiry
+ * window, remaining uses). Global capacity is read from recorded redemptions
+ * because live holds are cross-tenant and only counted under the reservation
+ * lock; the reservation step remains the final authority. It never reserves,
+ * redeems or mutates anything.
+ */
+export async function previewCoupon(input: {
+  code: string;
+  businessId: string;
+  termMonths: number;
+  now?: Date;
+}): Promise<CouponPreview> {
+  const code = input.code.trim();
+  const now = input.now ?? new Date();
+  const base: CouponPreview = {
+    code,
+    found: false,
+    eligible: false,
+    refusal: "coupon_not_found",
+    termMonths: input.termMonths,
+    minTermMonths: null,
+    termEligible: null,
+    status: null,
+    discountKind: null,
+    percentBasisPoints: null,
+    amountRial: null,
+    validFrom: null,
+    validUntil: null,
+    expired: null,
+    notYetValid: null,
+    maxRedemptions: null,
+    redeemedCount: null,
+    remainingUses: null,
+    maxRedemptionsPerBusiness: null,
+    businessRedeemedCount: null,
+    businessRemainingUses: null,
+    coupon: null,
+  };
+  if (!code) return base;
+
+  const row = await withTenant(input.businessId, async () => {
+    const { rows } = await query<CouponRow>(
+      `SELECT id, code::text AS code, discount_kind, percent_basis_points, amount_rial,
+              min_term_months, valid_from, valid_until, max_redemptions,
+              max_redemptions_per_business, redeemed_count, status
+         FROM billing_coupons
+        WHERE code = $1`,
+      [code],
+    );
+    return rows[0] ?? null;
+  });
+  if (!row) return base;
+
+  const businessRedeemedCount = await withTenant(input.businessId, () =>
+    businessRedeemedCountFor({ query }, row.id, input.businessId),
+  );
+  const validUntil = row.valid_until === null ? null : new Date(row.valid_until).toISOString();
+  const validFrom = new Date(row.valid_from).toISOString();
+  const expired = validUntil !== null && new Date(validUntil).getTime() <= now.getTime();
+  const notYetValid = new Date(validFrom).getTime() > now.getTime();
+  const remainingUses =
+    row.max_redemptions === null
+      ? null
+      : Math.max(0, row.max_redemptions - row.redeemed_count);
+  const businessRemainingUses = Math.max(
+    0,
+    row.max_redemptions_per_business - businessRedeemedCount,
+  );
+  const termEligible = input.termMonths >= row.min_term_months;
+  const refusal =
+    validateCoupon(row, input.termMonths, now) ??
+    (remainingUses === 0
+      ? "coupon_exhausted"
+      : businessRemainingUses === 0
+        ? "coupon_already_used"
+        : null);
+
+  return {
+    code: row.code,
+    found: true,
+    eligible: refusal === null,
+    refusal,
+    termMonths: input.termMonths,
+    minTermMonths: row.min_term_months,
+    termEligible,
+    status: row.status,
+    discountKind: row.discount_kind,
+    percentBasisPoints:
+      row.percent_basis_points === null ? null : Number(row.percent_basis_points),
+    amountRial: row.amount_rial === null ? null : Number(row.amount_rial),
+    validFrom,
+    validUntil,
+    expired,
+    notYetValid,
+    maxRedemptions: row.max_redemptions,
+    redeemedCount: row.redeemed_count,
+    remainingUses,
+    maxRedemptionsPerBusiness: row.max_redemptions_per_business,
+    businessRedeemedCount,
+    businessRemainingUses,
+    coupon: refusal === null ? toQuoteCoupon(row) : null,
+  };
+}
+
+/**
  * Re-validate an existing quote's coupon on the connection that will honour it.
  *
  * A quote stores the coupon as it stood when it was shown. Between then and
@@ -149,6 +283,14 @@ async function businessCapReached(
   businessId: string,
   maxPerBusiness: number,
 ): Promise<boolean> {
+  return (await businessRedeemedCountFor(reader, couponId, businessId)) >= maxPerBusiness;
+}
+
+async function businessRedeemedCountFor(
+  reader: CouponReader,
+  couponId: string,
+  businessId: string,
+): Promise<number> {
   const { rows } = await reader.query<{ used: string }>(
     `SELECT count(*)::text AS used
        FROM billing_coupon_redemptions
@@ -157,7 +299,7 @@ async function businessCapReached(
         AND status = 'redeemed'`,
     [couponId, businessId],
   );
-  return Number(rows[0]?.used ?? 0) >= maxPerBusiness;
+  return Number(rows[0]?.used ?? 0);
 }
 
 export type ReserveCouponResult =

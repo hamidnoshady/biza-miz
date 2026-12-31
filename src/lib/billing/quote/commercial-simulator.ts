@@ -38,6 +38,7 @@ import {
   type QuoteStackingPolicy,
 } from "./plan-quote";
 import { quotePlanSubscription } from "./plan-quote-service";
+import { previewCoupon, type CouponPreview } from "./coupon-service";
 import {
   readPromotionPolicy,
   termDiscountRateFor,
@@ -76,6 +77,7 @@ export interface PlanSimulationResult {
   termDiscountRate: number;
   stackingPolicy: QuoteStackingPolicy;
   promotionPolicy: PromotionPolicy;
+  couponPreview: CouponPreview | null;
   benefits: PlanBenefitPreview[];
   quote: PlanQuote | null;
   refusal: PlanQuoteError | null;
@@ -156,6 +158,9 @@ export type CommercialSimulationInput =
       termMonths: PlanTermMonths;
       policyVersion?: number;
       coupon?: QuoteCoupon | null;
+      /** Live coupon code to validate read-only for `businessId`. */
+      couponCode?: string | null;
+      businessId?: string;
       now?: Date;
       validityMinutes?: number;
     }
@@ -240,21 +245,31 @@ export async function runCommercialSimulation(
     const planKey = input.planKey.trim();
     const now = input.now ?? new Date();
     const policyVersion = Math.max(0, Math.floor(input.policyVersion ?? 0));
-    const [promotionPolicy, settings, benefitsMap] = await Promise.all([
+    const couponCode = input.couponCode?.trim() ?? "";
+    const [promotionPolicy, settings, benefitsMap, couponPreview] = await Promise.all([
       readPromotionPolicy(),
       readCommercialSettings(),
       readPlanBenefits(planKey, policyVersion),
+      couponCode && input.businessId
+        ? previewCoupon({
+            code: couponCode,
+            businessId: input.businessId,
+            termMonths: input.termMonths,
+            now,
+          })
+        : Promise.resolve(null),
     ]);
     const taxRateBps = clampTaxRateBps(settings.tax_rate_bps);
     const taxRate = taxRateBps / 10_000;
     const termDiscountRate = termDiscountRateFor(promotionPolicy, input.termMonths);
+    const coupon = couponPreview ? couponPreview.coupon : input.coupon ?? null;
     const quoted = await quotePlanSubscription({
       planKey,
       termMonths: input.termMonths,
       termDiscountRate,
       taxRate,
       stackingPolicy: promotionPolicy.stackingPolicy,
-      coupon: input.coupon ?? null,
+      coupon,
       now,
       validityMinutes: input.validityMinutes,
     });
@@ -274,6 +289,7 @@ export async function runCommercialSimulation(
       termDiscountRate,
       stackingPolicy: promotionPolicy.stackingPolicy,
       promotionPolicy,
+      couponPreview,
       benefits,
       quote: quoted.ok ? quoted.quote : null,
       refusal: quoted.ok ? null : quoted.error,
