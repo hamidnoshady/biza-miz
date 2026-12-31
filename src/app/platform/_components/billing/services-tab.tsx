@@ -99,7 +99,15 @@ const SETUP_MODE_LABELS: Record<PriceVersion["setupMode"], string> = {
 // Pricing tab
 // ---------------------------------------------------------------------------
 
-function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
+type PrepaidTermMonths = 1 | 3 | 12;
+const PREPAID_TERM_MONTHS: readonly PrepaidTermMonths[] = [1, 3, 12];
+
+function prepaidOfferTitle(termMonths: PrepaidTermMonths): string {
+  return termMonths === 1 ? "قیمت ماهانه" : `بستهٔ ${toPersianDigits(termMonths)} ماهه`;
+}
+
+function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
+  const [termMonths, setTermMonths] = useState<PrepaidTermMonths>(1);
   const [version, setVersion] = useState<number | null>(null);
   const [amount, setAmount] = useState("");
   const [published, setPublished] = useState(false);
@@ -109,15 +117,27 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [message, setMessage] = useState("");
   const url = "/api/platform/services/monthly-pricing";
-  type Price = { version: number; priceRial: number; published: boolean };
+  type Price = { version: number; priceRial: number; published: boolean; termMonths?: number };
   const validAmount = /^[0-9]+$/.test(amount) && Number.isSafeInteger(Number(amount));
   const priceRial = Number(amount);
   const canEdit = !published || revising;
   const revisingPublished = published && revising;
+  const title = prepaidOfferTitle(termMonths);
+  const amountLabel = termMonths === 1 ? "مبلغ یک ماه (ریال)" : `مبلغ ${title} (ریال)`;
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ kind: service.kind, key: service.key });
+    setVersion(null);
+    setAmount("");
+    setPublished(false);
+    setPublishedAmount("");
+    setRevising(false);
+    setMessage("");
+    const query = new URLSearchParams({
+      kind: service.kind,
+      key: service.key,
+      termMonths: String(termMonths),
+    });
     void api<{ price: Price | null }>(url + "?" + query).then((result) => {
       if (!active) return;
       if (!result.ok) { setMessage("دریافت قیمت ممکن نشد."); return; }
@@ -129,7 +149,7 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
       setRevising(false);
     });
     return () => { active = false; };
-  }, [service.kind, service.key]);
+  }, [service.kind, service.key, termMonths]);
 
   async function save(publish: boolean) {
     if (!validAmount || version === null || (!publish && published) || (published && !revising)) return;
@@ -137,7 +157,14 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
     setBusy(true);
     const result = await api<{ price: Price }>(url, {
       method: "POST",
-      body: JSON.stringify({ kind: service.kind, key: service.key, priceRial, expectedVersion: version, published: publish }),
+      body: JSON.stringify({
+        kind: service.kind,
+        key: service.key,
+        termMonths,
+        priceRial,
+        expectedVersion: version,
+        published: publish,
+      }),
     });
     setBusy(false);
     setConfirmPublish(false);
@@ -148,17 +175,39 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
       setAmount(String(result.data.price.priceRial));
       setRevising(false);
     }
-    setMessage(result.ok ? (publish ? (revise ? "نسخهٔ جدید قیمت ماهانه منتشر شد." : "قیمت ماهانه منتشر شد.") : "پیش‌نویس ذخیره شد.") : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
+    setMessage(result.ok ? (publish ? (revise ? `نسخهٔ جدید ${title} منتشر شد.` : `${title} منتشر شد.`) : "پیش‌نویس ذخیره شد.") : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
   }
   return (
-    <Card title={"قیمت ماهانهٔ " + service.label}>
-      <Field label="مبلغ یک ماه (ریال)">
-        <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={!canEdit || busy || version === null} />
-      </Field>
+    <Card title={termMonths === 1 ? "قیمت ماهانهٔ " + service.label : `${title} — ${service.label}`}>
+      <p className="mb-3 text-xs leading-6 text-muted-foreground">
+        هر ترم (۱، ۳ یا ۱۲ ماه) نسخهٔ مستقل دارد و قیمت منتشرشدهٔ همان ترم مبنای خرید و شبیه‌ساز کانونیکال است.
+        نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند؛ ۰ ریال به‌معنی رایگان صریح است.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="مدت بستهٔ پیش‌پرداخت">
+          <select
+            className={selectClass}
+            value={termMonths}
+            onChange={(event) => setTermMonths(Number(event.target.value) as PrepaidTermMonths)}
+            disabled={busy}
+          >
+            {PREPAID_TERM_MONTHS.map((term) => (
+              <option key={term} value={term}>
+                {toPersianDigits(term)} ماهه
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={amountLabel}>
+          <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={!canEdit || busy || version === null} />
+        </Field>
+      </div>
       {published && !revising ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p>این قیمت منتشر شده است.</p>
-          <Button disabled={busy || version === null} onClick={() => setRevising(true)}>انتشار قیمت ماهانهٔ جدید</Button>
+          <p>{termMonths === 1 ? "این قیمت منتشر شده است." : `این ${title} منتشر شده است.`}</p>
+          <Button disabled={busy || version === null} onClick={() => setRevising(true)}>
+            {termMonths === 1 ? "انتشار قیمت ماهانهٔ جدید" : `انتشار نسخهٔ جدید ${title}`}
+          </Button>
         </div>
       ) : revisingPublished ? (
         <div className="flex flex-wrap gap-2">
@@ -168,17 +217,33 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || version === null || !validAmount} onClick={() => void save(false)}>ذخیرهٔ پیش‌نویس</Button>
-          <Button disabled={busy || version === null || !validAmount} onClick={() => setConfirmPublish(true)}>انتشار قیمت ماهانه</Button>
+          <Button disabled={busy || version === null || !validAmount} onClick={() => setConfirmPublish(true)}>
+            {termMonths === 1 ? "انتشار قیمت ماهانه" : `انتشار ${title}`}
+          </Button>
         </div>
       )}
       <p role="status">{message}</p>
       <PlatformConfirmDialog
         open={confirmPublish}
         onOpenChange={setConfirmPublish}
-        title={revisingPublished ? "انتشار نسخهٔ جدید قیمت ماهانه" : "انتشار قیمت ماهانه"}
-        description={revisingPublished
-          ? `قیمت فعلی ${service.label} (${tomanLabel(Number(publishedAmount))}) از همین لحظه به مبلغ ${tomanLabel(priceRial)} تغییر کند؟ نسخهٔ جدید از همین لحظه معتبر می‌شود و قیمت‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
-          : `قیمت ماهانهٔ ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم یک‌ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`}
+        title={
+          revisingPublished
+            ? termMonths === 1
+              ? "انتشار نسخهٔ جدید قیمت ماهانه"
+              : `انتشار نسخهٔ جدید ${title}`
+            : termMonths === 1
+              ? "انتشار قیمت ماهانه"
+              : `انتشار ${title}`
+        }
+        description={
+          revisingPublished
+            ? termMonths === 1
+              ? `قیمت فعلی ${service.label} (${tomanLabel(Number(publishedAmount))}) از همین لحظه به مبلغ ${tomanLabel(priceRial)} تغییر کند؟ نسخهٔ جدید از همین لحظه معتبر می‌شود و قیمت‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
+              : `قیمت فعلی ${title} ${service.label} (${tomanLabel(Number(publishedAmount))}) از همین لحظه به مبلغ ${tomanLabel(priceRial)} تغییر کند؟ نسخهٔ جدید از همین لحظه معتبر می‌شود و قیمت‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
+            : termMonths === 1
+              ? `قیمت ماهانهٔ ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم یک‌ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
+              : `${title} ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم ${toPersianDigits(termMonths)} ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
+        }
         confirmLabel="انتشار"
         busy={busy}
         onConfirm={() => void save(true)}
@@ -283,7 +348,7 @@ export function BillingServicesTab() {
       <ErrorBox>{error}</ErrorBox>
       {info && <InfoBox>{info}</InfoBox>}
 
-      {canManage && current && ((current.kind === "app" && ["accounting", "website"].includes(current.key)) || (current.kind === "workspace" && current.key === "suite")) && <MonthlyDraftEditor key={identityOf(current)} service={current} />}
+      {canManage && current && <PrepaidOfferEditor key={identityOf(current)} service={current} />}
       <Card title="تعرفهٔ راه‌اندازی و اجارهٔ ساعتی هر سرویس">
         <p className="mb-3 text-xs leading-6 text-muted-foreground">
           هزینهٔ راه‌اندازی برای هر کسب‌وکار فقط <span className="font-medium text-foreground">یک‌بار</span> و به‌ازای هویت پایدار سرویس

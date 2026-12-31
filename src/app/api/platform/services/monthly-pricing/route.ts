@@ -4,8 +4,23 @@ import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/l
 import { requireRecentAuth } from "@/lib/recent-auth";
 import { isServiceKey, isServiceKind } from "@/lib/service-activation/catalog";
 
+/**
+ * Versioned prepaid service offers (1, 3 and 12 calendar months).
+ *
+ * The route path stays `monthly-pricing` for existing console/monitoring
+ * clients and the seeded one-month pilot flow; `termMonths` defaults to 1.
+ * Each term is its own version stream with an independent open interval,
+ * optimistic version token, advisory lock and audit payload. Publishing a new
+ * version closes the previous open interval at the new instant without
+ * rewriting immutable history, and only a published offer is sellable by the
+ * canonical `quoteServiceTerm` pricing path.
+ */
+const SERVICE_TERM_MONTHS = [1, 3, 12] as const;
+type ServiceTermMonths = (typeof SERVICE_TERM_MONTHS)[number];
+
 interface MonthlyPriceRow {
   id: string;
+  termMonths: number;
   version: number;
   priceRial: string | number;
   published: boolean;
@@ -13,16 +28,35 @@ interface MonthlyPriceRow {
   effectiveFrom: Date | string;
 }
 
-const PRICE_COLUMNS = `id, version, price_rial AS "priceRial", published, independent_app AS "independentApp",
+const PRICE_COLUMNS = `id, term_months AS "termMonths", version,
+  price_rial AS "priceRial", published, independent_app AS "independentApp",
   effective_from AS "effectiveFrom"`;
 
 const LATEST_PRICE = `SELECT ${PRICE_COLUMNS}
   FROM service_term_offers
-  WHERE service_kind = $1 AND service_key = $2 AND term_months = 1
+  WHERE service_kind = $1 AND service_key = $2 AND term_months = $3
   ORDER BY version DESC LIMIT 1`;
 
+function parseTermMonths(value: unknown): ServiceTermMonths | null {
+  if (value === undefined) return 1;
+  const numeric =
+    typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (
+    typeof numeric !== "number" ||
+    !Number.isInteger(numeric) ||
+    !(SERVICE_TERM_MONTHS as readonly number[]).includes(numeric)
+  ) {
+    return null;
+  }
+  return numeric as ServiceTermMonths;
+}
+
 function serializePrice(row: MonthlyPriceRow) {
-  return { ...row, priceRial: Number(row.priceRial) };
+  return {
+    ...row,
+    termMonths: Number(row.termMonths ?? 1),
+    priceRial: Number(row.priceRial),
+  };
 }
 
 export const GET = withPlatformScope(async (request: NextRequest) => {
@@ -33,11 +67,16 @@ export const GET = withPlatformScope(async (request: NextRequest) => {
   if (!isServiceKind(kind) || !key || !isServiceKey(kind, key)) {
     return NextResponse.json({ error: "unknown_service" }, { status: 404 });
   }
+  const termParam = request.nextUrl.searchParams.get("termMonths");
+  const termMonths = parseTermMonths(termParam ?? undefined);
+  if (termMonths === null) {
+    return NextResponse.json({ error: "invalid_term" }, { status: 400 });
+  }
 
   const price = await withoutTenantScopeTransaction("platform", async (client) => {
     const { rows: [current] } = await client.query<MonthlyPriceRow>(
       LATEST_PRICE,
-      [kind, key],
+      [kind, key, termMonths],
     );
     return current ? serializePrice(current) : null;
   });
@@ -59,9 +98,19 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  const { kind, key, priceRial, expectedVersion, published } = body as Record<string, unknown>;
+  const { kind, key, priceRial, expectedVersion, published, termMonths: rawTermMonths } =
+    body as Record<string, unknown>;
   if (!isServiceKind(kind) || typeof key !== "string" || !isServiceKey(kind, key)) {
     return NextResponse.json({ error: "unknown_service" }, { status: 404 });
+  }
+  const termMonths =
+    rawTermMonths === undefined
+      ? 1
+      : typeof rawTermMonths === "number"
+        ? parseTermMonths(rawTermMonths)
+        : null;
+  if (termMonths === null) {
+    return NextResponse.json({ error: "invalid_term" }, { status: 400 });
   }
   if (
     typeof priceRial !== "number" || !Number.isSafeInteger(priceRial) || priceRial < 0 ||
@@ -73,11 +122,11 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
 
   const result = await withoutTenantScopeTransaction("platform", async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
-      `service_term_offer:${kind}:${key}:1`,
+      `service_term_offer:${kind}:${key}:${termMonths}`,
     ]);
     const { rows: [current] } = await client.query<MonthlyPriceRow>(
       LATEST_PRICE,
-      [kind, key],
+      [kind, key, termMonths],
     );
     const currentVersion = current?.version ?? 0;
     if (expectedVersion !== currentVersion) {
@@ -90,10 +139,10 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
       `SELECT clock_timestamp()::text AS "effectiveFrom"`,
     );
     const cutoff = await client.query(
-      `UPDATE service_term_offers SET effective_until = $3::timestamptz
-        WHERE service_kind = $1 AND service_key = $2 AND term_months = 1
-          AND effective_until IS NULL AND effective_from < $3::timestamptz`,
-      [kind, key, effectiveFrom],
+      `UPDATE service_term_offers SET effective_until = $4::timestamptz
+        WHERE service_kind = $1 AND service_key = $2 AND term_months = $3
+          AND effective_until IS NULL AND effective_from < $4::timestamptz`,
+      [kind, key, termMonths, effectiveFrom],
     );
     if (current && cutoff.rowCount === 0) {
       return { conflict: true, currentVersion } as const;
@@ -102,18 +151,29 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
       `INSERT INTO service_term_offers
          (service_kind, service_key, term_months, version, price_rial,
           published, effective_from, created_by, independent_app)
-       VALUES ($1, $2, 1, $3, $4, $5, $6::timestamptz, $7, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8, $9)
        RETURNING ${PRICE_COLUMNS}`,
-      [kind, key, currentVersion + 1, priceRial, published, effectiveFrom, session.padmin, current?.independentApp === true],
+      [
+        kind,
+        key,
+        termMonths,
+        currentVersion + 1,
+        priceRial,
+        published,
+        effectiveFrom,
+        session.padmin,
+        current?.independentApp === true,
+      ],
     );
     await platformAudit({
       adminId: session.padmin,
-      action: "service.monthly_price.publish",
+      action: termMonths === 1 ? "service.monthly_price.publish" : "service.prepaid_term.publish",
       entity: "service_term_offer",
       entityId: next.id,
       payload: {
         kind,
         key,
+        termMonths,
         before: current ? serializePrice(current) : null,
         after: serializePrice(next),
       },
