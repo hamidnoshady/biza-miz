@@ -283,6 +283,14 @@ export const PARTY_REFERENCES: readonly PartyReference[] = [
       "A template line names the counterparty of a future occurrence; the next generated draft must resolve to the surviving party, never to an archived record.",
   },
   {
+    table: "period_adjustment_schedules",
+    column: "party_id",
+    scope: "business",
+    disposition: "move",
+    reason:
+      "A period-end schedule is a future posting instruction; its counterparty follows the surviving party, not the archived record.",
+  },
+  {
     // Multicurrency (issue #863). The lot trail's denormalized copy of the
     // same attribution; it must keep agreeing with the settlement document
     // and the lot line it points at, so it follows the same merge.

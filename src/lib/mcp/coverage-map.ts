@@ -147,6 +147,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
+    id: "accounting.period-adjustments",
+    module: "Accounting",
+    entity: "Period-end adjustments (accruals, prepayments & deferred revenue)",
+    routes: ["ledger/period-adjustments"],
+    status: "route-only (by design)",
+    note: "issue #1321: register, preview and lifecycle stay in the permissioned accounting workspace. Unlike recurring vouchers, generation posts real journal entries, not drafts; settlement records a reference to an actual document without posting another journal. No MCP tool is exposed",
+    test: "src/lib/period-adjustments.test.ts",
+  },
+  {
     id: "accounting.currencies",
     module: "Accounting",
     entity: "Currencies and exchange rates",

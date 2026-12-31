@@ -502,6 +502,19 @@ app.prepare().then(async () => {
     );
   scheduleCentralTick(recurringVoucherTick, RECURRING_VOUCHER_TICK_INTERVAL_MS, 95_000);
 
+  // Issue #1321 — unlike recurring vouchers, this posts real journal entries.
+  // Leave it off until the schedule schema and activation permissions are verified.
+  if (process.env.PERIOD_ADJUSTMENTS_TICK_ENABLED === "1") {
+    const { runPeriodAdjustmentTick, PERIOD_ADJUSTMENT_TICK_INTERVAL_MS } = await import(
+      "./src/lib/period-adjustments-tick"
+    );
+    const periodAdjustmentTick = () =>
+      runPeriodAdjustmentTick().catch((err) =>
+        console.error("period adjustment tick failed:", err),
+      );
+    scheduleCentralTick(periodAdjustmentTick, PERIOD_ADJUSTMENT_TICK_INTERVAL_MS, 105_000);
+  }
+
   // Issue #901 — campaign cashback. A live campaign's settled POS sales earn a
   // reward; the same pass takes back what a refund cancelled, releases holds
   // that ended and expires what lapsed. Central, like the books it posts to,

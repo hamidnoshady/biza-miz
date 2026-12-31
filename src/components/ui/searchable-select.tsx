@@ -41,6 +41,7 @@ interface SearchableSelectProps {
   id?: string;
   className?: string;
   contentClassName?: string;
+  collisionPadding?: number;
   dir?: "rtl" | "ltr";
   /** Accessible name for the trigger button (a labeled-by-field select doesn't need it). */
   ariaLabel?: string;
@@ -66,6 +67,7 @@ export function SearchableSelect({
   id,
   className,
   contentClassName,
+  collisionPadding,
   dir = "rtl",
   ariaLabel,
   onQueryChange,
@@ -144,6 +146,7 @@ export function SearchableSelect({
           dir={dir}
           align="start"
           sideOffset={4}
+          collisionPadding={collisionPadding}
           className={cn(
             "z-[200] w-(--radix-popover-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md outline-none",
             contentClassName,
