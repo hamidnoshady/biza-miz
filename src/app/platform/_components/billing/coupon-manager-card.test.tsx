@@ -304,6 +304,71 @@ describe("CouponManagerCard", () => {
     expect(await screen.findByText(/متوقف شد/)).toBeTruthy();
   });
 
+  it("guards dirty edit cancellation through the shared unsaved dialog", async () => {
+    renderCard();
+    const article = await screen.findByRole("article", { name: "کوپن NOWRUZ-1405" });
+    fireEvent.click(within(article).getByRole("button", { name: /ویرایش/ }));
+    const editForm = screen.getByRole("form", { name: "فرم ویرایش کوپن" });
+    fireEvent.change(within(editForm).getByLabelText(/^توضیح/), {
+      target: { value: "پیش‌نویس لغو" },
+    });
+
+    fireEvent.click(within(editForm).getByRole("button", { name: "انصراف از ویرایش" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("تغییرات ذخیره‌نشده");
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(
+      (within(screen.getByRole("form", { name: "فرم ویرایش کوپن" })).getByLabelText(
+        /^توضیح/,
+      ) as HTMLInputElement).value,
+    ).toBe("پیش‌نویس لغو");
+
+    fireEvent.click(screen.getByRole("button", { name: "انصراف از ویرایش" }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "فرم ویرایش کوپن" })).toBeNull());
+    expect(article).toBeTruthy();
+  });
+
+  it("guards same-coupon lifecycle actions while its edit is dirty and acts only after confirmed discard", async () => {
+    const transitions: Record<string, unknown>[] = [];
+    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: unknown }) => {
+      if (url.startsWith("/api/platform/billing/coupons?") && (init?.method ?? "GET") === "GET") {
+        return response({ coupons: [COUPON], total: 1, limit: 25, offset: 0, query: "", status: "" });
+      }
+      if (url === "/api/platform/billing/coupons" && init?.method === "POST") {
+        transitions.push(init.body as Record<string, unknown>);
+        return response({ coupon: { ...COUPON, status: "paused" } });
+      }
+      return response({});
+    });
+    renderCard();
+    const article = await screen.findByRole("article", { name: "کوپن NOWRUZ-1405" });
+    fireEvent.click(within(article).getByRole("button", { name: /ویرایش/ }));
+    const editForm = screen.getByRole("form", { name: "فرم ویرایش کوپن" });
+    fireEvent.change(within(editForm).getByLabelText(/^توضیح/), {
+      target: { value: "پیش‌نویس توقف" },
+    });
+
+    fireEvent.click(within(article).getByRole("button", { name: /توقف/ }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("تغییرات ذخیره‌نشده");
+    expect(transitions).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(transitions).toHaveLength(0);
+    expect(
+      (within(screen.getByRole("form", { name: "فرم ویرایش کوپن" })).getByLabelText(
+        /^توضیح/,
+      ) as HTMLInputElement).value,
+    ).toBe("پیش‌نویس توقف");
+
+    fireEvent.click(within(article).getByRole("button", { name: /توقف/ }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    await waitFor(() => expect(transitions).toHaveLength(1));
+    expect(transitions[0]).toMatchObject({ action: "pause", id: COUPON_ID });
+    await waitFor(() => expect(screen.queryByRole("form", { name: "فرم ویرایش کوپن" })).toBeNull());
+    expect(await screen.findByText(/متوقف شد/)).toBeTruthy();
+  });
+
   it("guards create-form navigation through the shared unsaved dialog", async () => {
     const { onChange } = renderCard();
     await screen.findByRole("article", { name: "کوپن NOWRUZ-1405" });

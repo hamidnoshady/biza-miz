@@ -190,7 +190,7 @@ function couponErrorText(code: string, status: number): string {
     case "coupon_retired":
       return "کوپن بازنشسته‌شده قابل ویرایش نیست؛ فقط می‌توانید کوپن جدید بسازید.";
     case "coupon_capacity_conflict":
-      return "سقف کل مصرف نمی‌تواند کمتر از تعداد مصرف‌شدهٔ فعلی باشد.";
+      return "سقف کل مصرف نمی‌تواند کمتر از تعداد مصرف‌شده به‌علاوهٔ رزروهای فعال باشد.";
     case "coupon_status_conflict":
       return "وضعیت کوپن هم‌زمان تغییر کرده است؛ فهرست تازه بارگذاری شد.";
     case "coupon_not_found":
@@ -623,6 +623,14 @@ export function CouponManagerCard() {
     setEditBaseline("");
   }
 
+  function requestCloseEdit() {
+    if (editDirty) {
+      guardedNavigate("/platform/billing/coupons", closeEdit);
+      return;
+    }
+    closeEdit();
+  }
+
   async function createCoupon(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -705,7 +713,7 @@ export function CouponManagerCard() {
     refresh();
   }
 
-  async function transition(coupon: Coupon, action: "pause" | "resume" | "retire") {
+  async function performTransition(coupon: Coupon, action: "pause" | "resume" | "retire") {
     setError("");
     setInfo("");
     setBusy(`${action}:${coupon.id}`);
@@ -729,6 +737,17 @@ export function CouponManagerCard() {
     }
     setError(couponErrorText(result.data.error ?? "", result.status));
     refresh();
+  }
+
+  function transition(coupon: Coupon, action: "pause" | "resume" | "retire") {
+    if (editing?.id === coupon.id && editDirty) {
+      guardedNavigate("/platform/billing/coupons", () => {
+        closeEdit();
+        void performTransition(coupon, action);
+      });
+      return;
+    }
+    void performTransition(coupon, action);
   }
 
   return (
@@ -889,7 +908,7 @@ export function CouponManagerCard() {
               <Button
                 type="button"
                 variant="ghost"
-                onClick={closeEdit}
+                onClick={requestCloseEdit}
                 disabled={busy !== null}
               >
                 انصراف از ویرایش
@@ -944,7 +963,7 @@ export function CouponManagerCard() {
                         {coupon.status === "active" && (
                           <Button
                             variant="ghost"
-                            onClick={() => void transition(coupon, "pause")}
+                            onClick={() => transition(coupon, "pause")}
                             disabled={busy !== null}
                           >
                             {busy === `pause:${coupon.id}` ? (
@@ -958,7 +977,7 @@ export function CouponManagerCard() {
                         {coupon.status === "paused" && (
                           <Button
                             variant="ghost"
-                            onClick={() => void transition(coupon, "resume")}
+                            onClick={() => transition(coupon, "resume")}
                             disabled={busy !== null}
                           >
                             {busy === `resume:${coupon.id}` ? (
@@ -971,7 +990,7 @@ export function CouponManagerCard() {
                         )}
                         <Button
                           variant="danger"
-                          onClick={() => void transition(coupon, "retire")}
+                          onClick={() => transition(coupon, "retire")}
                           disabled={busy !== null}
                           title="بازنشستگی دائمی است و پس از آن کوپن قابل ویرایش یا فعال‌سازی نیست"
                         >

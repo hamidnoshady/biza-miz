@@ -430,11 +430,26 @@ export const POST = withPlatformScope(async (req: Request) => {
       }
       const nextFields = fields!.ok ? fields!.fields : null;
       if (!nextFields) return { notFound: true as const };
-      if (
-        nextFields.maxRedemptions !== null &&
-        nextFields.maxRedemptions < before.redeemedCount
-      ) {
-        return { conflict: true as const, error: "coupon_capacity_conflict", current: before };
+      if (nextFields.maxRedemptions !== null) {
+        // The coupon row lock above serialises with reserveCoupon (which also
+        // locks this row before inserting a hold), so live holds cannot change
+        // while we decide. Count them through the platform transaction's RLS
+        // bypass: a cap below redeemed + live holds would strand reservations
+        // that were valid when quoted, because settlement spends holds only
+        // while redeemed_count < max_redemptions. Expired holds are already
+        // outside the canonical live-hold count and are not included.
+        const { rows: holdRows } = await client.query<{ live: string }>(
+          `SELECT count(*)::text AS live
+             FROM billing_coupon_redemptions
+            WHERE coupon_id = $1
+              AND status = 'reserved'
+              AND reserved_until > now()`,
+          [id],
+        );
+        const liveHolds = Number(holdRows[0]?.live ?? 0);
+        if (nextFields.maxRedemptions < before.redeemedCount + liveHolds) {
+          return { conflict: true as const, error: "coupon_capacity_conflict", current: before };
+        }
       }
       const { rows: [updated] } = await client.query<CouponRow>(
         `UPDATE billing_coupons

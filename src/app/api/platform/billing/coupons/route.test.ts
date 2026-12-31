@@ -327,6 +327,7 @@ describe("POST /api/platform/billing/coupons", () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [couponRow()] })
+      .mockResolvedValueOnce({ rows: [{ live: "4" }] })
       .mockResolvedValueOnce({ rows: [updatedRow] });
 
     const response = await POST(postRequest(validUpdate()));
@@ -342,7 +343,12 @@ describe("POST /api/platform/billing/coupons", () => {
     const detailCall = mocks.query.mock.calls[1] as [string, unknown[]];
     expect(detailCall[0]).toContain("FOR UPDATE");
     expect(detailCall[1]).toEqual([COUPON_ID]);
-    const updateCall = mocks.query.mock.calls[2] as [string, unknown[]];
+    const holdsCall = mocks.query.mock.calls[2] as [string, unknown[]];
+    expect(holdsCall[0]).toContain("FROM billing_coupon_redemptions");
+    expect(holdsCall[0]).toContain("status = 'reserved'");
+    expect(holdsCall[0]).toContain("reserved_until > now()");
+    expect(holdsCall[1]).toEqual([COUPON_ID]);
+    const updateCall = mocks.query.mock.calls[3] as [string, unknown[]];
     expect(updateCall[0]).toContain("UPDATE billing_coupons");
     expect(updateCall[0]).toContain("GREATEST(clock_timestamp(), updated_at");
     expect(updateCall[1]).toEqual([
@@ -418,7 +424,8 @@ describe("POST /api/platform/billing/coupons", () => {
     );
     mocks.query
       .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 10 })] });
+      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 10 })] })
+      .mockResolvedValueOnce({ rows: [{ live: "0" }] });
     const capacity = await POST(
       postRequest(validUpdate({ expectedRedeemedCount: 10, maxRedemptions: 5 })),
     );
@@ -427,6 +434,62 @@ describe("POST /api/platform/billing/coupons", () => {
       "coupon_capacity_conflict",
     );
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("counts live holds under the coupon lock when lowering the cap, allowing exactly redeemed + live holds", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 3 })] })
+      .mockResolvedValueOnce({ rows: [{ live: "4" }] });
+    const below = await POST(
+      postRequest(validUpdate({ expectedRedeemedCount: 3, maxRedemptions: 6 })),
+    );
+    expect(below.status).toBe(409);
+    expect(((await below.json()) as { error: string }).error).toBe("coupon_capacity_conflict");
+    const detailCall = mocks.query.mock.calls[1] as [string, unknown[]];
+    expect(detailCall[0]).toContain("FOR UPDATE");
+    const holdsCall = mocks.query.mock.calls[2] as [string, unknown[]];
+    expect(holdsCall[0]).toContain("FROM billing_coupon_redemptions");
+    expect(holdsCall[0]).toContain("status = 'reserved'");
+    expect(holdsCall[0]).toContain("reserved_until > now()");
+    expect(holdsCall[1]).toEqual([COUPON_ID]);
+    expect(
+      mocks.query.mock.calls.some(([sql]) => String(sql).includes("UPDATE billing_coupons")),
+    ).toBe(false);
+    expect(mocks.audit).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    mocks.requireCapability.mockResolvedValue({ session: { padmin: ADMIN } });
+    mocks.recentAuth.mockReturnValue(null);
+    mocks.audit.mockResolvedValue(undefined);
+    mocks.transaction.mockImplementation(
+      async (_reason: string, run: (client: { query: typeof mocks.query }) => unknown) =>
+        run({ query: mocks.query }),
+    );
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 3 })] })
+      .mockResolvedValueOnce({ rows: [{ live: "4" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          couponRow({
+            redeemed_count: 3,
+            max_redemptions: 7,
+            updated_at: "2026-12-31T12:00:01.000Z",
+          }),
+        ],
+      });
+    const boundary = await POST(
+      postRequest(validUpdate({ expectedRedeemedCount: 3, maxRedemptions: 7 })),
+    );
+    expect(boundary.status).toBe(200);
+    expect(((await boundary.json()) as { coupon: { maxRedemptions: number } }).coupon).toMatchObject({
+      maxRedemptions: 7,
+    });
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "billing.coupon.updated", entityId: COUPON_ID }),
+      { query: mocks.query },
+    );
   });
 
   it("returns 404 for a missing coupon", async () => {
