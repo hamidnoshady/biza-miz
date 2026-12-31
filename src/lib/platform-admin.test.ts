@@ -263,6 +263,15 @@ describe("platformCan — role → capability presets", () => {
       expect(platformCan("owner", cap), cap).toBe(true);
     }
   });
+
+  it("issue #1343 — Demo session read is for every role; termination is engineer/owner only", () => {
+    for (const role of PLATFORM_ADMIN_ROLES) {
+      expect(platformCan(role, "demo.read"), role).toBe(true);
+    }
+    expect(platformCan("support", "demo.manage")).toBe(false);
+    expect(platformCan("engineer", "demo.manage")).toBe(true);
+    expect(platformCan("owner", "demo.manage")).toBe(true);
+  });
 });
 
 describe("clampImpersonationMinutes — short, bounded windows", () => {

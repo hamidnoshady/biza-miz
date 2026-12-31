@@ -152,6 +152,15 @@ export const ACTION_META: Record<string, ActionMeta> = {
   "ai.platform_tool.denied": { label: "رد دسترسی به ابزار هوش مصنوعی پلتفرم", tone: "warning", icon: Ban },
   "ai_costing.changed": { label: "تغییر تعرفهٔ هزینهٔ هوش مصنوعی", tone: "warning", icon: WalletCards },
   "billing.spend_policy.updated": { label: "تغییر خط‌مشی هزینه", tone: "warning", icon: SlidersHorizontal },
+  // #1382 coupon catalogue + policy versioning (the sweep test reads these
+  // literal actions from the routes, so the console never renders raw keys).
+  "billing.coupon.created": { label: "ساخت کد تخفیف", tone: "success", icon: CircleCheck },
+  "billing.coupon.updated": { label: "ویرایش کد تخفیف", tone: "info", icon: Pencil },
+  "billing.coupon.paused": { label: "توقف موقت کد تخفیف", tone: "warning", icon: Ban },
+  "billing.coupon.resumed": { label: "ازسرگیری کد تخفیف", tone: "success", icon: CircleCheck },
+  "billing.coupon.retired": { label: "بازنشستگی کد تخفیف", tone: "danger", icon: Archive },
+  "billing.policy_version.created": { label: "ساخت نسخهٔ سیاست تجاری", tone: "info", icon: Layers },
+  "billing.policy_enrollment.changed": { label: "تغییر عضویت سیاست تجاری", tone: "warning", icon: SlidersHorizontal },
   "sms.managed_service.alert_acknowledged": {
     label: "تأیید هشدار پیامک",
     tone: "muted",
@@ -219,6 +228,8 @@ export const ACTION_META: Record<string, ActionMeta> = {
   "platform_mcp.oauth_consent": { label: "رضایت دسترسی MCP", tone: "warning", icon: ShieldCheck },
   "platform_mcp.revoke": { label: "لغو اتصال MCP", tone: "warning", icon: Ban },
   "platform_mcp.test": { label: "آزمایش اتصال MCP", tone: "muted", icon: TerminalSquare },
+  // Issue #1343 — ending a live Demo session from the Demo management page.
+  "demo.session.terminated": { label: "پایان نشست دمو", tone: "warning", icon: Ban },
 };
 
 export function auditMetaFor(action: string): ActionMeta {

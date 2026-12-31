@@ -37,6 +37,7 @@ describe("console navigation IA", () => {
       "/platform/cms",
       "/platform/knowledge",
       "/platform/system",
+      "/platform/demo",
       "/platform/backup",
       "/platform/backup/service",
       "/platform/media",
