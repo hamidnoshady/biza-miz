@@ -18,6 +18,7 @@ import { formatJalali } from "@/lib/jalali";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { platformFetch } from "@/lib/platform-client";
 import { platformErrorText } from "@/lib/platform-errors";
+import { TermDiscountCard } from "./term-discount-card";
 
 interface MeterRow {
   key: string;
@@ -270,6 +271,8 @@ export function BillingRulesTab() {
           <Button type="submit">ذخیرهٔ قواعد تجاری</Button>
         </form>
       </Card>
+
+      <TermDiscountCard settings={settings} onSaved={() => query.refetch()} />
 
       <CommercialQuotePreviewCard />
     </div>
