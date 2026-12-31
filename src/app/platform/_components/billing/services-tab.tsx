@@ -28,6 +28,7 @@ import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { tomanLabel } from "@/lib/platform-money";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { PlatformConfirmDialog } from "@/components/platform/dialogs";
 import {
   Button,
   Card,
@@ -103,9 +104,12 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
   const [amount, setAmount] = useState("");
   const [published, setPublished] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const [message, setMessage] = useState("");
   const url = "/api/platform/services/monthly-pricing";
   type Price = { version: number; priceRial: number; published: boolean };
+  const validAmount = /^[0-9]+$/.test(amount) && Number.isSafeInteger(Number(amount));
+  const priceRial = Number(amount);
 
   useEffect(() => {
     let active = true;
@@ -121,17 +125,21 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
     return () => { active = false; };
   }, [service.kind, service.key]);
 
-  async function save() {
-    const priceRial = Number(amount);
-    if (!/^[0-9]+$/.test(amount) || !Number.isSafeInteger(priceRial) || published || version === null) return;
+  async function save(publish: boolean) {
+    if (!validAmount || published || version === null) return;
     setBusy(true);
     const result = await api<{ price: Price }>(url, {
       method: "POST",
-      body: JSON.stringify({ kind: service.kind, key: service.key, priceRial, expectedVersion: version, published: false }),
+      body: JSON.stringify({ kind: service.kind, key: service.key, priceRial, expectedVersion: version, published: publish }),
     });
     setBusy(false);
-    if (result.ok) setVersion(result.data.price.version);
-    setMessage(result.ok ? "پیش‌نویس ذخیره شد." : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
+    setConfirmPublish(false);
+    if (result.ok) {
+      setVersion(result.data.price.version);
+      setPublished(result.data.price.published);
+      setAmount(String(result.data.price.priceRial));
+    }
+    setMessage(result.ok ? (publish ? "قیمت ماهانه منتشر شد." : "پیش‌نویس ذخیره شد.") : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
   }
   return (
     <Card title={"قیمت ماهانهٔ " + service.label}>
@@ -139,8 +147,20 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
         <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={published || busy || version === null} />
       </Field>
       {published ? <p>این قیمت منتشر شده است.</p> :
-        <Button disabled={busy || version === null || !/^[0-9]+$/.test(amount) || !Number.isSafeInteger(Number(amount))} onClick={() => void save()}>ذخیرهٔ پیش‌نویس</Button>}
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy || version === null || !validAmount} onClick={() => void save(false)}>ذخیرهٔ پیش‌نویس</Button>
+          <Button disabled={busy || version === null || !validAmount} onClick={() => setConfirmPublish(true)}>انتشار قیمت ماهانه</Button>
+        </div>}
       <p role="status">{message}</p>
+      <PlatformConfirmDialog
+        open={confirmPublish}
+        onOpenChange={setConfirmPublish}
+        title="انتشار قیمت ماهانه"
+        description={`قیمت ماهانهٔ ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم یک‌ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`}
+        confirmLabel="انتشار"
+        busy={busy}
+        onConfirm={() => void save(true)}
+      />
     </Card>
   );
 }
