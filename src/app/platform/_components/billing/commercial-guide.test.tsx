@@ -23,8 +23,10 @@ const router = {
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { BillingCommercialGuide } from "./commercial-guide";
+import { BillingTabBar } from "./tab-bar";
 import { UnsavedChangesProvider, useUnsavedForm } from "./unsaved-changes-provider";
 import { limitText, planAiCreditText, planPriceText } from "./plans-tab";
+import { parseUsdRialRateInput, usdRialRateStatusText } from "./usage-tab";
 
 afterEach(() => cleanup());
 beforeEach(() => {
@@ -47,6 +49,9 @@ describe("shared commercial guide", () => {
     expect(screen.getByRole("link", { name: /مدیریت کوپن‌ها/ }).getAttribute("href")).toBe(
       "/platform/billing/coupons",
     );
+    const copy = screen.getByLabelText("راهنمای بسته‌بندی و سقف‌ها (پلن‌ها و بسته‌ها)").textContent ?? "";
+    expect(copy).toContain("نرخ تبدیل دلار باید بزرگ‌تر از صفر باشد");
+    expect(copy).not.toContain("در همهٔ این بخش‌ها «۰ صریح» (رایگان)");
   });
 
   it("explains consumption and links back to packaging without linking to itself", () => {
@@ -74,6 +79,23 @@ describe("explicit zero vs unavailable", () => {
     expect(limitText(null)).toBe("نامحدود");
     expect(limitText(0)).toBe("۰ (بدون سهمیه)");
     expect(limitText(12)).toBe("۱۲");
+  });
+});
+
+describe("FX conversion rate schema semantics", () => {
+  it("allows blank as unset but rejects zero/negative because the FX schema requires > 0", () => {
+    expect(parseUsdRialRateInput("")).toBeNull();
+    expect(parseUsdRialRateInput("   ")).toBeNull();
+    expect(parseUsdRialRateInput("0")).toBe("invalid");
+    expect(parseUsdRialRateInput("-5")).toBe("invalid");
+    expect(parseUsdRialRateInput("700000")).toBe(700_000);
+  });
+
+  it("labels unset or zero FX as unset, never as free", () => {
+    expect(usdRialRateStatusText(null)).toContain("تعیین نشده");
+    expect(usdRialRateStatusText(0)).toContain("تعیین نشده");
+    expect(usdRialRateStatusText(0)).not.toContain("رایگان");
+    expect(usdRialRateStatusText(700_000)).toContain("۷۰۰٬۰۰۰");
   });
 });
 
@@ -109,5 +131,39 @@ describe("billing tab unsaved-change guard", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد");
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("guards billing tab-bar button navigation and only switches tabs after explicit leave", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <AppRouterContext.Provider value={router as never}>
+        <UnsavedChangesProvider>
+          <DirtyForm />
+          <BillingTabBar active="plans" onChange={onChange} can={() => true} />
+        </UnsavedChangesProvider>
+      </AppRouterContext.Provider>,
+    );
+
+    const tabButton = screen.getByRole("button", { name: "تعرفه مصرف و اعتبار" });
+    await user.click(tabButton);
+    expect(onChange).toHaveBeenCalledWith("usage");
+    onChange.mockClear();
+
+    await user.clear(screen.getByLabelText("نام پلن"));
+    await user.type(screen.getByLabelText("نام پلن"), "pro");
+    await user.click(tabButton);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد");
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(tabButton);
+    await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    expect(onChange).toHaveBeenCalledWith("usage");
   });
 });

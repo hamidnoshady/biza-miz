@@ -8,6 +8,7 @@
  * phones.
  */
 import type { PlatformCapability } from "@/lib/platform-admin";
+import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 
 export const BILLING_TABS = [
   { key: "overview", label: "نمای کلی" },
@@ -51,7 +52,9 @@ export function BillingTabBar({
           <button
             key={item.key}
             type="button"
-            onClick={() => onChange(item.key)}
+            onClick={() =>
+              guardedNavigate(`/platform/billing?tab=${item.key}`, () => onChange(item.key))
+            }
             aria-current={isActive ? "page" : undefined}
             className={
               isActive

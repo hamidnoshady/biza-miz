@@ -65,6 +65,22 @@ interface MessagePkg {
   sortOrder: number;
 }
 
+/** FX conversion input: blank means unset, while zero/negative are not allowed (schema CHECK > 0). */
+export function parseUsdRialRateInput(raw: string): number | null | "invalid" {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = parseSafeIntInput(trimmed, { min: 1 });
+  return parsed === null ? "invalid" : parsed;
+}
+
+/** Field-specific FX rate status: only a positive rate is configured; zero is not free. */
+export function usdRialRateStatusText(rate: number | null): string {
+  if (rate == null || rate <= 0) {
+    return "نرخ تبدیل دلار تعیین نشده است (نامشخص؛ باید بزرگ‌تر از صفر باشد).";
+  }
+  return `نرخ تبدیل دلار ثبت‌شده: ${formatRial(rate)} ریال.`;
+}
+
 export function BillingUsageTab() {
   const canManage = useCan()("billing.manage");
   const [rates, setRates] = useState<RatesData | null>(null);
@@ -168,14 +184,14 @@ function AiRatesCard({
   onSaved: (rates: RatesData) => Promise<void> | void;
   onError: (message: string) => void;
 }) {
-  const [usdRate, setUsdRate] = useState(rates.ai.usdRialRate != null ? String(rates.ai.usdRialRate) : "");
+  const [usdRate, setUsdRate] = useState(rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "");
   const [maxTurn, setMaxTurn] = useState(String(Math.round(rates.ai.maxTurnRial / 10)));
   const [inputRate, setInputRate] = useState(String(rates.ai.inputCostRialPerMillion));
   const [outputRate, setOutputRate] = useState(String(rates.ai.outputCostRialPerMillion));
   const [marginPct, setMarginPct] = useState(String(rates.ai.revenueMarginPercent));
   const [costingEnabled, setCostingEnabled] = useState(rates.ai.gatewayCostingEnabled);
   useEffect(() => {
-    setUsdRate(rates.ai.usdRialRate != null ? String(rates.ai.usdRialRate) : "");
+    setUsdRate(rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "");
     setMaxTurn(String(Math.round(rates.ai.maxTurnRial / 10)));
     setInputRate(String(rates.ai.inputCostRialPerMillion));
     setOutputRate(String(rates.ai.outputCostRialPerMillion));
@@ -191,7 +207,7 @@ function AiRatesCard({
   ]);
 
   const baseline = JSON.stringify({
-    usdRate: rates.ai.usdRialRate != null ? String(rates.ai.usdRialRate) : "",
+    usdRate: rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "",
     maxTurn: String(Math.round(rates.ai.maxTurnRial / 10)),
     inputRate: String(rates.ai.inputCostRialPerMillion),
     outputRate: String(rates.ai.outputCostRialPerMillion),
@@ -203,8 +219,11 @@ function AiRatesCard({
   async function save(ev: FormEvent) {
     ev.preventDefault();
     onError("");
-    const parsedUsd =
-      usdRate.trim() === "" ? 0 : parseSafeIntInput(usdRate, { min: 0 });
+    const parsedUsd = parseUsdRialRateInput(usdRate);
+    if (parsedUsd === "invalid") {
+      onError("نرخ تبدیل دلار باید عدد صحیح بزرگ‌تر از صفر باشد؛ خالی یعنی تعیین‌نشده.");
+      return;
+    }
     const parsedMaxTurn = parseSafeIntInput(maxTurn, { min: 0 });
     const parsedInput = parseSafeIntInput(inputRate, { min: 0 });
     const parsedOutput = parseSafeIntInput(outputRate, { min: 0 });
@@ -225,7 +244,7 @@ function AiRatesCard({
       method: "PUT",
       body: JSON.stringify({
         ai: {
-          usdRialRate: parsedUsd > 0 ? parsedUsd : null,
+          usdRialRate: parsedUsd,
           maxTurnRial: parsedMaxTurn * 10,
           inputCostRialPerMillion: parsedInput,
           outputCostRialPerMillion: parsedOutput,
@@ -244,7 +263,7 @@ function AiRatesCard({
       <form onSubmit={save} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
           <Field label="نرخ تبدیل دلار به ریال" hint="هزینهٔ گزارش‌شدهٔ LiteLLM (دلار) با این نرخ به ریال تبدیل و از کیف پول کسر می‌شود.">
-            <PersianNumberInput className={inputClass} inputMode="numeric" value={usdRate} onChange={(e) => setUsdRate(e.target.value)} disabled={!canManage} placeholder={rates.ai.usdRialRate === null ? "تعیین‌نشده (نامشخص)" : "مثلاً ۷۰۰٬۰۰۰"} />
+            <PersianNumberInput className={inputClass} inputMode="numeric" value={usdRate} onChange={(e) => setUsdRate(e.target.value)} disabled={!canManage} placeholder={rates.ai.usdRialRate == null || rates.ai.usdRialRate <= 0 ? "خالی = تعیین‌نشده (بزرگ‌تر از ۰)" : "مثلاً ۷۰۰٬۰۰۰"} />
           </Field>
           <Field
             label="حداقل اعتبار لازم / آستانهٔ پیش‌بررسی هر گفت‌وگو (تومان)"
@@ -276,10 +295,10 @@ function AiRatesCard({
         )}
       </form>
       <p className="mt-3 text-xs leading-6 text-muted-foreground">
-        {rates.ai.usdRialRate === null
-          ? "نرخ تبدیل دلار تعیین نشده است (نامشخص)."
-          : `نرخ تبدیل دلار ثبت‌شده: ${formatRial(rates.ai.usdRialRate)} ریال.`}{" "}
-        مقدار ۰ برای نرخ پایه/سقف، رایگان صریح است و با «تعیین‌نشده» یکی نیست. اعتبار ماهانهٔ هوش مصنوعیِ هر پلن در تب «پلن‌ها و بسته‌ها» تنظیم می‌شود. اتصال فنی LiteLLM (مدل‌ها، کلیدها و مسیریابی) در{" "}
+        {usdRialRateStatusText(rates.ai.usdRialRate)}{" "}
+        صفر در فیلدهایی که سرور اجازه می‌دهد معنای صریحِ خودش را دارد: نرخ پایهٔ صفر یعنی تعرفهٔ پایهٔ صفر (نه «رایگان» عمومی)،
+        آستانهٔ حداقل اعتبار صفر یعنی بدون حداقل، و حاشیهٔ سود ۰٪ یعنی بدون افزوده؛ هیچ‌کدام با «تعیین‌نشده» یکی نیستند.
+        نرخ تبدیل دلار صفر مجاز نیست. اعتبار ماهانهٔ هوش مصنوعیِ هر پلن در تب «پلن‌ها و بسته‌ها» تنظیم می‌شود. اتصال فنی LiteLLM (مدل‌ها، کلیدها و مسیریابی) در{" "}
         <Link href="/platform/ai" className="underline">بخش هوش مصنوعی</Link> مدیریت می‌شود.
       </p>
     </Card>
