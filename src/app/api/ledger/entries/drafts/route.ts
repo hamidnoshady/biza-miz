@@ -8,6 +8,8 @@ import {
   ManualJournalError,
   MANUAL_DRAFTS_PAGE_SIZE,
 } from "@/lib/manual-journal-service";
+import { evidenceScope } from "@/lib/journal-evidence-access";
+import { EvidenceError, parseEvidence } from "@/lib/journal-evidence";
 import { parseManualDraftPayload } from "@/lib/manual-journal";
 
 /**
@@ -56,7 +58,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
  * is mapped.
  */
 export const POST = withTenantScope(async (request: NextRequest) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerPropose);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerPropose);
   if (error) return error;
 
   let body: unknown;
@@ -72,7 +74,11 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const location = await resolveActiveLocation(session);
 
   try {
+    const evidence = body && typeof body === "object" && "evidence" in body
+      ? { files: parseEvidence(body.evidence), scope: await evidenceScope(session, membership.permissions) }
+      : undefined;
     const { id, duplicate } = await createDraft({
+      ...(evidence ? { evidence } : {}),
       businessId: session.businessId,
       locationId: location?.id ?? null,
       entryDate: parsed.value.entryDate,
@@ -90,7 +96,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     // retries on a timeout would file what it believes are two documents.
     return NextResponse.json({ draft: { id }, duplicate }, { status: duplicate ? 200 : 201 });
   } catch (err) {
-    if (err instanceof ManualJournalError)
+    if (err instanceof ManualJournalError || err instanceof EvidenceError)
       return NextResponse.json({ error: err.message }, { status: err.status });
     throw err;
   }

@@ -19,6 +19,18 @@
  * revoked (docs/plans/ISSUE_884_PLAN.md's offline-limitation decision).
  */
 import { getPool, query } from "./db";
+import type { QueueOwner } from "./native/queue-owner";
+
+/** Never infer an installation from the client-supplied device ID alone. */
+export async function matchesQueueInstallation(owner: QueueOwner): Promise<boolean> {
+  const { rows } = await query(
+    `SELECT 1 FROM native_app_devices
+      WHERE id = $1 AND business_id = $2 AND user_id = $3 AND install_id = $4
+        AND session_generation = $5 AND revoked_at IS NULL`,
+    [owner.deviceId, owner.businessId, owner.userId, owner.installationId, owner.generation],
+  );
+  return rows.length === 1;
+}
 
 /** Postgres error code for a unique-constraint violation (node-postgres). */
 const UNIQUE_VIOLATION = "23505";

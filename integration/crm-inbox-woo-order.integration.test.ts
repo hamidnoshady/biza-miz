@@ -30,6 +30,7 @@ let databaseName: string;
 let db: Client;
 let dbLib: typeof import("../src/lib/db") | undefined;
 let ingest: typeof import("../src/lib/integrations/webhook-ingest-service");
+let conversationService: typeof import("../src/lib/conversations/conversation-service");
 let proposedOrders: typeof import("../src/lib/conversations/proposed-order-service");
 
 const biz = {
@@ -37,6 +38,7 @@ const biz = {
   locationId: "",
   connectionId: "",
   menuItemId: "",
+  promotionId: "",
   userId: "",
   customerPartyId: "",
   importedOrderId: "",
@@ -113,6 +115,7 @@ beforeAll(async () => {
   process.env.INTEGRATIONS_ENCRYPTION_KEY = KEY;
   dbLib = await import("../src/lib/db");
   ingest = await import("../src/lib/integrations/webhook-ingest-service");
+  conversationService = await import("../src/lib/conversations/conversation-service");
   proposedOrders = await import("../src/lib/conversations/proposed-order-service");
 
   db = new Client({ connectionString: urlFor(databaseName) });
@@ -172,7 +175,7 @@ beforeAll(async () => {
   // toman-denominated payload — the draft must read our price, not the
   // provider's.
   const category = await db.query<{ id: string }>(
-    "INSERT INTO menu_categories (location_id, name) VALUES ($1, 'شیرینی') RETURNING id",
+    "INSERT INTO menu_categories (location_id, name, tax_rate) VALUES ($1, 'شیرینی', 10) RETURNING id",
     [biz.locationId],
   );
   const menuItem = await db.query<{ id: string }>(
@@ -298,7 +301,26 @@ describe("WooCommerce order through the inbox", () => {
     expect(Number(orders.rows[0].count)).toBe(1);
   });
 
-  it("drafts from the conversation at the catalogue price, creating no sale", async () => {
+  it("previews a 15% automatic discount and post-discount tax without sale or promotion writes", async () => {
+    const promotion = await db.query<{ id: string }>(
+      `INSERT INTO promotions (business_id, name, kind, value, is_active)
+       VALUES ($1, 'Automatic 15%', 'percent', 15, true) RETURNING id`,
+      [biz.id],
+    );
+    biz.promotionId = promotion.rows[0].id;
+
+    // This is an isolated scratch database. Compare rows, not just counts, so
+    // the preview cannot silently amend the existing imported sale or ledger.
+    const snapshotSaleState = async () => (await db.query(`
+      SELECT (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM orders o) AS orders,
+             (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM journal_entries e) AS journal_entries,
+             (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM journal_lines l) AS journal_lines,
+             (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM promotion_applications a) AS applications,
+             (SELECT to_jsonb(p) FROM promotions p WHERE p.id = $1) AS promotion`,
+      [biz.promotionId],
+    )).rows[0];
+    const before = await snapshotSaleState();
+
     const result = await dbLib!.withTenant(biz.id, () =>
       proposedOrders.createProposedOrder({
         businessId: biz.id,
@@ -316,11 +338,25 @@ describe("WooCommerce order through the inbox", () => {
     expect(result.proposal).toMatchObject({
       status: "draft",
       fulfillment: "pickup",
-      previewSubtotal: 200000,
-      previewTotal: 200000,
+      previewSubtotal: 200_000,
+      previewDiscount: 30_000,
+      previewTax: 17_000,
+      previewTotal: 187_000,
       canonicalOrderId: null,
     });
     expect(result.proposal.lines).toHaveLength(1);
+
+    const detail = await dbLib!.withTenant(biz.id, () =>
+      conversationService.getInboxConversation(biz.id, biz.conversationId),
+    );
+    expect(detail?.proposedOrders).toMatchObject([{
+      id: result.proposal.id,
+      preview_subtotal: "200000",
+      preview_discount: "30000",
+      preview_tax: "17000",
+      preview_total: "187000",
+    }]);
+    expect(await snapshotSaleState()).toEqual(before);
 
     // A draft is not a sale: same one order as the import.
     const orders = await db.query<{ count: string }>("SELECT count(*)::text AS count FROM orders");
@@ -330,9 +366,14 @@ describe("WooCommerce order through the inbox", () => {
     expect(Number(drafts.rows[0].count)).toBe(1);
   });
 
-  it("confirms into exactly one canonical order and records the decision", async () => {
-    const draft = await db.query<{ id: string }>("SELECT id FROM crm_proposed_orders WHERE status = 'draft'");
-    const proposalId = draft.rows[0].id;
+  it("confirms into exactly one canonical order at the previewed price and records the decision", async () => {
+    const detail = await dbLib!.withTenant(biz.id, () =>
+      conversationService.getInboxConversation(biz.id, biz.conversationId),
+    );
+    const draft = detail?.proposedOrders.find((proposal) => proposal.status === "draft");
+    expect(draft).toBeDefined();
+    if (!draft) return;
+    const proposalId = draft.id;
 
     const confirmed = await dbLib!.withTenant(biz.id, () =>
       proposedOrders.confirmProposedOrder({
@@ -347,21 +388,37 @@ describe("WooCommerce order through the inbox", () => {
     if (!confirmed.ok) return;
     expect(confirmed.alreadyConfirmed).toBe(false);
 
-    const order = await db.query<{ id: string; type: string; status: string; total: string; customer_id: string | null }>(
-      "SELECT id, type, status, total, customer_id FROM orders WHERE id = $1",
+    const order = await db.query<{
+      type: string;
+      subtotal: string;
+      discount: string;
+      tax: string;
+      total: string;
+      customer_id: string | null;
+    }>(
+      "SELECT type, subtotal, discount, tax, total, customer_id FROM orders WHERE id = $1",
       [confirmed.orderId],
     );
     expect(order.rows[0]).toMatchObject({
       type: "takeaway",
-      total: "200000",
+      subtotal: draft.preview_subtotal,
+      discount: draft.preview_discount,
+      tax: draft.preview_tax,
+      total: draft.preview_total,
       customer_id: biz.customerPartyId,
     });
+    const applications = await db.query<{ promotion_id: string; discount_rial: string }>(
+      `SELECT promotion_id, discount_rial FROM promotion_applications
+        WHERE source_type = 'order' AND source_id = $1`,
+      [confirmed.orderId],
+    );
+    expect(applications.rows).toEqual([{ promotion_id: biz.promotionId, discount_rial: draft.preview_discount }]);
 
     const items = await db.query<{ menu_item_id: string | null; quantity: number; unit_price: string }>(
       "SELECT menu_item_id, quantity, unit_price FROM order_items WHERE order_id = $1",
       [confirmed.orderId],
     );
-    // `unit_price` is per unit; the 200,000 lives on the order's total.
+    // `unit_price` is the catalogue price before any promotion or tax.
     expect(items.rows).toEqual([{ menu_item_id: biz.menuItemId, quantity: 2, unit_price: "100000" }]);
 
     const proposal = await db.query<{ status: string; canonical_order_id: string }>(

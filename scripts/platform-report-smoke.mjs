@@ -21,7 +21,10 @@ const browser = await chromium.launch({ executablePath, args: executablePath ? [
 const reportBase = `/api/platform/businesses/${business}/reports`;
 try {
   const auth = await browser.newContext();
-  const login = await auth.request.post(`${base}/api/platform/auth/login`, { data: { email, password } });
+  const login = await auth.request.post(`${base}/api/platform/auth/login`, {
+    headers: { origin: new URL(base).origin },
+    data: { email, password },
+  });
   assert.equal(login.status(), 200, "Local platform fixture login must succeed");
   const state = await auth.storageState();
   assert(state.cookies.some((c) => c.name === "pos_platform_session"), "Login must establish a platform session, not an MFA challenge");

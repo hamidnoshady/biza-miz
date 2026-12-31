@@ -408,6 +408,13 @@ export function mcpWriteRefusal(
   return null;
 }
 
+const REVALUATION_REQUIRES_APP = "revaluation_requires_app_confirmation";
+
+function isRevaluationWrite(actionType: ActionType, payload: Record<string, unknown> | null): boolean {
+  const action = payload?.action;
+  return actionType === "multicurrency.manage" && typeof action === "string" && action.trim() === "revalue";
+}
+
 /**
  * Record the proposal, then either run it or leave it standing.
  *
@@ -454,6 +461,18 @@ export async function performMcpWrite(input: {
       return { status: "failed", auditId: "", actionType: input.actionType,
         error: "branch_forbidden", message: "تغییر محصول در این شعبه مجاز نیست." };
     }
+  }
+
+  // A descriptor is not a guard. Do not queue a request that this approval
+  // screen cannot bind to the app's business-wide preview.
+  if (isRevaluationWrite(input.actionType, input.payload)) {
+    return {
+      status: "failed",
+      auditId: "",
+      actionType: input.actionType,
+      error: REVALUATION_REQUIRES_APP,
+      message: "تجدید ارزیابی ارز باید در حسابداری پیش‌نمایش و تأیید شود؛ تغییری ثبت نشد.",
+    };
   }
 
   const meta = ACTION_CATALOG[input.actionType];
@@ -794,7 +813,7 @@ export type McpDecision = "approve" | "reject";
 export type DecidePendingResult =
   | { ok: true; decision: "approve"; outcome: McpWriteOutcome }
   | { ok: true; decision: "reject" }
-  | { ok: false; error: "not_found" | "unknown_action" | "approver_forbidden" | HumanApprovalRefusal };
+  | { ok: false; error: "not_found" | "unknown_action" | "approver_forbidden" | typeof REVALUATION_REQUIRES_APP | HumanApprovalRefusal };
 
 /**
  * An owner's verdict on a queued MCP write.
@@ -870,6 +889,11 @@ export async function decideMcpPendingAction(input: {
   if (!row) return { ok: false, error: "not_found" };
 
   const actionType = row.action_type as ActionType;
+  // Retire old proposals before recording an approval or invoking an executor.
+  if (isRevaluationWrite(actionType, row.proposal_payload)) {
+    await failClaimedProposal(input.businessId, input.auditId, REVALUATION_REQUIRES_APP);
+    return { ok: false, error: REVALUATION_REQUIRES_APP };
+  }
   if (!ACTION_CATALOG[actionType]) {
     await failClaimedProposal(input.businessId, input.auditId, "unknown_action");
     return { ok: false, error: "unknown_action" };

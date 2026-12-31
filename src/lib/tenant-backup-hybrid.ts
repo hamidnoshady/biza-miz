@@ -113,6 +113,7 @@ interface QueueDbRow extends Record<string, unknown> {
   state: QueueRowState;
   attempts: number;
   next_attempt_at: Date;
+  queue_now: Date;
 }
 
 function mapQueueRow(row: QueueDbRow): QueueEntry {
@@ -143,50 +144,54 @@ export async function enqueueUpload(input: {
   return (rowCount ?? 0) > 0;
 }
 
-/** The queue's due entries, oldest first — order is what makes catch-up sane. */
-export async function pendingUploads(businessId: string, limit = 10): Promise<QueueEntry[]> {
+// Read the deadline and its clock together. A newly inserted row can be due in
+// PostgreSQL while the device's wall clock still trails it by a millisecond.
+async function readQueueRows(businessId: string, limit = 10): Promise<QueueDbRow[]> {
   const { rows } = await query<QueueDbRow>(
-    `SELECT artifact_name, generation, state, attempts, next_attempt_at
+    `SELECT artifact_name, generation, state, attempts, next_attempt_at, statement_timestamp() AS queue_now
        FROM tenant_backup_upload_queue
       WHERE business_id = $1 AND state IN ('queued', 'uploading')
       ORDER BY enqueued_at ASC
       LIMIT $2`,
     [businessId, limit],
   );
-  return rows.map(mapQueueRow);
+  return rows;
+}
+
+/** Pending entries, including those still in backoff, oldest first. */
+export async function pendingUploads(businessId: string, limit = 10): Promise<QueueEntry[]> {
+  return (await readQueueRows(businessId, limit)).map(mapQueueRow);
 }
 
 export async function markUploadAttempt(
   businessId: string,
   artifactName: string,
   outcome: { ok: true } | { ok: false; errorCode: string; superseded?: boolean },
-  now: Date = new Date(),
 ): Promise<void> {
   if (outcome.ok) {
     await query(
       `UPDATE tenant_backup_upload_queue
-          SET state = 'done', completed_at = $3, updated_at = $3, last_error_code = NULL
+          SET state = 'done', completed_at = statement_timestamp(), updated_at = statement_timestamp(), last_error_code = NULL
         WHERE business_id = $1 AND artifact_name = $2`,
-      [businessId, artifactName, now],
+      [businessId, artifactName],
     );
     return;
   }
   await query(
     `UPDATE tenant_backup_upload_queue
         SET state = CASE
-              WHEN $4 THEN 'superseded'
-              WHEN attempts + 1 >= $5 THEN 'dead'
+              WHEN $3 THEN 'superseded'
+              WHEN attempts + 1 >= $4 THEN 'dead'
               ELSE 'queued'
             END,
             attempts = attempts + 1,
-            next_attempt_at = $3::timestamptz + ($6::bigint || ' milliseconds')::interval,
-            last_error_code = $7,
-            updated_at = $3
+            next_attempt_at = statement_timestamp() + ($5::bigint || ' milliseconds')::interval,
+            last_error_code = $6,
+            updated_at = statement_timestamp()
       WHERE business_id = $1 AND artifact_name = $2`,
     [
       businessId,
       artifactName,
-      now,
       outcome.superseded === true,
       QUEUE_MAX_ATTEMPTS,
       String(queueBackoffMs(0)),
@@ -330,24 +335,24 @@ export const MAX_UPLOAD_CONCURRENCY = 16;
 export async function drainUploadQueue(
   businessId: string,
   upload: (artifactName: string, generation: number) => Promise<{ ok: true } | { ok: false; error: string }>,
-  now: Date = new Date(),
   options: { concurrency?: number } = {},
 ): Promise<{ uploaded: number; waiting: number; dead: number; superseded: number }> {
   const result = { uploaded: 0, waiting: 0, dead: 0, superseded: 0 };
   const requested = Math.trunc(options.concurrency ?? 1);
   const concurrency = Math.min(Math.max(1, Number.isFinite(requested) ? requested : 1), MAX_UPLOAD_CONCURRENCY);
 
-  const entries = await pendingUploads(businessId);
+  const rows = await readQueueRows(businessId);
   const eligible: QueueEntry[] = [];
-  for (const entry of entries) {
-    const plan = planQueueEntry(entry, now);
+  for (const row of rows) {
+    const entry = mapQueueRow(row);
+    const plan = planQueueEntry(entry, row.queue_now);
     if (plan.action === "skip") continue;
     if (plan.action === "wait") {
       result.waiting += 1;
       continue;
     }
     if (plan.action === "dead") {
-      await markUploadAttempt(businessId, entry.artifactName, { ok: false, errorCode: "too_many_attempts" }, now);
+      await markUploadAttempt(businessId, entry.artifactName, { ok: false, errorCode: "too_many_attempts" });
       result.dead += 1;
       continue;
     }
@@ -357,7 +362,6 @@ export async function drainUploadQueue(
         businessId,
         entry.artifactName,
         { ok: false, errorCode: fence.reason, superseded: fence.reason === "stale_generation" },
-        now,
       );
       result.superseded += 1;
       continue;
@@ -371,11 +375,11 @@ export async function drainUploadQueue(
       const attempt = await upload(entry.artifactName, entry.generation);
       if (attempt.ok) {
         await acceptGeneration(businessId, entry.generation);
-        await markUploadAttempt(businessId, entry.artifactName, { ok: true }, now);
+        await markUploadAttempt(businessId, entry.artifactName, { ok: true });
         result.uploaded += 1;
         return;
       }
-      await markUploadAttempt(businessId, entry.artifactName, { ok: false, errorCode: attempt.error }, now);
+      await markUploadAttempt(businessId, entry.artifactName, { ok: false, errorCode: attempt.error });
     }),
   );
   return result;

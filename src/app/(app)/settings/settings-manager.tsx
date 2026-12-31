@@ -324,7 +324,9 @@ export function SettingsManager({
           <SecurityCenterSettings />
         </div>
       ) : null}
-      {activeTab === "ai-consents" ? <AiStandingConsentSettings /> : null}
+      {activeTab === "ai-consents" ? (
+        <AiStandingConsentSettings canRevoke={permissions?.includes(PERMISSIONS.aiUse) ?? false} />
+      ) : null}
       {activeTab === "backup" ? <BackupManager isOwner={isOwner} /> : null}
       {activeTab === "logs" ? <LogsPanel /> : null}
       {activeTab === "services" ? (

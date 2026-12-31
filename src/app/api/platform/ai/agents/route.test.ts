@@ -21,7 +21,8 @@ vi.mock("@/lib/ai-system-agents", () => ({
 
 const ID = "725448f2-e2d8-468f-aa68-a3d2c12f462b";
 const post = (body: Record<string, unknown>) => POST(new NextRequest("http://localhost/api/platform/ai/agents", {
-  method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
+  method: "POST", body: JSON.stringify(body),
+  headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.42", "user-agent": "Agent audit test" },
 }));
 
 beforeEach(() => {
@@ -74,6 +75,7 @@ describe("platform agents API", () => {
     expect(mocks.change).toHaveBeenCalledWith(expect.objectContaining({ action: "rollback", id: ID, actor: "admin@example.test", expectedVersion: 2 }));
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
       adminId: ID, action: "ai.agent.rolled_back", payload: { agentKey: "sales-agent", version: 3, state: "published", sourceVersion: 1 },
+      ipAddress: "203.0.113.42", userAgent: "Agent audit test",
     }), client);
   });
 });

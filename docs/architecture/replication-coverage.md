@@ -135,4 +135,4 @@ Issue #1115 §C, version 1. A layer over `data-ownership.ts` (per-domain authori
 
 ## Not in the manifest (runtime, per site)
 
-Record counts, checksums, high-water marks and the last verified cursor are measured values, not declarations. They belong to the durable `initial_sync_job` (a separate workstream) and arrive here as `CoverageEvidence`.
+Record counts, checksums, high-water marks and the last verified cursor are measured values, not declarations. They are persisted on the durable `initial_sync_job` (migration 0347; cloud/local chunk protocol in `initial-sync-job.ts`, `pairing-initial-sync.ts` and `initial-sync-local.ts`) and arrive here as `CoverageEvidence` when the job is finalized.

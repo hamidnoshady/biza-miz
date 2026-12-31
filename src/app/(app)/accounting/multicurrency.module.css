@@ -1,0 +1,201 @@
+.workspace :global(.v18-panel-body) :is(label, fieldset, :global(.v18-field)) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tableFrame {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--v18-border);
+}
+
+.tableFrame table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tableFrame :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.tableFrame th {
+  text-align: start;
+}
+
+.tableFrame tbody tr {
+  border-top: 1px solid var(--v18-border);
+}
+
+@media (max-width: 769px) {
+  .workspace .tableFrame {
+    overflow: visible;
+    border: 0;
+  }
+
+  .workspace .tableFrame :is(table, tbody) {
+    display: grid;
+    min-width: 0;
+    width: 100%;
+    gap: var(--v18-s3);
+  }
+
+  .workspace .tableFrame thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .workspace .tableFrame tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--v18-s2);
+    border: 1px solid var(--v18-border);
+    border-radius: var(--v18-radius);
+    background: var(--v18-surface);
+  }
+
+  .workspace .tableFrame tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--v18-s1);
+    text-align: start;
+  }
+
+  .workspace .tableFrame tbody td[data-label]::before {
+    content: attr(data-label);
+    color: var(--v18-muted);
+    font-weight: 500;
+    text-align: start;
+    font-size: 0.75rem;
+  }
+}
+
+
+.fxTabsList {
+  width: max-content;
+  height: auto;
+  min-height: 44px;
+  gap: 2px;
+  padding: 3px;
+}
+
+.fxTabsList :global([data-slot="tabs-trigger"]) {
+  height: auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: var(--v18-muted);
+}
+
+.fxTabsList :global([data-slot="tabs-trigger"][data-state="active"]) {
+  color: var(--v18-text);
+  background: var(--v18-bg);
+  border-color: var(--v18-border);
+  box-shadow: var(--v18-shadow-card);
+}
+
+.workspace :global(.v18-panel-body) .lotCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: var(--v18-radius);
+  cursor: pointer;
+}
+
+.workspace :global(.v18-panel-body) .lotCheck[data-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.lotCheckLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lotCheck .lotCheckbox {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--v18-muted);
+  border-radius: 5px;
+  background: var(--v18-bg);
+  color: var(--v18-primary);
+  opacity: 1;
+  box-shadow: none;
+}
+
+.lotCheck .lotCheckbox::after {
+  /* The 20px box has a 16px positioning area inside its 2px border. */
+  inset: -14px;
+}
+
+.lotCheck .lotCheckbox[data-state="checked"] {
+  border-color: var(--v18-primary);
+  background: var(--v18-primary);
+  color: #ffffff;
+}
+
+.lotCheck .lotCheckbox:hover:not(:disabled) {
+  border-color: var(--v18-primary);
+  background: var(--v18-primary-soft);
+}
+
+.lotCheck .lotCheckbox[data-state="checked"]:hover:not(:disabled) {
+  background: var(--v18-primary-hover);
+}
+
+:global(.dark) .lotCheck .lotCheckbox[data-state="checked"]:hover:not(:disabled) {
+  /* Keep the white tick legible throughout the hover transition. */
+  background: color-mix(in srgb, var(--v18-primary) 85%, black);
+}
+
+.lotCheck .lotCheckbox:focus-visible {
+  outline: 2px solid var(--v18-primary);
+  outline-offset: 2px;
+}
+
+.lotCheck .lotCheckbox:disabled,
+.lotCheck .lotCheckbox[data-disabled] {
+  border: 2px dashed var(--v18-muted);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--v18-border-strong) 0 2px,
+    var(--v18-bg) 2px 6px
+  );
+  color: var(--v18-muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.lotCheck .lotCheckbox :global(svg) {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+}
+
+.reviewSummary {
+  display: grid;
+  gap: 4px;
+}
+
+.reviewSummary p,
+.reviewSummary ul {
+  margin: 0;
+}
+
+.reviewSummary ul {
+  display: grid;
+  gap: 2px;
+  padding-inline-start: 1.25rem;
+}

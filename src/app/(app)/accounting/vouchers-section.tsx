@@ -14,6 +14,8 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
  */
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "next/navigation";
+import { voucherDetailHref, voucherRegisterFilters } from "./voucher-links";
 import {
   Dialog,
   DialogContent,
@@ -195,10 +197,12 @@ export function VouchersSection({
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
-  const [book, setBook] = useState<"all" | VoucherDocumentType>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [search, setSearch] = useState("");
+  const initial = voucherRegisterFilters(useSearchParams());
+  const [book, setBook] = useState<"all" | VoucherDocumentType>(initial.book);
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const [search, setSearch] = useState(initial.search);
+  const detailHref = (id: string) => voucherDetailHref(id, { book, from, to, search });
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -637,7 +641,7 @@ export function VouchersSection({
                 <Th>شرح</Th>
                 <Th>جمع</Th>
                 <Th>وضعیت</Th>
-                {canApprove ? <Th>اقدام</Th> : null}
+                <Th>اقدام</Th>
               </DataTableHead>
               <DataTableBody>
                 {rows.map((row) => (
@@ -662,9 +666,10 @@ export function VouchersSection({
                         <StatusBadge tone="neutral">فعال</StatusBadge>
                       )}
                     </Td>
-                    {canApprove ? (
-                      <Td>
-                        <Button
+                    <Td>
+                      <div className="flex flex-wrap gap-2">
+                        <a className="v18-btn min-h-11" href={detailHref(row.id)}>مشاهده سند</a>
+                        {canApprove ? <Button
                           type="button"
                           variant="outline"
                           size="sm"
@@ -672,9 +677,9 @@ export function VouchersSection({
                           onClick={() => openRenumber(row)}
                         >
                           شماره‌گذاری دوباره
-                        </Button>
-                      </Td>
-                    ) : null}
+                        </Button> : null}
+                      </div>
+                    </Td>
                   </DataTableRow>
                 ))}
               </DataTableBody>
@@ -700,13 +705,12 @@ export function VouchersSection({
                     جمع {money.formatText(row.totalDebit, { withUnit: false })}
                     {row.voucherReference ? ` — مرجع: ${row.voucherReference}` : ""}
                   </p>
-                  {canApprove ? (
-                    <div className="mt-2 border-t border-border pt-2">
-                      <Button type="button" variant="outline" size="sm" disabled={isMutating} onClick={() => openRenumber(row)}>
-                        شماره‌گذاری دوباره
-                      </Button>
-                    </div>
-                  ) : null}
+                  <div className="mt-2 flex flex-wrap gap-2 border-t border-border pt-2">
+                    <a className="v18-btn min-h-11" href={detailHref(row.id)}>مشاهده سند</a>
+                    {canApprove ? <Button type="button" variant="outline" size="sm" disabled={isMutating} onClick={() => openRenumber(row)}>
+                      شماره‌گذاری دوباره
+                    </Button> : null}
+                  </div>
                 </article>
               ))}
             </div>
@@ -869,7 +873,9 @@ export function VouchersSection({
                               {summaryDetail.sources.map((source) => (
                                 <tr key={source.journalEntryId} className="border-t border-border/60">
                                   <td className="py-2 pr-2 font-mono" dir="ltr">
-                                    {source.entryVoucherNumber ?? "—"}
+                                    <a className="underline" href={detailHref(source.journalEntryId)} aria-label="مشاهده سند منبع">
+                                      {source.entryVoucherNumber ?? "مشاهده سند"}
+                                    </a>
                                   </td>
                                   <td className="py-2 pr-2 text-muted-foreground">{formatJalali(source.entryDate)}</td>
                                   <td className="py-2 pr-2 text-muted-foreground">{ledgerSourceLabel(source.sourceType)}</td>

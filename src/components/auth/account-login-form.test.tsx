@@ -8,6 +8,7 @@
  * buttons, distinct screens, and (on the server) distinct OTP purposes.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -131,6 +132,72 @@ describe("cloud account login form", () => {
 });
 
 describe("V20 cloud login view", () => {
+  it("labels each method panel and only offers email for password login", () => {
+    render(<AccountLoginForm variant="v20" />);
+    const sms = screen.getByRole("tab", { name: "کد پیامکی" });
+    const password = screen.getByRole("tab", { name: "رمز عبور" });
+    const smsPanel = screen.getByRole("tabpanel", { name: "کد پیامکی" });
+    expect(smsPanel.id).toBe(sms.getAttribute("aria-controls"));
+    expect(smsPanel.getAttribute("aria-labelledby")).toBe(sms.id);
+    expect(smsPanel.contains(screen.getByLabelText("شمارهٔ موبایل"))).toBe(true);
+    expect(screen.getByText("با شمارهٔ موبایل و کد پیامکی وارد شوید.")).toBeTruthy();
+    expect(screen.queryByText(/ایمیل/)).toBeNull();
+
+    fireEvent.click(password);
+    const passwordPanel = screen.getByRole("tabpanel", { name: "رمز عبور" });
+    expect(passwordPanel.id).toBe(password.getAttribute("aria-controls"));
+    expect(passwordPanel.getAttribute("aria-labelledby")).toBe(password.id);
+    expect(passwordPanel.contains(screen.getByLabelText("شمارهٔ موبایل یا ایمیل"))).toBe(true);
+    expect(screen.getByText("با شمارهٔ موبایل یا ایمیل و رمز عبور وارد شوید.")).toBeTruthy();
+    expect(smsPanel.hidden).toBe(true);
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+
+    fireEvent.click(sms);
+    expect(passwordPanel.hidden).toBe(true);
+    expect(screen.queryByText(/ایمیل/)).toBeNull();
+  });
+
+  it("roves focus in RTL, activates with Enter or Space and tabs straight into the form", async () => {
+    const user = userEvent.setup();
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    render(<AccountLoginForm variant="v20" />);
+    const sms = screen.getByRole("tab", { name: "کد پیامکی" });
+    const password = screen.getByRole("tab", { name: "رمز عبور" });
+    expect(screen.getByRole("tablist", { name: "روش ورود" }).dir).toBe("rtl");
+    expect([sms.tabIndex, password.tabIndex]).toEqual([0, -1]);
+    await user.tab();
+    expect(document.activeElement).toBe(sms);
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(password);
+    expect([sms.tabIndex, password.tabIndex]).toEqual([-1, 0]);
+    expect(sms.getAttribute("aria-selected")).toBe("true");
+    // Leaving without activating must restore the selected method as the entry point.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("شمارهٔ موبایل"));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(sms);
+    await user.keyboard("{ArrowLeft}");
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(sms);
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(password);
+    await user.keyboard("{Home}");
+    expect(document.activeElement).toBe(sms);
+    await user.keyboard("{End}{Enter}");
+    expect(document.activeElement).toBe(password);
+    expect(password.getAttribute("aria-selected")).toBe("true");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("شمارهٔ موبایل یا ایمیل"));
+    await user.tab({ shift: true });
+    await user.keyboard("{ArrowLeft} ");
+    expect(document.activeElement).toBe(sms);
+    expect(sms.getAttribute("aria-selected")).toBe("true");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("شمارهٔ موبایل"));
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("opens on the SMS OTP tab with password, passkey and staff-PIN entry points", () => {
     const onStaffPin = vi.fn();
     const onPasskey = vi.fn();
@@ -156,7 +223,7 @@ describe("V20 cloud login view", () => {
     fireEvent.click(screen.getByRole("tab", { name: "رمز عبور" }));
 
     expect(screen.getByLabelText("شمارهٔ موبایل یا ایمیل")).toBeTruthy();
-    const password = screen.getByLabelText("رمز عبور") as HTMLInputElement;
+    const password = screen.getByLabelText("رمز عبور", { selector: "input" }) as HTMLInputElement;
     expect(password.type).toBe("password");
     fireEvent.click(screen.getByRole("button", { name: "نمایش رمز عبور" }));
     expect(password.type).toBe("text");
@@ -255,7 +322,7 @@ describe("V20 cloud login view", () => {
     fireEvent.change(screen.getByLabelText("شمارهٔ موبایل یا ایمیل"), {
       target: { value: "09121234567" },
     });
-    fireEvent.change(screen.getByLabelText("رمز عبور"), {
+    fireEvent.change(screen.getByLabelText("رمز عبور", { selector: "input" }), {
       target: { value: "s3cret-pass" },
     });
     fireEvent.click(screen.getByRole("button", { name: "ورود به فضای کار" }));

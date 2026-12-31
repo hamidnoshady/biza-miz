@@ -59,41 +59,93 @@ async function saveState(businessId: string, patch: Partial<MasterSyncState>): P
   await setSetting(businessId, SETTING_KEYS.masterSyncState, { ...current, ...patch } satisfies MasterSyncState);
 }
 
+export type MasterSyncDirection = "send" | "receive" | "both";
+
+export interface MasterSyncOptions {
+  /** Which half of the master-data feed this round runs. Defaults to both. */
+  direction?: MasterSyncDirection;
+  /** Operator-requested run: ignore the pending failure backoff. */
+  force?: boolean;
+}
+
 export type MasterSyncResult =
   | { status: "disabled" }
   | { status: "backoff"; until: string }
-  | { status: "ok"; pushed: number; pulled: number }
+  | {
+      status: "ok";
+      pushed: number;
+      pulled: number;
+      /** Changes the peer deferred or the merge quarantined as a conflict. */
+      deferred?: number;
+      conflict?: number;
+    }
   | { status: "error"; error: string };
+
+interface MasterHalfResult {
+  total: number;
+  deferred: number;
+  conflict: number;
+}
+
+function countMasterOutcomes(outcomes: MasterApplyOutcome[]): {
+  deferred: number;
+  conflict: number;
+} {
+  let deferred = 0;
+  let conflict = 0;
+  for (const outcome of outcomes) {
+    if (outcome === "deferred") deferred += 1;
+    else if (outcome === "conflict") conflict += 1;
+  }
+  return { deferred, conflict };
+}
 
 function baseUrl(config: ServerSyncConfig): string {
   return config.remoteUrl.trim().replace(/\/+$/, "");
 }
 
 /**
- * One round of master sync for a business: push, then pull. Only a *site*
+ * One round of master sync for a business: push, pull, or both. Only a *site*
  * runs this (the central server merely answers), and only when this business
  * is paired and sync is enabled.
  */
-export async function runMasterSync(businessId: string, now: Date = new Date()): Promise<MasterSyncResult> {
+export async function runMasterSync(
+  businessId: string,
+  now: Date = new Date(),
+  options: MasterSyncOptions = {},
+): Promise<MasterSyncResult> {
   const config = await getSetting<ServerSyncConfig>(businessId, SETTING_KEYS.serverSyncConfig);
   if (!config?.enabled || !config.remoteUrl?.trim() || !config.token?.trim() || !config.siteDeviceId) {
     return { status: "disabled" };
   }
   const state = await getMasterSyncState(businessId);
-  if (!attemptDue(state.nextAttemptAt, now)) return { status: "backoff", until: state.nextAttemptAt! };
+  if (!options.force && !attemptDue(state.nextAttemptAt, now)) {
+    return { status: "backoff", until: state.nextAttemptAt! };
+  }
+  const direction = options.direction ?? "both";
 
   try {
-    const pushed = await pushMaster(businessId, config, state);
-    const pulled = await pullMaster(businessId, config);
+    let pushed: MasterHalfResult | null = null;
+    let pulled: MasterHalfResult | null = null;
+    if (direction !== "receive") pushed = await pushMaster(businessId, config, state);
+    if (direction !== "send") pulled = await pullMaster(businessId, config);
     await saveState(businessId, {
       lastSuccessAt: now.toISOString(),
       lastError: null,
       failures: 0,
       nextAttemptAt: null,
-      lastPushed: pushed,
-      lastPulled: pulled,
+      ...(pushed !== null ? { lastPushed: pushed.total } : {}),
+      ...(pulled !== null ? { lastPulled: pulled.total } : {}),
     });
-    return { status: "ok", pushed, pulled };
+    const deferred = (pushed?.deferred ?? 0) + (pulled?.deferred ?? 0);
+    const conflict = (pushed?.conflict ?? 0) + (pulled?.conflict ?? 0);
+    return {
+      status: "ok",
+      pushed: pushed?.total ?? 0,
+      pulled: pulled?.total ?? 0,
+      ...(deferred > 0 ? { deferred } : {}),
+      ...(conflict > 0 ? { conflict } : {}),
+    };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
     const failures = state.failures + 1;
@@ -102,9 +154,15 @@ export async function runMasterSync(businessId: string, now: Date = new Date()):
   }
 }
 
-async function pushMaster(businessId: string, config: ServerSyncConfig, initial: MasterSyncState): Promise<number> {
+async function pushMaster(
+  businessId: string,
+  config: ServerSyncConfig,
+  initial: MasterSyncState,
+): Promise<MasterHalfResult> {
   let cursor = decodeMasterCursor(initial.pushCursor) ?? MASTER_CURSOR_START;
   let total = 0;
+  let deferred = 0;
+  let conflict = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const state = await getMasterSyncState(businessId);
     const feed = await readMasterFeed(businessId, {
@@ -134,6 +192,10 @@ async function pushMaster(businessId: string, config: ServerSyncConfig, initial:
       throw new Error("master_push_rejected: invalid result set");
     }
     const firstDeferred = typeof body.firstDeferred === "number" ? body.firstDeferred : -1;
+    const pageIssues = countMasterOutcomes(body.outcomes);
+    if (firstDeferred >= 0 && pageIssues.deferred === 0) pageIssues.deferred = 1;
+    deferred += pageIssues.deferred;
+    conflict += pageIssues.conflict;
     cursor = cursorAfterApply(cursor, feed.cursor, feed.changes, firstDeferred);
     await saveState(businessId, { pushCursor: encodeMasterCursor(cursor) });
     total += feed.changes.length;
@@ -141,12 +203,17 @@ async function pushMaster(businessId: string, config: ServerSyncConfig, initial:
     // resume from here next tick rather than skipping past it.
     if (firstDeferred >= 0 || !feed.hasMore) break;
   }
-  return total;
+  return { total, deferred, conflict };
 }
 
-async function pullMaster(businessId: string, config: ServerSyncConfig): Promise<number> {
+async function pullMaster(
+  businessId: string,
+  config: ServerSyncConfig,
+): Promise<MasterHalfResult> {
   const node = await localSyncNode();
   let total = 0;
+  let deferred = 0;
+  let conflict = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const state = await getMasterSyncState(businessId);
     const start = decodeMasterCursor(state.pullCursor) ?? MASTER_CURSOR_START;
@@ -175,6 +242,10 @@ async function pullMaster(businessId: string, config: ServerSyncConfig): Promise
         receiverLocationId: config.locationId ?? null,
       });
       await resolveAppliedMasterConflicts(businessId, body.changes, result.outcomes);
+      const pageIssues = countMasterOutcomes(result.outcomes);
+      if (result.firstDeferred >= 0 && pageIssues.deferred === 0) pageIssues.deferred = 1;
+      deferred += pageIssues.deferred;
+      conflict += pageIssues.conflict;
       next = cursorAfterApply(start, pageEnd, body.changes, result.firstDeferred);
       total += body.changes.length;
       await saveState(businessId, { pullCursor: encodeMasterCursor(next) });
@@ -184,5 +255,5 @@ async function pullMaster(businessId: string, config: ServerSyncConfig): Promise
     }
     if (!body.hasMore) break;
   }
-  return total;
+  return { total, deferred, conflict };
 }

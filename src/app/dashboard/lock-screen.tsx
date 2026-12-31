@@ -99,12 +99,18 @@ function LockOverlay({ fullName, onUnlock }: { fullName: string; onUnlock: () =>
       }
       // Server-authoritative session + revocation check: biometric unlock
       // never bypasses an expired session or a revoked Android installation.
-      const res = await fetch("/api/native-devices/self", { method: "GET" });
+      const res = await fetch("/api/native-devices/self", { method: "GET", cache: "no-store" });
       if (res.status === 401 || res.status === 403) {
         window.location.assign("/login");
         return;
       }
-      if (!res.ok) {
+      const registration = res.ok ? await res.json() as {
+        currentDeviceId?: string | null;
+        devices?: Array<{ id: string; revokedAt: string | null }>;
+      } : null;
+      if (!registration?.currentDeviceId || !registration.devices?.some(
+        (device) => device.id === registration.currentDeviceId && device.revokedAt === null,
+      )) {
         setError("نشست معتبر نیست. لطفاً پین را وارد کنید.");
         return;
       }

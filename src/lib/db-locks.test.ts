@@ -29,6 +29,8 @@ describe("lock key derivation", () => {
       LOCK_KEYS.platformBackup,
       LOCK_KEYS.platformRestore,
       LOCK_KEYS.setupRestore,
+      LOCK_KEYS.serverSyncRound("biz-1"),
+      LOCK_KEYS.serverSyncRound("biz-2"),
       LOCK_KEYS.tenantPhysicalBackup("biz-1"),
       LOCK_KEYS.tenantSnapshot("biz-1"),
       LOCK_KEYS.tenantRestore("biz-1"),
@@ -38,6 +40,7 @@ describe("lock key derivation", () => {
     expect(seen.size).toBe(keys.length);
     expect(LOCK_KEYS.tenantRestore("biz-1")).toBe("restore:tenant:biz-1");
     expect(LOCK_KEYS.tenantSnapshot("biz-1")).toBe("backup:tenant-snapshot:biz-1");
+    expect(LOCK_KEYS.serverSyncRound("biz-1")).toBe("sync:server-round:biz-1");
   });
 });
 

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
+import { platformAiAuditMeta } from "@/lib/platform-ai-audit-meta";
 import type { PoolClient } from "@/lib/db";
 import { agentAdminRegistry } from "@/lib/ai-agent-admin-registry";
 import {
@@ -41,7 +42,9 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
   const body = payload as Record<string, unknown>;
   const action = body.action;
   const actor = guard.session.email;
+  const auditMeta = platformAiAuditMeta(request);
   const auditAgent = (event: string) => (agent: SystemAgent, client: PoolClient, sourceVersion?: number) => platformAudit({
+    ...auditMeta,
     adminId: guard.session.padmin,
     action: `ai.agent.${event}`,
     entity: "ai_system_agents",
@@ -49,6 +52,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     payload: { agentKey: agent.agentKey, version: agent.version, state: agent.state, sourceVersion },
   }, client);
   const auditAssignment = (event: string) => (assignment: AgentAssignment, client: PoolClient) => platformAudit({
+    ...auditMeta,
     adminId: guard.session.padmin,
     action: `ai.agent.${event}`,
     entity: "ai_agent_assignments",

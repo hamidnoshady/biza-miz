@@ -223,6 +223,11 @@ describe("one remote product is one local item, however many deliveries race", (
       [biz.connectionId],
     );
     expect(mapping.rows[0].local_id).toBe(rows[0].id);
+    const { listCosmeticBoard } = await import("../src/lib/cosmetics-service");
+    const board = await dbLib.withTenant(biz.id, () => listCosmeticBoard(biz.locationId));
+    expect(board.filter((item) => item.sku === "zza05023")).toMatchObject([
+      { id: rows[0].id, source: { provider: "woocommerce", remoteId: "501", providers: ["woocommerce"] } },
+    ]);
   });
 
   it("creates a single container and children when a variable family races", async () => {
@@ -523,7 +528,7 @@ describe("the duplicate-SKU report explains each group without writing anything"
     // And the product list can tell the twins apart.
     const { listCosmeticBoard } = await import("../src/lib/cosmetics-service");
     const board = await dbLib.withTenant(biz.id, () => listCosmeticBoard(biz.locationId));
-    expect(board.find((row) => row.id === mapped.itemId)?.source).toEqual({ provider: "woocommerce", remoteId: "501" });
+    expect(board.find((row) => row.id === mapped.itemId)?.source).toEqual({ provider: "woocommerce", remoteId: "501", providers: ["woocommerce"] });
     expect(board.find((row) => row.id === orphan.itemId)?.source).toBeNull();
   });
 

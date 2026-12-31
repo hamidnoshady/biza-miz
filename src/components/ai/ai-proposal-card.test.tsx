@@ -15,12 +15,12 @@ const taskProposal: ProposedAction = {
 
 afterEach(cleanup);
 
-function renderCard(proposal = taskProposal, status: ProposalStatus = "proposed", applied = false) {
+function renderCard(proposal = taskProposal, status: ProposalStatus = "proposed", applied = false, locationId: string | null = "branch") {
   const onAllowStanding = vi.fn();
   const onApply = vi.fn();
   render(
     <AiProposalCard proposal={proposal} status={status} applied={applied} applying={false}
-      onApply={onApply} onAllowSession={vi.fn()} onAllowStanding={onAllowStanding} onDismiss={vi.fn()} />,
+      standingScope={{ locationId, name: locationId ? "مرکزی" : null }} onApply={onApply} onAllowSession={vi.fn()} onAllowStanding={onAllowStanding} onDismiss={vi.fn()} />,
   );
   return { onAllowStanding, onApply };
 }
@@ -32,10 +32,26 @@ describe("standing consent on proposal cards", () => {
     expect(screen.getByRole("button", { name: "اجازه برای این نشست" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "مشاهده و لغو اجازه‌های ماندگار در تنظیمات" })
       .getAttribute("href")).toBe("/settings/ai-consents");
+    expect(screen.getByText("مرکزی")).toBeTruthy();
+    expect(screen.getByText(/همهٔ تغییرات مجاز وضعیت همهٔ وظیفه‌ها/)).toBeTruthy();
+    expect(screen.getByText(/بدون تاریخ انقضا/)).toBeTruthy();
+    expect(screen.getByText(/همین حالا برای اجرای این پیشنهاد تلاش/)).toBeTruthy();
     expect(onAllowStanding).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: ALLOW_STANDING }));
     expect(onAllowStanding).toHaveBeenCalledTimes(1);
     expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("discloses business-wide scope before approval", () => {
+    renderCard(taskProposal, "proposed", false, null);
+    expect(screen.getByText(/کل این کسب‌وکار/)).toBeTruthy();
+  });
+
+  it("keeps one-time approval but hides standing approval without a resolved scope", () => {
+    render(<AiProposalCard proposal={taskProposal} applying={false} onApply={vi.fn()}
+      onAllowStanding={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: ALLOW_STANDING })).toBeNull();
+    expect(screen.getByRole("button", { name: "فقط این بار" })).toBeTruthy();
   });
 
   it.each(["ap.payment.record", "workspace.document.delete", "task.update"] as const)(

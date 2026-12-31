@@ -8,7 +8,7 @@
  * name has to work from a keyboard, while clicking stays exactly as it was:
  * the same buttons, the same own Tab stops, the same click handler.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -204,6 +204,23 @@ describe("Login roster keyboard picking", () => {
 });
 
 describe("Cloud login door in the V20 shell", () => {
+  it("uses current-page links and keeps the dashboard return path on both signup links", () => {
+    render(<LoginForm />);
+
+    const nav = within(screen.getByRole("navigation", { name: "ورود یا ساخت حساب" }));
+    const login = nav.getByRole("link", { name: "ورود به حساب" });
+    const signup = nav.getByRole("link", { name: "ساخت حساب" });
+    const footer = screen.getByRole("link", { name: "ساخت حساب برای کسب‌وکار جدید" });
+    expect(login.getAttribute("aria-current")).toBe("page");
+    expect(login.getAttribute("href")).toBe("/login?next=%2Fdashboard");
+    expect(signup.hasAttribute("aria-current")).toBe(false);
+    expect(signup.getAttribute("href")).toBe("/signup?next=%2Fdashboard");
+    expect(footer.getAttribute("href")).toBe(signup.getAttribute("href"));
+    expect(nav.queryByRole("tab")).toBeNull();
+    expect(login.tabIndex).toBe(0);
+    expect(signup.tabIndex).toBe(0);
+  });
+
   it("opens the real SMS/password account form and switches to the real staff roster", async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);

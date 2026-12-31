@@ -23,7 +23,9 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
  *    transfer needs a rate that already exists — the server refuses rather than
  *    converting at a rate it made up.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { useMoney } from "@/components/money/money-context";
 import {
   ArrowDownToLineIcon,
@@ -217,6 +219,7 @@ export function TransfersSection({
   canBrowseMedia?: boolean;
 }) {
   const money = useMoney();
+  const transferParam = useSearchParams()?.get("transfer");
   const [data, setData] = useState<RegisterResponse | null>(null);
   const [loadError, setLoadError] = useState("");
   const [accounts, setAccounts] = useState<FinancialAccountRecord[]>([]);
@@ -350,13 +353,20 @@ export function TransfersSection({
     load();
   }
 
+  const detailRequestRef = useRef(0);
   const openDetail = useCallback(async (id: string) => {
+    const request = ++detailRequestRef.current;
     setDetailError("");
     setDetail(null);
     const { ok, data: body } = await api<DetailResponse>(`/api/ledger/transfers/${id}`);
+    if (request !== detailRequestRef.current) return;
     if (ok) setDetail(body.transfer);
     else setDetailError(messageFor(body, "بارگذاری سند انتقال ناموفق بود."));
   }, []);
+
+  useEffect(() => {
+    if (isUuid(transferParam)) void openDetail(transferParam);
+  }, [transferParam, openDetail]);
 
   async function reverse() {
     if (!reverseTarget) return;
@@ -676,6 +686,7 @@ export function TransfersSection({
           headingId="transfer-detail-heading"
           sheet
           onClose={() => {
+            detailRequestRef.current += 1;
             setDetail(null);
             setDetailError("");
           }}

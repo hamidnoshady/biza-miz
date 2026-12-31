@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { V18Alert, V18Button, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
 import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
-import { ErrorBox } from "@/app/dashboard/ui";
-import { Button } from "@/components/ui/button";
 import { actionLabel, isKnownAction } from "@/lib/ai";
 import { formatJalali } from "@/lib/jalali";
+import styles from "@/components/ai/ai-v18.module.css";
 
 const CONSENT_URL = "/api/ai/action-consent";
 
@@ -16,14 +17,52 @@ type StandingGrant = {
   expires_at: string | null;
 };
 
-export function AiStandingConsentSettings() {
+/**
+ * A setup step that must happen before a grant can be revoked or granted here,
+ * with the place to do it. When present the list is view-only.
+ */
+export interface AiConsentPrerequisite {
+  title: string;
+  href: string;
+  label: string;
+}
+
+export function AiStandingConsentSettings({
+  canRevoke = true,
+  prerequisite = null,
+}: {
+  /** The member's `ai.use` permission. Without it the list is view-only. */
+  canRevoke?: boolean;
+  prerequisite?: AiConsentPrerequisite | null;
+}) {
+  // Both the permission and a setup prerequisite make the list view-only, and
+  // every revoke / confirm handler is guarded by the same flag.
+  const viewOnly = !canRevoke || prerequisite !== null;
+  const region = useRef<HTMLDivElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const returnIndex = useRef<number | null>(null);
   const [grants, setGrants] = useState<StandingGrant[] | null>(null);
   const [locations, setLocations] = useState<{ id: string; name: string }[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState(false);
   const [notice, setNotice] = useState("");
+
+  // Restore focus in the same commit that replaces the confirmation controls.
+  useLayoutEffect(() => {
+    if (revokingId !== null) return;
+    if (confirmId !== null) {
+      cancelButton.current?.focus();
+      return;
+    }
+    if (returnIndex.current === null) return;
+    const buttons = region.current?.querySelectorAll<HTMLButtonElement>("[data-revoke]");
+    const index = returnIndex.current;
+    returnIndex.current = null;
+    (buttons?.[index] ?? buttons?.[index - 1] ?? region.current)?.focus();
+  }, [confirmId, grants, revokingId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -63,7 +102,13 @@ export function AiStandingConsentSettings() {
     return () => controller.abort();
   }, [attempt]);
 
+  function closeConfirmation(id: string) {
+    returnIndex.current = grants?.findIndex((grant) => grant.id === id) ?? 0;
+    setConfirmId(null);
+  }
+
   async function revoke(id: string) {
+    if (viewOnly || revokingId !== null) return;
     setRevokingId(id);
     setRevokeError(false);
     setNotice("");
@@ -79,70 +124,124 @@ export function AiStandingConsentSettings() {
     } catch {
       setRevokeError(true);
     } finally {
+      closeConfirmation(id);
       setRevokingId(null);
     }
   }
 
   return (
-    <section dir="rtl" className="v18-surface-root space-y-4 rounded-[var(--v18-radius-lg)] border border-[var(--v18-border)] p-4">
-      <header>
-        <h2 className="font-semibold">اجازه‌های ماندگار دستیار</h2>
-        <p className="mt-1 text-sm text-[var(--v18-muted)]">تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید.</p>
-      </header>
+    <div
+      dir="rtl"
+      role="region"
+      aria-label="اجازه‌های ماندگار دستیار"
+      ref={region}
+      tabIndex={-1}
+      className={`v18-surface-root ${styles.aiScope} ${styles.surface}`}
+    >
+      <V18Panel
+        title="اجازه‌های ماندگار دستیار"
+        description="تا زمانی که هر اجازه معتبر است، دستیار برای همان عملیات در محدودهٔ آن دوباره تأیید نمی‌گیرد. می‌توانید هر اجازه را در همین‌جا لغو کنید."
+        actions={grants ? <V18Pill tone={grants.length > 0 ? "info" : "neutral"}>{grants.length.toLocaleString("fa-IR")} اجازه</V18Pill> : null}
+      >
+        {prerequisite ? (
+          <V18Alert
+            tone="warn"
+            title={prerequisite.title}
+            action={<Link className="v18-btn is-sm" href={prerequisite.href}>{prerequisite.label}</Link>}
+          >
+            تا این مرحله کامل نشود، اجازه‌ها فقط نمایش داده می‌شوند و لغو آن‌ها ممکن نیست.
+          </V18Alert>
+        ) : !canRevoke ? (
+          <V18Alert tone="info" title="فقط مشاهده">
+            برای لغو اجازه‌های ماندگار، دسترسی دستیار هوشمند لازم است.
+          </V18Alert>
+        ) : null}
+
         {loadError ? (
-          <div className="space-y-3">
-            <ErrorBox>فهرست اجازه‌ها بارگیری نشد.</ErrorBox>
-            <Button className="min-h-[44px] min-w-[44px]" type="button" size="sm" variant="outline" onClick={() => {
-              setGrants(null);
-              setLoadError(false);
-              setAttempt((value) => value + 1);
-            }}>
-              تلاش دوباره
-            </Button>
+          <div className={styles.stack}>
+            <V18Alert tone="danger" title="فهرست اجازه‌ها بارگیری نشد.">
+              <V18Button size="sm" onClick={() => {
+                setGrants(null);
+                setLoadError(false);
+                setAttempt((value) => value + 1);
+              }}>
+                تلاش دوباره
+              </V18Button>
+            </V18Alert>
           </div>
         ) : !grants ? (
-          <div role="status" className="space-y-3">
+          <div className={styles.stack} aria-busy="true" aria-live="polite">
             <span className="sr-only">در حال بارگیری اجازه‌های ماندگار</span>
-            <V18Skeleton className="h-16" />
-            <V18Skeleton className="h-16" />
+            <V18Skeleton className={styles.skeletonRow} />
+            <V18Skeleton className={styles.skeletonRow} />
           </div>
         ) : grants.length === 0 ? (
-          <p className="rounded-[var(--v18-radius-lg)] border border-dashed border-[var(--v18-border)] bg-[var(--v18-surface)] p-6 text-center text-sm text-[var(--v18-muted)]">هیچ اجازهٔ ماندگار فعالی ندارید.</p>
+          <p className={styles.empty}>هیچ اجازهٔ ماندگار فعالی ندارید.</p>
         ) : (
-          <ul className="divide-y divide-[var(--v18-border)]">
+          <ul className={styles.grantList}>
             {grants.map((grant) => {
               const action = isKnownAction(grant.action_type) ? actionLabel(grant.action_type) : "عملیات دستیار";
               const scope = grant.location_id
                 ? locations.find((branch) => branch.id === grant.location_id)?.name ?? "شعبهٔ مشخص (نام در دسترس نیست)"
                 : "این کسب‌وکار (بدون محدودیت به یک شعبه)";
+              const confirming = confirmId === grant.id && !viewOnly;
               return (
-                <li key={grant.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                  <div className="min-w-0 text-sm">
-                    <p className="font-medium text-[var(--v18-text)]">{action}</p>
-                    <p className="mt-1 text-[var(--v18-muted)]">محدوده: {scope}</p>
-                    <p className="mt-1 text-[var(--v18-muted)]">
+                <li key={grant.id} className={styles.grantRow}>
+                  <div className={styles.grantCopy}>
+                    <p className={styles.grantTitle}>{action}</p>
+                    <p className={styles.subtle}>محدوده: {scope}</p>
+                    <p className={styles.subtle}>
                       {grant.expires_at && Number.isFinite(Date.parse(grant.expires_at)) ? (
                         <>انقضا: <time dateTime={grant.expires_at}>{formatJalali(grant.expires_at, { withMonthName: true, withTime: true })}</time></>
                       ) : grant.expires_at === null ? "بدون تاریخ انقضا" : "تاریخ انقضای نامعتبر"}
                     </p>
                   </div>
-                  <Button className="min-h-[44px] min-w-[44px]"
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={revokingId !== null}
-                    aria-label={`${revokingId === grant.id ? "در حال لغو اجازه" : "لغو اجازه"}: ${action}، ${scope}`}
-                    onClick={() => void revoke(grant.id)}
-                  >
-                    {revokingId === grant.id ? "در حال لغو…" : "لغو اجازه"}
-                  </Button>
+                  {confirming ? (
+                    <div className={styles.confirm} role="group" aria-label={`تأیید لغو: ${action}`}>
+                      <span>این اجازه لغو شود؟</span>
+                      <V18Button
+                        size="sm"
+                        variant="danger"
+                        busy={revokingId === grant.id}
+                        busyLabel="در حال لغو…"
+                        disabled={revokingId !== null}
+                        onClick={() => void revoke(grant.id)}
+                      >
+                        تأیید لغو
+                      </V18Button>
+                      <V18Button
+                        size="sm"
+                        variant="ghost"
+                        buttonRef={cancelButton}
+                        disabled={revokingId !== null}
+                        onClick={() => closeConfirmation(grant.id)}
+                      >
+                        انصراف
+                      </V18Button>
+                    </div>
+                  ) : (
+                    <V18Button
+                      size="sm"
+                      data-revoke="true"
+                      disabled={viewOnly || revokingId !== null}
+                      aria-label={`لغو اجازه: ${action}، ${scope}`}
+                      onClick={() => setConfirmId(grant.id)}
+                    >
+                      لغو اجازه
+                    </V18Button>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
-        {revokeError ? <div className="mt-3"><ErrorBox>لغو اجازه انجام نشد. دوباره تلاش کنید.</ErrorBox></div> : null}
-        <p role="status" className={notice ? "mt-3 text-sm text-[var(--v18-muted)]" : "sr-only"}>{notice}</p>
-    </section>
+        {revokeError ? (
+          <div className={styles.stack}>
+            <V18Alert tone="danger" title="لغو اجازه انجام نشد. دوباره تلاش کنید." />
+          </div>
+        ) : null}
+        <p role="status" className={notice ? styles.notice : "sr-only"}>{notice}</p>
+      </V18Panel>
+    </div>
   );
 }

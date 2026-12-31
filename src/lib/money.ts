@@ -103,6 +103,11 @@ export function formatMoneyText(rialText: string, unit: MoneyUnit, opts: { withU
   return unit === "rial" ? formatRialText(rialText, opts) : formatTomanText(rialText, opts);
 }
 
+/** Persian display name of a business's chosen money unit: «ریال» or «تومان». */
+export function moneyUnitLabel(unit: MoneyUnit): string {
+  return unit === "rial" ? "ریال" : "تومان";
+}
+
 /** Parse user input to Rial in a business's chosen unit. */
 export function parseMoneyToRial(input: string, unit: MoneyUnit): Rial {
   return parseToRial(input, unit);

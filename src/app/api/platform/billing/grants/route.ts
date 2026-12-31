@@ -91,7 +91,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     return NextResponse.json({ grant });
   } catch (err) {
     if (err instanceof GrantMutationError) {
-      return NextResponse.json({ error: err.code }, { status: 409 });
+      return NextResponse.json({ error: err.code }, { status: err.code === "invalid_expiry" ? 400 : 409 });
     }
     throw err;
   }
