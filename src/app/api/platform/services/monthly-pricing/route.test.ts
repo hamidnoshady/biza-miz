@@ -143,6 +143,7 @@ describe("platform prepaid service offers", () => {
     query
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ effectiveFrom }] })
       .mockResolvedValueOnce({ rows: [], rowCount: 0 })
       .mockResolvedValueOnce({ rows: [current] });
@@ -156,10 +157,13 @@ describe("platform prepaid service offers", () => {
     expect(query).toHaveBeenNthCalledWith(2, expect.stringContaining("term_months = $3"), [
       "app", "accounting", 3,
     ]);
-    expect(query).toHaveBeenNthCalledWith(4, expect.stringContaining("effective_until"), [
+    expect(query).toHaveBeenNthCalledWith(3, expect.stringContaining("(term_months = 1) DESC"), [
+      "app", "accounting",
+    ]);
+    expect(query).toHaveBeenNthCalledWith(5, expect.stringContaining("effective_until"), [
       "app", "accounting", 3, effectiveFrom,
     ]);
-    expect(query).toHaveBeenNthCalledWith(5, expect.stringContaining("INSERT INTO service_term_offers"), [
+    expect(query).toHaveBeenNthCalledWith(6, expect.stringContaining("INSERT INTO service_term_offers"), [
       "app", "accounting", 3, 1, 18_000_000, true, effectiveFrom, "admin", false,
     ]);
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({
@@ -172,6 +176,54 @@ describe("platform prepaid service offers", () => {
       }),
     }), { query });
   });
+
+  it.each([
+    [3, "accounting", 18_000_000],
+    [12, "website", 80_000_000],
+    [12, "suite", 90_000_000],
+  ] as const)(
+    "inherits independent-app classification for a first %i-month offer on seeded %s",
+    async (termMonths, serviceKey, priceRial) => {
+      const kind = serviceKey === "suite" ? "workspace" : "app";
+      const effectiveFrom = "2026-12-01 11:00:00.123456+00";
+      const current = {
+        id: `offer-${kind}-${serviceKey}-${termMonths}`,
+        termMonths,
+        version: 1,
+        priceRial: String(priceRial),
+        published: true,
+        independentApp: true,
+        effectiveFrom,
+      };
+      query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ independentApp: true }] })
+        .mockResolvedValueOnce({ rows: [{ effectiveFrom }] })
+        .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+        .mockResolvedValueOnce({ rows: [current] });
+
+      const response = await POST(request({
+        kind,
+        key: serviceKey,
+        termMonths,
+        priceRial,
+        expectedVersion: 0,
+        published: true,
+      }));
+      expect(response.status).toBe(201);
+      expect(query).toHaveBeenNthCalledWith(3, expect.stringContaining("(term_months = 1) DESC"), [
+        kind, serviceKey,
+      ]);
+      expect(query).toHaveBeenNthCalledWith(6, expect.stringContaining("INSERT INTO service_term_offers"), [
+        kind, serviceKey, termMonths, 1, priceRial, true, effectiveFrom, "admin", true,
+      ]);
+      expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+        action: "service.prepaid_term.publish",
+        payload: expect.objectContaining({ termMonths, before: null }),
+      }), { query });
+    },
+  );
 
   it("revisions a published twelve-month package while preserving independent-app classification", async () => {
     const effectiveFrom = "2026-12-01 10:00:00.654321+00";

@@ -37,6 +37,18 @@ const LATEST_PRICE = `SELECT ${PRICE_COLUMNS}
   WHERE service_kind = $1 AND service_key = $2 AND term_months = $3
   ORDER BY version DESC LIMIT 1`;
 
+/**
+ * The service-level independent-app classification. The pilot seeds only a
+ * one-month offer, so a new 3/12-month stream must inherit the classification
+ * from an existing term offer; otherwise the canonical quote treats it as an
+ * activated-service offer and refuses standalone purchase with `no_activation`.
+ */
+const SERVICE_INDEPENDENT_APP = `SELECT independent_app AS "independentApp"
+  FROM service_term_offers
+  WHERE service_kind = $1 AND service_key = $2
+  ORDER BY (term_months = 1) DESC, version DESC, effective_from DESC
+  LIMIT 1`;
+
 function parseTermMonths(value: unknown): ServiceTermMonths | null {
   if (value === undefined) return 1;
   const numeric =
@@ -133,6 +145,15 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
       return { conflict: true, currentVersion } as const;
     }
 
+    let independentApp = current?.independentApp === true;
+    if (!current) {
+      const { rows: [serviceOffer] } = await client.query<{ independentApp: boolean }>(
+        SERVICE_INDEPENDENT_APP,
+        [kind, key],
+      );
+      independentApp = serviceOffer?.independentApp === true;
+    }
+
     // Capture the cutover after the lock. Both statements use exactly the same
     // instant, including PostgreSQL's microseconds.
     const { rows: [{ effectiveFrom }] } = await client.query<{ effectiveFrom: string }>(
@@ -162,7 +183,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         published,
         effectiveFrom,
         session.padmin,
-        current?.independentApp === true,
+        independentApp,
       ],
     );
     await platformAudit({
