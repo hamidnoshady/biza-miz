@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   policy: vi.fn(),
   write: vi.fn(),
   clear: vi.fn(),
+  recentAuth: vi.fn(),
 }));
 
 vi.mock("@/lib/platform-auth", () => ({
@@ -16,6 +17,7 @@ vi.mock("@/lib/platform-auth", () => ({
   platformAudit: mocks.audit,
 }));
 vi.mock("@/lib/platform-service", () => ({ getBusiness: mocks.business }));
+vi.mock("@/lib/recent-auth", () => ({ requireRecentAuth: mocks.recentAuth }));
 vi.mock("@/lib/tenant-backup-storage", () => ({ resolveTenantBackupPolicy: mocks.policy }));
 vi.mock("@/lib/tenant-backup-approvals", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant-backup-approvals")>();
@@ -56,6 +58,7 @@ beforeEach(() => {
   mocks.permission.mockResolvedValue({ session: { padmin: "admin-1" } });
   mocks.business.mockResolvedValue({ id: "business-a" });
   mocks.audit.mockResolvedValue(undefined);
+  mocks.recentAuth.mockReturnValue(null);
   mocks.write.mockResolvedValue(undefined);
   mocks.clear.mockResolvedValue(undefined);
   mocks.policy.mockResolvedValue(fleet());
@@ -114,6 +117,16 @@ it("clears the override so the business returns to the fleet policy", async () =
   expect(mocks.audit).toHaveBeenCalledWith(
     expect.objectContaining({ action: "tenant_backup.policy.clear" }),
   );
+});
+
+it("requires recent authentication for sensitive policy writes", async () => {
+  mocks.recentAuth.mockReturnValue(
+    NextResponse.json({ error: "recent_auth_required", maxAgeSeconds: 900 }, { status: 403 }),
+  );
+  expect((await put({ retentionDays: 90 })).status).toBe(403);
+  expect((await DELETE(request, context)).status).toBe(403);
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(mocks.clear).not.toHaveBeenCalled();
 });
 
 it("answers 404 for a business that does not exist", async () => {

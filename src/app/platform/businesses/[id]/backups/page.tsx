@@ -8,6 +8,8 @@ import { SectionCard, LoadingSkeleton, EmptyState } from "@/app/dashboard/page-c
 import { DataTable, DataTableHead, DataTableBody, DataTableRow, Th, Td } from "@/app/dashboard/data-table";
 import { toPersianDigits } from "@/lib/digits";
 import type { BusinessBackupSummary } from "@/lib/business-backup-summary";
+import { CustodyCard, PolicyOverrideCard, RestoreApprovalsCard } from "./controls";
+import { ArtifactActions } from "./artifact-actions";
 
 const STATUS = { running: "در حال اجرا", success: "تولید موفق", failed: "ناموفق" };
 const PROFILE = { cloud: "ابری", hybrid: "ترکیبی", local: "محلی" };
@@ -73,6 +75,13 @@ interface Diagnosis {
   queue: { pending: number };
   device: { connectivity: "online" | "offline" | "unknown"; lastSeenAt: string | null };
   artifacts: Record<string, number> & { total: number };
+  /** Issue #903 §12 — the last scheduled recovery drill, or null when none has run. */
+  drill?: {
+    ok: boolean;
+    artifactRef: string;
+    missingSteps: string[];
+    finishedAt: string;
+  } | null;
   /** Issue #903 §3 — the recovery-point objective and how the business stands against it. */
   dr?: {
     rpoHours: number | null;
@@ -164,7 +173,16 @@ export default function BusinessBackupsPage() {
         )}
       </SectionCard>
 
-      <OperationsCard id={id} onChanged={() => setRefresh((value) => value + 1)} />
+      <OperationsCard id={id} refresh={refresh} onChanged={() => setRefresh((value) => value + 1)} />
+
+      <PolicyOverrideCard id={id} onChanged={() => setRefresh((value) => value + 1)} />
+
+      <RestoreApprovalsCard
+        id={id}
+        artifactRefs={managed?.inventory.items.map((item) => item.ref) ?? []}
+      />
+
+      <CustodyCard id={id} onChanged={() => setRefresh((value) => value + 1)} />
 
       <SectionCard
         title="نسخه‌های مدیریت‌شده و رمزنگاری"
@@ -247,7 +265,15 @@ export default function BusinessBackupsPage() {
  * explains why the operator is here. Both buttons call the routes that call the
  * shipped pipeline; neither invents a second one.
  */
-function OperationsCard({ id, onChanged }: { id: string; onChanged: () => void }) {
+function OperationsCard({
+  id,
+  refresh,
+  onChanged,
+}: {
+  id: string;
+  refresh: number;
+  onChanged: () => void;
+}) {
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState<"run" | "catch_up" | null>(null);
@@ -263,7 +289,7 @@ function OperationsCard({ id, onChanged }: { id: string; onChanged: () => void }
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refresh]);
 
   async function act(action: "run" | "catch_up") {
     setBusy(action);
@@ -322,6 +348,18 @@ function OperationsCard({ id, onChanged }: { id: string; onChanged: () => void }
                       : "پیش‌فرض ایمن دستگاه"}
               </dd>
             </div>
+            {diagnosis.drill !== undefined ? (
+              <div className="flex justify-between gap-2 sm:justify-start">
+                <dt className="text-muted-foreground">آخرین آزمایش بازیابی:</dt>
+                <dd>
+                  {diagnosis.drill === null
+                    ? "هنوز اجرا نشده"
+                    : diagnosis.drill.ok
+                      ? `موفق (${new Date(diagnosis.drill.finishedAt).toLocaleString("fa-IR")})`
+                      : `ناموفق — مراحل ناقص: ${diagnosis.drill.missingSteps.join("، ")} (${new Date(diagnosis.drill.finishedAt).toLocaleString("fa-IR")})`}
+                </dd>
+              </div>
+            ) : null}
             {diagnosis.dr ? (
               <div className="flex justify-between gap-2 sm:justify-start">
                 <dt className="text-muted-foreground">هدف نقطهٔ بازیابی:</dt>
@@ -382,83 +420,5 @@ function OperationsCard({ id, onChanged }: { id: string; onChanged: () => void }
         </div>
       )}
     </SectionCard>
-  );
-}
-
-/**
- * Issue #903 §3 — per-artifact verify, download and retention delete. Deleting
- * needs a second click, and the server refuses to cross the protected recovery
- * floor regardless of what this button offers.
- */
-function ArtifactActions({
-  id,
-  artifactRef,
-  onChanged,
-}: {
-  id: string;
-  artifactRef: string;
-  onChanged: () => void;
-}) {
-  const base = `/api/platform/businesses/${id}/backups/artifacts/${encodeURIComponent(artifactRef)}`;
-  const [busy, setBusy] = useState<"verify" | "delete" | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function verify() {
-    setBusy("verify");
-    setMessage(null);
-    const res = await api<{ tables?: number; error?: string }>(`${base}/verify`, { method: "POST" });
-    setBusy(null);
-    setMessage(
-      res.ok
-        ? `بررسی موفق بود؛ ${toPersianDigits(String(res.data.tables ?? 0))} مجموعهٔ داده تأیید شد.`
-        : res.data.error === "artifact_missing"
-          ? "فایل این نسخه روی مقصد نیست."
-          : "بررسی ناموفق بود؛ این نسخه قابل بازگردانی نیست.",
-    );
-    onChanged();
-  }
-
-  async function remove() {
-    setBusy("delete");
-    setMessage(null);
-    const res = await api<{ deletedBytes?: boolean; error?: string }>(base, { method: "DELETE" });
-    setBusy(null);
-    setConfirming(false);
-    setMessage(
-      res.ok
-        ? "نسخه حذف شد؛ ردیف آن برای تاریخچه باقی می‌ماند."
-        : res.data.error === "protected_copies"
-          ? "حذف انجام نشد: این آخرین نسخهٔ بازیابی‌شدهٔ محافظت‌شدهٔ این کسب‌وکار است."
-          : "حذف انجام نشد؛ ذخیره‌سازی پاسخ نداد.",
-    );
-    onChanged();
-  }
-
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap gap-1">
-        <Button variant="ghost" onClick={verify} disabled={busy !== null}>
-          {busy === "verify" ? "…" : "بررسی"}
-        </Button>
-        <a
-          className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted"
-          href={base}
-          download
-        >
-          دانلود
-        </a>
-        {confirming ? (
-          <Button variant="danger" onClick={remove} disabled={busy !== null}>
-            {busy === "delete" ? "…" : "تأیید حذف"}
-          </Button>
-        ) : (
-          <Button variant="ghost" onClick={() => setConfirming(true)} disabled={busy !== null}>
-            حذف
-          </Button>
-        )}
-      </div>
-      {message ? <p className="max-w-[16rem] text-xs text-muted-foreground">{message}</p> : null}
-    </div>
   );
 }

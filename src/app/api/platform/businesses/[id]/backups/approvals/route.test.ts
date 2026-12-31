@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   revoke: vi.fn(),
   owned: vi.fn(),
+  recentAuth: vi.fn(),
 }));
 
 vi.mock("@/lib/platform-auth", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/lib/platform-auth", () => ({
   platformAudit: mocks.audit,
 }));
 vi.mock("@/lib/platform-service", () => ({ getBusiness: mocks.business }));
+vi.mock("@/lib/recent-auth", () => ({ requireRecentAuth: mocks.recentAuth }));
 vi.mock("@/lib/tenant-backup-artifacts-service", () => ({ resolveOwnedArtifact: mocks.owned }));
 vi.mock("@/lib/tenant-backup-approvals", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant-backup-approvals")>();
@@ -48,6 +50,7 @@ beforeEach(() => {
   mocks.permission.mockResolvedValue({ session: { padmin: "admin-1" } });
   mocks.business.mockResolvedValue({ id: "business-a" });
   mocks.audit.mockResolvedValue(undefined);
+  mocks.recentAuth.mockReturnValue(null);
   mocks.owned.mockResolvedValue({ storageRef: "a.dump.enc", state: "ready" });
   mocks.list.mockResolvedValue([]);
   mocks.revoke.mockResolvedValue(true);
@@ -106,6 +109,20 @@ it("refuses an empty reference and an over-long note", async () => {
   expect((await post({})).status).toBe(400);
   expect((await post({ ref: "ref-1", note: "x".repeat(501) })).status).toBe(400);
   expect(mocks.grant).not.toHaveBeenCalled();
+});
+
+it("requires recent authentication before granting or revoking consent", async () => {
+  mocks.recentAuth.mockReturnValue(
+    NextResponse.json({ error: "recent_auth_required", maxAgeSeconds: 900 }, { status: 403 }),
+  );
+  expect((await post({ ref: "ref-1" })).status).toBe(403);
+  const revokeResponse = await DELETE(
+    new NextRequest("http://app/api/platform/businesses/business-a/backups/approvals?approvalId=approval-1"),
+    context,
+  );
+  expect(revokeResponse.status).toBe(403);
+  expect(mocks.grant).not.toHaveBeenCalled();
+  expect(mocks.revoke).not.toHaveBeenCalled();
 });
 
 it("reports consent that can no longer be withdrawn instead of pretending", async () => {

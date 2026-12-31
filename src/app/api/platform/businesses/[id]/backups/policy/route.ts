@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { getBusiness } from "@/lib/platform-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { resolveTenantBackupPolicy } from "@/lib/tenant-backup-storage";
 import {
   clearBusinessPolicyOverride,
@@ -50,6 +51,8 @@ export const PUT = withPlatformScope(
   async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePlatformCapability("tenant_backup.policy");
     if (error) return error;
+    const recentError = requireRecentAuth(session);
+    if (recentError) return recentError;
     const { id } = await ctx.params;
     if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
@@ -103,6 +106,8 @@ export const DELETE = withPlatformScope(
   async (_request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
     const { session, error } = await requirePlatformCapability("tenant_backup.policy");
     if (error) return error;
+    const recentError = requireRecentAuth(session);
+    if (recentError) return recentError;
     const { id } = await ctx.params;
     if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 

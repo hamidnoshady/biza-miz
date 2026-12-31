@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
 import { getBusiness } from "@/lib/platform-service";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import { readDeploymentProfile } from "@/lib/deployment-mode";
 import { deploymentRole } from "@/lib/deployment-role";
 import { getBackupConfig } from "@/lib/backup-service";
@@ -79,6 +80,8 @@ export const DELETE = withPlatformScope(
   async (_request: NextRequest, ctx: { params: Promise<{ id: string; ref: string }> }) => {
     const { session, error } = await requirePlatformCapability("tenant_backup.policy");
     if (error) return error;
+    const recentError = requireRecentAuth(session);
+    if (recentError) return recentError;
     const { id, ref } = await ctx.params;
     if (!(await getBusiness(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
