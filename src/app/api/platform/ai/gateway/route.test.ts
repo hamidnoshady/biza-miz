@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, PUT, POST } from "./route";
-import { requirePlatformCapability } from "@/lib/platform-auth";
+import { platformAudit, requirePlatformCapability } from "@/lib/platform-auth";
 import {
   getAiGatewayRuntimeSettings,
   getAnyBusinessGatewayWithKey,
@@ -11,7 +11,7 @@ import {
   revokeVirtualKey,
   verifyVirtualKey,
 } from "@/lib/ai-gateway-service";
-import { query, withoutTenantScope } from "@/lib/db";
+import { query, withoutTenantScope, withoutTenantScopeTransaction } from "@/lib/db";
 
 vi.mock("@/lib/platform-auth", () => ({
   requirePlatformCapability: vi.fn(),
@@ -77,8 +77,14 @@ vi.mock("@/lib/ai-gateway-service", () => ({
 
 vi.mock("@/lib/db", () => ({
   withoutTenantScope: vi.fn(),
+  withoutTenantScopeTransaction: vi.fn(),
   query: vi.fn(),
 }));
+
+const businessId = "11111111-1111-4111-8111-111111111111";
+const locationId = "22222222-2222-4222-8222-222222222222";
+const requestMetaHeaders = { "x-forwarded-for": "203.0.113.42", "user-agent": "gateway-test/1.0" };
+const auditTransaction = { query: vi.fn() };
 
 const platformConfig = {
   enabled: true,
@@ -200,6 +206,7 @@ beforeEach(async () => {
     return { error: new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }) } as never;
   });
   vi.mocked(withoutTenantScope).mockImplementation(async (_scope, callback) => callback() as never);
+  vi.mocked(withoutTenantScopeTransaction).mockImplementation(async (_scope, callback) => callback(auditTransaction as never));
   vi.mocked(query).mockImplementation(async (sql: string) => {
     if (sql.includes("WITH gateway_state")) return { rows: [fleetRow()] } as never;
     if (sql.includes("WITH target_business")) return { rows: [locationRow()] } as never;
@@ -347,9 +354,10 @@ describe("PUT /api/platform/ai/gateway", () => {
     expect(getAnyBusinessGatewayWithKey).not.toHaveBeenCalled();
   });
 
-  it("updates technical configuration when action is config", async () => {
+  it("updates technical configuration and audits it with request metadata", async () => {
     const res = await PUT(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "PUT",
+      headers: requestMetaHeaders,
       body: JSON.stringify({
         action: "config",
         gateway: {
@@ -363,14 +371,54 @@ describe("PUT /api/platform/ai/gateway", () => {
     }));
     expect(res.status).toBe(200);
     expect((await res.json()).gateway.chatModel).toBe("pos-chat");
+    expect(withoutTenantScopeTransaction).toHaveBeenCalledExactlyOnceWith("platform", expect.any(Function));
+    expect(platformAudit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "ai.gateway.save",
+      ipAddress: "203.0.113.42",
+      userAgent: "gateway-test/1.0",
+    }), auditTransaction);
   });
 });
 
 describe("POST /api/platform/ai/gateway", () => {
+  it.each(["sync_key", "verify_key", "rotate_key", "revoke_key"])(
+    "rejects malformed key scope for %s before any lookup",
+    async (action) => {
+      for (const scope of [
+        { businessId: "not-a-uuid" },
+        { businessId, locationId: "not-a-uuid" },
+        { businessId, locationId: "" },
+        { businessId, locationId: 123 },
+      ]) {
+        const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
+          method: "POST",
+          body: JSON.stringify({ action, ...scope }),
+        }));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "bad_request" });
+      }
+      expect(locationBelongsToBusiness).not.toHaveBeenCalled();
+      expect(getAiGatewayRuntimeSettings).not.toHaveBeenCalled();
+      expect(platformAudit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns 404 when valid UUIDs identify a branch with no gateway row", async () => {
+    const probe = { ...probeStatus, ok: false, error: "missing gateway", stages: [] };
+    vi.mocked(verifyVirtualKey).mockResolvedValueOnce({ gateway: null, probe });
+    const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
+      method: "POST",
+      body: JSON.stringify({ action: "verify_key", businessId, locationId }),
+    }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found", status: probe });
+    expect(locationBelongsToBusiness).toHaveBeenCalledExactlyOnceWith(businessId, locationId);
+    expect(verifyVirtualKey).toHaveBeenCalledExactlyOnceWith(gatewayConfig, businessId, locationId, platformConfig.model);
+  });
   it("provisions a virtual key for a business", async () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "sync_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "sync_key", businessId }),
     }));
     expect(res.status).toBe(200);
     expect((await res.json()).gateway.hasVirtualKey).toBe(true);
@@ -381,21 +429,28 @@ describe("POST /api/platform/ai/gateway", () => {
     vi.mocked(verifyVirtualKey).mockResolvedValueOnce({ gateway: businessKeyRow, probe } as never);
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "verify_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "verify_key", businessId }),
     }));
     expect(res.status).toBe(200);
     expect((await res.json()).status).toMatchObject({ ok: false, error: "invalid api key" });
-    expect(verifyVirtualKey).toHaveBeenCalledExactlyOnceWith(gatewayConfig, "biz-1", null, platformConfig.model);
+    expect(verifyVirtualKey).toHaveBeenCalledExactlyOnceWith(gatewayConfig, businessId, null, platformConfig.model);
     expect(probeGateway).not.toHaveBeenCalled();
   });
 
   it("revokes a virtual key for a business", async () => {
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "revoke_key", businessId: "biz-1" }),
+      headers: requestMetaHeaders,
+      body: JSON.stringify({ action: "revoke_key", businessId, locationId: null }),
     }));
     expect(res.status).toBe(200);
     expect((await res.json()).ok).toBe(true);
+    expect(platformAudit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "ai.gateway.key.revoke",
+      businessId,
+      ipAddress: "203.0.113.42",
+      userAgent: "gateway-test/1.0",
+    }));
   });
 
   it("reports a remote revoke failure as non-success", async () => {
@@ -407,7 +462,7 @@ describe("POST /api/platform/ai/gateway", () => {
     } as never);
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "revoke_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "revoke_key", businessId }),
     }));
     expect(res.status).toBe(502);
     expect((await res.json()).error).toBe("ai_gateway_unreachable");
@@ -417,7 +472,7 @@ describe("POST /api/platform/ai/gateway", () => {
     vi.mocked(locationBelongsToBusiness).mockResolvedValueOnce(false);
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "sync_key", businessId: "biz-1", locationId: "loc-other" }),
+      body: JSON.stringify({ action: "sync_key", businessId, locationId }),
     }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("ai_gateway_location_business_mismatch");
@@ -715,6 +770,10 @@ describe("undecryptable stored credentials (issue #757 §B)", () => {
     }));
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("ai_gateway_credential_undecryptable");
+    expect(platformAudit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "ai.gateway.save_blocked_undecryptable_credential",
+      payload: { code: "ai_gateway_credential_undecryptable" },
+    }));
   });
 
   it("PUT config forwards an explicit confirmation to the service", async () => {
@@ -742,7 +801,7 @@ describe("undecryptable stored credentials (issue #757 §B)", () => {
     );
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "sync_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "sync_key", businessId }),
     }));
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("ai_gateway_credential_undecryptable");
@@ -756,7 +815,7 @@ describe("undecryptable stored credentials (issue #757 §B)", () => {
     );
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "rotate_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "rotate_key", businessId }),
     }));
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("ai_gateway_credential_undecryptable");
@@ -771,7 +830,7 @@ describe("undecryptable stored credentials (issue #757 §B)", () => {
     });
     const res = await POST(new NextRequest("http://localhost:3000/api/platform/ai/gateway", {
       method: "POST",
-      body: JSON.stringify({ action: "revoke_key", businessId: "biz-1" }),
+      body: JSON.stringify({ action: "revoke_key", businessId }),
     }));
     expect(res.status).toBe(502);
     const json = await res.json();

@@ -134,7 +134,7 @@ export default function LoginForm() {
         className={styles.linkInline}
         href={withLoginNextParam("/signup", next)}
       >
-        ساخت حساب شخصی
+        ساخت حساب برای کسب‌وکار جدید
       </Link>
     </>
   );

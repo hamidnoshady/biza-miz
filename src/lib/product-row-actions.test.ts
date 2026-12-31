@@ -138,6 +138,13 @@ describe("the source filter", () => {
     expect(matchesSourceFilter(null, "woocommerce")).toBe(false);
     expect(matchesSourceFilter(undefined, "holoo")).toBe(false);
   });
+
+  it("matches both providers for one mixed-source product, without treating it as local", () => {
+    const source = { provider: "holoo", providers: ["holoo", "woocommerce"] };
+    expect(matchesSourceFilter(source, "holoo")).toBe(true);
+    expect(matchesSourceFilter(source, "woocommerce")).toBe(true);
+    expect(matchesSourceFilter(source, "local")).toBe(false);
+  });
 });
 
 describe("the per-store filter", () => {

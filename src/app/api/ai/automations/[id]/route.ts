@@ -32,15 +32,18 @@ export const PUT = withTenantScope(
     } catch {
       return NextResponse.json({ error: "bad_request" }, { status: 400 });
     }
-    if (body.approvalMode === "auto" && guard.session.role !== "owner") {
+    const isOwner = (guard.membership?.role ?? guard.session.role) === "owner";
+    if (body.approvalMode === "auto" && !isOwner) {
       return NextResponse.json({ error: "owner_required" }, { status: 403 });
     }
 
     const updated = await updateAutomation(guard.session.businessId, id, body, {
       authorizedBy: guard.session.sub,
+      canUseBusinessFacts: isOwner,
     });
     if (!updated.ok) {
-      const status = updated.errors.includes("not_found") ? 404 : 400;
+      const status = updated.errors.includes("not_found") ? 404
+        : updated.errors.includes("fact_access_required") ? 403 : 400;
       return NextResponse.json(
         {
           error: updated.errors[0],

@@ -15,6 +15,7 @@ import type { DesktopDiscoveredPrinter, DesktopPrintingBridge, DesktopWindowsPri
 import type { PrinterTarget } from "../printing/types";
 import type { NativePrinterDiscoverResult, NativePrinterPrintResult, NativePrinterTransport } from "./bridge-contract";
 import type { NativeRequest } from "@/components/native/native-provider";
+import { NativeBridgeError } from "./bridge";
 
 export interface AndroidPrintingBridge extends DesktopPrintingBridge {
   discoverAndroidPrinters(options?: {
@@ -52,11 +53,13 @@ function parseHostPort(address: string | null): { ip: string; port: number } | n
 
 export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrintingBridge {
   async function discoverAndroidPrinters(
-    options: { requestBluetoothPermission?: boolean; includeNetwork?: boolean } = {},
+    options: { requestBluetoothPermission?: boolean; includeNetwork?: boolean; probeAddress?: string; probeBluetoothId?: string } = {},
   ): Promise<NativePrinterDiscoverResult> {
     return request("printer.discover", {
       requestBluetoothPermission: options.requestBluetoothPermission === true,
       includeNetwork: options.includeNetwork !== false,
+      ...(options.probeAddress ? { probeAddress: options.probeAddress, includeBluetooth: false } : {}),
+      ...(options.probeBluetoothId ? { probeBluetoothId: options.probeBluetoothId } : {}),
     });
   }
 
@@ -68,7 +71,12 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
     jobName?: string;
     paperWidthMm?: 58 | 80 | 210;
   }): Promise<NativePrinterPrintResult> {
-    return request("printer.print", {
+    if (input.delivery !== "raw" || (input.transport !== "network_tcp" && input.transport !== "bluetooth")) {
+      throw new NativeBridgeError("unsupported_capability", "Android supports only raw TCP and paired Bluetooth printing.");
+    }
+    const bytes = atob(input.dataBase64).length;
+    if (!bytes) throw new NativeBridgeError("invalid_payload", "The print job is empty.");
+    const result = await request("printer.print", {
       transport: input.transport,
       targetAddress: input.targetAddress,
       dataBase64: input.dataBase64,
@@ -76,6 +84,10 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
       jobName: input.jobName ?? "Bizamiz Print Job",
       paperWidthMm: input.paperWidthMm ?? 80,
     });
+    if (!result.printed || result.transport !== input.transport || result.bytesSent !== bytes) {
+      throw new NativeBridgeError("native_failure", "Android did not confirm the requested byte handoff.");
+    }
+    return result;
   }
 
   return {
@@ -89,11 +101,11 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
           includeNetwork: false,
         });
         const printers: DesktopWindowsPrinter[] = discovered.printers
-          .filter((p) => p.transport !== "network_tcp")
+          .filter((p) => p.transport === "bluetooth")
           .map((p) => ({
             name: p.id,
             driver: `${p.name} (${p.transport})`,
-            isDefault: p.transport === "system_print",
+            isDefault: false,
             likelyThermal: p.paperWidthMm <= 80,
           }));
         return { ok: true, printers };
@@ -137,26 +149,20 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
       try {
         const systemName = target.type === "windows" ? (target.systemName ?? "") : "";
         const isBluetooth = target.type === "windows" && systemName.startsWith("bt:");
+        if (target.type !== "network" && !isBluetooth) return { ok: true, reachable: false };
+        const expected = target.type === "network" ? `${target.ip}:${target.port}` : null;
         const discovered = await discoverAndroidPrinters({
-          requestBluetoothPermission: isBluetooth,
-          includeNetwork: target.type === "network",
+          requestBluetoothPermission: false,
+          includeNetwork: expected !== null,
+          probeAddress: expected ?? undefined,
+          probeBluetoothId: isBluetooth ? systemName : undefined,
         });
-        if (target.type === "network") {
-          const expected = `${target.ip}:${target.port}`;
-          const match = discovered.printers.find(
-            (p) => p.transport === "network_tcp" && (p.address === expected || p.address === target.ip),
-          );
-          return {
-            ok: true,
-            reachable: match ? match.online : true,
-          };
-        }
-        const match = discovered.printers.find(
-          (p) => p.id === systemName || p.name === systemName,
-        );
+        const match = discovered.printers.find((p) => expected !== null
+          ? p.transport === "network_tcp" && p.id === `probe:${expected}` && p.address === expected
+          : p.transport === "bluetooth" && p.id === `probe:${systemName}`);
         return {
           ok: true,
-          reachable: match ? match.online : systemName === "system_print" || systemName === "pdf_share",
+          reachable: match?.online ?? false,
         };
       } catch (err) {
         return {
@@ -181,50 +187,23 @@ export function createAndroidPrintingBridge(request: NativeRequest): AndroidPrin
                 : "system_print";
         const targetAddress =
           target.type === "network" ? `${target.ip}:${target.port}` : (systemName || null);
-        const result = await printAndroidDocument({
-          transport,
-          targetAddress,
-          dataBase64,
-          delivery: "raw",
-        });
-        if (!result.printed) {
-          return { ok: false, error: "print_failed", detail: "android_print_not_completed" };
+        if (transport !== "network_tcp" && transport !== "bluetooth") {
+          return { ok: false, error: "incompatible_printer", detail: "android_raw_transport_unsupported" };
         }
+        await printAndroidDocument({ transport, targetAddress, dataBase64, delivery: "raw" });
         return { ok: true };
       } catch (err) {
         return {
           ok: false,
-          error: target.type === "network" ? "network_unreachable" : "print_failed",
+          error: err instanceof NativeBridgeError && err.code === "timeout" ? "job_timeout" : "print_failed",
+          ambiguous: true,
           detail: err instanceof Error ? err.message : "android_raw_print_failed",
         };
       }
     },
 
-    async sendPage(printerName: string, dataBase64: string) {
-      try {
-        const transport: NativePrinterTransport = printerName.startsWith("bt:")
-          ? "bluetooth"
-          : printerName === "pdf_share"
-            ? "pdf_share"
-            : "system_print";
-        const result = await printAndroidDocument({
-          transport,
-          targetAddress: printerName,
-          dataBase64,
-          delivery: "page",
-          paperWidthMm: 210,
-        });
-        if (!result.printed) {
-          return { ok: false, error: "spooler_rejected", detail: "android_page_print_not_completed" };
-        }
-        return { ok: true };
-      } catch (err) {
-        return {
-          ok: false,
-          error: "spooler_rejected",
-          detail: err instanceof Error ? err.message : "android_page_print_failed",
-        };
-      }
+    async sendPage() {
+      return { ok: false, error: "page_geometry_unsupported", detail: "android_page_print_unsupported" };
     },
   };
 }

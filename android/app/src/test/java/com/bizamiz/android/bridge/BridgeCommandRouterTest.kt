@@ -96,6 +96,19 @@ class BridgeCommandRouterTest {
     }
 
     @Test
+    fun `printer cannot send a page as raw or report success without a gateway`() {
+        val r = router()
+        for (delivery in listOf("page", "raw")) {
+            val result = JSONObject(r.handleMessage(
+                "https://pos.bizamiz.com",
+                """{"v":3,"kind":"request","id":"p-$delivery","command":"printer.print","payload":{"transport":"bluetooth","delivery":"$delivery","dataBase64":"AQID"}}""",
+            )!!)
+            assertFalse(result.getBoolean("ok"))
+            assertEquals(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, result.getJSONObject("error").getString("code"))
+        }
+    }
+
+    @Test
     fun `handles v3 commands notifications register, biometric, scanner, printer, callerId, share, and sync`() {
         val r = router()
 
@@ -142,7 +155,7 @@ class BridgeCommandRouterTest {
             )!!,
         )
         assertTrue(printDiscRes.getBoolean("ok"))
-        assertEquals(1, printDiscRes.getJSONObject("result").getJSONArray("printers").length())
+        assertEquals(0, printDiscRes.getJSONObject("result").getJSONArray("printers").length())
 
         val printRes = JSONObject(
             r.handleMessage(
@@ -150,8 +163,8 @@ class BridgeCommandRouterTest {
                 """{"v":3,"kind":"request","id":"r-print","command":"printer.print","payload":{"transport":"system_print","dataBase64":"AQID"}}""",
             )!!,
         )
-        assertTrue(printRes.getBoolean("ok"))
-        assertTrue(printRes.getJSONObject("result").getBoolean("printed"))
+        assertFalse(printRes.getBoolean("ok"))
+        assertEquals(BridgeProtocol.ERR_UNSUPPORTED_CAPABILITY, printRes.getJSONObject("error").getString("code"))
 
         val callerSyncRes = JSONObject(
             r.handleMessage(

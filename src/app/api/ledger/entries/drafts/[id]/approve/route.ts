@@ -1,3 +1,5 @@
+import { evidenceScope } from "@/lib/journal-evidence-access";
+import { EvidenceError } from "@/lib/journal-evidence";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -17,7 +19,7 @@ interface Ctx {
  * the owner and an accountant can turn a draft into a real posting.
  */
 export const POST = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerApprove);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerApprove);
   if (error) return error;
 
   const { id } = await ctx.params;
@@ -34,10 +36,11 @@ export const POST = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
       locationId: location?.id ?? null,
       draftId: id,
       actorId: session.sub,
+      evidenceAccess: () => evidenceScope(session, membership.permissions),
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
-    if (err instanceof ManualJournalError) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (err instanceof ManualJournalError || err instanceof EvidenceError) return NextResponse.json({ error: err.message }, { status: err.status });
     const lockCode = fiscalPeriodLockErrorCode(err);
     if (lockCode) return NextResponse.json({ error: lockCode }, { status: 409 });
     throw err;

@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformCapability, platformAudit } from "@/lib/platform-auth";
+import { platformAiAuditMeta } from "@/lib/platform-ai-audit-meta";
 import {
   PROMPT_SCOPES,
   isPromptScopeKey,
@@ -61,7 +62,9 @@ export const POST = async (request: NextRequest) => {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   const adminId = guard.session.padmin;
+  const auditMeta = platformAiAuditMeta(request);
   const audit = (event: string) => (version: PromptVersionRow, transaction: PoolClient) => platformAudit({
+    ...auditMeta,
     adminId,
     action: `ai.prompt.${event}`,
     entity: "ai_prompt_versions",

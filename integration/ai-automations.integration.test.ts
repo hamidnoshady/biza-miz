@@ -212,15 +212,24 @@ describe("automation engine service", () => {
     if (!wontFire.ok || !willFire.ok) return;
 
     const previewNo = await dbLib.withTenant(alpha.businessId, () =>
-      service.previewAutomation(alpha.businessId, wontFire.automation.id),
+      service.previewAutomation(alpha.businessId, wontFire.automation.id, undefined, true),
     );
     expect(previewNo?.conditionsMet).toBe(false);
+    expect(previewNo?.blockedBy).toBe("conditions_not_met");
 
     const previewYes = await dbLib.withTenant(alpha.businessId, () =>
-      service.previewAutomation(alpha.businessId, willFire.automation.id),
+      service.previewAutomation(alpha.businessId, willFire.automation.id, undefined, true),
     );
     expect(previewYes?.conditionsMet).toBe(true);
     expect(previewYes?.actionType).toBe("journal.manual.propose");
+
+    const previewWithoutFactAccess = await dbLib.withTenant(alpha.businessId, () =>
+      service.previewAutomation(alpha.businessId, willFire.automation.id),
+    );
+    expect(previewWithoutFactAccess).toMatchObject({
+      conditionsMet: false,
+      blockedBy: "fact_access_required",
+    });
   });
 
   it("refuses a duplicate name, updates, deletes and is tenant-scoped", async () => {

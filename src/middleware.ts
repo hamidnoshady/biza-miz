@@ -1271,6 +1271,19 @@ async function handleRateLimits(
   return null;
 }
 
+/** The browser-facing origin, including scheme and port, must match exactly. */
+function hasMatchingPlatformOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  const host = requestHost(request.headers);
+  if (!origin || !host) return false;
+  const scheme = preferredProto(request.headers.get("x-forwarded-proto"), request.nextUrl.protocol);
+  try {
+    return origin === new URL(`${scheme}://${host}`).origin;
+  } catch {
+    return false;
+  }
+}
+
 async function handlePlatformAdmin(
   request: NextRequest,
   pathname: string,
@@ -1295,10 +1308,23 @@ async function handlePlatformAdmin(
       );
     }
 
+    // The platform realm returns before the tenant Origin checks. Protect
+    // browser auth endpoints too, including login before any cookie exists.
+    // MCP and its OAuth endpoints authenticate their own protocol requests;
+    // desktop pairing redemption uses a one-time code, not a console cookie.
+    const isMcpOauth = isPlatformMcpOauthPath(pathname);
     if (
-      PLATFORM_PUBLIC_PATHS.some((p) => pathname === p) ||
-      isPlatformMcpOauthPath(pathname)
+      (pathname === "/api/platform" || pathname.startsWith("/api/platform/")) &&
+      MUTATING_METHODS.has(request.method) &&
+      pathname !== "/api/platform/mcp" &&
+      !isMcpOauth &&
+      pathname !== "/api/platform/pairing/redeem" &&
+      !hasMatchingPlatformOrigin(request)
     ) {
+      return NextResponse.json({ error: "bad_origin" }, { status: 403 });
+    }
+
+    if (PLATFORM_PUBLIC_PATHS.some((p) => pathname === p) || isMcpOauth) {
       return NextResponse.next({ request: { headers: requestHeaders } });
     }
 

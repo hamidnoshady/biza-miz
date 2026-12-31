@@ -1011,7 +1011,7 @@ describe("capability-based back-office guards", () => {
     for (const [key, src] of sources) {
       if (!CAPABILITY_PREFIXES.some((prefix) => key === prefix.replace(/\/$/, "") || key.startsWith(prefix))) continue;
       if (PUBLIC_ROUTES[key] || SELF_GUARDING_ROUTES[key]) continue;
-      expect(src, `src/app/api/${key}/route.ts`).toMatch(/requirePermission\(/);
+      expect(src, `src/app/api/${key}/route.ts`).toMatch(/\brequirePermissions?\(/);
       expect(requireRoleCalls(src), `src/app/api/${key}/route.ts retains an ordinary role gate`).toEqual([]);
     }
   });
