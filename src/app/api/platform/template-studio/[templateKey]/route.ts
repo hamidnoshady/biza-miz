@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  platformAudit,
   requirePlatformAdmin,
   requirePlatformCapability,
   withPlatformScope,
@@ -21,7 +20,8 @@ import { studioError } from "../studio-error";
  * GET  any platform admin.
  * POST `{ action: "publish" | "rollback" | "archive", … }` needs
  *      `template_studio.publish`, and publish/rollback also require recent
- *      re-authentication. Every successful lifecycle action is audited.
+ *      re-authentication plus the exact working-copy `version` (and rollback
+ *      target `toVersion`). State + audit commit atomically in the service.
  */
 export const GET = withPlatformScope(
   async (_request: NextRequest, context: { params: Promise<{ templateKey: string }> }) => {
@@ -49,42 +49,45 @@ export const POST = withPlatformScope(
 
     try {
       if (action === "publish") {
+        const expectedVersion = parsePositiveInteger(raw?.version);
+        if (expectedVersion === null) {
+          return NextResponse.json(
+            { error: "bad_request", detail: "version must be a positive integer" },
+            { status: 400 },
+          );
+        }
         const recentError = requireRecentAuth(session);
         if (recentError) return recentError;
-        const expected = raw?.version;
-        const template = await publishStudioTemplate(
-          templateKey,
-          session.padmin,
-          typeof expected === "number" && Number.isInteger(expected) ? expected : null,
-        );
-        await audited(session.padmin, "template_studio.publish", template.id, {
-          templateKey: template.templateKey,
-          version: template.publishedVersion,
-          templateVersion: template.template.version,
-        });
+        const template = await publishStudioTemplate(templateKey, session.padmin, expectedVersion);
         return NextResponse.json({ ok: true, template });
       }
       if (action === "rollback") {
+        const toVersion = parsePositiveInteger(raw?.toVersion);
+        if (toVersion === null) {
+          return NextResponse.json(
+            { error: "bad_request", detail: "toVersion must be a positive integer" },
+            { status: 400 },
+          );
+        }
+        const expectedVersion = parsePositiveInteger(raw?.version);
+        if (expectedVersion === null) {
+          return NextResponse.json(
+            { error: "bad_request", detail: "version must be a positive integer" },
+            { status: 400 },
+          );
+        }
         const recentError = requireRecentAuth(session);
         if (recentError) return recentError;
-        const toVersion = raw?.toVersion;
-        if (typeof toVersion !== "number" || !Number.isInteger(toVersion)) {
-          return NextResponse.json({ error: "bad_request", detail: "toVersion is required" }, { status: 400 });
-        }
-        const template = await rollbackStudioTemplate(templateKey, toVersion, session.padmin);
-        await audited(session.padmin, "template_studio.rollback", template.id, {
-          templateKey: template.templateKey,
-          restoredFrom: toVersion,
-          version: template.publishedVersion,
-          templateVersion: template.template.version,
-        });
+        const template = await rollbackStudioTemplate(
+          templateKey,
+          toVersion,
+          session.padmin,
+          expectedVersion,
+        );
         return NextResponse.json({ ok: true, template });
       }
       if (action === "archive") {
         const template = await archiveStudioTemplate(templateKey, session.padmin);
-        await audited(session.padmin, "template_studio.archive", template.id, {
-          templateKey: template.templateKey,
-        });
         return NextResponse.json({ ok: true, template });
       }
       return NextResponse.json({ error: "bad_request", detail: "unknown action" }, { status: 400 });
@@ -94,11 +97,6 @@ export const POST = withPlatformScope(
   },
 );
 
-async function audited(
-  adminId: string,
-  action: string,
-  entityId: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  await platformAudit({ adminId, action, entity: "playbook_templates", entityId, payload });
+function parsePositiveInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }

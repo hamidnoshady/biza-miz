@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  platformAudit,
   requirePlatformAdmin,
   requirePlatformCapability,
   withPlatformScope,
@@ -15,7 +14,8 @@ import { studioError } from "./studio-error";
  * GET  lists authored canonical-template working copies (any platform admin).
  * POST validates and saves a new working-copy revision; needs
  * `template_studio.edit`. The canonical execution binding cannot be changed,
- * expectedVersion prevents silent overwrites, and every save is audited.
+ * existing rows require their exact expectedVersion, and save + audit commit
+ * atomically in the service transaction.
  */
 export const GET = withPlatformScope(async (_request: NextRequest) => {
   const { error } = await requirePlatformAdmin();
@@ -33,23 +33,25 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     return NextResponse.json({ error: parsed.error, detail: parsed.detail }, { status: 400 });
   }
   const raw = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  const hasExpectedVersion =
+    raw !== null && Object.prototype.hasOwnProperty.call(raw, "expectedVersion");
   const expected = raw?.expectedVersion;
   const expectedVersion =
     typeof expected === "number" && Number.isInteger(expected) && expected >= 1 ? expected : null;
+  if (hasExpectedVersion && expectedVersion === null) {
+    return NextResponse.json(
+      { error: "bad_request", detail: "expectedVersion must be a positive integer" },
+      { status: 400 },
+    );
+  }
 
   try {
-    const saved = await saveStudioTemplate(parsed.input, session.padmin, expectedVersion);
-    await platformAudit({
-      adminId: session.padmin,
-      action: saved.created ? "template_studio.create" : "template_studio.save",
-      entity: "playbook_templates",
-      entityId: saved.id,
-      payload: {
-        templateKey: parsed.input.templateKey,
-        version: saved.version,
-        templateVersion: parsed.input.template.version,
-      },
-    });
+    // Omission is allowed for create; the service rejects it when the row exists.
+    const saved = await saveStudioTemplate(
+      parsed.input,
+      session.padmin,
+      expectedVersion ?? undefined,
+    );
     return NextResponse.json({ ok: true, ...saved });
   } catch (err) {
     return studioError(err);

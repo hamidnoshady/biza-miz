@@ -8,7 +8,8 @@
  * registry write is platform-scoped; tenant galleries only read published
  * definitions merged over the typed seed catalogue.
  */
-import { query, withoutTenantScopeTransaction } from "../db";
+import { query, withoutTenantScopeTransaction, type PoolClient } from "../db";
+import { platformAudit } from "../platform-auth";
 import { PLAYBOOK_CATALOG, playbookByKey } from "./catalog";
 import type { PlaybookTemplate } from "./types";
 import {
@@ -101,8 +102,35 @@ function mapRevision(
   };
 }
 
-function platformWrite<T>(fn: () => Promise<T>): Promise<T> {
+function platformWrite<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   return withoutTenantScopeTransaction("platform", fn);
+}
+
+/**
+ * Audit inside the caller's mutation transaction. `platformAudit` uses the
+ * supplied transaction client, so a failed audit insert aborts and rolls back
+ * the state change instead of leaving an unaudited commit behind.
+ */
+async function auditStudio(
+  client: PoolClient,
+  entry: Parameters<typeof platformAudit>[0],
+): Promise<void> {
+  await platformAudit(entry, { query: (sql, values) => client.query(sql, values) });
+}
+
+/** Existing rows require the exact revision the editor read; omission is create-only. */
+function requireExpectedVersion(expectedVersion: number | null | undefined): number {
+  if (
+    typeof expectedVersion !== "number" ||
+    !Number.isInteger(expectedVersion) ||
+    expectedVersion < 1
+  ) {
+    throw new StudioServiceError(
+      "version_conflict",
+      "expectedVersion is required for an existing template; reload it and retry",
+    );
+  }
+  return expectedVersion;
 }
 
 function requireKey(templateKey: string): void {
@@ -183,7 +211,7 @@ export async function saveStudioTemplate(
   expectedVersion?: number | null,
 ): Promise<SavedStudioTemplate> {
   assertBinding(input.template);
-  return platformWrite(async () => {
+  return platformWrite(async (client) => {
     const existing = await query<TemplateRow>(
       `SELECT ${TEMPLATE_COLUMNS} FROM playbook_templates WHERE template_key = $1 FOR UPDATE`,
       [input.templateKey],
@@ -203,10 +231,22 @@ export async function saveStudioTemplate(
       );
       const { id, version } = rows[0];
       await insertRevision(id, version, input.template, actor);
+      await auditStudio(client, {
+        adminId: actor,
+        action: "template_studio.create",
+        entity: "playbook_templates",
+        entityId: id,
+        payload: {
+          templateKey: input.templateKey,
+          version,
+          templateVersion: input.template.version,
+        },
+      });
       return { id, templateKey: input.templateKey, version, created: true };
     }
 
-    if (expectedVersion !== undefined && expectedVersion !== null && current.version !== expectedVersion) {
+    const expected = requireExpectedVersion(expectedVersion);
+    if (current.version !== expected) {
       throw new StudioServiceError("version_conflict");
     }
 
@@ -222,6 +262,17 @@ export async function saveStudioTemplate(
     );
     const version = rows[0].version;
     await insertRevision(current.id, version, input.template, actor);
+    await auditStudio(client, {
+      adminId: actor,
+      action: "template_studio.save",
+      entity: "playbook_templates",
+      entityId: current.id,
+      payload: {
+        templateKey: input.templateKey,
+        version,
+        templateVersion: input.template.version,
+      },
+    });
     return { id: current.id, templateKey: input.templateKey, version, created: false };
   });
 }
@@ -244,11 +295,12 @@ async function insertRevision(
 export async function publishStudioTemplate(
   templateKey: string,
   actor: string,
-  expectedVersion?: number | null,
+  expectedVersion: number,
 ): Promise<StudioTemplateRecord> {
-  return platformWrite(async () => {
+  const expected = requireExpectedVersion(expectedVersion);
+  return platformWrite(async (client) => {
     const template = await lockTemplate(templateKey);
-    if (expectedVersion !== undefined && expectedVersion !== null && template.version !== expectedVersion) {
+    if (template.version !== expected) {
       throw new StudioServiceError("version_conflict");
     }
     if (template.status === "published" && template.published_version === template.version) {
@@ -272,7 +324,19 @@ export async function publishStudioTemplate(
         WHERE template_id = $1 AND version = $2`,
       [template.id, template.version],
     );
-    return (await getStudioTemplate(templateKey))!;
+    const updated = (await getStudioTemplate(templateKey))!;
+    await auditStudio(client, {
+      adminId: actor,
+      action: "template_studio.publish",
+      entity: "playbook_templates",
+      entityId: updated.id,
+      payload: {
+        templateKey: updated.templateKey,
+        version: updated.publishedVersion,
+        templateVersion: updated.template.version,
+      },
+    });
+    return updated;
   });
 }
 
@@ -285,9 +349,14 @@ export async function rollbackStudioTemplate(
   templateKey: string,
   toVersion: number,
   actor: string,
+  expectedVersion: number,
 ): Promise<StudioTemplateRecord> {
-  return platformWrite(async () => {
+  const expected = requireExpectedVersion(expectedVersion);
+  return platformWrite(async (client) => {
     const template = await lockTemplate(templateKey);
+    if (template.version !== expected) {
+      throw new StudioServiceError("version_conflict");
+    }
     if (!Number.isInteger(toVersion) || toVersion < 1) {
       throw new StudioServiceError("not_found");
     }
@@ -314,7 +383,20 @@ export async function rollbackStudioTemplate(
     );
     const newVersion = rows[0].version;
     await insertRevision(template.id, newVersion, target.definition, actor, true);
-    return (await getStudioTemplate(templateKey))!;
+    const updated = (await getStudioTemplate(templateKey))!;
+    await auditStudio(client, {
+      adminId: actor,
+      action: "template_studio.rollback",
+      entity: "playbook_templates",
+      entityId: updated.id,
+      payload: {
+        templateKey: updated.templateKey,
+        restoredFrom: toVersion,
+        version: updated.publishedVersion,
+        templateVersion: updated.template.version,
+      },
+    });
+    return updated;
   });
 }
 
@@ -323,7 +405,7 @@ export async function archiveStudioTemplate(
   templateKey: string,
   actor: string,
 ): Promise<StudioTemplateRecord> {
-  return platformWrite(async () => {
+  return platformWrite(async (client) => {
     const template = await lockTemplate(templateKey);
     await query(
       `UPDATE playbook_templates
@@ -331,7 +413,15 @@ export async function archiveStudioTemplate(
         WHERE id = $1`,
       [template.id, actor],
     );
-    return (await getStudioTemplate(templateKey))!;
+    const updated = (await getStudioTemplate(templateKey))!;
+    await auditStudio(client, {
+      adminId: actor,
+      action: "template_studio.archive",
+      entity: "playbook_templates",
+      entityId: updated.id,
+      payload: { templateKey: updated.templateKey },
+    });
+    return updated;
   });
 }
 

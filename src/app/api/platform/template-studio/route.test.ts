@@ -107,7 +107,7 @@ describe("Template Studio registry routes", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("saves validated input as the signed-in admin and audits it", async () => {
+  it("saves validated input as the signed-in admin and leaves auditing to the service transaction", async () => {
     const res = await POST(jsonRequest("/api/platform/template-studio", { template: LEAD, expectedVersion: 1 }));
     expect(res.status).toBe(200);
     expect(mocks.save).toHaveBeenCalledWith(
@@ -115,16 +115,39 @@ describe("Template Studio registry routes", () => {
       "admin-1",
       1,
     );
-    expect(mocks.audit).toHaveBeenCalledWith(
-      expect.objectContaining({ adminId: "admin-1", action: "template_studio.create", entityId: ID }),
-    );
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
-  it("maps a stale editor to 409 and returns detail history on GET one", async () => {
+  it("allows omitted expectedVersion only for create and rejects malformed tokens", async () => {
+    const created = await POST(jsonRequest("/api/platform/template-studio", { template: LEAD }));
+    expect(created.status).toBe(200);
+    expect(mocks.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ templateKey: LEAD.key }),
+      "admin-1",
+      undefined,
+    );
+
+    mocks.save.mockClear();
+    for (const expectedVersion of [null, 0, -1, "1", 1.5]) {
+      const res = await POST(
+        jsonRequest("/api/platform/template-studio", { template: LEAD, expectedVersion }),
+      );
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("bad_request");
+    }
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("maps a stale or missing-token update to 409 and returns detail history on GET one", async () => {
     mocks.save.mockRejectedValueOnce(new StudioServiceError("version_conflict"));
     const conflict = await POST(jsonRequest("/api/platform/template-studio", { template: LEAD, expectedVersion: 1 }));
     expect(conflict.status).toBe(409);
     expect(mocks.audit).not.toHaveBeenCalled();
+
+    mocks.save.mockRejectedValueOnce(new StudioServiceError("version_conflict"));
+    const missing = await POST(jsonRequest("/api/platform/template-studio", { template: LEAD }));
+    expect(missing.status).toBe(409);
+    expect((await missing.json()).error).toBe("version_conflict");
 
     mocks.revisions.mockResolvedValue([{ version: 2, template: LEAD, createdBy: "a", createdAt: "x", publishedAt: null, live: false }]);
     const detail = await GET_ONE(request(`/api/platform/template-studio/${LEAD.key}`), ctx(LEAD.key));
@@ -149,32 +172,80 @@ describe("Template Studio lifecycle routes", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
-  it("publishes, rolls back and archives with audit rows", async () => {
+  it("publishes, rolls back and archives with exact working-copy tokens and service-owned audit", async () => {
     mocks.publish.mockResolvedValue({ ...RECORD, status: "published", publishedVersion: 2 });
     const published = await ACT(jsonRequest("/x", { action: "publish", version: 2 }), ctx(LEAD.key));
     expect(published.status).toBe(200);
     expect(mocks.publish).toHaveBeenCalledWith(LEAD.key, "admin-1", 2);
-    expect(mocks.audit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "template_studio.publish", entityId: ID }),
-    );
+    expect(mocks.audit).not.toHaveBeenCalled();
 
     mocks.rollback.mockResolvedValue({ ...RECORD, status: "published", publishedVersion: 3, version: 3 });
-    const rolled = await ACT(jsonRequest("/x", { action: "rollback", toVersion: 1 }), ctx(LEAD.key));
-    expect(rolled.status).toBe(200);
-    expect(mocks.rollback).toHaveBeenCalledWith(LEAD.key, 1, "admin-1");
-    expect(mocks.audit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "template_studio.rollback", entityId: ID }),
+    const rolled = await ACT(
+      jsonRequest("/x", { action: "rollback", toVersion: 1, version: 2 }),
+      ctx(LEAD.key),
     );
+    expect(rolled.status).toBe(200);
+    expect(mocks.rollback).toHaveBeenCalledWith(LEAD.key, 1, "admin-1", 2);
+    expect(mocks.audit).not.toHaveBeenCalled();
 
-    const badRollback = await ACT(jsonRequest("/x", { action: "rollback", toVersion: "1" }), ctx(LEAD.key));
+    const badRollback = await ACT(
+      jsonRequest("/x", { action: "rollback", toVersion: "1", version: 2 }),
+      ctx(LEAD.key),
+    );
     expect(badRollback.status).toBe(400);
+    expect(mocks.rollback).toHaveBeenCalledTimes(1);
+    const missingRollbackVersion = await ACT(
+      jsonRequest("/x", { action: "rollback", toVersion: 1 }),
+      ctx(LEAD.key),
+    );
+    expect(missingRollbackVersion.status).toBe(400);
+    const malformedRollbackVersion = await ACT(
+      jsonRequest("/x", { action: "rollback", toVersion: 1, version: "2" }),
+      ctx(LEAD.key),
+    );
+    expect(malformedRollbackVersion.status).toBe(400);
+    expect(mocks.rollback).toHaveBeenCalledTimes(1);
 
     mocks.archive.mockResolvedValue({ ...RECORD, status: "archived" });
     const archived = await ACT(jsonRequest("/x", { action: "archive" }), ctx(LEAD.key));
     expect(archived.status).toBe(200);
-    expect(mocks.audit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "template_studio.archive", entityId: ID }),
+    expect(mocks.archive).toHaveBeenCalledWith(LEAD.key, "admin-1");
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing or malformed publish versions before recent-auth or mutation", async () => {
+    for (const body of [
+      { action: "publish" },
+      { action: "publish", version: null },
+      { action: "publish", version: 0 },
+      { action: "publish", version: "2" },
+      { action: "publish", version: 1.5 },
+    ]) {
+      const res = await ACT(jsonRequest("/x", body), ctx(LEAD.key));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("bad_request");
+    }
+    expect(mocks.requireRecentAuth).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 for stale publish or rollback tokens without audit", async () => {
+    mocks.publish.mockRejectedValueOnce(new StudioServiceError("version_conflict"));
+    const stalePublish = await ACT(
+      jsonRequest("/x", { action: "publish", version: 1 }),
+      ctx(LEAD.key),
     );
+    expect(stalePublish.status).toBe(409);
+    expect(mocks.publish).toHaveBeenCalledWith(LEAD.key, "admin-1", 1);
+
+    mocks.rollback.mockRejectedValueOnce(new StudioServiceError("version_conflict"));
+    const staleRollback = await ACT(
+      jsonRequest("/x", { action: "rollback", toVersion: 1, version: 1 }),
+      ctx(LEAD.key),
+    );
+    expect(staleRollback.status).toBe(409);
+    expect(mocks.rollback).toHaveBeenCalledWith(LEAD.key, 1, "admin-1", 1);
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("rejects unknown actions without mutation", async () => {

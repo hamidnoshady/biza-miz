@@ -861,12 +861,17 @@ export default function TemplateStudioPage() {
                               className="platform-touch"
                               busy={busy === "rollback"}
                               disabled={!canPublish || busy !== ""}
-                              onClick={() =>
+                              onClick={() => {
+                                if (!record) return;
                                 void sendAction(
-                                  { action: "rollback", toVersion: revision.version },
+                                  {
+                                    action: "rollback",
+                                    toVersion: revision.version,
+                                    version: record.version,
+                                  },
                                   `رونوشت ${toPersianDigits(String(revision.version))} به‌عنوان نسخهٔ زنده بازگردانی شد.`,
-                                )
-                              }
+                                );
+                              }}
                             >
                               بازگردانی
                             </V18Button>

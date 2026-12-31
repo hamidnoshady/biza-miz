@@ -124,10 +124,10 @@ analytics from real events.
 `playbook_templates` + append-only `playbook_template_revisions` (exempt platform catalogue tables
 in `src/lib/tenant-tables.ts`) govern the existing canonical template keys. The API validates
 whitelisted typed definitions server-side (`parseStudioTemplateInput`, no arbitrary SQL/JS and no
-execution-binding changes), enforces `expectedVersion` concurrency + semantic version bumps,
+execution-binding changes), enforces required `expectedVersion` concurrency on updates/publish/rollback + semantic version bumps,
 previews the synthetic simulation matrix without writes/sends, publishes only definitions that pass
 `validateForPublish` + `simulationProblems`, audits every save/publish/rollback/archive into
-`platform_audit_log`, and rolls back by appending a previously-published revision as a new version.
+`platform_audit_log` inside the same mutation transaction, and rolls back by appending a previously-published revision as a new version.
 `/api/playbooks` merges the live published revision over the typed seed catalogue, so a Studio
 publish/rollback changes tenant galleries while drafts/archived rows stay invisible and launched
 instances keep their immutable `template_version` snapshots. The V18/V19/V20 Persian RTL page edits
