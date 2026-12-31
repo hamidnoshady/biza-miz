@@ -103,6 +103,122 @@ describe("PolicyOverrideCard", () => {
     });
   });
 
+  it("requests an SMS challenge before verifying the code and replays the pending mutation", async () => {
+    let putCalls = 0;
+    mocks.api.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/backups/policy") && method === "GET") {
+        return { ok: true, status: 200, data: { policy, fleet: { ...policy, override: false } }, aborted: false };
+      }
+      if (url.endsWith("/backups/policy") && method === "PUT") {
+        putCalls += 1;
+        if (putCalls === 1) {
+          return {
+            ok: false,
+            status: 403,
+            data: { error: "recent_auth_required", maxAgeSeconds: 900 },
+            aborted: false,
+          };
+        }
+        return { ok: true, status: 200, data: { policy, fleet: policy }, aborted: false };
+      }
+      if (url.endsWith("/api/platform/auth/step-up")) {
+        const body = JSON.parse(String(init?.body)) as { action?: string; method?: string };
+        if (body.action === "send_sms") {
+          return {
+            ok: true,
+            status: 200,
+            data: { status: "challenge_sent", maskedPhone: "+98***1234" },
+            aborted: false,
+          };
+        }
+        return { ok: true, status: 200, data: { ok: true }, aborted: false };
+      }
+      return { ok: false, status: 404, data: { error: "not_found" }, aborted: false };
+    });
+
+    render(<PolicyOverrideCard id="biz-1" onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/بازنویسی این کسب‌وکار/)).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText(/نگهداری \(روز\)/), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ بازنویسی سیاست" }));
+
+    await waitFor(() => expect(screen.getByText("تأیید مجدد هویت")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(/روش کد دومرحله‌ای/), {
+      target: { value: "sms_otp" },
+    });
+    fireEvent.change(screen.getByLabelText(/یا کد دومرحله‌ای/), { target: { value: "123456" } });
+
+    const verifyButton = screen.getByRole("button", { name: "تأیید و ادامه" }) as HTMLButtonElement;
+    expect(verifyButton.disabled).toBe(true);
+    expect(
+      mocks.api.mock.calls.some(([url]) => String(url).endsWith("/api/platform/auth/step-up")),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "ارسال کد پیامکی" }));
+    await waitFor(() => expect(screen.getByText("+98***1234")).toBeTruthy());
+    expect(verifyButton.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/یا کد دومرحله‌ای/), { target: { value: "123456" } });
+    expect(verifyButton.disabled).toBe(false);
+
+    fireEvent.click(verifyButton);
+    await waitFor(() => expect(screen.getByText(/بازنویسی سیاست این کسب‌وکار ذخیره شد/)).toBeTruthy());
+    expect(putCalls).toBe(2);
+    const stepUpBodies = mocks.api.mock.calls
+      .filter(([url]) => String(url).endsWith("/api/platform/auth/step-up"))
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(stepUpBodies).toEqual([
+      { action: "send_sms" },
+      { code: "123456", method: "sms_otp" },
+    ]);
+  });
+
+  it("shows a specific error and does not allow SMS verification when the challenge is rate-limited", async () => {
+    mocks.api.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/backups/policy") && method === "GET") {
+        return { ok: true, status: 200, data: { policy, fleet: policy }, aborted: false };
+      }
+      if (url.endsWith("/backups/policy") && method === "PUT") {
+        return {
+          ok: false,
+          status: 403,
+          data: { error: "recent_auth_required", maxAgeSeconds: 900 },
+          aborted: false,
+        };
+      }
+      if (url.endsWith("/api/platform/auth/step-up")) {
+        return {
+          ok: false,
+          status: 429,
+          data: { error: "rate_limited", retryAfterMs: 30000 },
+          aborted: false,
+        };
+      }
+      return { ok: false, status: 404, data: { error: "not_found" }, aborted: false };
+    });
+
+    render(<PolicyOverrideCard id="biz-1" onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText(/بازنویسی این کسب‌وکار/)).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText(/نگهداری \(روز\)/), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ بازنویسی سیاست" }));
+    await waitFor(() => expect(screen.getByText("تأیید مجدد هویت")).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText(/روش کد دومرحله‌ای/), {
+      target: { value: "sms_otp" },
+    });
+    fireEvent.change(screen.getByLabelText(/یا کد دومرحله‌ای/), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "ارسال کد پیامکی" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/درخواست کد پیامکی بیش از حد مجاز بود/)).toBeTruthy(),
+    );
+    expect(
+      (screen.getByRole("button", { name: "تأیید و ادامه" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
   it("does not fetch or show the editor without the owner-level policy capability", async () => {
     mocks.caps.clear();
     render(<PolicyOverrideCard id="biz-1" onChanged={vi.fn()} />);

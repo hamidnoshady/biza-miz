@@ -9,6 +9,7 @@ import { DataTable, DataTableHead, DataTableBody, DataTableRow, Th, Td } from "@
 import { toPersianDigits } from "@/lib/digits";
 import type { BusinessBackupSummary } from "@/lib/business-backup-summary";
 import { CustodyCard, PolicyOverrideCard, RestoreApprovalsCard } from "./controls";
+import { ArtifactActions } from "./artifact-actions";
 
 const STATUS = { running: "در حال اجرا", success: "تولید موفق", failed: "ناموفق" };
 const PROFILE = { cloud: "ابری", hybrid: "ترکیبی", local: "محلی" };
@@ -419,83 +420,5 @@ function OperationsCard({
         </div>
       )}
     </SectionCard>
-  );
-}
-
-/**
- * Issue #903 §3 — per-artifact verify, download and retention delete. Deleting
- * needs a second click, and the server refuses to cross the protected recovery
- * floor regardless of what this button offers.
- */
-function ArtifactActions({
-  id,
-  artifactRef,
-  onChanged,
-}: {
-  id: string;
-  artifactRef: string;
-  onChanged: () => void;
-}) {
-  const base = `/api/platform/businesses/${id}/backups/artifacts/${encodeURIComponent(artifactRef)}`;
-  const [busy, setBusy] = useState<"verify" | "delete" | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function verify() {
-    setBusy("verify");
-    setMessage(null);
-    const res = await api<{ tables?: number; error?: string }>(`${base}/verify`, { method: "POST" });
-    setBusy(null);
-    setMessage(
-      res.ok
-        ? `بررسی موفق بود؛ ${toPersianDigits(String(res.data.tables ?? 0))} مجموعهٔ داده تأیید شد.`
-        : res.data.error === "artifact_missing"
-          ? "فایل این نسخه روی مقصد نیست."
-          : "بررسی ناموفق بود؛ این نسخه قابل بازگردانی نیست.",
-    );
-    onChanged();
-  }
-
-  async function remove() {
-    setBusy("delete");
-    setMessage(null);
-    const res = await api<{ deletedBytes?: boolean; error?: string }>(base, { method: "DELETE" });
-    setBusy(null);
-    setConfirming(false);
-    setMessage(
-      res.ok
-        ? "نسخه حذف شد؛ ردیف آن برای تاریخچه باقی می‌ماند."
-        : res.data.error === "protected_copies"
-          ? "حذف انجام نشد: این آخرین نسخهٔ بازیابی‌شدهٔ محافظت‌شدهٔ این کسب‌وکار است."
-          : "حذف انجام نشد؛ ذخیره‌سازی پاسخ نداد.",
-    );
-    onChanged();
-  }
-
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap gap-1">
-        <Button variant="ghost" onClick={verify} disabled={busy !== null}>
-          {busy === "verify" ? "…" : "بررسی"}
-        </Button>
-        <a
-          className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted"
-          href={base}
-          download
-        >
-          دانلود
-        </a>
-        {confirming ? (
-          <Button variant="danger" onClick={remove} disabled={busy !== null}>
-            {busy === "delete" ? "…" : "تأیید حذف"}
-          </Button>
-        ) : (
-          <Button variant="ghost" onClick={() => setConfirming(true)} disabled={busy !== null}>
-            حذف
-          </Button>
-        )}
-      </div>
-      {message ? <p className="max-w-[16rem] text-xs text-muted-foreground">{message}</p> : null}
-    </div>
   );
 }

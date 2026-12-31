@@ -16,152 +16,29 @@
  * platform realm re-verifies the operator, rather than asking them to start
  * over and retype a policy.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { toPersianDigits } from "@/lib/digits";
-import { SectionCard, LoadingSkeleton, EmptyState } from "@/app/dashboard/page-chrome";
-import { DataTable, DataTableHead, DataTableBody, DataTableRow, Th, Td } from "@/app/dashboard/data-table";
-import {
-  Button,
-  ErrorBox,
-  Field,
-  InfoBox,
-  api,
-  errorMessage,
-  fmtDate,
-  inputClass,
-  selectClass,
-  useCan,
-} from "../../../ui";
+import { V18Alert, V18Button, V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { api, errorMessage, fmtDate, useCan } from "../../../ui";
+import { PlatformStepUpPanel, useStepUp } from "./step-up";
 
-// ---------------------------------------------------------------------------
-// Shared step-up form (platform realm)
-// ---------------------------------------------------------------------------
-
-type StepUpRetry = () => Promise<void>;
-
-function useStepUp() {
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState<StepUpRetry | null>(null);
-
-  const request = useCallback((retry: StepUpRetry) => {
-    setPending(() => retry);
-    setOpen(true);
-  }, []);
-  const cancel = useCallback(() => {
-    setOpen(false);
-    setPending(null);
-  }, []);
-  const verified = useCallback(async () => {
-    const retry = pending;
-    setOpen(false);
-    setPending(null);
-    if (retry) await retry();
-  }, [pending]);
-
-  return { open, request, cancel, verified };
+function V18RowsSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <V18Skeleton key={index} style={{ height: 36, width: "100%" }} />
+      ))}
+    </div>
+  );
 }
 
-function PlatformStepUpPanel({
-  onVerified,
-  onCancel,
-}: {
-  onVerified: () => void;
-  onCancel: () => void;
-}) {
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [method, setMethod] = useState<"totp" | "sms_otp">("totp");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (!password && !code.trim()) {
-      setError("رمز عبور یا کد دومرحله‌ای را وارد کنید.");
-      return;
-    }
-    setBusy(true);
-    const body = password
-      ? { password }
-      : { code: code.trim(), method };
-    const res = await api<{ error?: string }>("/api/platform/auth/step-up", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(
-        res.data.error === "account_locked"
-          ? "حساب موقتاً قفل شده است؛ کمی بعد دوباره تلاش کنید."
-          : res.data.error === "rate_limited"
-            ? "تعداد تلاش‌ها زیاد بود؛ کمی بعد دوباره تلاش کنید."
-            : "تأیید مجدد هویت ناموفق بود؛ رمز عبور یا کد دومرحله‌ای را بررسی کنید.",
-      );
-      return;
-    }
-    setPassword("");
-    setCode("");
-    onVerified();
-  }
-
+function V18Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <form
-      onSubmit={submit}
-      className="mb-4 space-y-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"
-    >
-      <div>
-        <p className="text-sm font-semibold">تأیید مجدد هویت</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          این عملیات حساس است. هویت خود را تأیید کنید تا همان درخواست دوباره اجرا شود.
-        </p>
-      </div>
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="رمز عبور فعلی">
-          <input
-            type="password"
-            dir="ltr"
-            autoComplete="current-password"
-            value={password}
-            disabled={busy}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="یا کد دومرحله‌ای">
-          <input
-            dir="ltr"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={8}
-            value={code}
-            disabled={busy || password.length > 0}
-            onChange={(e) => setCode(e.target.value)}
-            className={inputClass}
-          />
-        </Field>
-      </div>
-      <Field label="روش کد دومرحله‌ای">
-        <select
-          className={selectClass}
-          value={method}
-          disabled={busy || password.length > 0}
-          onChange={(e) => setMethod(e.target.value === "sms_otp" ? "sms_otp" : "totp")}
-        >
-          <option value="totp">برنامهٔ احرازکننده</option>
-          <option value="sms_otp">کد پیامکی</option>
-        </select>
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy || (!password && !code.trim())}>
-          {busy ? "در حال تأیید…" : "تأیید و ادامه"}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-          انصراف
-        </Button>
-      </div>
-    </form>
+    <div className="platform-box">
+      <p className="text-sm font-medium">{title}</p>
+      {children ? <p className="platform-muted mt-1 text-xs leading-6">{children}</p> : null}
+    </div>
   );
 }
 
@@ -283,6 +160,7 @@ export function PolicyOverrideCard({ id, onChanged }: { id: string; onChanged: (
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const stepUp = useStepUp();
+  const idBase = useId();
 
   const load = useCallback(async () => {
     if (!canManage) return;
@@ -369,62 +247,70 @@ export function PolicyOverrideCard({ id, onChanged }: { id: string; onChanged: (
 
   if (!canManage) {
     return (
-      <SectionCard title="سیاست پشتیبان‌گیری این کسب‌وکار">
-        <InfoBox>
-          برای مشاهده یا ویرایش بازنویسی سیاست این کسب‌وکار، دسترسی «تعیین سیاست پشتیبان‌گیری یک
-          کسب‌وکار» لازم است.
-        </InfoBox>
-      </SectionCard>
+      <V18Panel title="سیاست پشتیبان‌گیری این کسب‌وکار">
+        <V18Alert
+          tone="info"
+          title="دسترسی «تعیین سیاست پشتیبان‌گیری یک کسب‌وکار» لازم است"
+        >
+          برای مشاهده یا ویرایش بازنویسی سیاست این کسب‌وکار به این دسترسی نیاز دارید.
+        </V18Alert>
+      </V18Panel>
     );
   }
 
   return (
-    <SectionCard
+    <V18Panel
       title="سیاست پشتیبان‌گیری این کسب‌وکار"
       description="سیاست مؤثر از ناوگان، طرح و بازنویسی همین کسب‌وکار ساخته می‌شود. مقدار خالی یعنی ارث‌بری؛ برای حذف کامل بازنویسی از دکمهٔ بازگشت به سیاست ناوگان استفاده کنید."
     >
       {stepUp.open ? (
         <PlatformStepUpPanel onVerified={() => void stepUp.verified()} onCancel={stepUp.cancel} />
       ) : null}
-      {loadError ? <ErrorBox>{loadError}</ErrorBox> : null}
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
+      {loadError ? <V18Alert tone="danger" title={loadError} /> : null}
+      {error ? <V18Alert tone="danger" title={error} /> : null}
+      {notice ? <V18Alert tone="positive" title={notice} /> : null}
       {!data ? (
-        loadError ? null : <LoadingSkeleton rows={3} />
+        loadError ? null : <V18RowsSkeleton rows={3} />
       ) : (
         <div className="space-y-4">
           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">فاصلهٔ مؤثر:</dt>
+              <dt className="platform-muted">فاصلهٔ مؤثر:</dt>
               <dd>هر {toPersianDigits(String(data.policy.intervalHours))} ساعت</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">نگهداری مؤثر:</dt>
+              <dt className="platform-muted">نگهداری مؤثر:</dt>
               <dd>{toPersianDigits(String(data.policy.retentionDays))} روز</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">نسخهٔ ابری مؤثر:</dt>
+              <dt className="platform-muted">نسخهٔ ابری مؤثر:</dt>
               <dd>{toPersianDigits(String(data.policy.keepCount))} نسخه</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">نسخه‌های محافظت‌شده:</dt>
+              <dt className="platform-muted">نسخه‌های محافظت‌شده:</dt>
               <dd>{toPersianDigits(String(data.policy.protectedCopies))} نسخه</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">منبع سیاست:</dt>
+              <dt className="platform-muted">منبع سیاست:</dt>
               <dd>{policySourceLabel(data.policy)}</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">تأیید بازگردانی:</dt>
+              <dt className="platform-muted">تأیید بازگردانی:</dt>
               <dd>{data.policy.requireRestoreApproval ? "لازم است" : "لازم نیست"}</dd>
             </div>
           </dl>
 
           <div className="grid gap-3 sm:grid-cols-2">
             {POLICY_FIELDS.map((field) => (
-              <Field key={field.key} label={field.label}>
+              <V18Field
+                key={field.key}
+                label={field.label}
+                htmlFor={`${idBase}-${field.key}`}
+                hint={field.hint(data.fleet)}
+              >
                 <input
-                  className={inputClass}
+                  id={`${idBase}-${field.key}`}
+                  className="v18-input"
                   inputMode="numeric"
                   dir="ltr"
                   placeholder="ارث‌بری از سیاست بالادست"
@@ -432,35 +318,34 @@ export function PolicyOverrideCard({ id, onChanged }: { id: string; onChanged: (
                   disabled={busy !== null}
                   onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
                 />
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  {field.hint(data.fleet)}
-                </span>
-              </Field>
+              </V18Field>
             ))}
           </div>
 
-          <Field label="دلیل بازنویسی (برای ممیزی)">
+          <V18Field label="دلیل بازنویسی (برای ممیزی)" htmlFor={`${idBase}-note`}>
             <input
-              className={inputClass}
+              id={`${idBase}-note`}
+              className="v18-input"
               maxLength={500}
               value={note}
               disabled={busy !== null}
               onChange={(e) => setNote(e.target.value)}
               placeholder="مثلاً: قرارداد با نیاز ۹۰ روزه نگهداری"
             />
-          </Field>
+          </V18Field>
 
-          <label className="flex items-start gap-2 text-sm">
+          <label className="platform-check-row text-sm" htmlFor={`${idBase}-approval`}>
             <input
+              id={`${idBase}-approval`}
               type="checkbox"
-              className="mt-1"
+              className="platform-check"
               checked={requireApproval}
               disabled={busy !== null}
               onChange={(e) => setRequireApproval(e.target.checked)}
             />
             <span>
               بازگردانی این کسب‌وکار نیازمند تأیید صریح سوپرادمین باشد
-              <span className="mt-0.5 block text-xs text-muted-foreground">
+              <span className="platform-muted mt-0.5 block text-xs">
                 وقتی فعال است، بازگردانی فقط با تأیید زمان‌دار و یک‌بارمصرفِ همین صفحه برای نسخهٔ
                 مشخص انجام می‌شود.
               </span>
@@ -468,41 +353,49 @@ export function PolicyOverrideCard({ id, onChanged }: { id: string; onChanged: (
           </label>
 
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void save()} disabled={busy !== null}>
+            <V18Button
+              variant="primary"
+              className="platform-touch"
+              onClick={() => void save()}
+              disabled={busy !== null}
+            >
               {busy === "save" ? "در حال ذخیره…" : "ذخیرهٔ بازنویسی سیاست"}
-            </Button>
+            </V18Button>
             {data.policy.override ? (
               confirmingClear ? (
                 <>
-                  <Button
+                  <V18Button
                     variant="danger"
+                    className="platform-touch"
                     onClick={() => void clearOverride()}
                     disabled={busy !== null}
                   >
                     {busy === "clear" ? "در حال حذف…" : "تأیید حذف بازنویسی"}
-                  </Button>
-                  <Button
+                  </V18Button>
+                  <V18Button
                     variant="ghost"
+                    className="platform-touch"
                     onClick={() => setConfirmingClear(false)}
                     disabled={busy !== null}
                   >
                     انصراف
-                  </Button>
+                  </V18Button>
                 </>
               ) : (
-                <Button
+                <V18Button
                   variant="ghost"
+                  className="platform-touch"
                   onClick={() => setConfirmingClear(true)}
                   disabled={busy !== null}
                 >
                   حذف بازنویسی و بازگشت به سیاست ناوگان
-                </Button>
+                </V18Button>
               )
             ) : null}
           </div>
         </div>
       )}
-    </SectionCard>
+    </V18Panel>
   );
 }
 
@@ -553,6 +446,7 @@ export function RestoreApprovalsCard({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const stepUp = useStepUp();
+  const idBase = useId();
 
   const load = useCallback(async () => {
     if (!canManage) return;
@@ -637,32 +531,36 @@ export function RestoreApprovalsCard({
 
   if (!canManage) {
     return (
-      <SectionCard title="تأییدهای بازگردانی">
-        <InfoBox>
-          صدور یا لغو تأیید بازگردانی به دسترسی «بازگردانی داده یک کسب‌وکار» نیاز دارد.
-        </InfoBox>
-      </SectionCard>
+      <V18Panel title="تأییدهای بازگردانی">
+        <V18Alert
+          tone="info"
+          title="دسترسی «بازگردانی داده یک کسب‌وکار» لازم است"
+        >
+          صدور یا لغو تأیید بازگردانی به این دسترسی نیاز دارد.
+        </V18Alert>
+      </V18Panel>
     );
   }
 
   const now = Date.now();
 
   return (
-    <SectionCard
+    <V18Panel
       title="تأییدهای بازگردانی"
       description="هر تأیید فقط برای یک نسخهٔ مشخص، یک‌بارمصرف و تا پایان پنجرهٔ زمانی معتبر است. این کنترل تنها وقتی اعمال می‌شود که «نیاز به تأیید بازگردانی» برای کسب‌وکار روشن باشد."
     >
       {stepUp.open ? (
         <PlatformStepUpPanel onVerified={() => void stepUp.verified()} onCancel={stepUp.cancel} />
       ) : null}
-      {loadError ? <ErrorBox>{loadError}</ErrorBox> : null}
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
+      {loadError ? <V18Alert tone="danger" title={loadError} /> : null}
+      {error ? <V18Alert tone="danger" title={error} /> : null}
+      {notice ? <V18Alert tone="positive" title={notice} /> : null}
 
       <div className="mt-2 grid gap-3 sm:grid-cols-3">
-        <Field label="شناسهٔ نسخه">
+        <V18Field label="شناسهٔ نسخه" htmlFor={`${idBase}-approval-ref`}>
           <input
-            className={inputClass}
+            id={`${idBase}-approval-ref`}
+            className="v18-input"
             dir="ltr"
             list={`approval-refs-${id}`}
             value={ref}
@@ -675,104 +573,119 @@ export function RestoreApprovalsCard({
               <option key={item} value={item} />
             ))}
           </datalist>
-        </Field>
-        <Field label="مدت اعتبار (دقیقه)">
+        </V18Field>
+        <V18Field
+          label="مدت اعتبار (دقیقه)"
+          htmlFor={`${idBase}-approval-ttl`}
+          hint={`حداکثر ${toPersianDigits(String(7 * 24 * 60))} دقیقه (یک هفته)`}
+        >
           <input
-            className={inputClass}
+            id={`${idBase}-approval-ttl`}
+            className="v18-input"
             dir="ltr"
             inputMode="numeric"
             value={ttlMinutes}
             disabled={busy !== null}
             onChange={(e) => setTtlMinutes(e.target.value)}
           />
-          <span className="mt-1 block text-xs text-muted-foreground">
-            حداکثر {toPersianDigits(String(7 * 24 * 60))} دقیقه (یک هفته)
-          </span>
-        </Field>
-        <Field label="یادداشت (اختیاری)">
+        </V18Field>
+        <V18Field label="یادداشت (اختیاری)" htmlFor={`${idBase}-approval-note`}>
           <input
-            className={inputClass}
+            id={`${idBase}-approval-note`}
+            className="v18-input"
             maxLength={500}
             value={note}
             disabled={busy !== null}
             onChange={(e) => setNote(e.target.value)}
             placeholder="مثلاً: درخواست کتبی مالک"
           />
-        </Field>
+        </V18Field>
       </div>
       <div className="mb-4">
-        <Button onClick={() => void grant()} disabled={busy !== null}>
+        <V18Button
+          variant="primary"
+          className="platform-touch"
+          onClick={() => void grant()}
+          disabled={busy !== null}
+        >
           {busy === "grant" ? "در حال صدور…" : "صدور تأیید بازگردانی"}
-        </Button>
+        </V18Button>
       </div>
 
       {!approvals ? (
-        loadError ? null : <LoadingSkeleton rows={2} />
+        loadError ? null : <V18RowsSkeleton rows={2} />
       ) : approvals.length === 0 ? (
-        <EmptyState title="تأیید بازگردانی‌ای ثبت نشده است">
+        <V18Empty title="تأیید بازگردانی‌ای ثبت نشده است">
           اگر این کسب‌وکار تأیید بازگردانی را روشن کرده باشد، پیش از هر بازگردانی باید از همین
           بخش تأیید زمان‌دار صادر شود.
-        </EmptyState>
+        </V18Empty>
       ) : (
-        <DataTable caption="تأییدهای بازگردانی کسب‌وکار" tableClassName="min-w-[760px]">
-          <DataTableHead>
-            <Th>نسخه</Th>
-            <Th>وضعیت</Th>
-            <Th>صادرکننده</Th>
-            <Th>زمان صدور</Th>
-            <Th>انقضا</Th>
-            <Th>یادداشت</Th>
-            <Th>عملیات</Th>
-          </DataTableHead>
-          <DataTableBody>
-            {approvals.map((approval) => (
-              <DataTableRow key={approval.id}>
-                <Td>
-                  <span dir="ltr" className="break-all text-xs">
-                    {approval.artifactRef}
-                  </span>
-                </Td>
-                <Td>{approvalStatus(approval, now)}</Td>
-                <Td>{approval.approvedBy ?? "—"}</Td>
-                <Td>{fmtDate(approval.approvedAt)}</Td>
-                <Td>{fmtDate(approval.expiresAt)}</Td>
-                <Td>{approval.note || "—"}</Td>
-                <Td>
-                  {approval.consumedAt ? (
-                    <span className="text-xs text-muted-foreground">مصرف‌شده</span>
-                  ) : confirmRevoke === approval.id ? (
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        variant="danger"
-                        onClick={() => void revoke(approval.id)}
-                        disabled={busy !== null}
-                      >
-                        {busy === approval.id ? "…" : "تأیید لغو"}
-                      </Button>
-                      <Button
+        <div className="platform-box overflow-x-auto">
+          <table className="platform-table text-sm" aria-label="تأییدهای بازگردانی کسب‌وکار">
+            <thead>
+              <tr>
+                <th scope="col">نسخه</th>
+                <th scope="col">وضعیت</th>
+                <th scope="col">صادرکننده</th>
+                <th scope="col">زمان صدور</th>
+                <th scope="col">انقضا</th>
+                <th scope="col">یادداشت</th>
+                <th scope="col">عملیات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {approvals.map((approval) => (
+                <tr key={approval.id}>
+                  <td>
+                    <span dir="ltr" className="break-all text-xs">
+                      {approval.artifactRef}
+                    </span>
+                  </td>
+                  <td>{approvalStatus(approval, now)}</td>
+                  <td>{approval.approvedBy ?? "—"}</td>
+                  <td>{fmtDate(approval.approvedAt)}</td>
+                  <td>{fmtDate(approval.expiresAt)}</td>
+                  <td>{approval.note || "—"}</td>
+                  <td>
+                    {approval.consumedAt ? (
+                      <span className="platform-muted text-xs">مصرف‌شده</span>
+                    ) : confirmRevoke === approval.id ? (
+                      <div className="flex flex-wrap gap-1">
+                        <V18Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => void revoke(approval.id)}
+                          disabled={busy !== null}
+                        >
+                          {busy === approval.id ? "…" : "تأیید لغو"}
+                        </V18Button>
+                        <V18Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setConfirmRevoke(null)}
+                          disabled={busy !== null}
+                        >
+                          انصراف
+                        </V18Button>
+                      </div>
+                    ) : (
+                      <V18Button
+                        size="sm"
                         variant="ghost"
-                        onClick={() => setConfirmRevoke(null)}
+                        onClick={() => setConfirmRevoke(approval.id)}
                         disabled={busy !== null}
                       >
-                        انصراف
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setConfirmRevoke(approval.id)}
-                      disabled={busy !== null}
-                    >
-                      لغو تأیید
-                    </Button>
-                  )}
-                </Td>
-              </DataTableRow>
-            ))}
-          </DataTableBody>
-        </DataTable>
+                        لغو تأیید
+                      </V18Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </SectionCard>
+    </V18Panel>
   );
 }
 
@@ -836,6 +749,7 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const stepUp = useStepUp();
+  const idBase = useId();
 
   const load = useCallback(async () => {
     const res = await api<{
@@ -924,27 +838,27 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
   }
 
   return (
-    <SectionCard
+    <V18Panel
       title="نگهداری و چرخش کلید"
       description="گزارش پوشش کلید برای نسخه‌های همین کسب‌وکار: کدام نسل‌ها در دسترس‌اند، چه نسخه‌هایی باز نمی‌شوند و کدام نسخه‌های قدیمی هنوز گذرواژهٔ مالک را لازم دارند. هیچ کلید یا نشانی ذخیره‌سازی در پاسخ بازگردانده نمی‌شود."
     >
       {stepUp.open ? (
         <PlatformStepUpPanel onVerified={() => void stepUp.verified()} onCancel={stepUp.cancel} />
       ) : null}
-      {loadError ? <ErrorBox>{loadError}</ErrorBox> : null}
-      {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {notice ? <InfoBox>{notice}</InfoBox> : null}
+      {loadError ? <V18Alert tone="danger" title={loadError} /> : null}
+      {error ? <V18Alert tone="danger" title={error} /> : null}
+      {notice ? <V18Alert tone="positive" title={notice} /> : null}
       {!data ? (
-        loadError ? null : <LoadingSkeleton rows={3} />
+        loadError ? null : <V18RowsSkeleton rows={3} />
       ) : (
         <div className="space-y-4">
           <dl className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">طرح رمزنگاری:</dt>
+              <dt className="platform-muted">طرح رمزنگاری:</dt>
               <dd>{CUSTODY_SCHEME[data.custody.scheme] ?? data.custody.scheme}</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">نسل فعال کلید:</dt>
+              <dt className="platform-muted">نسل فعال کلید:</dt>
               <dd>
                 {data.custody.activeVersion === null
                   ? "بدون نسل فعال"
@@ -952,129 +866,142 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
               </dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">پوشش کامل:</dt>
+              <dt className="platform-muted">پوشش کامل:</dt>
               <dd>{data.coverage.complete ? "بله" : "خیر"}</dd>
             </div>
             <div className="flex justify-between gap-2 sm:justify-start">
-              <dt className="text-muted-foreground">نسخه‌های قدیمی با گذرواژهٔ مالک:</dt>
+              <dt className="platform-muted">نسخه‌های قدیمی با گذرواژهٔ مالک:</dt>
               <dd>{toPersianDigits(String(data.coverage.legacyRefs.length))} نسخه</dd>
             </div>
           </dl>
 
           {!data.coverage.complete ? (
-            <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-              {data.coverage.missingVersions.length > 0 ? (
-                <p>
-                  نسل‌های مفقود در کلید سکو:{" "}
-                  {data.coverage.missingVersions
-                    .map((version) => toPersianDigits(String(version)))
-                    .join("، ")}
-                </p>
-              ) : null}
-              {data.coverage.unreadableRefs.length > 0 ? (
-                <p>
-                  نسخه‌های غیرقابل‌بازشدن با کلید فعلی:{" "}
-                  <span dir="ltr" className="break-all">
-                    {data.coverage.unreadableRefs.join(", ")}
-                  </span>
-                </p>
-              ) : null}
-              {data.coverage.legacyRefs.length > 0 ? (
-                <p>
-                  نسخه‌های نیازمند گذرواژهٔ مالک برای ارتقا:{" "}
-                  <span dir="ltr" className="break-all">
-                    {data.coverage.legacyRefs.join(", ")}
-                  </span>
-                </p>
-              ) : null}
-              {data.coverage.missingVersions.length === 0 &&
-              data.coverage.unreadableRefs.length === 0 &&
-              data.coverage.legacyRefs.length === 0 ? (
-                <p>کلید رمزنگاری سکو در دسترس نیست.</p>
-              ) : null}
-            </div>
+            <V18Alert tone="warn" title="پوشش کلید کامل نیست">
+              <div className="space-y-1">
+                {data.coverage.missingVersions.length > 0 ? (
+                  <p>
+                    نسل‌های مفقود در کلید سکو:{" "}
+                    {data.coverage.missingVersions
+                      .map((version) => toPersianDigits(String(version)))
+                      .join("، ")}
+                  </p>
+                ) : null}
+                {data.coverage.unreadableRefs.length > 0 ? (
+                  <p>
+                    نسخه‌های غیرقابل‌بازشدن با کلید فعلی:{" "}
+                    <span dir="ltr" className="break-all">
+                      {data.coverage.unreadableRefs.join(", ")}
+                    </span>
+                  </p>
+                ) : null}
+                {data.coverage.legacyRefs.length > 0 ? (
+                  <p>
+                    نسخه‌های نیازمند گذرواژهٔ مالک برای ارتقا:{" "}
+                    <span dir="ltr" className="break-all">
+                      {data.coverage.legacyRefs.join(", ")}
+                    </span>
+                  </p>
+                ) : null}
+                {data.coverage.missingVersions.length === 0 &&
+                data.coverage.unreadableRefs.length === 0 &&
+                data.coverage.legacyRefs.length === 0 ? (
+                  <p>کلید رمزنگاری سکو در دسترس نیست.</p>
+                ) : null}
+              </div>
+            </V18Alert>
           ) : (
-            <InfoBox>همهٔ نسخه‌های فعال این کسب‌وکار با کلید در دسترس سکو باز می‌شوند.</InfoBox>
+            <V18Alert
+              tone="positive"
+              title="همهٔ نسخه‌های فعال این کسب‌وکار با کلید در دسترس سکو باز می‌شوند."
+            />
           )}
 
           {data.custody.versions.length === 0 ? (
-            <EmptyState title="هنوز نسل کلیدی ثبت نشده است">
+            <V18Empty title="هنوز نسل کلیدی ثبت نشده است">
               با نخستین نسخهٔ مدیریت‌شده یا با چرخش کلید، نسل جدید ساخته می‌شود.
-            </EmptyState>
+            </V18Empty>
           ) : (
-            <DataTable caption="نسل‌های کلید نگهداری" tableClassName="min-w-[560px]">
-              <DataTableHead>
-                <Th numeric>نسل</Th>
-                <Th>وضعیت</Th>
-                <Th>ساخت</Th>
-                <Th>بازنشستگی</Th>
-              </DataTableHead>
-              <DataTableBody>
-                {data.custody.versions.map((version) => (
-                  <DataTableRow key={version.version}>
-                    <Td numeric>{toPersianDigits(String(version.version))}</Td>
-                    <Td>{CUSTODY_STATUS[version.status] ?? version.status}</Td>
-                    <Td>{fmtDate(version.createdAt)}</Td>
-                    <Td>{version.retiredAt ? fmtDate(version.retiredAt) : "—"}</Td>
-                  </DataTableRow>
-                ))}
-              </DataTableBody>
-            </DataTable>
+            <div className="platform-box overflow-x-auto">
+              <table className="platform-table text-sm" aria-label="نسل‌های کلید نگهداری">
+                <thead>
+                  <tr>
+                    <th scope="col">نسل</th>
+                    <th scope="col">وضعیت</th>
+                    <th scope="col">ساخت</th>
+                    <th scope="col">بازنشستگی</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.custody.versions.map((version) => (
+                    <tr key={version.version}>
+                      <td className="tabular-nums">{toPersianDigits(String(version.version))}</td>
+                      <td>{CUSTODY_STATUS[version.status] ?? version.status}</td>
+                      <td>{fmtDate(version.createdAt)}</td>
+                      <td>{version.retiredAt ? fmtDate(version.retiredAt) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
-          <div className="space-y-3 rounded-xl border border-border p-4">
+          <div className="platform-row-card space-y-3">
             <p className="text-sm font-semibold">چرخش نسل کلید</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="platform-muted text-xs">
               نسل جدید ساخته و نسل فعال قبلی بازنشسته می‌شود. هیچ نسخه‌ای بازرمزنگاری یا حذف
               نمی‌شود؛ هر نسخه با نسل خودش باز می‌ماند.
             </p>
             {canRotate ? (
               confirmingRotate ? (
                 <div className="flex flex-wrap gap-2">
-                  <Button
+                  <V18Button
                     variant="danger"
+                    className="platform-touch"
                     onClick={() => void rotate()}
                     disabled={busy !== null}
                   >
                     {busy === "rotate" ? "در حال چرخش…" : "تأیید چرخش کلید"}
-                  </Button>
-                  <Button
+                  </V18Button>
+                  <V18Button
                     variant="ghost"
+                    className="platform-touch"
                     onClick={() => setConfirmingRotate(false)}
                     disabled={busy !== null}
                   >
                     انصراف
-                  </Button>
+                  </V18Button>
                 </div>
               ) : (
-                <Button
+                <V18Button
                   variant="ghost"
+                  className="platform-touch"
                   onClick={() => setConfirmingRotate(true)}
                   disabled={busy !== null}
                 >
                   چرخش نسل کلید
-                </Button>
+                </V18Button>
               )
             ) : (
-              <p className="text-xs text-muted-foreground">
+              <p className="platform-muted text-xs">
                 چرخش کلید به دسترسی «تعیین سیاست پشتیبان‌گیری یک کسب‌وکار» نیاز دارد.
               </p>
             )}
           </div>
 
           {data.coverage.legacyRefs.length > 0 ? (
-            <div className="space-y-3 rounded-xl border border-border p-4">
+            <div className="platform-row-card space-y-3">
               <p className="text-sm font-semibold">ارتقای نسخهٔ قدیمی به رمزنگاری مدیریت‌شده</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="platform-muted text-xs">
                 گذرواژهٔ مالک فقط برای باز کردن همین نسخه استفاده می‌شود و نه ذخیره می‌شود و نه در
                 ممیزی ثبت می‌شود. نسخهٔ اصلی حذف نمی‌شود.
               </p>
               {canUnlock ? (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="شناسهٔ نسخهٔ قدیمی">
+                    <V18Field label="شناسهٔ نسخهٔ قدیمی" htmlFor={`${idBase}-legacy-ref`}>
                       <input
-                        className={inputClass}
+                        id={`${idBase}-legacy-ref`}
+                        className="v18-input"
                         dir="ltr"
                         list={`custody-legacy-refs-${id}`}
                         value={unlockRef}
@@ -1086,10 +1013,11 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
                           <option key={item} value={item} />
                         ))}
                       </datalist>
-                    </Field>
-                    <Field label="گذرواژهٔ مالک">
+                    </V18Field>
+                    <V18Field label="گذرواژهٔ مالک" htmlFor={`${idBase}-legacy-passphrase`}>
                       <input
-                        className={inputClass}
+                        id={`${idBase}-legacy-passphrase`}
+                        className="v18-input"
                         type="password"
                         dir="ltr"
                         autoComplete="off"
@@ -1097,14 +1025,19 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
                         disabled={busy !== null}
                         onChange={(e) => setPassphrase(e.target.value)}
                       />
-                    </Field>
+                    </V18Field>
                   </div>
-                  <Button onClick={() => void unlock()} disabled={busy !== null}>
+                  <V18Button
+                    variant="primary"
+                    className="platform-touch"
+                    onClick={() => void unlock()}
+                    disabled={busy !== null}
+                  >
                     {busy === "unlock" ? "در حال ارتقا…" : "باز کردن قفل و ارتقا"}
-                  </Button>
+                  </V18Button>
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">
+                <p className="platform-muted text-xs">
                   ارتقای نسخهٔ قدیمی به دسترسی «راستی‌آزمایی بسته‌های پشتیبان کسب‌وکار» نیاز دارد.
                 </p>
               )}
@@ -1112,6 +1045,6 @@ export function CustodyCard({ id, onChanged }: { id: string; onChanged: () => vo
           ) : null}
         </div>
       )}
-    </SectionCard>
+    </V18Panel>
   );
 }
