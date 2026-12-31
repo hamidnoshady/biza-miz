@@ -328,6 +328,7 @@ describe("POST /api/platform/billing/coupons", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [couponRow()] })
       .mockResolvedValueOnce({ rows: [{ live: "4" }] })
+      .mockResolvedValueOnce({ rows: [{ max_used: "1" }] })
       .mockResolvedValueOnce({ rows: [updatedRow] });
 
     const response = await POST(postRequest(validUpdate()));
@@ -348,7 +349,12 @@ describe("POST /api/platform/billing/coupons", () => {
     expect(holdsCall[0]).toContain("status = 'reserved'");
     expect(holdsCall[0]).toContain("reserved_until > now()");
     expect(holdsCall[1]).toEqual([COUPON_ID]);
-    const updateCall = mocks.query.mock.calls[3] as [string, unknown[]];
+    const businessCall = mocks.query.mock.calls[3] as [string, unknown[]];
+    expect(businessCall[0]).toContain("GROUP BY business_id");
+    expect(businessCall[0]).toContain("status = 'reserved'");
+    expect(businessCall[0]).toContain("reserved_until > now()");
+    expect(businessCall[1]).toEqual([COUPON_ID]);
+    const updateCall = mocks.query.mock.calls[4] as [string, unknown[]];
     expect(updateCall[0]).toContain("UPDATE billing_coupons");
     expect(updateCall[0]).toContain("GREATEST(clock_timestamp(), updated_at");
     expect(updateCall[1]).toEqual([
@@ -470,6 +476,7 @@ describe("POST /api/platform/billing/coupons", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 3 })] })
       .mockResolvedValueOnce({ rows: [{ live: "4" }] })
+      .mockResolvedValueOnce({ rows: [{ max_used: "1" }] })
       .mockResolvedValueOnce({
         rows: [
           couponRow({
@@ -486,6 +493,59 @@ describe("POST /api/platform/billing/coupons", () => {
     expect(((await boundary.json()) as { coupon: { maxRedemptions: number } }).coupon).toMatchObject({
       maxRedemptions: 7,
     });
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "billing.coupon.updated", entityId: COUPON_ID }),
+      { query: mocks.query },
+    );
+  });
+
+  it("rejects lowering the per-business cap below redeemed + live holds, allowing equality", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 3 })] })
+      .mockResolvedValueOnce({ rows: [{ live: "1" }] })
+      .mockResolvedValueOnce({ rows: [{ max_used: "3" }] });
+    const below = await POST(
+      postRequest(validUpdate({ expectedRedeemedCount: 3, maxRedemptionsPerBusiness: 2 })),
+    );
+    expect(below.status).toBe(409);
+    expect(((await below.json()) as { error: string }).error).toBe(
+      "coupon_business_capacity_conflict",
+    );
+    expect(
+      mocks.query.mock.calls.some(([sql]) => String(sql).includes("UPDATE billing_coupons")),
+    ).toBe(false);
+    expect(mocks.audit).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    mocks.requireCapability.mockResolvedValue({ session: { padmin: ADMIN } });
+    mocks.recentAuth.mockReturnValue(null);
+    mocks.audit.mockResolvedValue(undefined);
+    mocks.transaction.mockImplementation(
+      async (_reason: string, run: (client: { query: typeof mocks.query }) => unknown) =>
+        run({ query: mocks.query }),
+    );
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [couponRow({ redeemed_count: 3 })] })
+      .mockResolvedValueOnce({ rows: [{ live: "1" }] })
+      .mockResolvedValueOnce({ rows: [{ max_used: "3" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          couponRow({
+            redeemed_count: 3,
+            max_redemptions_per_business: 3,
+            updated_at: "2026-12-31T12:00:01.000Z",
+          }),
+        ],
+      });
+    const equal = await POST(
+      postRequest(validUpdate({ expectedRedeemedCount: 3, maxRedemptionsPerBusiness: 3 })),
+    );
+    expect(equal.status).toBe(200);
+    expect(
+      ((await equal.json()) as { coupon: { maxRedemptionsPerBusiness: number } }).coupon,
+    ).toMatchObject({ maxRedemptionsPerBusiness: 3 });
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "billing.coupon.updated", entityId: COUPON_ID }),
       { query: mocks.query },

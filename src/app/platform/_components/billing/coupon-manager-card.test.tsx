@@ -120,6 +120,67 @@ describe("CouponManagerCard", () => {
     expect(screen.getByText(/دسترسی شما فقط خواندنی است/)).toBeTruthy();
   });
 
+  it("loads and toggles coupon detail redemption and audit history for view-only admins", async () => {
+    mocks.platformFetch.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/platform/billing/coupons?") ) {
+        return response({
+          coupons: [COUPON],
+          total: 1,
+          limit: 25,
+          offset: 0,
+          query: "",
+          status: "",
+        });
+      }
+      if (url.startsWith("/api/platform/billing/coupons/detail?id=")) {
+        return response({
+          coupon: COUPON,
+          redemptions: [
+            {
+              id: "44444444-4444-4444-8444-444444444444",
+              businessId: "33333333-3333-4333-8333-333333333333",
+              businessName: "کسب‌وکار نمونه",
+              quoteId: null,
+              status: "redeemed",
+              amountRial: 5_000_000,
+              reservedUntil: "2026-12-31T12:30:00.000Z",
+              redeemedAt: "2026-12-31T12:05:00.000Z",
+              createdAt: "2026-12-31T12:00:00.000Z",
+            },
+          ],
+          audit: [
+            {
+              id: "99",
+              action: "billing.coupon.updated",
+              entityId: COUPON_ID,
+              payload: null,
+              createdAt: "2026-12-31T12:00:00.000Z",
+              actorName: "مدیر پلتفرم",
+              actorRole: "superadmin",
+            },
+          ],
+          limits: { history: 50 },
+        });
+      }
+      return response({});
+    });
+    renderCard(["billing.view"]);
+    const article = await screen.findByRole("article", { name: "کوپن NOWRUZ-1405" });
+    fireEvent.click(within(article).getByRole("button", { name: /جزئیات و تاریخچه/ }));
+    expect(await screen.findByText("کسب‌وکار نمونه")).toBeTruthy();
+    expect(screen.getByText("تاریخچهٔ تغییرات کوپن")).toBeTruthy();
+    expect(screen.getByText("ویرایش کوپن")).toBeTruthy();
+    expect(screen.getByText(/مصرف‌شده ·/)).toBeTruthy();
+    expect(
+      mocks.platformFetch.mock.calls.some(([url]) =>
+        String(url).includes(`/api/platform/billing/coupons/detail?id=${COUPON_ID}`),
+      ),
+    ).toBe(true);
+
+    fireEvent.click(within(article).getByRole("button", { name: /جزئیات و تاریخچه/ }));
+    expect(screen.queryByText("کسب‌وکار نمونه")).toBeNull();
+  });
+
   it("creates a coupon with normalized code, Toman-to-Rial conversion and Tehran validity boundaries", async () => {
     let posted: Record<string, unknown> | null = null;
     mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: unknown }) => {
