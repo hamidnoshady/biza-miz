@@ -29,6 +29,7 @@ import { BillingMetersTab, BillingRulesTab, BillingSpendTab } from "../_componen
 import { BillingRetentionTab, BillingServicesTab } from "../_components/billing/services-tab";
 import { BillingSignupAccessTab } from "../_components/billing/signup-access-panel";
 import { BillingSimulatorTab } from "../_components/billing/simulator-tab";
+import { PolicyVersionsCard } from "../_components/billing/policy-versions-card";
 import { UnsavedChangesProvider } from "../_components/billing/unsaved-changes-provider";
 
 export default function PlatformBillingPage() {
@@ -66,6 +67,7 @@ export default function PlatformBillingPage() {
       <UnsavedChangesProvider>
         {tab === "overview" && <BillingOverviewTab />}
         {tab === "plans" && <BillingPlansTab />}
+        {tab === "policies" && <PolicyVersionsCard />}
         {tab === "usage" && <BillingUsageTab />}
         {tab === "meters" && <BillingMetersTab />}
         {tab === "subscriptions" && <BillingSubscriptionsTab />}

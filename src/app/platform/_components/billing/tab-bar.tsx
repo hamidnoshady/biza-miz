@@ -13,6 +13,8 @@ import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 export const BILLING_TABS = [
   { key: "overview", label: "نمای کلی" },
   { key: "plans", label: "پلن‌ها و بسته‌ها", cap: "plans.manage" },
+  // #1379 — append-only commercial policy versions and explicit tenant enrolment.
+  { key: "policies", label: "سیاست‌ها و ثبت‌نام", cap: "billing.view" },
   { key: "usage", label: "تعرفه مصرف و اعتبار", cap: "billing.manage" },
   { key: "meters", label: "کنتورها و قیمت", cap: "billing.manage" },
   { key: "subscriptions", label: "اشتراک‌ها" },
