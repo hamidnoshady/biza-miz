@@ -222,6 +222,53 @@ describe("BillingPriceHistoryCard", () => {
     expect(screen.getByText(/اپ مستقل/)).toBeTruthy();
   });
 
+  it("shows an open stale capability/addon interval as non-current history without affected plans", async () => {
+    mocks.platformFetch.mockResolvedValue(
+      ok({
+        ...PLAN_RESULT,
+        target: {
+          type: "capability",
+          key: "pro:advanced_reports",
+          label: null,
+          configuration: { state: "missing", pricingModel: null },
+        },
+        versions: [
+          {
+            ...PLAN_RESULT.versions[0],
+            id: "stale-addon",
+            amountRial: 500_000,
+            unit: "use",
+            current: false,
+            inForce: true,
+          },
+        ],
+        current: null,
+        affected: {
+          ...PLAN_RESULT.affected,
+          totalBusinesses: 0,
+          businesses: [],
+          caveats: ["read_only_no_writes", "no_current_plan_feature_config"],
+        },
+      } satisfies PriceHistoryResult),
+    );
+    render(<BillingPriceHistoryCard />);
+
+    fireEvent.change(screen.getByLabelText("نوع هدف قیمت"), {
+      target: { value: "capability" },
+    });
+    fireEvent.change(screen.getByLabelText(/کلید هدف قیمت/), {
+      target: { value: "pro:advanced_reports" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "نمایش تاریخچه و اثرپذیرها" }));
+
+    expect(
+      await screen.findByText("بازهٔ باز تاریخی؛ پیکربندی فعلی این قابلیت حذف شده است"),
+    ).toBeTruthy();
+    expect(screen.getByText("در بازه — بدون پیکربندی فعلی")).toBeTruthy();
+    expect(screen.queryByText("فعلی")).toBeNull();
+    expect(screen.getByText(/هیچ کسب‌وکار فعلی با این هدف تطابق ندارد/)).toBeTruthy();
+  });
+
   it("validates a missing key or malformed service identity without calling the API", async () => {
     render(<BillingPriceHistoryCard services={[{ kind: "app", key: "accounting" }]} />);
 

@@ -103,6 +103,10 @@ export interface PriceHistoryResult {
     key: string;
     label: string | null;
     termMonths?: number;
+    configuration?: {
+      state: "matched" | "missing" | "mismatch";
+      pricingModel: string | null;
+    };
   };
   versions: PriceHistoryVersion[];
   current: PriceHistoryVersion | null;
@@ -122,12 +126,36 @@ function dateLabel(value: string | null | undefined): string {
   return formatJalali(value, { withMonthName: true, withTime: true });
 }
 
-function versionStatus(version: PriceHistoryVersion, asOf: string): string {
+function versionStatus(
+  version: PriceHistoryVersion,
+  asOf: string,
+  configuration?: PriceHistoryResult["target"]["configuration"],
+): string {
   if (version.current) return "فعلی";
   if (version.published === false) return "منتشرنشده";
   if (!version.inForce && Date.parse(version.effectiveFrom) > Date.parse(asOf)) return "زمان‌بندی‌شده";
-  if (version.inForce) return "در بازه";
+  if (version.inForce) {
+    return configuration && configuration.state !== "matched"
+      ? "در بازه — بدون پیکربندی فعلی"
+      : "در بازه";
+  }
   return "تاریخی";
+}
+
+function currentSummary(result: PriceHistoryResult): string {
+  if (result.current) {
+    return `نسخهٔ ${toPersianDigits(result.current.version)} — ${amountLabel(result.current)}`;
+  }
+  if (
+    result.target.configuration &&
+    result.target.configuration.state !== "matched" &&
+    result.versions.some((version) => version.inForce)
+  ) {
+    return result.target.configuration.state === "missing"
+      ? "بازهٔ باز تاریخی؛ پیکربندی فعلی این قابلیت حذف شده است"
+      : "بازهٔ باز تاریخی؛ مدل قیمت فعلی این قابلیت تغییر کرده است";
+  }
+  return "هیچ نسخهٔ منتشرشده/در بازه‌ای وجود ندارد";
 }
 
 function amountLabel(version: PriceHistoryVersion): string {
@@ -324,9 +352,7 @@ export function BillingPriceHistoryCard({
             <div className="rounded-lg border border-border bg-background/60 p-3">
               <div className="text-xs text-muted-foreground">نسخهٔ جاری</div>
               <div className="mt-1 text-sm font-semibold text-foreground">
-                {result.current
-                  ? `نسخهٔ ${toPersianDigits(result.current.version)} — ${amountLabel(result.current)}`
-                  : "هیچ نسخهٔ منتشرشده/در بازه‌ای وجود ندارد"}
+                {currentSummary(result)}
               </div>
             </div>
             <div className="rounded-lg border border-border bg-background/60 p-3">
@@ -368,7 +394,7 @@ export function BillingPriceHistoryCard({
                           {version.effectiveUntil ? dateLabel(version.effectiveUntil) : "باز"}
                         </td>
                         <td className="py-2 text-muted-foreground">
-                          {versionStatus(version, result.asOf)}
+                          {versionStatus(version, result.asOf, result.target.configuration)}
                           {version.independentApp ? " — اپ مستقل" : ""}
                         </td>
                         <td className="py-2 text-muted-foreground">{version.note ?? "—"}</td>

@@ -363,6 +363,10 @@ describe("readPriceHistory", () => {
   it("uses the plan prefix of a capability/addon target for the affected-business preview", async () => {
     mocks.query.mockImplementation(async (sql: string, params?: unknown[]) => {
       assertSelectOnly(sql);
+      if (sql.includes("FROM billing_plan_features")) {
+        expect(params).toEqual(["pro", "advanced_reports"]);
+        return { rows: [{ pricing_model: "monthly" }] };
+      }
       if (sql.includes("FROM billing_price_versions")) {
         expect(params).toEqual(["capability", "pro:advanced_reports"]);
         return {
@@ -411,6 +415,141 @@ describe("readPriceHistory", () => {
       metadata: { planKey: "pro", featureKey: "advanced_reports" },
     });
     expect(result.affected.businesses.map((b) => b.businessId)).toEqual(["b1"]);
+  });
+
+  it("does not label a deleted plan feature's open interval current or affecting current plans", async () => {
+    let businessQueryCount = 0;
+    mocks.query.mockImplementation(async (sql: string, params?: unknown[]) => {
+      assertSelectOnly(sql);
+      if (sql.includes("FROM billing_plan_features")) {
+        expect(params).toEqual(["pro", "advanced_reports"]);
+        return { rows: [] };
+      }
+      if (sql.includes("FROM billing_price_versions")) {
+        expect(params).toEqual(["addon", "pro:advanced_reports"]);
+        return {
+          rows: [
+            {
+              id: "stale-addon",
+              version: 1,
+              unit: "use",
+              unit_amount_rial: "500000",
+              unit_size: "1",
+              effective_from: "2026-01-01T00:00:00.000Z",
+              effective_until: null,
+              metadata: { planKey: "pro", featureKey: "advanced_reports", pricingModel: "addon" },
+            },
+          ],
+        };
+      }
+      if (sql.includes("FROM businesses b")) {
+        businessQueryCount += 1;
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+
+    const result = await readPriceHistory({
+      targetType: "addon",
+      targetKey: "pro:advanced_reports",
+      now: NOW,
+    });
+    expect(businessQueryCount).toBe(0);
+    expect(result.target.configuration).toEqual({ state: "missing", pricingModel: null });
+    expect(result.current).toBeNull();
+    expect(result.versions[0]).toMatchObject({
+      id: "stale-addon",
+      inForce: true,
+      current: false,
+    });
+    expect(result.affected).toMatchObject({
+      totalBusinesses: 0,
+      businesses: [],
+      truncated: false,
+    });
+    expect(result.affected.caveats).toContain("no_current_plan_feature_config");
+  });
+
+  it("marks old target-type history stale after a pricing-model switch and only the current type affecting", async () => {
+    let businessQueryCount = 0;
+    const businessRow = {
+      id: "b1",
+      name: "الف",
+      status: "active",
+      current_period_end: "2027-01-15T00:00:00.000Z",
+      cancel_at_period_end: false,
+      auto_renew: true,
+      grace_end: null,
+      trial_end: null,
+    };
+    mocks.query.mockImplementation(async (sql: string, params?: unknown[]) => {
+      assertSelectOnly(sql);
+      if (sql.includes("FROM billing_plan_features")) {
+        expect(params).toEqual(["pro", "advanced_reports"]);
+        return { rows: [{ pricing_model: "monthly" }] };
+      }
+      if (sql.includes("FROM billing_price_versions")) {
+        if (params?.[0] === "addon") {
+          return {
+            rows: [
+              {
+                id: "old-addon",
+                version: 1,
+                unit: "use",
+                unit_amount_rial: "500000",
+                unit_size: "1",
+                effective_from: "2026-01-01T00:00:00.000Z",
+                effective_until: null,
+                metadata: { planKey: "pro", featureKey: "advanced_reports", pricingModel: "addon" },
+              },
+            ],
+          };
+        }
+        expect(params?.[0]).toBe("capability");
+        return {
+          rows: [
+            {
+              id: "new-capability",
+              version: 1,
+              unit: "month",
+              unit_amount_rial: "700000",
+              unit_size: "1",
+              effective_from: "2026-12-01T00:00:00.000Z",
+              effective_until: null,
+              metadata: { planKey: "pro", featureKey: "advanced_reports", pricingModel: "monthly" },
+            },
+          ],
+        };
+      }
+      if (sql.includes("FROM businesses b")) {
+        businessQueryCount += 1;
+        expect(params?.[0]).toBe("pro");
+        return { rows: [businessRow] };
+      }
+      return { rows: [] };
+    });
+
+    const stale = await readPriceHistory({
+      targetType: "addon",
+      targetKey: "pro:advanced_reports",
+      now: NOW,
+    });
+    expect(businessQueryCount).toBe(0);
+    expect(stale.target.configuration).toEqual({ state: "mismatch", pricingModel: "monthly" });
+    expect(stale.current).toBeNull();
+    expect(stale.versions[0]).toMatchObject({ id: "old-addon", inForce: true, current: false });
+    expect(stale.affected.businesses).toEqual([]);
+    expect(stale.affected.caveats).toContain("no_current_plan_feature_config");
+
+    const current = await readPriceHistory({
+      targetType: "capability",
+      targetKey: "pro:advanced_reports",
+      now: NOW,
+    });
+    expect(businessQueryCount).toBe(1);
+    expect(current.target.configuration).toEqual({ state: "matched", pricingModel: "monthly" });
+    expect(current.current?.id).toBe("new-capability");
+    expect(current.affected.businesses.map((b) => b.businessId)).toEqual(["b1"]);
   });
 
   it("marks a scheduled future version as not current and an unpublished draft as not current", async () => {

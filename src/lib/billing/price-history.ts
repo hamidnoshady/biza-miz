@@ -137,6 +137,15 @@ export interface PriceHistoryResult {
     key: string;
     label: string | null;
     termMonths?: PriceHistoryServiceTermMonths;
+    /**
+     * For capability/addon targets, the canonical current feature-config row.
+     * A missing or different-model row means an open historical interval is
+     * not the current canonical price and does not affect current plans.
+     */
+    configuration?: {
+      state: "matched" | "missing" | "mismatch";
+      pricingModel: string | null;
+    };
   };
   versions: PriceHistoryVersion[];
   current: PriceHistoryVersion | null;
@@ -212,21 +221,47 @@ function coversAt(version: Pick<PriceHistoryVersion, "effectiveFrom" | "effectiv
   return Number.isFinite(from) && from <= atMs && atMs < until;
 }
 
+function parsePlanFeatureKey(targetKey: string): { planKey: string; featureKey: string } | null {
+  const separator = targetKey.indexOf(":");
+  if (separator <= 0 || separator === targetKey.length - 1) return null;
+  return {
+    planKey: targetKey.slice(0, separator),
+    featureKey: targetKey.slice(separator + 1),
+  };
+}
+
+async function readPlanFeatureModel(planKey: string, featureKey: string): Promise<string | null> {
+  const { rows } = await query<{ pricing_model: string }>(
+    `SELECT pricing_model
+       FROM billing_plan_features
+      WHERE plan_key = $1 AND feature_key = $2
+      LIMIT 1`,
+    [planKey, featureKey],
+  );
+  return rows[0]?.pricing_model ?? null;
+}
+
 /**
  * Mark the canonical current version and whether each row covers `asOf`.
  * Rows are expected newest-first (version DESC, effective_from DESC). A row is
- * current only when it is in force and published where publication is a gate;
- * an unpublished open draft is therefore visible but never labelled current.
+ * current only when it is in force, published where publication is a gate and
+ * still matches the canonical current configuration when one exists; an
+ * unpublished draft or a capability/addon row detached from the current
+ * feature model is therefore visible but never labelled current.
  */
 function markVersions(
   versions: PriceHistoryVersion[],
   asOf: string,
+  options: { allowCurrent?: boolean } = {},
 ): { versions: PriceHistoryVersion[]; current: PriceHistoryVersion | null } {
   const atMs = Date.parse(asOf);
   let currentId: string | null = null;
   const withForce = versions.map((version) => {
     const inForce = coversAt(version, atMs);
-    const eligible = inForce && (version.published === null || version.published === true);
+    const eligible =
+      options.allowCurrent !== false &&
+      inForce &&
+      (version.published === null || version.published === true);
     if (eligible && currentId === null) currentId = version.id;
     return { ...version, inForce };
   });
@@ -679,6 +714,28 @@ async function readServiceTermAffected(
   };
 }
 
+function emptyAffectedPreview(
+  basis: AffectedBasis,
+  asOf: string,
+  extraCaveats: string[] = [],
+): AffectedBusinessPreview {
+  return {
+    basis,
+    asOf,
+    totalBusinesses: 0,
+    limit: AFFECTED_LIMIT,
+    businesses: [],
+    truncated: false,
+    caveats: [
+      "read_only_no_writes",
+      "historical_records_unchanged",
+      "future_effect_only",
+      "affected_list_is_current_snapshot",
+      ...extraCaveats,
+    ],
+  };
+}
+
 function targetLabel(type: PriceHistoryTargetType, key: string): string | null {
   if (type === "meter") {
     return METER_CATALOGUE.find((meter) => meter.key === key)?.name ?? null;
@@ -701,6 +758,7 @@ export async function readPriceHistory(input: {
   const targetKey = input.targetKey.trim();
   let versions: PriceHistoryVersion[];
   let affected: AffectedBusinessPreview;
+  let configuration: { state: "matched" | "missing" | "mismatch"; pricingModel: string | null } | undefined;
 
   if (input.targetType === "plan") {
     [versions, affected] = await Promise.all([
@@ -708,27 +766,28 @@ export async function readPriceHistory(input: {
       readPlanAffected(targetKey, asOf),
     ]);
   } else if (input.targetType === "capability" || input.targetType === "addon") {
-    const planKey = targetKey.includes(":") ? targetKey.slice(0, targetKey.indexOf(":")) : "";
-    [versions, affected] = await Promise.all([
+    const identity = parsePlanFeatureKey(targetKey);
+    const [rawVersions, pricingModel] = await Promise.all([
       readBillingPriceVersions(input.targetType, targetKey),
-      planKey
-        ? readPlanAffected(planKey, asOf)
-        : Promise.resolve({
-            basis: "plan_subscription" as const,
-            asOf,
-            totalBusinesses: 0,
-            limit: AFFECTED_LIMIT,
-            businesses: [],
-            truncated: false,
-            caveats: [
-              "read_only_no_writes",
-              "historical_records_unchanged",
-              "future_effect_only",
-              "affected_list_is_current_snapshot",
-              "plan_carrying_only",
-            ],
-          }),
+      identity
+        ? readPlanFeatureModel(identity.planKey, identity.featureKey)
+        : Promise.resolve(null),
     ]);
+    versions = rawVersions;
+    const expectedTargetType =
+      pricingModel === null ? null : pricingModel === "addon" ? "addon" : "capability";
+    const matches = expectedTargetType === input.targetType;
+    configuration = {
+      state: pricingModel === null ? "missing" : matches ? "matched" : "mismatch",
+      pricingModel,
+    };
+    affected =
+      matches && identity
+        ? await readPlanAffected(identity.planKey, asOf)
+        : emptyAffectedPreview("plan_subscription", asOf, [
+            "no_current_plan_feature_config",
+            "plan_carrying_only",
+          ]);
   } else if (input.targetType === "meter") {
     [versions, affected] = await Promise.all([
       readBillingPriceVersions("meter", targetKey),
@@ -751,7 +810,9 @@ export async function readPriceHistory(input: {
     ]);
   }
 
-  const marked = markVersions(versions, asOf);
+  const marked = markVersions(versions, asOf, {
+    allowCurrent: configuration === undefined || configuration.state === "matched",
+  });
   return {
     readOnly: true,
     asOf,
@@ -760,6 +821,7 @@ export async function readPriceHistory(input: {
       key: targetKey,
       label: targetLabel(input.targetType, targetKey),
       ...(input.targetType === "service_term" ? { termMonths: input.termMonths } : {}),
+      ...(configuration ? { configuration } : {}),
     },
     versions: marked.versions,
     current: marked.current,
