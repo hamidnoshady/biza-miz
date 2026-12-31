@@ -20,6 +20,7 @@ import { platformFetch } from "@/lib/platform-client";
 import { platformErrorText } from "@/lib/platform-errors";
 import { TermDiscountCard } from "./term-discount-card";
 import { useUnsavedForm } from "./unsaved-changes-provider";
+import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 
 interface MeterRow {
   key: string;
@@ -565,6 +566,21 @@ export function BillingSpendTab() {
   const businesses = listQuery.data?.businesses ?? [];
   const policies = listQuery.data?.policies ?? [];
 
+  // Changing the business replaces the form with another policy's values.
+  // Route that context switch through the shared guard so a dirty draft is
+  // confirmed before it can be overwritten.
+  function switchBusiness(next: string) {
+    if (next === businessId) return;
+    guardedNavigate(
+      `/platform/billing?tab=spend&businessId=${encodeURIComponent(next)}`,
+      () => {
+        setBaseline(null);
+        setCurrentSpend(null);
+        setBusinessId(next);
+      },
+    );
+  }
+
   return (
     <div className="space-y-4">
       <Card title="سقف هزینهٔ ماهانهٔ کسب‌وکار">
@@ -624,7 +640,7 @@ export function BillingSpendTab() {
               <select
                 className={inputClass}
                 value={businessId}
-                onChange={(e) => setBusinessId(e.target.value)}
+                onChange={(e) => switchBusiness(e.target.value)}
               >
                 <option value="">— انتخاب از فهرست کسب‌وکارها —</option>
                 {businesses.map((b) => (
@@ -639,7 +655,7 @@ export function BillingSpendTab() {
                 className={`${inputClass} font-mono text-xs`}
                 dir="ltr"
                 value={businessId}
-                onChange={(event) => setBusinessId(event.target.value)}
+                onChange={(event) => switchBusiness(event.target.value)}
                 required
               />
             </Field>
@@ -733,7 +749,7 @@ export function BillingSpendTab() {
                   <tr
                     key={p.businessId}
                     className="cursor-pointer border-t border-border hover:bg-muted/40"
-                    onClick={() => setBusinessId(p.businessId)}
+                    onClick={() => switchBusiness(p.businessId)}
                   >
                     <td className="py-2 font-medium text-foreground">
                       {p.businessName ?? p.businessId}

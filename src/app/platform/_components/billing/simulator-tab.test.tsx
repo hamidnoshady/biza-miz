@@ -16,6 +16,8 @@ vi.mock("@/lib/platform-client", async (importOriginal) => {
 });
 
 import { buildPlanQuote } from "@/lib/billing/quote/plan-quote";
+import { resolveCommercialCharge } from "@/lib/billing/resolver/precedence";
+import { toPersianDigits } from "@/lib/digits";
 import { tomanLabel } from "@/lib/platform-money";
 import { BillingSimulatorTab } from "./simulator-tab";
 import { SIMULATOR_SCENARIOS_STORAGE_KEY } from "./simulator-scenarios";
@@ -525,6 +527,119 @@ describe("BillingSimulatorTab", () => {
     expect(screen.getByText(/هم‌پوشانی مبهم بین مزیت‌ها/)).toBeTruthy();
     expect(screen.getByText("(ambiguous_overlap)")).toBeTruthy();
     expect(screen.getAllByText(tomanLabel(100_000)).length).toBeGreaterThan(0);
+    expect(
+      mocks.platformFetch.mock.calls.some(([url, init]) => {
+        const method = (init as { method?: string } | undefined)?.method ?? "GET";
+        return method !== "GET" && !(url === "/api/platform/billing/simulator" && method === "POST");
+      }),
+    ).toBe(false);
+  });
+
+  it("matches canonical PAYG resolver lines, totals, refusals and wallet impact", async () => {
+    const at = "2026-01-10T10:00:00.000Z";
+    const identity = {
+      kind: "metered_usage" as const,
+      capabilityKey: "messaging",
+      meterKey: "messaging.sms_segment",
+      unit: "segment",
+    };
+    const request = {
+      identity,
+      quantity: 120,
+      price: {
+        unitAmountRial: 5_000,
+        unitSize: 1,
+        priceVersion: { id: "pv-sms", version: 5 },
+      },
+      allowance: {
+        includedQuantity: 100,
+        usedQuantity: 80,
+        overageEnabled: true,
+        hardLimit: null,
+        resetPeriod: "month" as const,
+      },
+      at,
+      policyVersion: 2,
+    };
+    const canonicalCharge = resolveCommercialCharge({
+      model: "payg",
+      requests: [request, request],
+    });
+    const canonicalLine = canonicalCharge.lines[0]!;
+    const wallet = {
+      requirementRial: canonicalCharge.walletRequirementRial,
+      balanceRial: 150_000,
+      shortfallRial: Math.max(0, canonicalCharge.walletRequirementRial - 150_000),
+    };
+
+    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/platform/billing/plans") return response({ plans: [] });
+      if (url === "/api/platform/billing/meters") return response({ meters: [] });
+      if (url === "/api/platform/services") return response({ services: [] });
+      if (url === "/api/platform/billing/simulator" && init?.method === "POST") {
+        return response({
+          simulation: {
+            ...PAYG_SIMULATION,
+            simulatedAt: at,
+            allowance: request.allowance,
+            charge: canonicalCharge,
+            wallet,
+          },
+        });
+      }
+      return response({});
+    });
+
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "مصرف PAYG" }));
+    fireEvent.change(screen.getByLabelText("شناسهٔ کسب‌وکار (UUID)"), { target: { value: BUSINESS } });
+    fireEvent.change(screen.getByLabelText("مقدار مصرف (واحد)"), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "محاسبهٔ شبیه‌سازی" }));
+
+    await waitFor(() =>
+      expect(mocks.platformFetch).toHaveBeenCalledWith(
+        "/api/platform/billing/simulator",
+        expect.objectContaining({
+          method: "POST",
+          body: {
+            mode: "payg",
+            businessId: BUSINESS,
+            meterKey: "messaging.sms_segment",
+            quantity: 120,
+          },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText("نتیجهٔ شبیه‌سازی — مصرف PAYG")).toBeTruthy();
+    expect(canonicalCharge.refusals).toEqual([
+      expect.objectContaining({ benefitId: canonicalLine.benefitId, code: "ambiguous_overlap" }),
+    ]);
+    expect(screen.getByText(canonicalLine.benefitId)).toBeTruthy();
+    expect(screen.getByText("مازاد سهمیه")).toBeTruthy();
+    expect(screen.getByText(/هم‌پوشانی مبهم بین مزیت‌ها/)).toBeTruthy();
+    expect(screen.getByText("(ambiguous_overlap)")).toBeTruthy();
+    expect(screen.getByText(`قابل قیمت: ${toPersianDigits(canonicalLine.chargeableQuantity)}`)).toBeTruthy();
+    for (const amount of [
+      canonicalLine.unitAmountRial,
+      canonicalLine.grossRial,
+      canonicalLine.netRial,
+      canonicalCharge.totals.grossRial,
+      canonicalCharge.totals.allowanceRial,
+      canonicalCharge.totals.inclusionRial,
+      canonicalCharge.totals.discountRial,
+      canonicalCharge.totals.netRial,
+      canonicalCharge.walletRequirementRial,
+      wallet.balanceRial,
+      wallet.shortfallRial,
+    ]) {
+      expect(screen.getAllByText(tomanLabel(amount)).length).toBeGreaterThan(0);
+    }
+    expect(
+      screen.getByText(
+        `موجودی کیف پول کافی نیست؛ کسری ${tomanLabel(wallet.shortfallRial)} است. در اجرای واقعی این تراکنش بدون شارژ رد می‌شود.`,
+      ),
+    ).toBeTruthy();
     expect(
       mocks.platformFetch.mock.calls.some(([url, init]) => {
         const method = (init as { method?: string } | undefined)?.method ?? "GET";

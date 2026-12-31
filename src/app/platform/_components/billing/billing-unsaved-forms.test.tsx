@@ -30,8 +30,9 @@ vi.mock("@/lib/platform-client", async (importOriginal) => {
 
 import { CapabilityContext } from "@/app/platform/_lib/capability-context";
 import { isGuardDirty } from "@/components/navigation/unsaved-changes-guard";
+import { formatPersianNumericText } from "@/lib/digits";
 import { BillingRulesTab, BillingSpendTab } from "./commercial-tabs";
-import { BillingRetentionTab } from "./services-tab";
+import { BillingRetentionTab, BillingServicesTab } from "./services-tab";
 import { BillingTabBar } from "./tab-bar";
 import { UnsavedChangesProvider } from "./unsaved-changes-provider";
 
@@ -41,7 +42,15 @@ function response(data: unknown, status = 200) {
   return { ok: status < 400, status, data, code: undefined };
 }
 
-function renderGuarded(ui: ReactNode, active: "rules" | "spend" | "retention", onChange = vi.fn()) {
+function numberDisplay(value: string | number) {
+  return formatPersianNumericText(String(value));
+}
+
+function renderGuarded(
+  ui: ReactNode,
+  active: "rules" | "spend" | "retention" | "services",
+  onChange = vi.fn(),
+) {
   const result = render(
     <AppRouterContext.Provider value={router as never}>
       <UnsavedChangesProvider>
@@ -237,6 +246,76 @@ describe("Spend tab unsaved guard", () => {
     expect(onChange).toHaveBeenCalledWith("services");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("guards business selector changes when dirty: stay keeps the draft, leave loads the other business, clean switches pass through", async () => {
+    const OTHER = "8f9c2b1e-4d3a-4e8f-9a1b-2c3d4e5f6a7c";
+    const OTHER_POLICY = {
+      businessId: OTHER,
+      monthlyBudgetRial: 20_000_000,
+      thresholds: [50, 90],
+      actionAtLimit: "block_noncritical",
+    };
+    mocks.platformFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/platform/billing/spend") {
+        return response({
+          businesses: [
+            { id: BUSINESS, name: "کسب‌وکار الف", planKey: "pro" },
+            { id: OTHER, name: "کسب‌وکار ب", planKey: "business" },
+          ],
+          policies: [],
+        });
+      }
+      if (url === `/api/platform/billing/spend?businessId=${BUSINESS}`) {
+        return response({ policy: POLICY, spend: SPEND });
+      }
+      if (url === `/api/platform/billing/spend?businessId=${OTHER}`) {
+        return response({ policy: OTHER_POLICY, spend: SPEND });
+      }
+      return response({});
+    });
+
+    renderGuarded(<BillingSpendTab />, "spend");
+    const select = (await screen.findByLabelText("انتخاب کسب‌وکار")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /کسب‌وکار ب/ });
+    fireEvent.change(select, { target: { value: BUSINESS } });
+    const budget = (await screen.findByLabelText(/بودجهٔ ماهانه/)) as HTMLInputElement;
+    await waitFor(() => expect(budget.value).toBe(numberDisplay("10000000")));
+
+    fireEvent.change(budget, { target: { value: "12000000" } });
+    expect(budget.value).toBe(numberDisplay("12000000"));
+
+    fireEvent.change(select, { target: { value: OTHER } });
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(select.value).toBe(BUSINESS);
+    expect(budget.value).toBe(numberDisplay("12000000"));
+    expect(
+      mocks.platformFetch.mock.calls.some(
+        ([url]) => url === `/api/platform/billing/spend?businessId=${OTHER}`,
+      ),
+    ).toBe(false);
+
+    const uuidInput = screen.getByLabelText("شناسهٔ کسب‌وکار (UUID)") as HTMLInputElement;
+    fireEvent.change(uuidInput, { target: { value: OTHER } });
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(uuidInput.value).toBe(BUSINESS);
+    expect(budget.value).toBe(numberDisplay("12000000"));
+
+    fireEvent.change(select, { target: { value: OTHER } });
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    await waitFor(() => expect(select.value).toBe(OTHER));
+    await waitFor(() => expect(budget.value).toBe(numberDisplay("20000000")));
+    await waitFor(() => expect(isGuardDirty()).toBe(false));
+
+    fireEvent.change(select, { target: { value: BUSINESS } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(budget.value).toBe(numberDisplay("10000000")));
+    expect(isGuardDirty()).toBe(false);
+  });
 });
 
 describe("Retention tab unsaved guard", () => {
@@ -335,5 +414,152 @@ describe("Retention tab unsaved guard", () => {
     fireEvent.click(screen.getByRole("button", { name: "قواعد و تنظیمات" }));
     expect(onChange).toHaveBeenCalledWith("rules");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("guards service selector and row changes when dirty: stay preserves the draft, leave loads the other service, clean switches pass through", async () => {
+    const PAYROLL = {
+      kind: "app",
+      key: "payroll",
+      label: "حقوق و دستمزد",
+      description: "حقوق و دستمزد",
+      tariff: null,
+      setupRial: 0,
+      retention: {
+        autoPurgeEnabled: false,
+        retentionDays: 90,
+        notificationLeadDays: 3,
+        exportGraceDays: 5,
+        policyVersion: 3,
+        source: "business",
+      },
+      eligible: true,
+    };
+    mocks.platformFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/platform/services") {
+        return response({ services: [SERVICE, PAYROLL] });
+      }
+      return response({});
+    });
+
+    renderGuarded(
+      <CapabilityContext.Provider value={["retention.manage"]}>
+        <BillingRetentionTab />
+      </CapabilityContext.Provider>,
+      "retention",
+    );
+    const select = (await screen.findByLabelText("سرویس")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /حقوق و دستمزد/ });
+    fireEvent.change(select, { target: { value: "app:accounting" } });
+    const note = (await screen.findByLabelText("یادداشت سیاست (اختیاری)")) as HTMLInputElement;
+    await waitFor(() => expect(note.disabled).toBe(false));
+
+    fireEvent.change(note, { target: { value: "یادداشت موقت" } });
+    fireEvent.click(screen.getByText("حقوق و دستمزد"));
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(select.value).toBe("app:accounting");
+    expect(note.value).toBe("یادداشت موقت");
+
+    fireEvent.change(select, { target: { value: "app:payroll" } });
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    await waitFor(() => expect(select.value).toBe("app:payroll"));
+    await waitFor(() => expect(note.value).toBe(""));
+    expect((screen.getByLabelText("بازهٔ نگهداری") as HTMLSelectElement).value).toBe("90");
+    await waitFor(() => expect(isGuardDirty()).toBe(false));
+
+    fireEvent.click(screen.getByText("حسابداری"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(select.value).toBe("app:accounting"));
+    await waitFor(() => expect(note.disabled).toBe(false));
+    expect(isGuardDirty()).toBe(false);
+  });
+});
+
+describe("Services tariff tab unsaved guard", () => {
+  const SERVICE_A = {
+    kind: "app",
+    key: "accounting",
+    label: "حسابداری",
+    description: "حسابداری",
+    tariff: {
+      id: "tariff-a",
+      serviceKind: "app",
+      serviceKey: "accounting",
+      version: 1,
+      setupMode: "fixed",
+      setupFixedRial: 5_000_000,
+      setupEquivalentHours: 168,
+      hourlyRateRial: 1_500_000,
+      published: true,
+      effectiveFrom: "2026-01-01T00:00:00.000Z",
+      effectiveUntil: null,
+      note: null,
+    },
+    setupRial: 5_000_000,
+    retention: null,
+    eligible: true,
+  };
+  const SERVICE_B = {
+    ...SERVICE_A,
+    key: "payroll",
+    label: "حقوق و دستمزد",
+    description: "حقوق و دستمزد",
+    tariff: {
+      ...SERVICE_A.tariff,
+      id: "tariff-b",
+      serviceKey: "payroll",
+      setupFixedRial: 7_000_000,
+    },
+    setupRial: 7_000_000,
+  };
+
+  it("guards service selector changes when the tariff draft is dirty: stay preserves, leave loads, clean switches pass through", async () => {
+    mocks.platformFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/platform/services") {
+        return response({ services: [SERVICE_A, SERVICE_B], priceVersions: [] });
+      }
+      if (url.startsWith("/api/platform/services/monthly-pricing")) {
+        return response({ price: null });
+      }
+      return response({});
+    });
+
+    renderGuarded(
+      <CapabilityContext.Provider value={["billing.manage"]}>
+        <BillingServicesTab />
+      </CapabilityContext.Provider>,
+      "services",
+    );
+    const select = (await screen.findByLabelText("سرویس")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /حقوق و دستمزد/ });
+    fireEvent.change(select, { target: { value: "app:accounting" } });
+    const fixedInput = (await screen.findByLabelText(
+      "مبلغ ثابت راه‌اندازی (تومان)",
+    )) as HTMLInputElement;
+    await waitFor(() => expect(fixedInput.value).toBe(numberDisplay("500000")));
+
+    fireEvent.change(fixedInput, { target: { value: "600000" } });
+    fireEvent.change(select, { target: { value: "app:payroll" } });
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ماندن در صفحه" }));
+    expect(select.value).toBe("app:accounting");
+    expect(fixedInput.value).toBe(numberDisplay("600000"));
+
+    fireEvent.change(select, { target: { value: "app:payroll" } });
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "ترک صفحه و حذف تغییرات" }));
+    await waitFor(() => expect(select.value).toBe("app:payroll"));
+    await waitFor(() => expect(fixedInput.value).toBe(numberDisplay("700000")));
+    await waitFor(() => expect(isGuardDirty()).toBe(false));
+
+    fireEvent.change(select, { target: { value: "app:accounting" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(fixedInput.value).toBe(numberDisplay("500000")));
+    expect(isGuardDirty()).toBe(false);
   });
 });
