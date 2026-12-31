@@ -39,27 +39,41 @@ const SETTINGS_HEADING = {
     "تنظیمات مخصوص همین برنامه — وفاداری، کمپین‌ها، پیام‌رسانی و پورسانت. تنظیمات کسب‌وکار و پلتفرم جای دیگری است.",
 };
 
-export function GrowthAppShell({ children }: { children: React.ReactNode }) {
+export function GrowthAppShell({ children, v18Enabled }: { children: React.ReactNode; v18Enabled: boolean }) {
   const pathname = usePathname();
+  const isOverview = pathname === "/growth/overview";
+  // The overview owns the page heading in both modes. Only the new global
+  // shell may omit the legacy app controls: it supplies its own search/AI.
+  if (isOverview && v18Enabled) {
+    return <div className="min-w-0">{children}</div>;
+  }
   const heading = pathname === GROWTH_SETTINGS_HREF ? SETTINGS_HEADING : APP_HEADING;
+
+  const assistant = (
+    <AskAssistant
+      app="growth"
+      context="وضعیت بازاریابی را بررسی کن: کمپین‌های فعال، تخفیف مصرفی سی روز گذشته، مانده کارت هدیه و اعتبار فروشگاهی، و پورسانت فروشندگان."
+    />
+  );
 
   return (
     <PageShell className="space-y-4 sm:space-y-5">
-      <PageHeader
-        title={heading.title}
-        description={heading.description}
-        actions={
-          <>
-            {/* No `section`: this header serves every Growth sub-page, so the
-                button resolves the current route (home / loyalty / …) itself. */}
-            <KnowledgeHelpButton />
-            <AskAssistant
-              app="growth"
-              context="وضعیت بازاریابی را بررسی کن: کمپین‌های فعال، تخفیف مصرفی سی روز گذشته، مانده کارت هدیه و اعتبار فروشگاهی، و پورسانت فروشندگان."
-            />
-          </>
-        }
-      />
+      {isOverview ? (
+        <div className="flex flex-wrap justify-end gap-2">{assistant}</div>
+      ) : (
+        <PageHeader
+          title={heading.title}
+          description={heading.description}
+          actions={
+            <>
+              {/* No `section`: this header serves every Growth sub-page, so the
+                  button resolves the current route (home / loyalty / …) itself. */}
+              <KnowledgeHelpButton />
+              {assistant}
+            </>
+          }
+        />
+      )}
       <div className="min-w-0">{children}</div>
     </PageShell>
   );

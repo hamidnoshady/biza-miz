@@ -279,6 +279,7 @@ describe("parseCommandResult and parseEventPayload", () => {
     expect(parseEventPayload("navigation.deepLink", { path: "//evil.example" })).toBeNull();
     expect(
       parseEventPayload("crm.callEnded", {
+        businessId: "biz-1",
         phoneNormalized: "+989121234567",
         direction: "incoming",
         durationSeconds: 95,
@@ -287,6 +288,7 @@ describe("parseCommandResult and parseEventPayload", () => {
         endedAt: "2026-10-15T10:05:00Z",
       }),
     ).toEqual({
+      businessId: "biz-1",
       phoneNormalized: "+989121234567",
       direction: "incoming",
       durationSeconds: 95,

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
+import { uiV18Enabled } from "@/lib/ui-v18";
 import { CrmAppShell } from "./crm-app-shell";
 import { canOpenCrm } from "./crm-routes";
 
@@ -26,5 +27,5 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
   const permissions = access?.permissions ?? new Set();
   if (!canOpenCrm(permissions)) redirect("/dashboard");
 
-  return <CrmAppShell permissions={[...permissions]}>{children}</CrmAppShell>;
+  return <CrmAppShell v18Enabled={uiV18Enabled()} permissions={[...permissions]}>{children}</CrmAppShell>;
 }

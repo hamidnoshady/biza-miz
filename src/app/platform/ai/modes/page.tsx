@@ -210,8 +210,8 @@ export default function PlatformAiModesPage() {
             const busy = saving !== null;
             const dirty = isDirty(row);
             const alias = row.modelAlias.trim();
-            const unknownAlias = availableAliases.length > 0 && alias !== "" && !availableAliases.includes(alias);
-            const effectiveAlias = alias || defaultChatModel;
+            const effectiveAlias = alias || defaultChatModel.trim();
+            const unknownAlias = availableAliases.length > 0 && effectiveAlias !== "" && !availableAliases.includes(effectiveAlias);
             return (
               <V18Panel key={key} title={AI_MODE_LABELS[key]} description={AI_MODE_HINTS[key]} actions={<V18Pill tone={row.isActive ? "positive" : "neutral"}>{row.isActive ? "فعال" : "غیرفعال"}</V18Pill>}>
                 <div className="mt-4 space-y-2">

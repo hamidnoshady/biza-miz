@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { accessibleLocationsFor } from "@/lib/setup-state";
+import { isUuid } from "@/lib/uuid";
 import { getExpense, getExpenseJournalLines } from "@/lib/expense-service";
 
 interface Ctx {
@@ -21,13 +23,17 @@ interface Ctx {
  * The id is scoped by the tenant in the query itself, so another business's
  * expense is a 404 rather than a 403 that confirms it exists.
  */
-export const GET = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
+export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
   const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
   if (error) return error;
 
   const { id } = await ctx.params;
+  const notFound = () => NextResponse.json({ error: "expense_not_found" }, { status: 404 });
+  if (!isUuid(id)) return notFound();
   const expense = await getExpense(session.businessId, id);
-  if (!expense) return NextResponse.json({ error: "expense_not_found" }, { status: 404 });
+  if (!expense) return notFound();
+  const { locations } = await accessibleLocationsFor(session);
+  if (!expense.locationId || !locations.some(location => location.id === expense.locationId)) return notFound();
 
   const lines = expense.journalEntryId
     ? await getExpenseJournalLines(session.businessId, expense.journalEntryId)

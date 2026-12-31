@@ -16,6 +16,7 @@ import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { GET as entriesGet, POST as entriesPost } from "./entries/route";
 import { GET as reportsGet } from "./reports/route";
 import { GET as revaluationsGet, POST as revaluationsPost } from "./revaluations/route";
+import { GET as revaluationPreview } from "./revaluations/preview/route";
 import { POST as settlementsPost } from "./settlements/route";
 import { GET as currencySettingsGet, PUT as currencySettingsPut } from "@/app/api/currencies/settings/route";
 import { GET as currencyRatesGet, POST as currencyRatesPost } from "@/app/api/currencies/rates/route";
@@ -25,9 +26,15 @@ const mocks = vi.hoisted(() => ({
   verifySession: vi.fn(),
   query: vi.fn(),
   role: "owner" as string,
+  scope: "all" as string,
+  siteAllowed: null as string[] | null,
 }));
 
 vi.mock("next/headers", () => ({ cookies: mocks.cookies }));
+vi.mock("@/lib/site-branch-service", async (original) => ({
+  ...(await original<typeof import("@/lib/site-branch-service")>()),
+  localSiteBranch: async () => ({ paired: false }),
+}));
 vi.mock("@/lib/auth-edge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth-edge")>();
   return { ...actual, verifySession: mocks.verifySession };
@@ -56,12 +63,12 @@ function membershipRow(role: string) {
     is_active: true,
     membership_status: "active",
     location_id: LOCATION_ID,
-    location_scope: "all",
+    location_scope: mocks.scope,
     business_status: "active",
     custom_role_permissions: null,
-    deployment_profile: null,
+    deployment_profile: mocks.siteAllowed === null ? null : "hybrid",
     site_permission_denies: null,
-    site_allowed_location_ids: null,
+    site_allowed_location_ids: mocks.siteAllowed,
     is_locally_suspended: false,
     local_login_locked: false,
   };
@@ -140,6 +147,15 @@ const CASES: readonly Case[] = [
     denied: [...FLOOR_ROLES],
   },
   {
+    name: "GET /api/ledger/multicurrency/revaluations/preview",
+    handler: revaluationPreview as unknown as Handler,
+    method: "GET",
+    url: `${API}/ledger/multicurrency/revaluations/preview`,
+    permission: PERMISSIONS.ledgerView,
+    allowed: LEDGER_VIEW_ROLES,
+    denied: [...FLOOR_ROLES],
+  },
+  {
     name: "POST /api/ledger/multicurrency/revaluations",
     handler: revaluationsPost as unknown as Handler,
     method: "POST",
@@ -208,6 +224,8 @@ function requestFor(c: Case): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.scope = "all";
+  mocks.siteAllowed = null;
   mocks.cookies.mockResolvedValue({ get: () => ({ value: "tenant-session" }) });
   mocks.verifySession.mockImplementation(async () => ({
     businessId: BUSINESS_ID,
@@ -218,6 +236,8 @@ beforeEach(() => {
   }));
   mocks.query.mockImplementation(async (sql: string) => {
     if (MEMBERSHIP_SQL.test(sql)) return { rows: [membershipRow(mocks.role)] };
+    if (/FROM locations\s+WHERE business_id/.test(sql)) return { rows: [{ id: LOCATION_ID }] };
+    if (sql.includes("FROM users WHERE id")) return { rows: [membershipRow(mocks.role)] };
     if (EMPLOYEE_SESSION_SQL.test(sql)) {
       return { rows: [{ expires_at: new Date(Date.now() + 60 * 60_000), revoked_at: null }] };
     }
@@ -228,6 +248,20 @@ beforeEach(() => {
 describe("multicurrency and currency APIs: real guard, real role resolution", () => {
   for (const c of CASES) {
     describe(c.name, () => {
+      if (c.url.includes("/revaluations")) {
+        for (const scope of ["home", "selected", "none", "hybrid-empty", "hybrid-allowlist"]) {
+          it(`denies ${scope} branch scope before reading or posting even with ledger permission`, async () => {
+            mocks.role = "accountant";
+            if (scope === "hybrid-empty") mocks.siteAllowed = [];
+            else if (scope === "hybrid-allowlist") mocks.siteAllowed = [LOCATION_ID];
+            else mocks.scope = scope;
+            const response = await c.handler(requestFor(c));
+            expect(response.status).toBe(403);
+            expect(await response.json()).toMatchObject({ code: "LOCATION_FORBIDDEN" });
+            expect(mocks.query.mock.calls.some(([sql]) => String(sql).includes("fx_revaluations"))).toBe(false);
+          });
+        }
+      }
       for (const role of c.denied) {
         it(`refuses ${role} with 403 naming ${c.permission} and reads no ledger or currency data`, async () => {
           mocks.role = role;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withoutTenantScopeTransaction } from "@/lib/db";
+import { platformAiAuditMeta } from "@/lib/platform-ai-audit-meta";
 import {
   listAiWidgetTemplates,
   saveAiWidgetTemplate,
@@ -53,6 +54,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     }
 
     await platformAudit({
+      ...platformAiAuditMeta(request),
       adminId: session.padmin,
       action: input.id ? "ai_widget_template.update" : "ai_widget_template.create",
       entity: "ai_widget_templates",

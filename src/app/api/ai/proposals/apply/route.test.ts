@@ -6,6 +6,21 @@ import * as audit from "@/lib/ai-action-audit";
 import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { POST } from "./route";
 import { hasAiSessionConsent } from "@/lib/ai-session-consent";
+import { canActInLocation } from "@/lib/authorize";
+import { query } from "@/lib/db";
+import { workspaceOwner } from "@/app/api/workspace/guard";
+
+vi.mock("@/lib/db", async (original) => ({
+  ...await original<typeof import("@/lib/db")>(),
+  query: vi.fn(),
+  withTenantTransaction: (_business: string, run: () => unknown) => run(),
+}));
+vi.mock("@/lib/authorize", async (original) => ({
+  ...await original<typeof import("@/lib/authorize")>(), canActInLocation: vi.fn(),
+}));
+vi.mock("@/app/api/workspace/guard", async (original) => ({
+  ...await original<typeof import("@/app/api/workspace/guard")>(), workspaceOwner: vi.fn(),
+}));
 vi.mock("@/lib/ai-session-consent", () => ({
   aiConsentSessionKey: () => "session-1", hasAiSessionConsent: vi.fn(),
 }));
@@ -27,7 +42,7 @@ import { recordHumanApproval } from "@/lib/ai-human-approval";
 
 const SESSION = { businessId: "biz-1", sub: "user-1" };
 
-function applyRequest(auditId: string, approval?: "session", payloadHash?: string) {
+function applyRequest(auditId: string, approval?: "session" | "standing", payloadHash?: string) {
   return {
     json: async () => ({ auditId, approval, payloadHash }),
     url: "https://app.test/api/ai/proposals/apply",
@@ -68,6 +83,77 @@ beforeEach(() => {
     "fetch",
     vi.fn().mockResolvedValue({ ok: true, json: async () => ({ receipt: { id: "receipt-1" } }) }),
   );
+});
+
+describe("POST /api/ai/proposals/apply with standing consent", () => {
+  const taskId = "11111111-1111-4111-8111-111111111111";
+  const taskPayload = { taskId, status: "done" };
+  const branch = "branch-1";
+  const sql = vi.mocked(query);
+
+  beforeEach(() => {
+    sql.mockReset();
+    vi.mocked(auth.requirePermission).mockResolvedValue({
+      session: { ...SESSION, activeLocationId: branch },
+      membership: { permissions: new Set([
+        PERMISSIONS.aiUse, PERMISSIONS.aiManage, PERMISSIONS.workspaceManage,
+        PERMISSIONS.financeReceivablesManage, PERMISSIONS.partiesManage,
+      ]) },
+      error: null,
+    } as never);
+    vi.mocked(canActInLocation).mockResolvedValue(true);
+    vi.mocked(workspaceOwner).mockResolvedValue({ owner: {}, error: null } as never);
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim("task.status", taskPayload));
+  });
+
+  it("authorizes and audits use before dispatch, then records the application without a human approval", async () => {
+    sql.mockResolvedValueOnce({ rows: [{ id: "grant-1" }] } as never).mockResolvedValueOnce({ rows: [] } as never);
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) } as Response);
+
+    expect((await POST(applyRequest("audit-1", "standing"))).status).toBe(200);
+    expect(audit.claimAiActionAudit).toHaveBeenCalledWith({ businessId: "biz-1", id: "audit-1", actorUserId: "user-1", canManage: false });
+    expect(workspaceOwner).toHaveBeenCalledWith(PERMISSIONS.workspaceManage, expect.anything());
+    expect(sql.mock.calls[0][1]).toEqual(["biz-1", "user-1", "task.status", branch]);
+    expect(sql.mock.calls[1][1]).toEqual([
+      "biz-1", "user-1", "ai.standing_consent.used", "grant-1",
+      JSON.stringify({ auditId: "audit-1", actionType: "task.status", locationId: branch }),
+    ]);
+    expect(sql.mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(fetch).mock.invocationCallOrder[0]);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toBe(`https://app.test/api/workspace/tasks/${taskId}`);
+    expect(init).toMatchObject({ method: "PATCH", body: JSON.stringify(taskPayload), headers: { "X-AI-Proposal-Audit": "audit-1" } });
+    expect(audit.finishAiActionAudit).toHaveBeenCalledWith({
+      businessId: "biz-1", id: "audit-1", status: "applied", result: { endpoint: `/api/workspace/tasks/${taskId}`, status: 200 },
+    });
+    expect(audit.releaseAiActionAudit).not.toHaveBeenCalled();
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+  });
+
+  it("releases the claim without dispatch when no live grant matches (missing, revoked or expired)", async () => {
+    // These three DB states all return no row; runtime filtering is tested against Postgres.
+    sql.mockResolvedValueOnce({ rows: [] } as never);
+    const response = await POST(applyRequest("audit-1", "standing"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "standing_consent_required" });
+    expect(sql).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/revoked_at IS NULL.*expires_at > clock_timestamp\(\)/s), ["biz-1", "user-1", "task.status", branch]);
+    expect(audit.releaseAiActionAudit).toHaveBeenCalledExactlyOnceWith("biz-1", "audit-1");
+    expect(audit.finishAiActionAudit).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ar.receipt.record", { customerId: taskId, amount: 100, method: "cash" }],
+    ["party.customer.create", { displayName: "Example" }],
+  ])("rejects %s without using an automatic grant or recording a human click", async (action, payload) => {
+    vi.mocked(audit.claimAiActionAudit).mockResolvedValue(claim(action, payload));
+    const response = await POST(applyRequest("audit-1", "standing", "a".repeat(64)));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "standing_consent_required" });
+    expect(audit.releaseAiActionAudit).toHaveBeenCalledExactlyOnceWith("biz-1", "audit-1");
+    expect(sql).not.toHaveBeenCalled();
+    expect(recordHumanApproval).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/ai/proposals/apply idempotency", () => {

@@ -140,6 +140,40 @@ describe("createNativeRuntimeStore", () => {
     expect(port.started).toBe(true);
   });
 
+  it("delivers an early Android notification tap once to the authenticated shell subscriber", () => {
+    const store = createNativeRuntimeStore();
+    const { host, emit } = fakeHost({ referrer: TWA_REFERRER });
+    store.attach(host);
+    const port = fakePort();
+    emit({ data: readyFrame(), ports: [port.asPort()] });
+    const payload = { path: "/dashboard/invoices/101", businessId: "tenant-a", notificationCategory: null };
+    port.emit(JSON.stringify({ v: NATIVE_BRIDGE_VERSION, kind: "event", name: "navigation.deepLink", payload }));
+
+    const first = vi.fn();
+    const second = vi.fn();
+    store.onEvent("navigation.deepLink", first);
+    store.onEvent("navigation.deepLink", second);
+    expect(first).toHaveBeenCalledExactlyOnceWith(payload);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("does not replay a pending notification from a replaced channel", () => {
+    const store = createNativeRuntimeStore();
+    const { host, emit } = fakeHost({ referrer: TWA_REFERRER });
+    store.attach(host);
+    const oldPort = fakePort();
+    emit({ data: readyFrame(), ports: [oldPort.asPort()] });
+    oldPort.emit(JSON.stringify({
+      v: NATIVE_BRIDGE_VERSION, kind: "event", name: "navigation.deepLink",
+      payload: { path: "/dashboard/invoices/101", businessId: "tenant-a" },
+    }));
+    emit({ data: readyFrame(), ports: [fakePort().asPort()] });
+
+    const handle = vi.fn();
+    store.onEvent("navigation.deepLink", handle);
+    expect(handle).not.toHaveBeenCalled();
+  });
+
   it("asks the app for app.info when the handshake carries no announcement, and connects on the answer", async () => {
     const store = createNativeRuntimeStore();
     const { host, emit } = fakeHost({ referrer: TWA_REFERRER });

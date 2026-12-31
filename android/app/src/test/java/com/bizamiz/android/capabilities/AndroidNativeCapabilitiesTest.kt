@@ -32,6 +32,14 @@ class AndroidNativeCapabilitiesTest {
     }
 
     @Test
+    fun `uses SDK format values for QR and retail barcodes`() {
+        assertEquals("qr_code", AndroidBarcodeScanner.buildScanResult("QR payload", "256")?.getString("format"))
+        assertEquals("ean_13", AndroidBarcodeScanner.buildScanResult("6260123456789", "32")?.getString("format"))
+        assertEquals("unknown", AndroidBarcodeScanner.buildScanResult("123", "-1")?.getString("format"))
+        assertNull(AndroidBarcodeScanner.buildScanResult(" ", "256"))
+    }
+
+    @Test
     fun `enforces notification deduplication, burst rate limit, and payload sanitization`() {
         assertTrue(NotificationChannelManager.shouldDeliverNotification("orders", "msg-1", 10_000L))
         // Duplicate messageId is dropped even after interval.
@@ -107,6 +115,10 @@ class AndroidNativeCapabilitiesTest {
         assertEquals("192.168.1.50" to 9100, AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50"))
         assertEquals("10.0.0.12" to 9101, AndroidPrintingGateway.parseNetworkHostPort("10.0.0.12:9101"))
         assertNull(AndroidPrintingGateway.parseNetworkHostPort(""))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:bad"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:65536"))
+        assertNull(AndroidPrintingGateway.parseNetworkHostPort("192.168.1.50:0"))
     }
 
     @Test
@@ -135,6 +147,7 @@ class AndroidNativeCapabilitiesTest {
         assertEquals("biz-42", deepLinkPayload.getString("businessId"))
 
         val callEndedPayload = BridgeProtocol.buildCrmCallEndedEventPayload(
+            businessId = "biz-42",
             phoneNormalized = "+989121112233",
             direction = "incoming",
             durationSeconds = 95,
@@ -142,6 +155,7 @@ class AndroidNativeCapabilitiesTest {
             customerName = "رضا محمدی",
             endedAt = "2026-10-15T12:00:00.000Z",
         )
+        assertEquals("biz-42", callEndedPayload.getString("businessId"))
         assertEquals("+989121112233", callEndedPayload.getString("phoneNormalized"))
         assertEquals("رضا محمدی", callEndedPayload.getString("customerName"))
         assertFalse(callEndedPayload.has("displayName"))

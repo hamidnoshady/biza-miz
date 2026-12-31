@@ -384,6 +384,28 @@ export interface ForeignLotApplication {
 
 export type ConsumptionProblem = "invalid_amount" | "insufficient_open_balance";
 
+export interface SettlementLotPlan<T extends { lineId: string }> {
+  /** Amount mode settles every open lot FIFO; selection mode narrows to checked lots. */
+  mode: "amount" | "selection";
+  lots: T[];
+}
+
+/**
+ * Resolves which open lots a settlement preview may consume. A typed amount is
+ * exclusive: the server's `autoAmount` path ignores an entry subset and takes
+ * all open lots oldest-first, so the preview and confirmation must do the same
+ * even if stale checkboxes remain. Manual mode narrows to checked lots only.
+ */
+export function planSettlementLots<T extends { lineId: string }>(
+  lots: readonly T[],
+  selectedLineIds: Iterable<string>,
+  amountMode: boolean,
+): SettlementLotPlan<T> {
+  if (amountMode) return { mode: "amount", lots: [...lots] };
+  const selected = new Set(selectedLineIds);
+  return { mode: "selection", lots: lots.filter((lot) => selected.has(lot.lineId)) };
+}
+
 /**
  * Consumes open lots FIFO, allocating base value exactly.
  *
@@ -735,4 +757,10 @@ export function minorToMajorText(minor: bigint, precision: number): string {
   const text = abs.toString().padStart(precision + 1, "0");
   const major = precision === 0 ? text : `${text.slice(0, -precision)}.${text.slice(-precision)}`;
   return negative ? `-${major}` : major;
+}
+
+/** A reviewed run is retryable, but never transferable to another selection. */
+export function reviewedRevaluation(review: { currencyCode: string; asOf: string; reviewVersion: string; idempotencyKey: string; expiresAt: number }, currencyCode: string, asOf: string, now: number) {
+  if (review.currencyCode !== currencyCode || review.asOf !== asOf || now >= review.expiresAt) return null;
+  return { currencyCode: review.currencyCode, asOf: review.asOf, reviewVersion: review.reviewVersion, expiresAt: review.expiresAt, idempotencyKey: review.idempotencyKey };
 }

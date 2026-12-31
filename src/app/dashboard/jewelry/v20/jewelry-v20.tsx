@@ -176,7 +176,7 @@ function statusTone(status: WeightItemStatus): "success" | "warn" | "neutral" {
   return "neutral";
 }
 
-export function JewelryV20Workspace() {
+export function JewelryV20Workspace({ canEditProduct = false }: { canEditProduct?: boolean }) {
   const money = useMoney();
   const [items, setItems] = useState<WeightItem[] | null>(null);
   const [prices, setPrices] = useState<GoldPriceRow[] | null>(null);
@@ -1081,6 +1081,11 @@ export function JewelryV20Workspace() {
               >
                 بستن
               </button>
+              {canEditProduct ? (
+                <Link href={`/accounting/products/${encodeURIComponent(selectedItem.id)}`} className={styles.btn}>
+                  جزئیات محصول
+                </Link>
+              ) : null}
               {selectedItem.status === "in_stock" ? (
                 <Link href="/accounting/pos" className={cn(styles.btn, styles.btnPrimary)}>
                   فروش در فاکتور

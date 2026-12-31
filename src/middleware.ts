@@ -100,6 +100,7 @@ const CENTRAL_EXECUTION_PATHS = [
   "/api/cms/revalidate",
   "/api/cms/order-events",
   "/api/pairing/redeem",
+  "/api/pairing/initial-sync",
   "/api/pairing/acknowledge",
   "/api/pairing/activate",
   // Issue #1115 §A.3 — browser enrollment. The unpaired Windows app has no
@@ -305,6 +306,7 @@ const PUBLIC_PATHS = [
   // code from their *own* dashboard, the address they hand the desktop app is
   // their business origin. See src/lib/pairing-redeem.ts.
   "/api/pairing/redeem",
+  "/api/pairing/initial-sync",
   "/api/pairing/acknowledge",
   "/api/pairing/activate",
   // Issue #1115 §A.3 — the app's pre-session half of browser enrollment. The
@@ -780,6 +782,7 @@ const tableQrLimits = new Map<string, RateLimitEntry>();
 const telegramWebhookIpLimits = new Map<string, RateLimitEntry>();
 const rosterIpLimits = new Map<string, RateLimitEntry>();
 const desktopEnrollIpLimits = new Map<string, RateLimitEntry>();
+const initialSyncIpLimits = new Map<string, RateLimitEntry>();
 const mcpLimits = new Map<string, RateLimitEntry>();
 
 /**
@@ -848,6 +851,18 @@ const ROSTER_IP_WINDOW_MS = 60_000;
  */
 const DESKTOP_ENROLL_IP_LIMIT = 120;
 const DESKTOP_ENROLL_IP_WINDOW_MS = 60_000;
+/**
+ * Issue #1115 — the desktop's durable initial-sync job fetches a snapshot one
+ * verified chunk per request (up to 4096 chunks at 128 KiB each), so a >2.5 MiB
+ * snapshot needs more than the 20/min credential-exchange budget and used to
+ * get 429 on its first block. The path gets a dedicated high-volume IP bucket
+ * sized for the protocol maximum plus start/status/ack/cancel overhead.
+ * Brute-force protection stays intact because the route itself enforces the
+ * strict 20/min per-IP credential budget for every non-chunk action (`start`,
+ * `status`, `cancel`, `ack`) with its own durable key.
+ */
+const INITIAL_SYNC_IP_LIMIT = 4_500;
+const INITIAL_SYNC_IP_WINDOW_MS = 60_000;
 // Phase 34 — the MCP realm's own bucket, keyed by bearer credential (or by IP
 // where there is none yet, which is the OAuth flow). Higher than the public
 // API's, because a single model turn routinely fans out into a handful of tool
@@ -870,6 +885,7 @@ function maybeSweep(now: number) {
   sweepExpired(telegramWebhookIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(rosterIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(desktopEnrollIpLimits, now, STALE_ENTRY_MS);
+  sweepExpired(initialSyncIpLimits, now, STALE_ENTRY_MS);
   sweepExpired(mcpLimits, now, STALE_ENTRY_MS);
 }
 
@@ -1013,6 +1029,16 @@ export function isDesktopEnrollPath(pathname: string): boolean {
     pathname === "/api/desktop-enroll/start" ||
     pathname === "/api/desktop-enroll/poll"
   );
+}
+
+/**
+ * Issue #1115 — the chunked desktop initial-sync protocol. Kept out of the
+ * 20/min credential-exchange bucket because one pairing legitimately sends one
+ * request per snapshot chunk; it has a dedicated high-volume bucket above, and
+ * the route enforces the strict credential budget on its non-chunk actions.
+ */
+export function isInitialSyncPath(pathname: string): boolean {
+  return pathname === "/api/pairing/initial-sync";
 }
 
 /** The unauthenticated Telegram delivery endpoint has its own high-volume IP bucket. */
@@ -1161,6 +1187,17 @@ async function handleRateLimits(
     if (!result.allowed) return rateLimited(result.retryAfterMs);
   }
 
+  if (isInitialSyncPath(pathname)) {
+    const result = await checkRateLimit(
+      initialSyncIpLimits,
+      `initial-sync-ip:${clientIp(request)}`,
+      INITIAL_SYNC_IP_LIMIT,
+      INITIAL_SYNC_IP_WINDOW_MS,
+      now,
+    );
+    if (!result.allowed) return rateLimited(result.retryAfterMs);
+  }
+
   // The staff picker's roster: its own bucket, its own map, so a floor full of
   // terminals reloading the login screen can spend this budget all day without
   // ever touching the one the PIN itself needs. See ROSTER_IP_LIMIT for why the
@@ -1234,6 +1271,19 @@ async function handleRateLimits(
   return null;
 }
 
+/** The browser-facing origin, including scheme and port, must match exactly. */
+function hasMatchingPlatformOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  const host = requestHost(request.headers);
+  if (!origin || !host) return false;
+  const scheme = preferredProto(request.headers.get("x-forwarded-proto"), request.nextUrl.protocol);
+  try {
+    return origin === new URL(`${scheme}://${host}`).origin;
+  } catch {
+    return false;
+  }
+}
+
 async function handlePlatformAdmin(
   request: NextRequest,
   pathname: string,
@@ -1258,10 +1308,23 @@ async function handlePlatformAdmin(
       );
     }
 
+    // The platform realm returns before the tenant Origin checks. Protect
+    // browser auth endpoints too, including login before any cookie exists.
+    // MCP and its OAuth endpoints authenticate their own protocol requests;
+    // desktop pairing redemption uses a one-time code, not a console cookie.
+    const isMcpOauth = isPlatformMcpOauthPath(pathname);
     if (
-      PLATFORM_PUBLIC_PATHS.some((p) => pathname === p) ||
-      isPlatformMcpOauthPath(pathname)
+      (pathname === "/api/platform" || pathname.startsWith("/api/platform/")) &&
+      MUTATING_METHODS.has(request.method) &&
+      pathname !== "/api/platform/mcp" &&
+      !isMcpOauth &&
+      pathname !== "/api/platform/pairing/redeem" &&
+      !hasMatchingPlatformOrigin(request)
     ) {
+      return NextResponse.json({ error: "bad_origin" }, { status: 403 });
+    }
+
+    if (PLATFORM_PUBLIC_PATHS.some((p) => pathname === p) || isMcpOauth) {
       return NextResponse.next({ request: { headers: requestHeaders } });
     }
 

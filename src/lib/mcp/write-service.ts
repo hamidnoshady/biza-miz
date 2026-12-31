@@ -40,6 +40,9 @@
  *
  * DB-touching; covered by `integration/mcp-connector.integration.test.ts`.
  */
+import { isAiProductAction, parseAiProductWriteEnvelope } from "../ai-product-actions";
+import { PERMISSIONS } from "../permissions";
+import { resolveActiveLocationForUser } from "../setup-state";
 import { createHash } from "crypto";
 import { query } from "../db";
 import { ACTION_CATALOG, type ActionType, type AutopilotExecutorKey, type ProposedAction } from "../ai";
@@ -394,7 +397,8 @@ export function mcpWriteRefusal(
   // Fail closed: an action nobody mapped to a domain permission is not a
   // write an external connector may run — a new catalogue entry ships
   // inert until its mapping lands.
-  if (required === null || !permissions.has(required)) {
+  if (required === null || !permissions.has(required) ||
+      (actionType.startsWith("product.service.") && !permissions.has(PERMISSIONS.ordersView))) {
     return {
       error: "action_not_permitted",
       message:
@@ -402,6 +406,13 @@ export function mcpWriteRefusal(
     };
   }
   return null;
+}
+
+const REVALUATION_REQUIRES_APP = "revaluation_requires_app_confirmation";
+
+function isRevaluationWrite(actionType: ActionType, payload: Record<string, unknown> | null): boolean {
+  const action = payload?.action;
+  return actionType === "multicurrency.manage" && typeof action === "string" && action.trim() === "revalue";
 }
 
 /**
@@ -431,6 +442,36 @@ export async function performMcpWrite(input: {
       actionType: input.actionType,
       error: refusal.error,
       message: refusal.message,
+    };
+  }
+
+  if (isAiProductAction(input.actionType)) {
+    const parsed = parseAiProductWriteEnvelope(input.actionType, input.payload);
+    if (!parsed) {
+      return {
+        status: "failed", auditId: "", actionType: input.actionType, error: "invalid_payload",
+        message: "شناسهٔ شعبه یا اطلاعات محصول معتبر نیست.",
+      };
+    }
+    const branches = mcpWriteAllowedBranches(input.auth);
+    const branch = branches === null || branches.includes(parsed.locationId)
+      ? await resolveActiveLocationForUser(input.auth.businessId, input.auth.authorizedByUserId, parsed.locationId)
+      : null;
+    if (branch?.id !== parsed.locationId) {
+      return { status: "failed", auditId: "", actionType: input.actionType,
+        error: "branch_forbidden", message: "تغییر محصول در این شعبه مجاز نیست." };
+    }
+  }
+
+  // A descriptor is not a guard. Do not queue a request that this approval
+  // screen cannot bind to the app's business-wide preview.
+  if (isRevaluationWrite(input.actionType, input.payload)) {
+    return {
+      status: "failed",
+      auditId: "",
+      actionType: input.actionType,
+      error: REVALUATION_REQUIRES_APP,
+      message: "تجدید ارزیابی ارز باید در حسابداری پیش‌نمایش و تأیید شود؛ تغییری ثبت نشد.",
     };
   }
 
@@ -673,6 +714,12 @@ async function executeClaimedProposal(input: {
   }
 
   let targetLocationId = await executorTargetLocation(executorKey, input.payload);
+  if (isAiProductAction(input.actionType) && (!targetLocationId ||
+      targetLocationId !== parseAiProductWriteEnvelope(input.actionType, input.payload)?.locationId)) {
+    await failClaimedProposal(input.businessId, input.auditId, "invalid_location");
+    return { status: "failed", auditId: input.auditId, actionType: input.actionType,
+      error: "invalid_location", message: "شعبهٔ مقصد معتبر نیست." };
+  }
   if (
     targetLocationId === null &&
     (executorKey === "expense" ||
@@ -766,7 +813,7 @@ export type McpDecision = "approve" | "reject";
 export type DecidePendingResult =
   | { ok: true; decision: "approve"; outcome: McpWriteOutcome }
   | { ok: true; decision: "reject" }
-  | { ok: false; error: "not_found" | "unknown_action" | "approver_forbidden" | HumanApprovalRefusal };
+  | { ok: false; error: "not_found" | "unknown_action" | "approver_forbidden" | typeof REVALUATION_REQUIRES_APP | HumanApprovalRefusal };
 
 /**
  * An owner's verdict on a queued MCP write.
@@ -842,6 +889,11 @@ export async function decideMcpPendingAction(input: {
   if (!row) return { ok: false, error: "not_found" };
 
   const actionType = row.action_type as ActionType;
+  // Retire old proposals before recording an approval or invoking an executor.
+  if (isRevaluationWrite(actionType, row.proposal_payload)) {
+    await failClaimedProposal(input.businessId, input.auditId, REVALUATION_REQUIRES_APP);
+    return { ok: false, error: REVALUATION_REQUIRES_APP };
+  }
   if (!ACTION_CATALOG[actionType]) {
     await failClaimedProposal(input.businessId, input.auditId, "unknown_action");
     return { ok: false, error: "unknown_action" };
@@ -859,6 +911,10 @@ export async function decideMcpPendingAction(input: {
   // submit time: connection active AND unexpired AND still holding `pos.write`
   // AND (for its stored grants) still holding the action's app-write grant.
   let allowedBranchIds: string[] | null = null;
+  if (isAiProductAction(actionType) && !row.mcp_connection_id) {
+    await failClaimedProposal(input.businessId, input.auditId, "connection_revoked");
+    return { ok: false, error: "not_found" };
+  }
   if (row.mcp_connection_id) {
     const { rows: connectionRows } = await query<{
       status: string;
@@ -920,6 +976,16 @@ export async function decideMcpPendingAction(input: {
     if (authorizerRefusal) {
       await failClaimedProposal(input.businessId, input.auditId, authorizerRefusal.error);
       return { ok: false, error: "not_found" };
+    }
+    if (isAiProductAction(actionType)) {
+      const parsed = parseAiProductWriteEnvelope(actionType, row.proposal_payload ?? {});
+      const authorizerBranch = parsed && (allowedBranchIds === null || allowedBranchIds.includes(parsed.locationId))
+        ? await resolveActiveLocationForUser(input.businessId, row.actor_user_id, parsed.locationId)
+        : null;
+      if (!parsed || authorizerBranch?.id !== parsed.locationId) {
+        await failClaimedProposal(input.businessId, input.auditId, "branch_forbidden");
+        return { ok: false, error: "not_found" };
+      }
     }
   }
 

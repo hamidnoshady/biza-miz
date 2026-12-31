@@ -637,6 +637,14 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
   // tells the human exactly what it is doing.
   { actionType: "website.domain.set", kind: "write", app: "website", risk: "low", approval: "mode" },
   // Batch V — catalogue masters behind menuEdit, same tier as price lists.
+  { actionType: "product.vehicle.update", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.vehicle.media", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.menu.update", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.item.create", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.item.update", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.item.media", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.service.create", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
+  { actionType: "product.service.update", kind: "write", app: "pos", risk: "high", approval: "always_approve" },
   { actionType: "product.attribute.create", kind: "write", app: "pos", risk: "low", approval: "mode" },
   { actionType: "barcode.template.create", kind: "write", app: "pos", risk: "low", approval: "mode" },
   // Batch X — library organisation only: collections never touch bytes, and
@@ -782,11 +790,15 @@ export const MCP_WRITE_REGISTRY: readonly McpWriteRegistryEntry[] = [
 // Lookups
 // ---------------------------------------------------------------------------
 
-/** ESH-249 — the branch-pinned operational catalogue/stock read tools. */
-export const OPERATIONAL_READ_TOOLS: ReadonlySet<string> = new Set([
+export const PRODUCT_CATALOGUE_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_products",
   "get_product",
   "get_catalogue_summary",
+]);
+
+/** ESH-249 — the branch-pinned operational catalogue/stock read tools. */
+export const OPERATIONAL_READ_TOOLS: ReadonlySet<string> = new Set([
+  ...PRODUCT_CATALOGUE_READ_TOOLS,
   "list_stock_levels",
   "get_stock_item",
   "get_stock_summary",
@@ -964,6 +976,9 @@ export function mcpModuleForReadTool(name: string): McpModuleKey {
  * `MCP_WRITE_REGISTRY` maps to a single `McpModuleKey`.
  */
 export function mcpModuleForWriteAction(actionType: string): McpModuleKey {
+  if (actionType.startsWith("product.service.")) return "pos";
+  if (actionType.startsWith("product.item.") || actionType.startsWith("product.vehicle.")) return "stock";
+  if (actionType === "product.menu.update") return "menu";
   if (actionType.startsWith("jewelry.")) return "jewelry";
   if (actionType.startsWith("aec.")) return "aec";
   if (actionType.startsWith("cosmetics.")) return "cosmetics";
@@ -1123,6 +1138,7 @@ export function mcpIsToolModuleEnabled(
       enabledModules.has("fashion_apparel")
     );
   }
+  if (PRODUCT_CATALOGUE_READ_TOOLS.has(toolName)) return enabledModules.has("pos");
   if (OPERATIONAL_READ_TOOLS.has(toolName)) {
     return enabledModules.has("stock") || enabledModules.has("inventory");
   }

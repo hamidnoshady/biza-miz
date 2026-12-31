@@ -385,6 +385,7 @@ export function AiChatHub({
     cancelGeneration,
     applyProposal,
     allowSessionProposal,
+    allowStandingProposal,
     revokeSessionProposal,
     dismissProposal,
     submitInputRequest,
@@ -911,6 +912,7 @@ export function AiChatHub({
                     formatCost={(rial) => money.format(rial)}
                     applyProposal={applyProposal}
                     allowSessionProposal={allowSessionProposal}
+                    allowStandingProposal={allowStandingProposal}
                     revokeSessionProposal={revokeSessionProposal}
                     dismissProposal={dismissProposal}
                     submitInputRequest={submitInputRequest}

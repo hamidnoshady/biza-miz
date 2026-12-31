@@ -138,6 +138,10 @@ const TOOL_OVERRIDES: Readonly<Record<string, ToolMetadataOverride>> = {
   // than the active branch. The permission map still gates it independently.
   get_branch_comparison: { dependencies: ["branchWide"] },
   get_payroll_summary: { dependencies: ["branchWide"], features: ["ledger"] },
+  // A service catalogue needs Accounting but deliberately has no stock module.
+  list_products: { features: [] },
+  get_product: { features: [] },
+  get_catalogue_summary: { features: [] },
   // Declared only when the managed knowledge integration is ready, and only
   // useful when retrieval was actually offered.
   search_business_knowledge: { dependencies: ["retrieval"] },

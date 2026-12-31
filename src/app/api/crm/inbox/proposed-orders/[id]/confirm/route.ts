@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission, withTenantScope } from "@/lib/auth";
+import { withTenantScope } from "@/lib/auth";
+import { requireInboxPermission } from "@/lib/conversations/inbox-authorization";
 import { PERMISSIONS } from "@/lib/permissions";
 import { isUuid } from "@/lib/uuid";
 import { confirmProposedOrder } from "@/lib/conversations/proposed-order-service";
@@ -7,14 +8,14 @@ import { confirmProposedOrder } from "@/lib/conversations/proposed-order-service
 /**
  * The explicit confirmation step.
  *
- * Guarded by `orders.create`, not `crm.manage`: this is the moment a draft
+ * Requires inbox access and `orders.create`: this is the moment a draft
  * becomes a sale, and the canonical order service then owns stock, totals and
  * every financial effect. The draft's own id is the idempotency key, so a
  * double-click or a retried request returns the order the first attempt made.
  */
 export const POST = withTenantScope(
   async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { session, error } = await requirePermission(PERMISSIONS.ordersCreate);
+    const { session, error } = await requireInboxPermission(PERMISSIONS.ordersCreate);
     if (error) return error;
 
     const { id } = await context.params;

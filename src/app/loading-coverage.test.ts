@@ -87,6 +87,8 @@ describe("route-level skeleton coverage", () => {
     // offline queue, resolve one barcode scan) — there is no data region to
     // reserve before the fetch fires.
     const ACTION_ONLY = new Set([
+      // The effect only measures the sticky footer; every API call is a submit action.
+      "dashboard/products/service-template-form.tsx",
       "dashboard/lock-screen.tsx", // PIN pad; the fetch is the submit
       "dashboard/offline-queue.tsx", // queue-flushing glue, renders no data
       // Background print-dispatch worker renders no data region; it owns

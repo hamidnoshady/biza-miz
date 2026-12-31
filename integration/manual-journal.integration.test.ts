@@ -637,6 +637,36 @@ describe("reverseEntry", () => {
     return entryId;
   }
 
+  it("reads posted vouchers and reversal counterparts only in the permitted business and branch", async () => {
+    const { readPostedVoucher } = await import("../src/lib/journal-service");
+    const entryId = await approvedEntryId(loc.front);
+    const { entryId: reversalId } = await manualJournal.reverseEntry({
+      businessId: biz.id, locationId: loc.front, entryId, actorId: user.id,
+    });
+    const original = await readPostedVoucher(biz.id, entryId, [loc.front]);
+    expect(original).toMatchObject({
+      id: entryId, locationId: loc.front, locationName: "Front branch", totalDebit: "100000",
+      approvedByName: "Owner", isReversal: false, reversedByEntryId: reversalId,
+    });
+    expect(original?.lines).toHaveLength(2);
+    expect(original?.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ accountId: acct.expense, debit: "100000", credit: "0" }),
+      expect.objectContaining({ accountId: acct.cash, debit: "0", credit: "100000" }),
+    ]));
+    const reversal = await readPostedVoucher(biz.id, reversalId, [loc.front]);
+    expect(reversal).toMatchObject({ isReversal: true, reversesEntryId: entryId, originalNumber: original?.voucherNumber });
+    expect(original?.reversalNumber).toBe(reversal?.voucherNumber);
+    expect(await readPostedVoucher(biz.id, entryId, [loc.back])).toBeNull();
+    expect(await readPostedVoucher(biz.id, reversalId, [])).toBeNull();
+    expect(await readPostedVoucher(randomUUID(), entryId, [loc.front])).toBeNull();
+    const businessEntryId = await approvedEntryId(null);
+    expect(await readPostedVoucher(biz.id, businessEntryId, [loc.front, loc.back])).toMatchObject({
+      id: businessEntryId, locationId: null,
+    });
+    expect(await readPostedVoucher(biz.id, businessEntryId, [])).toMatchObject({ id: businessEntryId, locationId: null });
+    expect(await readPostedVoucher(randomUUID(), businessEntryId, [loc.front])).toBeNull();
+  });
+
   it("posts a swapped-line entry and leaves both the original and the reversal visible with net effect zero", async () => {
     const entryId = await approvedEntryId();
 

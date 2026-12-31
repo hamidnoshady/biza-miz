@@ -111,10 +111,9 @@ export function matchesWooFilter(linkState: ProductLinkState, duplicate: boolean
 /**
  * §B's remaining two filters — «Source and per-store filters when appropriate».
  *
- * Source is the integration that owns the row (`items` carries one mapping's
- * provider, see `item-source.ts`); a row nothing owns is `local`. A store filter
- * is only meaningful when more than one store is connected, which is why the
- * screen renders it conditionally rather than as a one-option dropdown.
+ * A row can match more than one integration provider; `local` means no
+ * in-scope integration mapping. A store filter is only meaningful when more
+ * than one store is connected, so the screen renders it conditionally.
  */
 export type ProductSourceFilter = "all" | "woocommerce" | "holoo" | "local";
 
@@ -125,14 +124,14 @@ export const PRODUCT_SOURCE_FILTERS: readonly { value: ProductSourceFilter; labe
   { value: "local", label: "محلی (بدون منبع)" },
 ];
 
-/** True when the row's owning integration matches the source filter. */
+/** True when one of the row's integration providers matches the source filter. */
 export function matchesSourceFilter(
-  source: { provider: string } | null | undefined,
+  source: { provider: string; providers?: readonly string[] } | null | undefined,
   filter: ProductSourceFilter,
 ): boolean {
   if (filter === "all") return true;
   if (filter === "local") return !source;
-  return source?.provider === filter;
+  return source?.provider === filter || source?.providers?.includes(filter) === true;
 }
 
 /** The value the per-store filter uses for "no store chosen". */

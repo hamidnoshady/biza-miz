@@ -251,7 +251,7 @@ export type AcknowledgePairingResult =
         | "pairing_session_unavailable";
     };
 
-function canonicalInstallationId(
+export function canonicalInstallationId(
   raw: string | null | undefined,
   clientIp: string | null,
   deviceName: string,

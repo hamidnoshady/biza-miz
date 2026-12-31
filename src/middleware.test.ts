@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isAuthRateLimitedPath,
   isDesktopEnrollPath,
+  isInitialSyncPath,
   isBrowserLoginMutationPath,
   isCentralExecutionPath,
   isPeerBackupPath,
@@ -369,6 +370,18 @@ describe("the staff picker's roster read — bucketed apart from the credentials
     // said «دریافت فهرست کارکنان ممکن نشد» over a business that had staff.
     expect(isStaffRosterPath("/api/auth/pin-login/roster")).toBe(true);
     expect(isAuthRateLimitedPath("/api/auth/pin-login/roster")).toBe(false);
+  });
+
+  it("gives the desktop initial-sync chunk protocol its own high-volume bucket, not the 20/min credential bucket", () => {
+    expect(isPublicPath("/api/pairing/initial-sync")).toBe(true);
+    expect(isCentralExecutionPath("/api/pairing/initial-sync")).toBe(true);
+    // One pairing sends one chunk request per chunk; >20 chunks must not 429
+    // on the login/credential-exchange budget. The route keeps the strict
+    // 20/min credential budget for non-chunk actions.
+    expect(isInitialSyncPath("/api/pairing/initial-sync")).toBe(true);
+    expect(isAuthRateLimitedPath("/api/pairing/initial-sync")).toBe(false);
+    expect(isInitialSyncPath("/api/pairing/initial-syncx")).toBe(false);
+    expect(isPublicPath("/api/pairing/initial-syncx")).toBe(false);
   });
 
   it("still rate-limits the credential exchanges it precedes", () => {

@@ -145,13 +145,23 @@ export function DataTable({
   children,
   className,
   tableClassName,
+  tableRole,
   frame = true,
+  dedicatedMobileView = false,
 }: {
   /** The table's accessible name. Rendered visually hidden. */
   caption: string;
   children: ReactNode;
   className?: string;
   tableClassName?: string;
+  /** Preserve table semantics when a responsive layout changes its CSS display. */
+  tableRole?: "table";
+  /**
+   * Set when the caller already ships its own responsive card layout for this
+   * table (e.g. a CSS module). Skips automatic `data-label` injection so the
+   * global `data-mobile-cards` rules do not override the caller's styles.
+   */
+  dedicatedMobileView?: boolean;
   /**
    * The bordered panel around the table.
    *
@@ -163,7 +173,8 @@ export function DataTable({
    */
   frame?: boolean;
 }) {
-  const alreadyHasDedicatedMobileView = Boolean(className && /\bhidden\b/.test(className));
+  const alreadyHasDedicatedMobileView =
+    dedicatedMobileView || Boolean(className && /\bhidden\b/.test(className));
   const { children: labeledChildren, hasLabels } = alreadyHasDedicatedMobileView
     ? { children, hasLabels: false }
     : injectMobileDataLabels(children);
@@ -177,6 +188,7 @@ export function DataTable({
     >
       <div className="overflow-x-auto">
         <table
+          role={tableRole}
           data-mobile-cards={hasLabels ? "true" : undefined}
           className={cn("w-full text-sm", tableClassName)}
         >

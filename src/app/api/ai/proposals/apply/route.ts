@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, withTenantScope } from "@/lib/auth";
 import { aiActionPermission } from "@/lib/ai-capabilities";
+import { aiProductWritePermission, hasUnsupportedProductFields, isAiProductAction, parseAiProductWriteEnvelope } from "@/lib/ai-product-actions";
+import { getBusinessIndustry } from "@/lib/industry-guard";
+import { resolveActiveLocation } from "@/lib/setup-state";
 import { isKnownAction, resolveActionEndpoint, ACTION_CATALOG } from "@/lib/ai";
 import { CONFIRMED_EXECUTORS } from "@/lib/ai-confirmed-executors";
 import {
@@ -12,6 +15,8 @@ import {
 import { HUMAN_APPROVAL_REFUSAL_FA, recordHumanApproval } from "@/lib/ai-human-approval";
 import { PERMISSIONS } from "@/lib/permissions";
 import { aiConsentSessionKey, hasAiSessionConsent } from "@/lib/ai-session-consent";
+import { authorizeStandingConsentUse, standingConsentScope } from "@/lib/ai-standing-consent";
+import { workspaceOwner } from "@/app/api/workspace/guard";
 
 /**
  * The only current confirmation endpoint for dashboard proposals.
@@ -25,9 +30,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
   if (guard.error) return guard.error;
   const session = guard.session;
-  const canManage = guard.membership.permissions.has(PERMISSIONS.aiManage);
-
   const body = (await request.json().catch(() => null)) as { auditId?: unknown; approval?: unknown; payloadHash?: unknown } | null;
+  const standing = body?.approval === "standing";
+  const canManage = !standing && guard.membership.permissions.has(PERMISSIONS.aiManage);
   const auditId = typeof body?.auditId === "string" ? body.auditId.trim() : "";
   if (!auditId || auditId.length > 100) {
     return NextResponse.json({ error: "bad_request", message: "شناسهٔ پیشنهاد معتبر نیست." }, { status: 400 });
@@ -56,6 +61,12 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   const actionType = claimed.actionType;
+  // Connector proposals must pass the live connection/grant recheck in MCP's
+  // decision service, never the session's separate confirmation path.
+  if (claimed.source === "mcp" && isAiProductAction(actionType)) {
+    await releaseAiActionAudit(session.businessId, auditId);
+    return NextResponse.json({ error: "mcp_approval_required" }, { status: 409 });
+  }
   const meta = isKnownAction(actionType) ? ACTION_CATALOG[actionType] : null;
   const required = isKnownAction(actionType) ? aiActionPermission(actionType) : null;
   if (!meta || !required || !guard.membership.permissions.has(required)) {
@@ -76,7 +87,9 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   // missing (`approval_binding_required`) or different (`approval_stale`)
   // fails closed. Ungated actions are unaffected (recordHumanApproval returns
   // before the hash check for them).
-  const approval = await recordHumanApproval({
+  // Standing consent never records a human click. Its own explicit allowlist
+  // and F7 check run immediately before dispatch below.
+  const approval = standing ? { ok: true, gated: false } as const : await recordHumanApproval({
     businessId: session.businessId,
     auditId,
     approverUserId: session.sub,
@@ -118,7 +131,21 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     return NextResponse.json({ error: "missing_param", message: "اطلاعات لازم برای اجرای پیشنهاد کامل نیست." }, { status: 400 });
   }
 
-  const outbound: Record<string, unknown> = { ...payload };
+  let outbound: Record<string, unknown> = { ...payload };
+  let productLocationId: string | null = null;
+  if (isAiProductAction(actionType)) {
+    const parsed = parseAiProductWriteEnvelope(actionType, payload);
+    const [active, industry] = await Promise.all([resolveActiveLocation(session), getBusinessIndustry(session.businessId)]);
+    const permission = aiProductWritePermission(actionType, industry);
+    if (!parsed || !active || parsed.locationId !== active.id || !industry || !permission ||
+        !guard.membership.permissions.has(permission) || hasUnsupportedProductFields(industry, parsed.fields) ||
+        (actionType.startsWith("product.service.") && !guard.membership.permissions.has(PERMISSIONS.ordersView))) {
+      await finishAiActionAudit({ businessId: session.businessId, id: auditId, status: "failed", result: { reason: "invalid_product_scope" } });
+      return NextResponse.json({ error: "invalid_product_scope", message: "شعبه یا اطلاعات محصول تغییر کرده است. دوباره پیشنهاد بگیرید." }, { status: 409 });
+    }
+    productLocationId = active.id;
+    outbound = parsed.fields;
+  }
   // Destinations that require a client idempotency key get a stable one
   // derived from the proposal — never model-invented — so a transport retry
   // replays the original mutation instead of doubling it.
@@ -127,6 +154,16 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   try {
+    if (standing) {
+      // Reuse the same app/service write gate as the destination PATCH. Its
+      // project membership check at dispatch remains authoritative.
+      const scope = await standingConsentScope(session, guard.membership);
+      const workspace = scope && await workspaceOwner(PERMISSIONS.workspaceManage, request);
+      if (!scope || !workspace || workspace.error || !await authorizeStandingConsentUse(scope, claimed, guard.membership.permissions)) {
+        await releaseAiActionAudit(session.businessId, auditId);
+        return NextResponse.json({ error: "standing_consent_required", message: "اجازهٔ دائمی معتبر نیست؛ این پیشنهاد را جداگانه بررسی کنید." }, { status: 403 });
+      }
+    }
     const destination = new URL(endpoint, request.url);
     const dispatch = (body: Record<string, unknown>) => fetch(destination, {
       method: meta.method,
@@ -134,6 +171,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
         "Content-Type": "application/json",
         ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie")! } : {}),
         "X-AI-Proposal-Audit": auditId,
+        ...(productLocationId ? { "X-Product-Location-Id": productLocationId } : {}),
       },
       body: JSON.stringify(body),
       cache: "no-store",

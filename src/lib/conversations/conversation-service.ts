@@ -323,6 +323,7 @@ export interface InboxProposedOrderRow extends Record<string, unknown> {
   delivery_address: string | null;
   lines: unknown;
   preview_subtotal: string;
+  preview_discount: string;
   preview_tax: string;
   preview_total: string;
   canonical_order_id: string | null;
@@ -377,6 +378,7 @@ export async function getInboxConversation(
     query<InboxProposedOrderRow>(
       `SELECT po.id, po.status, po.fulfillment, po.note, po.delivery_address, po.lines,
               po.preview_subtotal::text AS preview_subtotal,
+              (po.preview_subtotal + po.preview_tax - po.preview_total)::text AS preview_discount,
               po.preview_tax::text AS preview_tax,
               po.preview_total::text AS preview_total,
               po.canonical_order_id,

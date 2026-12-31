@@ -324,6 +324,62 @@ describe("payouts at the same moment", () => {
     );
     expect(rows[0].n).toBe(1);
   });
+
+  it("a business-wide payout key raced across different runs returns a conflict and posts only once", async () => {
+    const t = await newTenant();
+    await accrue(t, t.sellerA, 100_000);
+    const first = await approvedRun(t);
+    await accrue(t, t.sellerB, 100_000);
+    const second = await approvedRun(t);
+    const key = "same-key-different-runs";
+
+    const blocker = new Client({ connectionString: urlFor(databaseName) });
+    await blocker.connect();
+    // Both requests reach their outstanding lookup after reading the key as absent.
+    // Holding this table forces that interleaving instead of relying on timing.
+    const results = await (async () => {
+      let pending: Promise<PromiseSettledResult<Awaited<ReturnType<typeof settlement.recordCommissionPayout>>>[]> | undefined;
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query("LOCK TABLE commission_settlement_lines IN ACCESS EXCLUSIVE MODE");
+        pending = Promise.allSettled([
+          settlement.recordCommissionPayout(t.id, t.paymaster, first.id, payoutFor(t, t.sellerA, 5000n), key),
+          settlement.recordCommissionPayout(t.id, t.paymaster, second.id, payoutFor(t, t.sellerB, 5000n), key),
+        ]);
+        let blocked = 0;
+        for (let attempt = 0; attempt < 100 && blocked < 2; attempt += 1) {
+          const { rows } = await db.query<{ n: number }>(
+            `SELECT COUNT(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'
+                AND query LIKE '%SELECT l.employee_id%AS employee_name%commission_settlement_lines%'`,
+          );
+          blocked = rows[0].n;
+          if (blocked < 2) await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        expect(blocked).toBe(2);
+        await blocker.query("COMMIT");
+        return await pending;
+      } finally {
+        await blocker.end();
+        await pending;
+      }
+    })();
+
+    const loser = results.findIndex((result) => result.status === "rejected");
+    expect(loser).toBeGreaterThanOrEqual(0);
+    expect(results[loser]).toMatchObject({ status: "rejected", reason: { message: "idempotency_key_conflict", status: 409 } });
+    expect(results[1 - loser]).toMatchObject({ status: "fulfilled", value: { replayed: false } });
+    const losingRun = [first, second][loser];
+    expect(await settlement.getCommissionRun(t.id, losingRun.id, ALL)).toMatchObject({ status: "payable", paidTotal: "0", payouts: [] });
+    const { rows: [counts] } = await db.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM journal_entries WHERE business_id = $1 AND source_type = 'commission_payout') AS journals,
+         (SELECT COUNT(*)::int FROM sync_events WHERE business_id = $1 AND event_type = 'commission.payout.recorded') AS outbox`,
+      [t.id],
+    );
+    expect(counts).toEqual({ journals: 1, outbox: 1 });
+    expect(await tieOut(t)).toMatchObject({ difference: "0", subledgerDifference: "0", paidTotal: "5000", unpaidCommission: "5000" });
+  });
 });
 
 describe("rollback", () => {

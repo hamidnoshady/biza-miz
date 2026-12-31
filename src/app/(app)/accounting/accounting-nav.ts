@@ -104,6 +104,7 @@ export const ACCOUNTING_SECTIONS: readonly AccountingSectionDef[] = [
   { key: "intangible-assets", label: "دارایی‌های نامشهود" },
   { key: "shareholders", label: "سهام‌داران", permission: PERMISSIONS.shareholdersView },
   { key: "financial-reports", label: "گزارش‌های مالی", permission: PERMISSIONS.reportsView },
+  { key: "income", label: "درآمدها", permission: PERMISSIONS.reportsView },
   { key: "growth", label: "رشد و بازاریابی" },
   // Accounting's *own* settings — never the platform settings page. Last in
   // the menu, the way every app's settings entry is.

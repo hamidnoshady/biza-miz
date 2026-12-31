@@ -13,7 +13,7 @@ describe("public and bearer cloud API execution targets", () => {
       "/api/connections/website", "/api/integrations/wordpress/events",
       "/api/integrations/woocommerce/webhook/id", "/api/mcp", "/api/mcp/oauth/token",
       "/api/connections/mcp/consent", "/api/well-known/oauth-authorization-server/x",
-      "/.well-known/oauth-protected-resource", "/api/cms/revalidate", "/api/cms/order-events", "/api/pairing/redeem", "/api/pairing/activate",
+      "/.well-known/oauth-protected-resource", "/api/cms/revalidate", "/api/cms/order-events", "/api/pairing/redeem", "/api/pairing/initial-sync", "/api/pairing/activate",
       "/api/local-activation/cloud",
       "/api/desktop-releases/promote",
       "/mcp/consent",

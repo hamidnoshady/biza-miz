@@ -2165,10 +2165,18 @@ textarea.input {
   border-top: 1px solid var(--p-border);
 }
 .mobileSave button {
+  height: auto;
   min-width: 0;
   min-height: 46px;
-  padding: 0 10px;
+  padding: 4px 10px;
   font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 420px) {
+  .mobileSave {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (min-width: 1080px) {
   .mobileSave {

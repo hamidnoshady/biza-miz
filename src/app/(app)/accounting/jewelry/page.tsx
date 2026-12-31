@@ -11,5 +11,5 @@ export default async function JewelryPage() {
   if (!member?.isActive || !member.permissions.has("inventory.view")) redirect("/dashboard");
   await requireIndustryForPage(session.businessId, "jewelry");
 
-  return <JewelryV20Workspace />;
+  return <JewelryV20Workspace canEditProduct={member.permissions.has("menu.edit")} />;
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission, withTenantScope } from "@/lib/auth";
+import { withTenantScope } from "@/lib/auth";
+import { requireInboxPermission } from "@/lib/conversations/inbox-authorization";
 import { PERMISSIONS } from "@/lib/permissions";
 import { isUuid } from "@/lib/uuid";
 import { createProposedOrder } from "@/lib/conversations/proposed-order-service";
@@ -14,7 +15,7 @@ import { parseProposedOrderLines } from "@/lib/conversations/proposed-order-poli
  */
 export const POST = withTenantScope(
   async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { session, error } = await requirePermission(PERMISSIONS.crmManage);
+    const { session, error } = await requireInboxPermission(PERMISSIONS.crmManage);
     if (error) return error;
 
     const { id } = await context.params;
