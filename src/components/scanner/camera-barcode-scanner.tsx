@@ -288,10 +288,10 @@ export function CameraBarcodeScanner({
   );
 
   const start = useCallback(
-    async (nextFacing: CameraFacing) => {
+    async (nextFacing: CameraFacing, initialError = "") => {
       stop();
       const session = sessionRef.current;
-      setError("");
+      setError(initialError);
       setStatus("starting");
 
       // Let a quick close (and React's development effect replay) cancel this
@@ -498,16 +498,20 @@ export function CameraBarcodeScanner({
               className="min-h-11 w-full"
               disabled={nativeBusy}
               onClick={async () => {
+                // Release the browser camera before handing it to the native activity.
+                stop();
+                const session = sessionRef.current;
                 setNativeBusy(true);
                 setError("");
                 try {
                   const res = await scanWithNativeScanner(request, { prompt: title });
-                  if (res.value) acceptRead(res.value);
+                  if (sessionRef.current !== session || acceptRead(res.value)) return;
                 } catch {
-                  setError("اسکنر بومی اندروید بسته شد یا کدی خوانده نشد. می‌توانید از دوربین صفحه یا ورود دستی استفاده کنید.");
+                  if (sessionRef.current !== session) return;
                 } finally {
                   setNativeBusy(false);
                 }
+                void start(facing, "اسکنر بومی اندروید بسته شد یا کدی خوانده نشد. می‌توانید از دوربین صفحه یا ورود دستی استفاده کنید.");
               }}
             >
               <CameraIcon className="size-4" aria-hidden="true" />

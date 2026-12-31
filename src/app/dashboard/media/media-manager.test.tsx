@@ -22,7 +22,15 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NativeBridgeError } from "@/lib/native/bridge";
 import { AssetDrawer, MediaManager, type AssetRow } from "./media-manager";
+
+const androidRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/components/native/native-provider", () => ({
+  useNative: () => androidRequest.getMockImplementation()
+    ? { kind: "android-twa", connection: "connected", request: androidRequest }
+    : { kind: "web" },
+}));
 
 afterEach(cleanup);
 
@@ -563,6 +571,37 @@ describe("MediaManager upload panel", () => {
       throw new Error(`unexpected fetch: ${url}`);
     });
   }
+
+  describe("Android picker", () => {
+    afterEach(() => {
+      androidRequest.mockReset();
+      vi.unstubAllGlobals();
+    });
+
+    it.each(["timeout", "channel_closed", "user_cancelled", "invalid_mime"] as const)(
+      "handles %s without uploading",
+      async (outcome) => {
+        const upload = vi.fn();
+        vi.stubGlobal("fetch", routeFetch({ upload }));
+        if (outcome === "invalid_mime") {
+          androidRequest.mockResolvedValue({
+            files: [{ name: "bad.txt", mimeType: "text/plain", sizeBytes: 1, base64Data: "YQ==" }],
+          });
+        } else {
+          androidRequest.mockRejectedValue(new NativeBridgeError(outcome));
+        }
+        render(<MediaManager />);
+        const button = await screen.findByText("انتخاب از دستگاه");
+        await act(async () => { fireEvent.click(button); });
+        expect(androidRequest).toHaveBeenCalledOnce();
+        expect(upload).not.toHaveBeenCalled();
+        const retry = "انتخاب فایل ناموفق بود؛ دوباره تلاش کنید.";
+        const invalid = "نوع یا حجم فایل انتخاب‌شده مجاز نیست.";
+        expect(Boolean(screen.queryByText(retry))).toBe(outcome === "timeout" || outcome === "channel_closed");
+        expect(Boolean(screen.queryByText(invalid))).toBe(outcome === "invalid_mime");
+      },
+    );
+  });
 
   it("shows one progress row per selected file and separates a fresh store from a reused duplicate", async () => {
     const fetchMock = routeFetch({

@@ -319,6 +319,7 @@ export interface NativeDeepLinkEvent {
 }
 
 export interface NativeCrmCallEndedEvent {
+  businessId: string;
   phoneNormalized: string;
   direction: "incoming" | "outgoing";
   durationSeconds: number;
@@ -882,7 +883,7 @@ export function parseDeepLinkEvent(raw: unknown): NativeDeepLinkEvent | null {
 }
 
 export function parseCrmCallEndedEvent(raw: unknown): NativeCrmCallEndedEvent | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !isBoundedString(raw.businessId, 1, 64) || !raw.businessId.trim()) return null;
   if (!isBoundedString(raw.phoneNormalized, 3, 32)) return null;
   if (raw.direction !== "incoming" && raw.direction !== "outgoing") return null;
   if (
@@ -900,6 +901,7 @@ export function parseCrmCallEndedEvent(raw: unknown): NativeCrmCallEndedEvent | 
   }
   if (!isBoundedString(raw.endedAt, 10, 64)) return null;
   return {
+    businessId: raw.businessId,
     phoneNormalized: raw.phoneNormalized,
     direction: raw.direction,
     durationSeconds: raw.durationSeconds,

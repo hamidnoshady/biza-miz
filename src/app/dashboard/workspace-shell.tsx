@@ -75,7 +75,7 @@ import { SpecialV20Shell } from "./special-v20/special-shell";
 import { WorkspaceChromeSwitch } from "./workspace-chrome-switch";
 import { HybridConnectivityNotice } from "./hybrid-connectivity-notice";
 import { getGrant } from "@/lib/platform-service";
-import { isSetupComplete } from "@/lib/setup-state";
+import { isSetupComplete, resolveActiveLocation } from "@/lib/setup-state";
 import { firstRunRedirect } from "@/lib/first-run-guard";
 import { SupportSessionBanner, SupportSessionEnded } from "./support-session-banner";
 import { LocalOfflineShellGuard } from "./local-offline-shell-guard";
@@ -244,6 +244,7 @@ export async function WorkspaceShell({
           effectiveFeatures(session.businessId),
           readDeploymentProfile(session.businessId),
           getServerSyncConfig(session.businessId),
+          resolveActiveLocation(session),
         ]),
       { locationId: session.locationId, userId: session.sub },
     ),
@@ -274,7 +275,7 @@ export async function WorkspaceShell({
   // and one assistant mount when the flag is on — not only `/dashboard`.
   // `UI_V18` is server-only; the client receives the choice as a prop.
   const v18 = uiV18Enabled();
-  const [industryResult, prefs, appAvailability, appActivationStates, workspaceServiceEnabled, features, deployment, serverSyncConfig] = tenantReads;
+  const [industryResult, prefs, appAvailability, appActivationStates, workspaceServiceEnabled, features, deployment, serverSyncConfig, queueLocation] = tenantReads;
   const runtimeRole = deploymentRole();
   // Phase 46: a Hybrid desktop shows the full menu; cloud screens open in its
   // content area (DeploymentCapabilityGate → CloudPane).
@@ -674,7 +675,12 @@ export async function WorkspaceShell({
           root layout also wraps the public/marketing pages, which have
           neither (see the component's own header comment).
         */}
-        <NativeDeviceRegistrar businessId={session.businessId} />
+        <NativeDeviceRegistrar
+          businessId={session.businessId}
+          userId={session.sub}
+          sessionId={session.employeeSessionId}
+          locationId={queueLocation?.id}
+        />
         <NotificationPushBinding identity={`${session.businessId}:${session.sub}`} />
         {/*
           Issue #909 §13 — the one place that reacts to api()'s

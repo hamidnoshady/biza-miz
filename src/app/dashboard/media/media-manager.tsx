@@ -21,6 +21,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { CameraIcon, FileUpIcon, Share2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNative } from "@/components/native/native-provider";
+import { NativeBridgeError } from "@/lib/native/bridge";
 import {
   pickNativeMediaFiles,
   pickedMediaFileToBrowserFile,
@@ -618,19 +619,24 @@ export function MediaManager() {
       fileInput.current?.click();
       return;
     }
-    const res = await pickNativeMediaFiles(native.request, {
-      mode: source,
-      acceptMimeTypes:
-        source === "camera"
-          ? ["image/jpeg", "image/png", "image/webp"]
-          : ["image/jpeg", "image/png", "image/webp", "application/pdf"],
-      multiple: source === "document",
-    });
-    if (res.files.length === 0) {
+    let files;
+    try {
+      ({ files } = await pickNativeMediaFiles(native.request, {
+        mode: source,
+        acceptMimeTypes:
+          source === "camera"
+            ? ["image/jpeg", "image/png", "image/webp"]
+            : ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+        multiple: source === "document",
+      }));
+    } catch (error) {
+      if (!(error instanceof NativeBridgeError && error.code === "user_cancelled")) {
+        setError("انتخاب فایل ناموفق بود؛ دوباره تلاش کنید.");
+      }
       return;
     }
     const converted: File[] = [];
-    for (const item of res.files) {
+    for (const item of files) {
       const validation = validatePickedMediaFile(item);
       if (!validation.valid) {
         setError("نوع یا حجم فایل انتخاب‌شده مجاز نیست.");
