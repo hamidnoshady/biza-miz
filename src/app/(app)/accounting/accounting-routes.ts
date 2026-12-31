@@ -92,6 +92,7 @@ export const ACCOUNTING_SECTION_KEYS = [
   // `/accounting/reports`; keeping the financial index explicit avoids two
   // different report screens competing for one public URL.
   "financial-reports",
+  "income",
   "growth",
   // Accounting's *own* settings, last — the shape every app's menu ends with.
   // Deliberately not the platform settings page: `/settings` is the platform

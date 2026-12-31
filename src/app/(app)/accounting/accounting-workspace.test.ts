@@ -115,6 +115,15 @@ describe("the Accounting workspace menu", () => {
     }
   });
 
+  it("keeps income in the sales group and uses the same report permission as the page", () => {
+    const group = groupsFor("owner").find((item) => item.key === "sales");
+    expect(group?.entries).toContainEqual({ label: "درآمدها", href: "/accounting/income", section: "income" });
+    const restricted = accountingWorkspaceGroups({
+      permissions: new Set([PERMISSIONS.ledgerView]), navItems: BUSINESS_NAV,
+    });
+    expect(accountingWorkspaceHrefs(restricted)).not.toContain("/accounting/income");
+  });
+
   // Issue #1128 §D — the agency's reimbursable-cost register gets a group of its
   // own rather than a slot in «عملیات»: a dealership's vehicles are what it sells,
   // whereas an agency's operations are its projects and campaigns, which live in
