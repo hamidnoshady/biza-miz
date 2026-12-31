@@ -41,11 +41,9 @@ export function createWarehouseDocumentAttachmentHandlers(
 
     const attachments = await listWarehouseDocumentAttachments(family, session.businessId, id);
     const readOnly = isWarehouseDocumentAttachmentLocked(target);
-    const permissions = membership?.permissions;
-    const canManage = !readOnly && Boolean(
-      permissions?.has?.(PERMISSIONS.inventoryAdjust)
-      && permissions?.has?.(PERMISSIONS.mediaManage),
-    );
+    const canManage = !readOnly
+      && membership.permissions.has(PERMISSIONS.inventoryAdjust)
+      && membership.permissions.has(PERMISSIONS.mediaManage);
     return NextResponse.json({ attachments, readOnly, canManage });
   });
 

@@ -248,8 +248,9 @@ export function buildWarehousePrintData(input: {
       doc.reversedOfVoucher ? `برگشتِ سند ${doc.reversedOfVoucher}` : "سند برگشتی",
     );
   }
-  const attachmentNote = doc.attachmentNames?.length
-    ? `پیوست‌ها: ${doc.attachmentNames.join("، ")}`
+  const attachmentNames = doc.attachmentNames ?? [];
+  const attachmentNote = attachmentNames.length
+    ? `پیوست‌ها: ${attachmentNames.join("، ")}`
     : null;
   return {
     business: input.business,
