@@ -138,6 +138,32 @@ interface ResolvedCharge {
   shortfallRial: number;
 }
 
+interface CouponPreview {
+  code: string;
+  found: boolean;
+  eligible: boolean;
+  refusal: string | null;
+  termMonths: number;
+  minTermMonths: number | null;
+  termEligible: boolean | null;
+  status: "active" | "paused" | "retired" | null;
+  discountKind: "percent" | "fixed" | null;
+  percentBasisPoints: number | null;
+  amountRial: number | null;
+  validFrom: string | null;
+  validUntil: string | null;
+  expired: boolean | null;
+  notYetValid: boolean | null;
+  maxRedemptions: number | null;
+  redeemedCount: number | null;
+  remainingUses: number | null;
+  maxRedemptionsPerBusiness: number | null;
+  businessRedeemedCount: number | null;
+  activeBusinessHold: boolean;
+  activeBusinessHoldUntil: string | null;
+  businessRemainingUses: number | null;
+}
+
 interface PlanSimulation {
   mode: "plan";
   readOnly: true;
@@ -150,6 +176,7 @@ interface PlanSimulation {
   termDiscountRate: number;
   stackingPolicy: string;
   promotionPolicy: PromotionPolicy;
+  couponPreview?: CouponPreview | null;
   benefits: PlanBenefitPreview[];
   quote: PlanQuote | null;
   refusal: string | null;
@@ -260,6 +287,22 @@ const INCLUSION_LABELS: Record<string, string> = {
 const STACKING_LABELS: Record<string, string> = {
   best_single: "بهترین تخفیف (بدون جمع)",
   stack: "جمع تخفیف‌ها",
+};
+
+const COUPON_STATUS_LABELS: Record<string, string> = {
+  active: "فعال",
+  paused: "متوقف",
+  retired: "بازنشسته",
+};
+
+const COUPON_REFUSAL_LABELS: Record<string, string> = {
+  coupon_not_found: "کد کوپن پیدا نشد.",
+  coupon_inactive: "کوپن فعال نیست.",
+  coupon_not_yet_valid: "زمان شروع اعتبار کوپن نرسیده است.",
+  coupon_expired: "کوپن منقضی شده است.",
+  coupon_term_not_eligible: "کوپن برای مدت انتخاب‌شده مجاز نیست.",
+  coupon_already_used: "این کسب‌وکار سهمیهٔ استفاده از کوپن را مصرف کرده است.",
+  coupon_exhausted: "ظرفیت کل کوپن به پایان رسیده است.",
 };
 
 const EXPLANATION_LABELS: Record<string, string> = {
@@ -461,6 +504,89 @@ function BenefitsTable({ benefits, title }: { benefits: PlanBenefitPreview[]; ti
   );
 }
 
+function CouponPreviewCard({
+  preview,
+  stackingPolicy,
+}: {
+  preview: CouponPreview;
+  stackingPolicy: string;
+}) {
+  const discountLabel =
+    preview.discountKind === "percent"
+      ? pct((preview.percentBasisPoints ?? 0) / 10_000)
+      : preview.discountKind === "fixed"
+        ? tomanLabel(preview.amountRial ?? 0)
+        : "—";
+  const remainingLabel =
+    preview.remainingUses === null
+      ? "نامحدود"
+      : `${toPersianDigits(preview.remainingUses)} از ${toPersianDigits(preview.maxRedemptions ?? 0)}`;
+  const businessRemainingLabel =
+    preview.businessRemainingUses === null
+      ? "—"
+      : `${toPersianDigits(preview.businessRemainingUses)} از ${toPersianDigits(preview.maxRedemptionsPerBusiness ?? 0)}`;
+  const timeStatus =
+    preview.expired === true
+      ? "منقضی شده"
+      : preview.notYetValid === true
+        ? "هنوز شروع نشده"
+        : "در بازهٔ اعتبار";
+  const activeHoldLabel = preview.activeBusinessHold
+    ? preview.activeBusinessHoldUntil
+      ? `بله (تا ${dateLabel(preview.activeBusinessHoldUntil)})`
+      : "بله"
+    : "خیر";
+  return (
+    <div className="rounded-lg border border-border bg-muted/20 p-3" aria-label="اعتبارسنجی کوپن">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-foreground">اعتبارسنجی کوپن واقعی (فقط خواندنی)</h4>
+        <span
+          className={
+            preview.eligible
+              ? "rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              : "rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300"
+          }
+        >
+          {preview.eligible
+            ? "مجاز برای این کسب‌وکار و مدت"
+            : preview.refusal === "coupon_already_used" && preview.activeBusinessHold
+              ? "رزرو فعال این کسب‌وکار برای همین کوپن مانع رزرو جدید است."
+              : COUPON_REFUSAL_LABELS[preview.refusal ?? ""] ?? preview.refusal ?? "نامشخص"}
+        </span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-4">
+        <Stat label="کد کوپن" value={preview.code || "—"} />
+        <Stat label="وضعیت کوپن" value={COUPON_STATUS_LABELS[preview.status ?? ""] ?? preview.status ?? "—"} />
+        <Stat label="نوع و میزان تخفیف" value={discountLabel} />
+        <Stat
+          label="سازگاری با مدت"
+          value={
+            preview.minTermMonths === null
+              ? "—"
+              : `${toPersianDigits(preview.termMonths)} ماهه · حداقل ${toPersianDigits(preview.minTermMonths)} ماهه (${preview.termEligible ? "سازگار" : "ناسازگار"})`
+          }
+        />
+        <Stat label="شروع اعتبار" value={dateLabel(preview.validFrom)} />
+        <Stat label="پایان اعتبار" value={preview.validUntil ? dateLabel(preview.validUntil) : "نامحدود"} />
+        <Stat label="وضعیت زمانی" value={timeStatus} />
+        <Stat label="سیاست جمع تخفیف" value={STACKING_LABELS[stackingPolicy] ?? stackingPolicy} />
+        <Stat
+          label="باقی‌ماندهٔ ظرفیت کل"
+          value={`${remainingLabel} (مصرف‌شده: ${toPersianDigits(preview.redeemedCount ?? 0)})`}
+        />
+        <Stat
+          label="باقی‌ماندهٔ سهمیهٔ این کسب‌وکار"
+          value={`${businessRemainingLabel} (مصرف‌شده: ${toPersianDigits(preview.businessRedeemedCount ?? 0)}، رزرو فعال: ${toPersianDigits(preview.activeBusinessHold ? 1 : 0)})`}
+        />
+        <Stat label="رزرو فعال این کسب‌وکار" value={activeHoldLabel} />
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        این اعتبارسنجی از همان قاعدهٔ #1378 خوانده می‌شود و هیچ رزرو، مصرف یا تغییری در کوپن و پیش‌فاکتور ایجاد نمی‌کند. باقی‌ماندهٔ ظرفیت بر اساس مصرف ثبت‌شده است و رزروهای فعال هم‌زمان (در سطح کل یا همین کسب‌وکار) ممکن است ظرفیت را کاهش دهند یا تا آزادشدن، رزرو جدید همین کسب‌وکار را مسدود کنند؛ ظرفیت نهایی هنگام رزرو/تسویه دوباره بررسی می‌شود.
+      </p>
+    </div>
+  );
+}
+
 function PlanResult({ simulation }: { simulation: PlanSimulation }) {
   const quote = simulation.quote;
   return (
@@ -478,6 +604,10 @@ function PlanResult({ simulation }: { simulation: PlanSimulation }) {
           value={`۱م: ${pct(simulation.promotionPolicy.termDiscountRates["1"] ?? 0)} | ۳م: ${pct(simulation.promotionPolicy.termDiscountRates["3"] ?? 0)} | ۱۲م: ${pct(simulation.promotionPolicy.termDiscountRates["12"] ?? 0)}`}
         />
       </div>
+
+      {simulation.couponPreview && (
+        <CouponPreviewCard preview={simulation.couponPreview} stackingPolicy={simulation.stackingPolicy} />
+      )}
 
       {!quote ? (
         <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
@@ -677,6 +807,7 @@ export function BillingSimulatorTab() {
   const [termMonths, setTermMonths] = useState("3");
   const [policyVersion, setPolicyVersion] = useState("");
   const [couponCode, setCouponCode] = useState("");
+  const [couponMode, setCouponMode] = useState<"manual" | "live">("manual");
   const [couponKind, setCouponKind] = useState<"percent" | "fixed">("percent");
   const [couponValue, setCouponValue] = useState("");
   const [businessId, setBusinessId] = useState("");
@@ -719,6 +850,18 @@ export function BillingSimulatorTab() {
         body.policyVersion = parsed;
       }
       const code = couponCode.trim();
+      if (couponMode === "live") {
+        if (code) {
+          const business = businessId.trim();
+          if (!UUID_PATTERN.test(business)) {
+            setError("شناسهٔ کسب‌وکار باید UUID معتبر باشد.");
+            return null;
+          }
+          body.couponCode = code;
+          body.businessId = business;
+        }
+        return body;
+      }
       if (code || couponValue.trim()) {
         if (!code) {
           setError("برای اعمال کوپن، کد کوپن را وارد کنید.");
@@ -862,6 +1005,19 @@ export function BillingSimulatorTab() {
                 </Field>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
+                <Field
+                  label="نحوهٔ بررسی کوپن"
+                  hint="حالت زنده کد واقعی را خواندنی اعتبارسنجی می‌کند؛ حالت دستی فقط برای پیش‌نمایش است."
+                >
+                  <select
+                    className={selectClass}
+                    value={couponMode}
+                    onChange={(event) => setCouponMode(event.target.value === "live" ? "live" : "manual")}
+                  >
+                    <option value="manual">شبیه‌سازی دستی نوع/مقدار</option>
+                    <option value="live">اعتبارسنجی کد واقعی (خواندنی)</option>
+                  </select>
+                </Field>
                 <Field label="کد کوپن (اختیاری)">
                   <input
                     className={inputClass}
@@ -870,28 +1026,51 @@ export function BillingSimulatorTab() {
                     onChange={(event) => setCouponCode(event.target.value)}
                   />
                 </Field>
-                <Field label="نوع کوپن">
-                  <select
-                    className={selectClass}
-                    value={couponKind}
-                    onChange={(event) => setCouponKind(event.target.value === "fixed" ? "fixed" : "percent")}
+                {couponMode === "live" ? (
+                  <Field
+                    label="شناسهٔ کسب‌وکار (UUID) برای بررسی کوپن"
+                    hint="سهمیهٔ هر کسب‌وکار و نتیجهٔ اعتبارسنجی برای همین شناسه خوانده می‌شود."
                   >
-                    <option value="percent">درصدی</option>
-                    <option value="fixed">مبلغ ثابت (ریال)</option>
-                  </select>
-                </Field>
-                <Field
-                  label={couponKind === "percent" ? "درصد کوپن (۱ تا ۱۰۰)" : "مبلغ کوپن (ریال)"}
-                  hint="کوپن فقط در پیش‌نمایش محاسبه می‌شود و رزرو یا مصرف نمی‌شود."
-                >
-                  <PersianNumberInput
-                    className={inputClass}
-                    inputMode="numeric"
-                    value={couponValue}
-                    onChange={(event) => setCouponValue(event.target.value)}
-                  />
-                </Field>
+                    <input
+                      className={inputClass}
+                      dir="ltr"
+                      value={businessId}
+                      placeholder="00000000-0000-0000-0000-000000000000"
+                      onChange={(event) => setBusinessId(event.target.value)}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="نوع کوپن">
+                    <select
+                      className={selectClass}
+                      value={couponKind}
+                      onChange={(event) => setCouponKind(event.target.value === "fixed" ? "fixed" : "percent")}
+                    >
+                      <option value="percent">درصدی</option>
+                      <option value="fixed">مبلغ ثابت (ریال)</option>
+                    </select>
+                  </Field>
+                )}
               </div>
+              {couponMode === "manual" ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field
+                    label={couponKind === "percent" ? "درصد کوپن (۱ تا ۱۰۰)" : "مبلغ کوپن (ریال)"}
+                    hint="کوپن فقط در پیش‌نمایش محاسبه می‌شود و رزرو یا مصرف نمی‌شود."
+                  >
+                    <PersianNumberInput
+                      className={inputClass}
+                      inputMode="numeric"
+                      value={couponValue}
+                      onChange={(event) => setCouponValue(event.target.value)}
+                    />
+                  </Field>
+                </div>
+              ) : (
+                <p className="mb-3 text-xs text-muted-foreground">
+                  کد واردشده از جدول واقعی کوپن‌ها با قواعد #1378 خوانده می‌شود تا مجوز استفاده، سازگاری مدت، بازهٔ اعتبار، باقی‌ماندهٔ ظرفیت و سیاست جمع تخفیف نمایش داده شود؛ هیچ رزرو یا مصرفی رخ نمی‌دهد.
+                </p>
+              )}
             </>
           )}
 

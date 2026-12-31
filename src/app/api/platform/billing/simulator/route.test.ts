@@ -66,12 +66,58 @@ describe("POST /api/platform/billing/simulator", () => {
     });
   });
 
+  it("validates a live coupon code read-only for a business and forwards it to the simulator", async () => {
+    const simulation = {
+      mode: "plan",
+      readOnly: true,
+      quote: null,
+      refusal: "plan_not_found",
+      couponPreview: {
+        code: "SPRING",
+        eligible: true,
+        activeBusinessHold: false,
+        activeBusinessHoldUntil: null,
+      },
+    };
+    mocks.simulate.mockResolvedValue(simulation);
+    const res = await POST(
+      request({
+        mode: "plan",
+        planKey: "pro",
+        termMonths: 3,
+        businessId: `  ${BUSINESS}  `,
+        couponCode: "  SPRING  ",
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.simulate).toHaveBeenCalledWith({
+      mode: "plan",
+      planKey: "pro",
+      termMonths: 3,
+      policyVersion: 0,
+      coupon: null,
+      couponCode: "SPRING",
+      businessId: BUSINESS,
+    });
+  });
+
   it("rejects invalid plan inputs and coupons without simulating", async () => {
     for (const body of [
       { mode: "plan", planKey: "", termMonths: 3 },
       { mode: "plan", planKey: "pro", termMonths: 6 },
       { mode: "plan", planKey: "pro", termMonths: 3, policyVersion: -1 },
       { mode: "plan", planKey: "pro", termMonths: 3, coupon: { code: "X", kind: "percent", value: 10_001 } },
+      { mode: "plan", planKey: "pro", termMonths: 3, couponCode: "SPRING" },
+      { mode: "plan", planKey: "pro", termMonths: 3, couponCode: "SPRING", businessId: "not-a-uuid" },
+      {
+        mode: "plan",
+        planKey: "pro",
+        termMonths: 3,
+        couponCode: "SPRING",
+        businessId: BUSINESS,
+        coupon: { code: "SPRING", kind: "percent", value: 1000 },
+      },
+      { mode: "plan", planKey: "pro", termMonths: 3, couponCode: 123, businessId: BUSINESS },
       { mode: "nope" },
     ]) {
       const res = await POST(request(body));

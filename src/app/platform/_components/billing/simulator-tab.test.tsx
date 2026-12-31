@@ -5,7 +5,7 @@
  * the canonical read-only API and render policy/version/wallet details without
  * triggering any mutation.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ platformFetch: vi.fn() }));
@@ -178,7 +178,73 @@ function setupApi() {
       return response({ services: [{ kind: "app", key: "accounting", label: "حسابداری" }] });
     }
     if (url === "/api/platform/billing/simulator" && init?.method === "POST") {
-      const body = (init.body ?? {}) as { mode?: string };
+      const body = (init.body ?? {}) as { mode?: string; couponCode?: string };
+      if (body.mode === "plan" && body.couponCode === "HELD") {
+        return response({
+          simulation: {
+            ...PLAN_SIMULATION,
+            termMonths: 3,
+            couponPreview: {
+              code: "HELD",
+              found: true,
+              eligible: false,
+              refusal: "coupon_already_used",
+              termMonths: 3,
+              minTermMonths: 3,
+              termEligible: true,
+              status: "active",
+              discountKind: "percent",
+              percentBasisPoints: 1000,
+              amountRial: null,
+              validFrom: "2026-01-01T00:00:00.000Z",
+              validUntil: null,
+              expired: false,
+              notYetValid: false,
+              maxRedemptions: 10,
+              redeemedCount: 4,
+              remainingUses: 6,
+              maxRedemptionsPerBusiness: 2,
+              businessRedeemedCount: 0,
+              activeBusinessHold: true,
+              activeBusinessHoldUntil: "2027-01-01T00:00:00.000Z",
+              businessRemainingUses: 1,
+            },
+          },
+        });
+      }
+      if (body.mode === "plan" && body.couponCode) {
+        return response({
+          simulation: {
+            ...PLAN_SIMULATION,
+            termMonths: 3,
+            couponPreview: {
+              code: "SPRING",
+              found: true,
+              eligible: true,
+              refusal: null,
+              termMonths: 3,
+              minTermMonths: 3,
+              termEligible: true,
+              status: "active",
+              discountKind: "percent",
+              percentBasisPoints: 1000,
+              amountRial: null,
+              validFrom: "2026-01-01T00:00:00.000Z",
+              validUntil: "2027-01-01T00:00:00.000Z",
+              expired: false,
+              notYetValid: false,
+              maxRedemptions: 10,
+              redeemedCount: 4,
+              remainingUses: 6,
+              maxRedemptionsPerBusiness: 2,
+              businessRedeemedCount: 1,
+              activeBusinessHold: false,
+              activeBusinessHoldUntil: null,
+              businessRemainingUses: 1,
+            },
+          },
+        });
+      }
       return response({ simulation: body.mode === "plan" ? PLAN_SIMULATION : HYBRID_SIMULATION });
     }
     return response({});
@@ -229,6 +295,84 @@ describe("BillingSimulatorTab", () => {
     expect(screen.getByText("plan:business:capability:ai:included")).toBeTruthy();
     expect(screen.getByText("v۲")).toBeTruthy();
     expect(screen.getByText(/۱٬۰۴۶٬۴۰۰ تومان/)).toBeTruthy();
+  });
+
+  it("validates a live coupon code read-only and shows eligibility, term, expiry, remaining uses and stacking", async () => {
+    renderTab();
+    await screen.findByLabelText(/کلید پلن/);
+    fireEvent.change(screen.getByLabelText(/نحوهٔ بررسی کوپن/), { target: { value: "live" } });
+    fireEvent.change(screen.getByLabelText("کد کوپن (اختیاری)"), { target: { value: "SPRING" } });
+    fireEvent.change(screen.getByLabelText(/شناسهٔ کسب‌وکار \(UUID\) برای بررسی کوپن/), {
+      target: { value: BUSINESS },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "محاسبهٔ شبیه‌سازی" }));
+
+    await waitFor(() =>
+      expect(mocks.platformFetch).toHaveBeenCalledWith(
+        "/api/platform/billing/simulator",
+        expect.objectContaining({
+          method: "POST",
+          body: {
+            mode: "plan",
+            planKey: "pro",
+            termMonths: 3,
+            couponCode: "SPRING",
+            businessId: BUSINESS,
+          },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText("اعتبارسنجی کوپن واقعی (فقط خواندنی)")).toBeTruthy();
+    expect(screen.getByText("مجاز برای این کسب‌وکار و مدت")).toBeTruthy();
+    expect(screen.getByText("۳ ماهه · حداقل ۳ ماهه (سازگار)")).toBeTruthy();
+    expect(screen.getByText(/۶ از ۱۰ \(مصرف‌شده: ۴\)/)).toBeTruthy();
+    expect(screen.getByText(/۱ از ۲ \(مصرف‌شده: ۱، رزرو فعال: ۰\)/)).toBeTruthy();
+    expect(within(screen.getByLabelText("اعتبارسنجی کوپن")).getByText("بهترین تخفیف (بدون جمع)")).toBeTruthy();
+    expect(screen.getByText("رزرو فعال این کسب‌وکار")).toBeTruthy();
+    expect(screen.getByText("خیر")).toBeTruthy();
+    expect(screen.getByText(/هیچ رزرو، مصرف یا تغییری/)).toBeTruthy();
+  });
+
+  it("shows an active same-business hold as blocking a new reservation despite positive remaining quota", async () => {
+    renderTab();
+    await screen.findByLabelText(/کلید پلن/);
+    fireEvent.change(screen.getByLabelText(/نحوهٔ بررسی کوپن/), { target: { value: "live" } });
+    fireEvent.change(screen.getByLabelText("کد کوپن (اختیاری)"), { target: { value: "HELD" } });
+    fireEvent.change(screen.getByLabelText(/شناسهٔ کسب‌وکار \(UUID\) برای بررسی کوپن/), {
+      target: { value: BUSINESS },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "محاسبهٔ شبیه‌سازی" }));
+
+    const card = await screen.findByLabelText("اعتبارسنجی کوپن");
+    expect(
+      within(card).getByText("رزرو فعال این کسب‌وکار برای همین کوپن مانع رزرو جدید است."),
+    ).toBeTruthy();
+    expect(within(card).getByText("رزرو فعال این کسب‌وکار")).toBeTruthy();
+    expect(within(card).getByText(/^بله \(تا /)).toBeTruthy();
+    expect(within(card).getByText(/۱ از ۲ \(مصرف‌شده: ۰، رزرو فعال: ۱\)/)).toBeTruthy();
+    expect(
+      within(card).getByText(/رزروهای فعال هم‌زمان \(در سطح کل یا همین کسب‌وکار\)/),
+    ).toBeTruthy();
+  });
+
+  it("blocks a live coupon request with an invalid business id before calling the API", async () => {
+    renderTab();
+    await screen.findByLabelText(/کلید پلن/);
+    fireEvent.change(screen.getByLabelText(/نحوهٔ بررسی کوپن/), { target: { value: "live" } });
+    fireEvent.change(screen.getByLabelText("کد کوپن (اختیاری)"), { target: { value: "SPRING" } });
+    fireEvent.change(screen.getByLabelText(/شناسهٔ کسب‌وکار \(UUID\) برای بررسی کوپن/), {
+      target: { value: "bad-id" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "محاسبهٔ شبیه‌سازی" }));
+
+    expect(await screen.findByText("شناسهٔ کسب‌وکار باید UUID معتبر باشد.")).toBeTruthy();
+    expect(
+      mocks.platformFetch.mock.calls.some(
+        ([url, init]) => url === "/api/platform/billing/simulator" && init?.method === "POST",
+      ),
+    ).toBe(false);
   });
 
   it("previews hybrid setup/rental, term offers and wallet shortfall", async () => {

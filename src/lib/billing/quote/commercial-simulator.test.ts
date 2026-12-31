@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   resolveServiceRentalCharge: vi.fn(),
   setupChargeFromContext: vi.fn(),
   readServiceTermOffer: vi.fn(),
+  previewCoupon: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -34,6 +35,9 @@ vi.mock("@/lib/billing/quote/plan-quote-service", () => ({
 vi.mock("@/lib/billing/quote/promotion-policy", () => ({
   readPromotionPolicy: mocks.readPromotionPolicy,
   termDiscountRateFor: mocks.termDiscountRateFor,
+}));
+vi.mock("@/lib/billing/quote/coupon-service", () => ({
+  previewCoupon: mocks.previewCoupon,
 }));
 
 import { runCommercialSimulation } from "./commercial-simulator";
@@ -133,6 +137,148 @@ describe("runCommercialSimulation", () => {
       }),
     );
     expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it("validates a live coupon code read-only and applies it only when eligible", async () => {
+    const promotionPolicy = {
+      termDiscountRates: { 1: 0, 3: 0.1, 12: 0.2 },
+      stackingPolicy: "best_single" as const,
+    };
+    const quote = {
+      planKey: "pro",
+      termMonths: 3,
+      lines: [],
+      totals: { grossRial: 1000, discountRial: 100, couponDiscountRial: 80, taxRial: 74, netRial: 894 },
+      period: { start: "2026-01-01T00:00:00.000Z", end: "2026-04-01T00:00:00.000Z" },
+      issuedAt: "2026-01-01T00:00:00.000Z",
+      expiresAt: "2026-01-01T00:15:00.000Z",
+      stackingPolicy: "best_single" as const,
+    };
+    const preview = {
+      code: "SPRING",
+      found: true,
+      eligible: true,
+      refusal: null,
+      termMonths: 3,
+      minTermMonths: 1,
+      termEligible: true,
+      status: "active" as const,
+      discountKind: "percent" as const,
+      percentBasisPoints: 1000,
+      amountRial: null,
+      validFrom: "2026-01-01T00:00:00.000Z",
+      validUntil: null,
+      expired: false,
+      notYetValid: false,
+      maxRedemptions: 10,
+      redeemedCount: 2,
+      remainingUses: 8,
+      maxRedemptionsPerBusiness: 1,
+      businessRedeemedCount: 0,
+      activeBusinessHold: false,
+      activeBusinessHoldUntil: null,
+      businessRemainingUses: 1,
+      coupon: { code: "SPRING", kind: "percent" as const, value: 1000 },
+    };
+    mocks.readPromotionPolicy.mockResolvedValue(promotionPolicy);
+    mocks.readCommercialSettings.mockResolvedValue({ tax_rate_bps: 900 });
+    mocks.readPlanBenefits.mockResolvedValue(new Map());
+    mocks.termDiscountRateFor.mockReturnValue(0.1);
+    mocks.previewCoupon.mockResolvedValue(preview);
+    mocks.quotePlanSubscription.mockResolvedValue({ ok: true, quote });
+
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    const result = await runCommercialSimulation({
+      mode: "plan",
+      planKey: "pro",
+      termMonths: 3,
+      policyVersion: 2,
+      businessId: BUSINESS,
+      couponCode: "  SPRING  ",
+      now,
+    });
+
+    expect(mocks.previewCoupon).toHaveBeenCalledWith({
+      code: "SPRING",
+      businessId: BUSINESS,
+      termMonths: 3,
+      now,
+    });
+    expect(mocks.quotePlanSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        coupon: { code: "SPRING", kind: "percent", value: 1000 },
+        stackingPolicy: "best_single",
+      }),
+    );
+    expect(result.mode).toBe("plan");
+    if (result.mode !== "plan") throw new Error("unexpected mode");
+    expect(result.couponPreview).toEqual(preview);
+    expect(result.quote).toEqual(quote);
+  });
+
+  it("does not apply a live coupon blocked by an active same-business hold", async () => {
+    const promotionPolicy = {
+      termDiscountRates: { 1: 0, 3: 0.1, 12: 0.2 },
+      stackingPolicy: "best_single" as const,
+    };
+    const quote = {
+      planKey: "pro",
+      termMonths: 3,
+      lines: [],
+      totals: { grossRial: 1000, discountRial: 100, couponDiscountRial: 0, taxRial: 81, netRial: 981 },
+      period: { start: "2026-01-01T00:00:00.000Z", end: "2026-04-01T00:00:00.000Z" },
+      issuedAt: "2026-01-01T00:00:00.000Z",
+      expiresAt: "2026-01-01T00:15:00.000Z",
+      stackingPolicy: "best_single" as const,
+    };
+    const preview = {
+      code: "SPRING",
+      found: true,
+      eligible: false,
+      refusal: "coupon_already_used",
+      termMonths: 3,
+      minTermMonths: 3,
+      termEligible: true,
+      status: "active" as const,
+      discountKind: "percent" as const,
+      percentBasisPoints: 1000,
+      amountRial: null,
+      validFrom: "2026-01-01T00:00:00.000Z",
+      validUntil: null,
+      expired: false,
+      notYetValid: false,
+      maxRedemptions: 10,
+      redeemedCount: 2,
+      remainingUses: 8,
+      maxRedemptionsPerBusiness: 2,
+      businessRedeemedCount: 0,
+      activeBusinessHold: true,
+      activeBusinessHoldUntil: "2026-01-01T00:15:00.000Z",
+      businessRemainingUses: 1,
+      coupon: null,
+    };
+    mocks.readPromotionPolicy.mockResolvedValue(promotionPolicy);
+    mocks.readCommercialSettings.mockResolvedValue({ tax_rate_bps: 900 });
+    mocks.readPlanBenefits.mockResolvedValue(new Map());
+    mocks.termDiscountRateFor.mockReturnValue(0.1);
+    mocks.previewCoupon.mockResolvedValue(preview);
+    mocks.quotePlanSubscription.mockResolvedValue({ ok: true, quote });
+
+    const result = await runCommercialSimulation({
+      mode: "plan",
+      planKey: "pro",
+      termMonths: 3,
+      couponCode: "SPRING",
+      businessId: BUSINESS,
+      now: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    expect(mocks.quotePlanSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ coupon: null }),
+    );
+    expect(result.mode).toBe("plan");
+    if (result.mode !== "plan") throw new Error("unexpected mode");
+    expect(result.couponPreview).toEqual(preview);
   });
 
   it("runs payg through resolveMeterCharge and reports wallet shortfall", async () => {

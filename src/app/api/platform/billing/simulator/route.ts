@@ -52,12 +52,26 @@ export const POST = withPlatformScope(async (req: Request) => {
       coupon = { code, kind, value };
     }
 
+    let couponCode: string | undefined;
+    let businessId: string | undefined;
+    if (body.couponCode !== undefined && body.couponCode !== null && body.couponCode !== "") {
+      if (typeof body.couponCode !== "string") return bad("invalid_coupon");
+      const code = body.couponCode.trim();
+      if (coupon) return bad("invalid_coupon");
+      if (!code || code.length > 64) return bad("invalid_coupon");
+      const business = typeof body.businessId === "string" ? body.businessId.trim() : "";
+      if (!UUID_PATTERN.test(business)) return bad("invalid_business");
+      couponCode = code;
+      businessId = business;
+    }
+
     const simulation = await runCommercialSimulation({
       mode: "plan",
       planKey,
       termMonths: body.termMonths,
       policyVersion,
       coupon,
+      ...(couponCode ? { couponCode, businessId } : {}),
     });
     return NextResponse.json({ simulation });
   }
