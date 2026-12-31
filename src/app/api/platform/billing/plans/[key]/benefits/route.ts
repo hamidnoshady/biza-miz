@@ -143,6 +143,13 @@ export const POST = withPlatformScope(
     if (rawBenefitId.length < 5 || rawBenefitId.length > 300) return bad("invalid_benefit_id");
     const identity = parseBenefitId(rawBenefitId);
     if (!identity) return bad("invalid_benefit_id");
+    const needsService = identity.kind === "setup_once" || identity.kind === "enabled_time";
+    const needsMeter =
+      identity.kind === "metered_usage" ||
+      identity.kind === "allowance_overage" ||
+      identity.kind === "provider_cost";
+    if (needsService && !identity.service) return bad("invalid_benefit_id");
+    if (needsMeter && !identity.meterKey) return bad("invalid_benefit_id");
 
     const rawInclusion = body.inclusion;
     if (rawInclusion !== "included" && rawInclusion !== "discounted" && rawInclusion !== "uncovered") {

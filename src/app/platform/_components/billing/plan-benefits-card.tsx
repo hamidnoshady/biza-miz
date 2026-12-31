@@ -96,7 +96,7 @@ function inclusionSummary(benefit: Pick<PlanBenefit, "inclusion" | "discountBasi
 function benefitErrorText(code: string, status: number): string {
   switch (code) {
     case "benefit_version_conflict":
-      return "این مزیت هم‌زمان تغییر کرده است؛ نسخهٔ تازه بارگذاری شد. تغییر خود را دوباره اعمال کنید.";
+      return "این مزیت هم‌زمان تغییر کرده است؛ فهرست تازه بارگذاری شد. برای اعمال دوباره، ردیف را از فهرست تازه ویرایش کنید.";
     case "plan_retired":
       return "پلن بازنشسته قابل ویرایش نیست.";
     case "plan_not_found":
@@ -142,6 +142,7 @@ export function PlanBenefitsCard({
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [previewVersion, setPreviewVersion] = useState("0");
 
   const [benefitId, setBenefitId] = useState("");
@@ -162,6 +163,7 @@ export function PlanBenefitsCard({
     setApproved(false);
     setPolicyVersion("0");
     setExpectedUpdatedAt(null);
+    setConflict(false);
   }, []);
 
   const load = useCallback(async () => {
@@ -206,6 +208,7 @@ export function PlanBenefitsCard({
   function startEdit(benefit: PlanBenefit) {
     setError("");
     setInfo("");
+    setConflict(false);
     setBenefitId(benefit.benefitId);
     setInclusion(benefit.inclusion);
     setDiscountPercent(
@@ -220,6 +223,7 @@ export function PlanBenefitsCard({
 
   async function saveBenefit(ev: FormEvent) {
     ev.preventDefault();
+    if (conflict) return;
     setError("");
     setInfo("");
     const trimmedId = benefitId.trim();
@@ -272,9 +276,10 @@ export function PlanBenefitsCard({
     }
     setError(benefitErrorText(result.data.error ?? "", result.status));
     if (result.data.error === "benefit_version_conflict") {
-      if (typeof result.data.currentUpdatedAt === "string") {
-        setExpectedUpdatedAt(result.data.currentUpdatedAt);
-      }
+      // Keep the stale token and form values: an immediate retry must not
+      // overwrite the concurrent edit with the fresher version. The operator
+      // must explicitly re-edit the row from the refreshed list.
+      setConflict(true);
       await load();
     }
   }
@@ -396,7 +401,7 @@ export function PlanBenefitsCard({
               تأییدشده (فعال در قیمت‌گذاری)
             </label>
           </div>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || conflict}>
             {busy ? <Loader2Icon className="size-4 animate-spin" /> : <PencilIcon className="size-4" />}
             {expectedUpdatedAt ? "ذخیرهٔ تغییرات مزیت" : "ذخیرهٔ مزیت"}
           </Button>

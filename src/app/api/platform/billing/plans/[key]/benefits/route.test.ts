@@ -128,6 +128,35 @@ describe("plan benefits admin API", () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
+  it("allows standalone capability access but rejects targetless charge kinds", async () => {
+    const saved = row({
+      benefit_id: "capability:ai/access",
+      benefit_kind: "access",
+      capability_key: "ai",
+      service_kind: null,
+      service_key: null,
+      meter_key: null,
+    });
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ status: "active" }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [saved] });
+
+    const response = await POST(
+      postRequest({ ...validBody, benefitId: "capability:ai/access" }),
+      context(),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).benefit).toMatchObject({
+      benefitId: "capability:ai/access",
+      benefitKind: "access",
+      serviceKind: null,
+      serviceKey: null,
+      meterKey: null,
+    });
+  });
+
   it("requires billing.manage and recent auth before writes", async () => {
     mocks.requireCapability.mockResolvedValueOnce({ error: new Response(null, { status: 403 }) });
     expect((await POST(postRequest(validBody), context())).status).toBe(403);
@@ -140,6 +169,11 @@ describe("plan benefits admin API", () => {
   it("validates identity and commercial combinations without opening a transaction", async () => {
     for (const body of [
       { ...validBody, benefitId: "not-a-benefit" },
+      { ...validBody, benefitId: "capability:services.activation/setup_once" },
+      { ...validBody, benefitId: "capability:ai.chat/enabled_time" },
+      { ...validBody, benefitId: "capability:ai.chat/metered_usage" },
+      { ...validBody, benefitId: "capability:ai.chat/allowance_overage" },
+      { ...validBody, benefitId: "capability:ai.chat/provider_cost", providerCostPolicy: "absorbed" },
       { ...validBody, inclusion: "discounted", discountBasisPoints: 0 },
       { ...validBody, inclusion: "uncovered", discountBasisPoints: 100 },
       { ...validBody, inclusion: "uncovered", chargesTariffWhenIncluded: true },

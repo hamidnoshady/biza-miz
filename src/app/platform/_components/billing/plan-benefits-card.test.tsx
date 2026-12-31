@@ -179,5 +179,45 @@ describe("PlanBenefitsCard", () => {
       ([url, init]) => url === "/api/platform/billing/plans/business/benefits" && (init?.method ?? "GET") === "GET",
     );
     expect(benefitGets.length).toBeGreaterThanOrEqual(2);
+
+    const saveButton = screen.getByRole("button", { name: "ذخیرهٔ تغییرات مزیت" }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    fireEvent.click(saveButton);
+    fireEvent.submit(saveButton.closest("form")!);
+    const postCallsAfterConflict = mocks.platformFetch.mock.calls.filter(
+      ([url, init]) => url === "/api/platform/billing/plans/business/benefits" && init?.method === "POST",
+    );
+    expect(postCallsAfterConflict).toHaveLength(1);
+
+    mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url === "/api/platform/billing/plans/business/benefits" && (init?.method ?? "GET") === "GET") {
+        return ok({
+          planKey: "business",
+          planStatus: "active",
+          benefits: [{ ...BENEFIT_B, updatedAt: "2026-12-31T12:20:00.000Z" }],
+          preview: { policyVersion: 0, effective: [] },
+        });
+      }
+      if (init?.method === "POST") {
+        return ok({ benefit: { ...BENEFIT_B, updatedAt: "2026-12-31T12:30:00.000Z" } });
+      }
+      return ok({});
+    });
+
+    fireEvent.click(screen.getByTitle(`ویرایش مزیت ${B}`));
+    fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ تغییرات مزیت" }));
+    await waitFor(() =>
+      expect(
+        mocks.platformFetch.mock.calls.filter(
+          ([url, init]) => url === "/api/platform/billing/plans/business/benefits" && init?.method === "POST",
+        ),
+      ).toHaveLength(2),
+    );
+    const secondPost = mocks.platformFetch.mock.calls.filter(
+      ([url, init]) => url === "/api/platform/billing/plans/business/benefits" && init?.method === "POST",
+    )[1];
+    expect(secondPost[1].body).toEqual(
+      expect.objectContaining({ expectedUpdatedAt: "2026-12-31T12:20:00.000Z" }),
+    );
   });
 });
