@@ -15,6 +15,8 @@ import { toLatinDigits } from "@/lib/digits";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { tomanLabel, formatRial, parseSafeIntInput } from "@/lib/platform-money";
 import { ManagedRetailPricingCard } from "./managed-pricing-card";
+import { BillingCommercialGuide } from "./commercial-guide";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   api,
   Button,
@@ -63,6 +65,22 @@ interface MessagePkg {
   sortOrder: number;
 }
 
+/** FX conversion input: blank means unset, while zero/negative are not allowed (schema CHECK > 0). */
+export function parseUsdRialRateInput(raw: string): number | null | "invalid" {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = parseSafeIntInput(trimmed, { min: 1 });
+  return parsed === null ? "invalid" : parsed;
+}
+
+/** Field-specific FX rate status: only a positive rate is configured; zero is not free. */
+export function usdRialRateStatusText(rate: number | null): string {
+  if (rate == null || rate <= 0) {
+    return "نرخ تبدیل دلار تعیین نشده است (نامشخص؛ باید بزرگ‌تر از صفر باشد).";
+  }
+  return `نرخ تبدیل دلار ثبت‌شده: ${formatRial(rate)} ریال.`;
+}
+
 export function BillingUsageTab() {
   const canManage = useCan()("billing.manage");
   const [rates, setRates] = useState<RatesData | null>(null);
@@ -93,14 +111,18 @@ export function BillingUsageTab() {
 
   if (!rates) {
     return (
-      <Card title="تعرفه مصرف و اعتبار">
-        {error ? <ErrorBox>{error}</ErrorBox> : <SkeletonRows rows={6} />}
-      </Card>
+      <div className="space-y-4">
+        <BillingCommercialGuide active="usage" />
+        <Card title="تعرفه مصرف و اعتبار">
+          {error ? <ErrorBox>{error}</ErrorBox> : <SkeletonRows rows={6} />}
+        </Card>
+      </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      <BillingCommercialGuide active="usage" />
       <ErrorBox>{error}</ErrorBox>
       {info && <InfoBox>{info}</InfoBox>}
 
@@ -147,7 +169,7 @@ export function BillingUsageTab() {
 
 // ---------------------------------------------------------------------------
 
-function AiRatesCard({
+export function AiRatesCard({
   rates,
   canManage,
   busy,
@@ -162,14 +184,14 @@ function AiRatesCard({
   onSaved: (rates: RatesData) => Promise<void> | void;
   onError: (message: string) => void;
 }) {
-  const [usdRate, setUsdRate] = useState(rates.ai.usdRialRate ? String(rates.ai.usdRialRate) : "");
+  const [usdRate, setUsdRate] = useState(rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "");
   const [maxTurn, setMaxTurn] = useState(String(Math.round(rates.ai.maxTurnRial / 10)));
   const [inputRate, setInputRate] = useState(String(rates.ai.inputCostRialPerMillion));
   const [outputRate, setOutputRate] = useState(String(rates.ai.outputCostRialPerMillion));
   const [marginPct, setMarginPct] = useState(String(rates.ai.revenueMarginPercent));
   const [costingEnabled, setCostingEnabled] = useState(rates.ai.gatewayCostingEnabled);
   useEffect(() => {
-    setUsdRate(rates.ai.usdRialRate ? String(rates.ai.usdRialRate) : "");
+    setUsdRate(rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "");
     setMaxTurn(String(Math.round(rates.ai.maxTurnRial / 10)));
     setInputRate(String(rates.ai.inputCostRialPerMillion));
     setOutputRate(String(rates.ai.outputCostRialPerMillion));
@@ -184,17 +206,29 @@ function AiRatesCard({
     rates.ai.gatewayCostingEnabled,
   ]);
 
+  const baseline = JSON.stringify({
+    usdRate: rates.ai.usdRialRate != null && rates.ai.usdRialRate > 0 ? String(rates.ai.usdRialRate) : "",
+    maxTurn: String(Math.round(rates.ai.maxTurnRial / 10)),
+    inputRate: String(rates.ai.inputCostRialPerMillion),
+    outputRate: String(rates.ai.outputCostRialPerMillion),
+    marginPct: String(rates.ai.revenueMarginPercent),
+    costingEnabled: rates.ai.gatewayCostingEnabled,
+  });
+  useUnsavedForm(canManage && JSON.stringify({ usdRate, maxTurn, inputRate, outputRate, marginPct, costingEnabled }) !== baseline);
+
   async function save(ev: FormEvent) {
     ev.preventDefault();
     onError("");
-    const parsedUsd =
-      usdRate.trim() === "" ? 0 : parseSafeIntInput(usdRate, { min: 0 });
+    const parsedUsd = parseUsdRialRateInput(usdRate);
+    if (parsedUsd === "invalid") {
+      onError("نرخ تبدیل دلار باید عدد صحیح بزرگ‌تر از صفر باشد؛ خالی یعنی تعیین‌نشده.");
+      return;
+    }
     const parsedMaxTurn = parseSafeIntInput(maxTurn, { min: 0 });
     const parsedInput = parseSafeIntInput(inputRate, { min: 0 });
     const parsedOutput = parseSafeIntInput(outputRate, { min: 0 });
     const parsedMargin = parseSafeIntInput(marginPct, { min: 0, max: 1000 });
     if (
-      parsedUsd === null ||
       parsedMaxTurn === null ||
       parsedInput === null ||
       parsedOutput === null ||
@@ -209,7 +243,7 @@ function AiRatesCard({
       method: "PUT",
       body: JSON.stringify({
         ai: {
-          usdRialRate: parsedUsd > 0 ? parsedUsd : null,
+          usdRialRate: parsedUsd,
           maxTurnRial: parsedMaxTurn * 10,
           inputCostRialPerMillion: parsedInput,
           outputCostRialPerMillion: parsedOutput,
@@ -228,7 +262,7 @@ function AiRatesCard({
       <form onSubmit={save} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
           <Field label="نرخ تبدیل دلار به ریال" hint="هزینهٔ گزارش‌شدهٔ LiteLLM (دلار) با این نرخ به ریال تبدیل و از کیف پول کسر می‌شود.">
-            <PersianNumberInput className={inputClass} inputMode="numeric" value={usdRate} onChange={(e) => setUsdRate(e.target.value)} disabled={!canManage} placeholder="مثلاً ۷۰۰٬۰۰۰" />
+            <PersianNumberInput className={inputClass} inputMode="numeric" value={usdRate} onChange={(e) => setUsdRate(e.target.value)} disabled={!canManage} placeholder={rates.ai.usdRialRate == null || rates.ai.usdRialRate <= 0 ? "خالی = تعیین‌نشده (بزرگ‌تر از ۰)" : "مثلاً ۷۰۰٬۰۰۰"} />
           </Field>
           <Field
             label="حداقل اعتبار لازم / آستانهٔ پیش‌بررسی هر گفت‌وگو (تومان)"
@@ -259,8 +293,11 @@ function AiRatesCard({
           </Button>
         )}
       </form>
-      <p className="mt-3 text-xs text-muted-foreground">
-        اعتبار ماهانهٔ هوش مصنوعیِ هر پلن در تب «پلن‌ها و بسته‌ها» تنظیم می‌شود. اتصال فنی LiteLLM (مدل‌ها، کلیدها و مسیریابی) در{" "}
+      <p className="mt-3 text-xs leading-6 text-muted-foreground">
+        {usdRialRateStatusText(rates.ai.usdRialRate)}{" "}
+        صفر در فیلدهایی که سرور اجازه می‌دهد معنای صریحِ خودش را دارد: نرخ پایهٔ صفر یعنی تعرفهٔ پایهٔ صفر (نه «رایگان» عمومی)،
+        آستانهٔ حداقل اعتبار صفر یعنی بدون حداقل، و حاشیهٔ سود ۰٪ یعنی بدون افزوده؛ هیچ‌کدام با «تعیین‌نشده» یکی نیستند.
+        نرخ تبدیل دلار صفر مجاز نیست. اعتبار ماهانهٔ هوش مصنوعیِ هر پلن در تب «پلن‌ها و بسته‌ها» تنظیم می‌شود. اتصال فنی LiteLLM (مدل‌ها، کلیدها و مسیریابی) در{" "}
         <Link href="/platform/ai" className="underline">بخش هوش مصنوعی</Link> مدیریت می‌شود.
       </p>
     </Card>
@@ -288,6 +325,8 @@ function MessagingRatesCard({
     setSms(String(rates.messaging.rate.smsRialPerSegment));
     setEmail(String(rates.messaging.rate.emailRialPerSend));
   }, [rates.messaging.rate.smsRialPerSegment, rates.messaging.rate.emailRialPerSend]);
+
+  useUnsavedForm(canManage && (sms !== String(rates.messaging.rate.smsRialPerSegment) || email !== String(rates.messaging.rate.emailRialPerSend)));
 
   async function save(ev: FormEvent) {
     ev.preventDefault();
@@ -363,6 +402,15 @@ function MediaRatesCard({
     setFreeQuota(String(rates.media.freeQuotaMb));
     setEnhance(String(Math.round(rates.media.enhancePriceRial / 10)));
   }, [rates.media]);
+
+  const mediaBaseline = JSON.stringify({
+    billingEnabled: rates.media.billingEnabled,
+    flat: String(Math.round(rates.media.dailyFlatRial / 10)),
+    perGb: String(Math.round(rates.media.dailyPerGbRial / 10)),
+    freeQuota: String(rates.media.freeQuotaMb),
+    enhance: String(Math.round(rates.media.enhancePriceRial / 10)),
+  });
+  useUnsavedForm(canManage && JSON.stringify({ billingEnabled, flat, perGb, freeQuota, enhance }) !== mediaBaseline);
 
   async function save(ev: FormEvent) {
     ev.preventDefault();
@@ -453,6 +501,7 @@ function PackagesEditor({
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [credit, setCredit] = useState("");
+  useUnsavedForm(canManage && (name !== "" || price !== "" || credit !== ""));
 
   async function add(ev: FormEvent) {
     ev.preventDefault();

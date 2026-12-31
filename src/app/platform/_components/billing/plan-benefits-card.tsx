@@ -16,6 +16,7 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { parseBenefitId } from "@/lib/billing/resolver/identities";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   api,
   Button,
@@ -153,6 +154,10 @@ export function PlanBenefitsCard({
   const [approved, setApproved] = useState(false);
   const [policyVersion, setPolicyVersion] = useState("0");
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState(() => JSON.stringify({ benefitId: "", inclusion: "included", discountPercent: "", chargesTariff: false, providerPolicy: "", approved: false, policyVersion: "0" }));
+  const applyBaseline = useCallback((v: { benefitId: string; inclusion: Inclusion; discountPercent: string; chargesTariff: boolean; providerPolicy: ProviderCostPolicy; approved: boolean; policyVersion: string }) => setBaseline(JSON.stringify(v)), []);
+  const formState = { benefitId, inclusion, discountPercent, chargesTariff, providerPolicy, approved, policyVersion };
+  useUnsavedForm(canManage && JSON.stringify(formState) !== baseline);
 
   const resetForm = useCallback(() => {
     setBenefitId("");
@@ -164,7 +169,8 @@ export function PlanBenefitsCard({
     setPolicyVersion("0");
     setExpectedUpdatedAt(null);
     setConflict(false);
-  }, []);
+    applyBaseline({ benefitId: "", inclusion: "included", discountPercent: "", chargesTariff: false, providerPolicy: "", approved: false, policyVersion: "0" });
+  }, [applyBaseline]);
 
   const load = useCallback(async () => {
     setLoadError("");
@@ -219,6 +225,15 @@ export function PlanBenefitsCard({
     setApproved(benefit.approved);
     setPolicyVersion(String(benefit.policyVersion));
     setExpectedUpdatedAt(benefit.updatedAt);
+    applyBaseline({
+      benefitId: benefit.benefitId,
+      inclusion: benefit.inclusion,
+      discountPercent: benefit.inclusion === "discounted" ? String(benefit.discountBasisPoints / 100) : "",
+      chargesTariff: benefit.chargesTariffWhenIncluded,
+      providerPolicy: benefit.providerCostPolicy ?? "",
+      approved: benefit.approved,
+      policyVersion: String(benefit.policyVersion),
+    });
   }
 
   async function saveBenefit(ev: FormEvent) {

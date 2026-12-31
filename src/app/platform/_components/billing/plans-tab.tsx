@@ -23,7 +23,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { formatJalali, toGregorian } from "@/lib/jalali";
-import { toLatinDigits } from "@/lib/digits";
+import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import {
   PlatformConfirmDialog,
@@ -31,6 +31,8 @@ import {
 } from "@/components/platform/dialogs";
 import { tomanLabel } from "@/lib/platform-money";
 import { PlanBenefitsCard } from "./plan-benefits-card";
+import { BillingCommercialGuide } from "./commercial-guide";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   api,
   Button,
@@ -162,6 +164,7 @@ export function BillingPlansTab() {
 
   return (
     <div className="space-y-4">
+      <BillingCommercialGuide active="plans" />
       <ErrorBox>{error}</ErrorBox>
       {info && <InfoBox>{info}</InfoBox>}
       {canManage && (
@@ -204,17 +207,13 @@ export function BillingPlansTab() {
                   </span>
                 </span>
                 <span className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                  <span className="tabular-nums">
-                    {plan.monthlyPriceRial ? `${tomanLabel(plan.monthlyPriceRial)}/ماه` : "بدون هزینهٔ پایه"}
-                  </span>
+                  <span className="tabular-nums">{planPriceText(plan.monthlyPriceRial)}</span>
                   <span className="tabular-nums">
                     شعبه: {limitText(plan.branchLimit)} · عضو: {limitText(plan.memberLimit)} · سفارش: {limitText(plan.monthlyOrderLimit)}
                   </span>
-                  {plan.monthlyAiCreditRial ? (
-                    <span className="tabular-nums text-violet-700 dark:text-violet-300">
-                      ✦ {tomanLabel(plan.monthlyAiCreditRial)} اعتبار AI
-                    </span>
-                  ) : null}
+                  <span className="tabular-nums text-violet-700 dark:text-violet-300">
+                    ✦ {planAiCreditText(plan.monthlyAiCreditRial)}
+                  </span>
                 </span>
               </button>
             ))}
@@ -323,8 +322,25 @@ export function BillingPlansTab() {
   );
 }
 
+/** Explicit plan money: null is unavailable, 0 is an explicit free price. */
+export function planPriceText(rial: number | null): string {
+  if (rial == null) return "قیمت پایه تعیین نشده (نامشخص)";
+  if (rial === 0) return "رایگان صریح (۰ تومان/ماه)";
+  return `${tomanLabel(rial)}/ماه`;
+}
+
+/** Explicit AI allowance: null is not configured, 0 is an explicit zero allowance. */
+export function planAiCreditText(rial: number | null): string {
+  if (rial == null) return "اعتبار AI تعیین نشده";
+  if (rial === 0) return "بدون اعتبار AI (۰ صریح)";
+  return `${tomanLabel(rial)} اعتبار AI`;
+}
+
+/** Limits: null is unlimited, 0 is an explicit zero quota (not "unset"). */
 export function limitText(limit: number | null): string {
-  return limit == null ? "نامحدود" : String(limit);
+  if (limit == null) return "نامحدود";
+  if (limit === 0) return "۰ (بدون سهمیه)";
+  return toPersianDigits(limit);
 }
 
 // ---------------------------------------------------------------------------
@@ -356,8 +372,9 @@ function CreatePlanCard({
     ev.preventDefault();
     onError("");
     const toRial = (v: string) => {
-      const parsed = Number(toLatinDigits(v || "0"));
-      return parsed > 0 ? parsed * 10 : null;
+      if (v.trim() === "") return null;
+      const parsed = Number(toLatinDigits(v));
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed * 10 : null;
     };
     const limitPayload = (draft: LimitDraft) =>
       draft.unlimited
@@ -510,8 +527,8 @@ function PlanIdentityCard({
 }) {
   const [name, setName] = useState(plan.name);
   const [description, setDescription] = useState(plan.description ?? "");
-  const [price, setPrice] = useState(plan.monthlyPriceRial ? String(Math.round(plan.monthlyPriceRial / 10)) : "");
-  const [aiCredit, setAiCredit] = useState(plan.monthlyAiCreditRial ? String(Math.round(plan.monthlyAiCreditRial / 10)) : "");
+  const [price, setPrice] = useState(plan.monthlyPriceRial != null ? String(Math.round(plan.monthlyPriceRial / 10)) : "");
+  const [aiCredit, setAiCredit] = useState(plan.monthlyAiCreditRial != null ? String(Math.round(plan.monthlyAiCreditRial / 10)) : "");
   const [branches, setBranches] = useState<LimitDraft>(
     plan.branchLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.branchLimit) },
   );
@@ -523,11 +540,24 @@ function PlanIdentityCard({
   );
   const [graceDays, setGraceDays] = useState(String(plan.graceDays));
 
+  const baseline = useMemo(() => JSON.stringify({
+    name: plan.name,
+    description: plan.description ?? "",
+    price: plan.monthlyPriceRial != null ? String(Math.round(plan.monthlyPriceRial / 10)) : "",
+    aiCredit: plan.monthlyAiCreditRial != null ? String(Math.round(plan.monthlyAiCreditRial / 10)) : "",
+    branches: plan.branchLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.branchLimit) },
+    members: plan.memberLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.memberLimit) },
+    orders: plan.monthlyOrderLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.monthlyOrderLimit) },
+    graceDays: String(plan.graceDays),
+  }), [plan]);
+  const current = JSON.stringify({ name, description, price, aiCredit, branches, members, orders, graceDays });
+  useUnsavedForm(canManage && current !== baseline);
+
   useEffect(() => {
     setName(plan.name);
     setDescription(plan.description ?? "");
-    setPrice(plan.monthlyPriceRial ? String(Math.round(plan.monthlyPriceRial / 10)) : "");
-    setAiCredit(plan.monthlyAiCreditRial ? String(Math.round(plan.monthlyAiCreditRial / 10)) : "");
+    setPrice(plan.monthlyPriceRial != null ? String(Math.round(plan.monthlyPriceRial / 10)) : "");
+    setAiCredit(plan.monthlyAiCreditRial != null ? String(Math.round(plan.monthlyAiCreditRial / 10)) : "");
     setBranches(plan.branchLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.branchLimit) });
     setMembers(plan.memberLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.memberLimit) });
     setOrders(plan.monthlyOrderLimit == null ? { unlimited: true, value: "" } : { unlimited: false, value: String(plan.monthlyOrderLimit) });
@@ -538,8 +568,9 @@ function PlanIdentityCard({
     ev.preventDefault();
     onError("");
     const toRial = (v: string) => {
-      const parsed = Number(toLatinDigits(v || "0"));
-      return parsed > 0 ? parsed * 10 : null;
+      if (v.trim() === "") return null;
+      const parsed = Number(toLatinDigits(v));
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed * 10 : null;
     };
     const limitPayload = (draft: LimitDraft) =>
       draft.unlimited ? { unlimited: true, value: null } : { unlimited: false, value: Number(toLatinDigits(draft.value || "0")) };
@@ -699,6 +730,7 @@ function CapabilityEditorCard({
   const [price, setPrice] = useState("");
   const [freeUntil, setFreeUntil] = useState("");
   const [freeLimit, setFreeLimit] = useState("");
+  useUnsavedForm(canManage && (featureKey !== "" || pricingModel !== "included" || price !== "" || freeUntil !== "" || freeLimit !== ""));
 
   async function saveFeature(ev: FormEvent) {
     ev.preventDefault();
@@ -828,9 +860,9 @@ function CapabilityEditorCard({
               <p className="text-sm font-medium text-foreground">{f.featureName ?? f.featureKey}</p>
               <p className="text-xs text-muted-foreground">
                 {MODEL_LABELS[f.pricingModel]}
-                {f.pricingModel !== "included" && f.priceRial > 0 && ` · ${tomanLabel(f.priceRial)}`}
+                {f.pricingModel !== "included" && ` · ${f.priceRial === 0 ? "رایگان صریح (۰ تومان)" : tomanLabel(f.priceRial)}`}
                 {f.freeUntil && ` · رایگان تا ${formatJalali(f.freeUntil, { withMonthName: true })}`}
-                {f.freeLimit != null && ` · ${String(f.freeLimit)} استفادهٔ رایگان`}
+                {f.freeLimit != null && ` · ${toPersianDigits(f.freeLimit)} استفادهٔ رایگان${f.freeLimit === 0 ? " (۰ صریح)" : ""}`}
               </p>
             </div>
             {canManage && (

@@ -29,6 +29,8 @@ import { formatJalali } from "@/lib/jalali";
 import { tomanLabel } from "@/lib/platform-money";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { PlatformConfirmDialog } from "@/components/platform/dialogs";
+import { BillingCommercialGuide } from "./commercial-guide";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   Button,
   Card,
@@ -106,12 +108,13 @@ function prepaidOfferTitle(termMonths: PrepaidTermMonths): string {
   return termMonths === 1 ? "قیمت ماهانه" : `بستهٔ ${toPersianDigits(termMonths)} ماهه`;
 }
 
-function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
+function PrepaidOfferEditor({ service, canManage }: { service: ServiceRow; canManage: boolean }) {
   const [termMonths, setTermMonths] = useState<PrepaidTermMonths>(1);
   const [version, setVersion] = useState<number | null>(null);
   const [amount, setAmount] = useState("");
   const [published, setPublished] = useState(false);
   const [publishedAmount, setPublishedAmount] = useState("");
+  const [loadedAmount, setLoadedAmount] = useState("");
   const [revising, setRevising] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
@@ -124,6 +127,7 @@ function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
   const revisingPublished = published && revising;
   const title = prepaidOfferTitle(termMonths);
   const amountLabel = termMonths === 1 ? "مبلغ یک ماه (ریال)" : `مبلغ ${title} (ریال)`;
+  useUnsavedForm(canManage && canEdit && amount !== loadedAmount);
 
   useEffect(() => {
     let active = true;
@@ -131,6 +135,7 @@ function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
     setAmount("");
     setPublished(false);
     setPublishedAmount("");
+    setLoadedAmount("");
     setRevising(false);
     setMessage("");
     const query = new URLSearchParams({
@@ -144,6 +149,7 @@ function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
       const price = result.data.price;
       setVersion(price?.version ?? 0);
       setAmount(price ? String(price.priceRial) : "");
+      setLoadedAmount(price ? String(price.priceRial) : "");
       setPublishedAmount(price ? String(price.priceRial) : "");
       setPublished(price?.published ?? false);
       setRevising(false);
@@ -172,6 +178,7 @@ function PrepaidOfferEditor({ service }: { service: ServiceRow }) {
       setVersion(result.data.price.version);
       setPublished(result.data.price.published);
       setPublishedAmount(String(result.data.price.priceRial));
+      setLoadedAmount(String(result.data.price.priceRial));
       setAmount(String(result.data.price.priceRial));
       setRevising(false);
     }
@@ -279,6 +286,18 @@ export function BillingServicesTab() {
   const current = services.find((service) => identityOf(service) === selected) ?? null;
   const hourlyRialPreview = Math.max(0, Math.floor(Number(hourlyToman.replace(/[^\d]/g, "") || "0"))) * 10;
   const equivalentHoursPreview = Number(hours.replace(/[^\d.]/g, "") || "0");
+  const tariffBaseline = current
+    ? JSON.stringify({
+        mode: current.tariff?.setupMode ?? "fixed",
+        fixedToman: current.tariff ? String(Math.floor(current.tariff.setupFixedRial / 10)) : "",
+        hours: current.tariff ? String(current.tariff.setupEquivalentHours || 168) : "168",
+        hourlyToman: current.tariff ? String(Math.floor(current.tariff.hourlyRateRial / 10)) : "",
+        note: current.tariff?.note ?? "",
+        published: current.tariff?.published ?? true,
+      })
+    : null;
+  const tariffCurrent = JSON.stringify({ mode, fixedToman, hours, hourlyToman, note, published });
+  useUnsavedForm(canManage && tariffBaseline !== null && tariffCurrent !== tariffBaseline);
 
   useEffect(() => {
     if (!current) return;
@@ -337,18 +356,22 @@ export function BillingServicesTab() {
 
   if (!data) {
     return (
-      <Card title="راه‌اندازی سرویس و نرخ ساعتی">
-        {error ? <ErrorBox>{error}</ErrorBox> : <p className="text-sm text-muted-foreground">در حال بارگذاری…</p>}
-      </Card>
+      <>
+        <BillingCommercialGuide active="services" />
+        <Card title="راه‌اندازی سرویس و نرخ ساعتی">
+          {error ? <ErrorBox>{error}</ErrorBox> : <p className="text-sm text-muted-foreground">در حال بارگذاری…</p>}
+        </Card>
+      </>
     );
   }
 
   return (
     <div className="space-y-4">
+      <BillingCommercialGuide active="services" />
       <ErrorBox>{error}</ErrorBox>
       {info && <InfoBox>{info}</InfoBox>}
 
-      {canManage && current && <PrepaidOfferEditor key={identityOf(current)} service={current} />}
+      {canManage && current && <PrepaidOfferEditor key={identityOf(current)} service={current} canManage={canManage} />}
       <Card title="تعرفهٔ راه‌اندازی و اجارهٔ ساعتی هر سرویس">
         <p className="mb-3 text-xs leading-6 text-muted-foreground">
           هزینهٔ راه‌اندازی برای هر کسب‌وکار فقط <span className="font-medium text-foreground">یک‌بار</span> و به‌ازای هویت پایدار سرویس
@@ -384,16 +407,22 @@ export function BillingServicesTab() {
                     </td>
                     <td className="py-2 tabular-nums text-foreground">
                       {service.tariff
-                        ? service.tariff.setupMode === "hour_equivalent"
-                          ? `${tomanLabel(service.setupRial)} (${toPersianDigits(service.tariff.setupEquivalentHours)} ساعت)`
-                          : tomanLabel(service.setupRial)
-                        : "—"}
+                        ? service.setupRial === 0
+                          ? `رایگان صریح (۰ تومان)${service.tariff.setupMode === "hour_equivalent" ? ` · ${toPersianDigits(service.tariff.setupEquivalentHours)} ساعت` : ""}`
+                          : service.tariff.setupMode === "hour_equivalent"
+                            ? `${tomanLabel(service.setupRial)} (${toPersianDigits(service.tariff.setupEquivalentHours)} ساعت)`
+                            : tomanLabel(service.setupRial)
+                        : "تعیین‌نشده / منتشرنشده"}
                     </td>
                     <td className="py-2 tabular-nums text-foreground">
-                      {service.tariff ? `${tomanLabel(service.tariff.hourlyRateRial)} / ساعت` : "—"}
+                      {service.tariff
+                        ? service.tariff.hourlyRateRial === 0
+                          ? "رایگان صریح (۰ تومان) / ساعت"
+                          : `${tomanLabel(service.tariff.hourlyRateRial)} / ساعت`
+                        : "تعیین‌نشده / منتشرنشده"}
                     </td>
                     <td className="py-2 text-muted-foreground">
-                      {service.eligible ? "قابل فعال‌سازی" : "بدون تعرفه (قفل)"}
+                      {service.eligible ? "قابل فعال‌سازی (دارای تعرفهٔ منتشرشده)" : "بدون تعرفهٔ منتشرشده (قفل)"}
                     </td>
                     <td className="py-2 text-xs text-muted-foreground">
                       {service.tariff

@@ -29,6 +29,7 @@ import { BillingMetersTab, BillingRulesTab, BillingSpendTab } from "../_componen
 import { BillingRetentionTab, BillingServicesTab } from "../_components/billing/services-tab";
 import { BillingSignupAccessTab } from "../_components/billing/signup-access-panel";
 import { BillingSimulatorTab } from "../_components/billing/simulator-tab";
+import { UnsavedChangesProvider } from "../_components/billing/unsaved-changes-provider";
 
 export default function PlatformBillingPage() {
   const can = useCan();
@@ -62,21 +63,23 @@ export default function PlatformBillingPage() {
 
       <BillingTabBar active={tab} onChange={setTab} can={can} />
 
-      {tab === "overview" && <BillingOverviewTab />}
-      {tab === "plans" && <BillingPlansTab />}
-      {tab === "usage" && <BillingUsageTab />}
-      {tab === "meters" && <BillingMetersTab />}
-      {tab === "subscriptions" && <BillingSubscriptionsTab />}
-      {tab === "invoices" && <BillingInvoicesTab />}
-      {tab === "payments" && <BillingPaymentsTab />}
-      {tab === "spend" && <BillingSpendTab />}
-      {tab === "services" && <BillingServicesTab />}
-      {tab === "simulator" && <BillingSimulatorTab />}
-      {tab === "signup" && <BillingSignupAccessTab />}
-      {tab === "retention" && <BillingRetentionTab />}
-      {tab === "gateways" && <BillingGatewaysTab />}
-      {tab === "rules" && <BillingRulesTab />}
-      {tab === "audit" && <BillingAuditTab />}
+      <UnsavedChangesProvider>
+        {tab === "overview" && <BillingOverviewTab />}
+        {tab === "plans" && <BillingPlansTab />}
+        {tab === "usage" && <BillingUsageTab />}
+        {tab === "meters" && <BillingMetersTab />}
+        {tab === "subscriptions" && <BillingSubscriptionsTab />}
+        {tab === "invoices" && <BillingInvoicesTab />}
+        {tab === "payments" && <BillingPaymentsTab />}
+        {tab === "spend" && <BillingSpendTab />}
+        {tab === "services" && <BillingServicesTab />}
+        {tab === "simulator" && <BillingSimulatorTab />}
+        {tab === "signup" && <BillingSignupAccessTab />}
+        {tab === "retention" && <BillingRetentionTab />}
+        {tab === "gateways" && <BillingGatewaysTab />}
+        {tab === "rules" && <BillingRulesTab />}
+        {tab === "audit" && <BillingAuditTab />}
+      </UnsavedChangesProvider>
     </div>
   );
 }
