@@ -8,7 +8,7 @@ vi.mock("@/lib/db", () => ({
   withTenantTransaction: vi.fn(),
 }));
 
-import { previewCoupon, resolveCoupon } from "./coupon-service";
+import { previewCoupon, redeemCouponForQuote, resolveCoupon } from "./coupon-service";
 
 const BUSINESS = "7f9c2b1e-4d3a-4e8f-9a1b-2c3d4e5f6a7b";
 const NOW = new Date("2026-12-31T12:00:00.000Z");
@@ -321,5 +321,81 @@ describe("previewCoupon", () => {
       remainingUses: null,
       coupon: null,
     });
+  });
+});
+
+describe("redeemCouponForQuote capacity boundary", () => {
+  it("lets every live hold settle when max_redemptions equals redeemed_count + live holds", async () => {
+    let redeemed = 3;
+    let holds = 4;
+    const maxRedemptions = redeemed + holds;
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes("UPDATE billing_coupon_redemptions")) {
+          if (holds === 0) return { rows: [] };
+          holds -= 1;
+          return { rows: [{ id: `redemption-${holds}` }] };
+        }
+        if (sql.includes("UPDATE billing_coupons")) {
+          if (redeemed >= maxRedemptions) return { rows: [] };
+          redeemed += 1;
+          return { rows: [{ id: "coupon-1" }] };
+        }
+        return { rows: [] };
+      }),
+    };
+
+    for (let index = 0; index < 4; index += 1) {
+      await expect(
+        redeemCouponForQuote(client as never, {
+          couponId: "coupon-1",
+          quoteId: `quote-${index}`,
+          businessId: BUSINESS,
+        }),
+      ).resolves.toEqual({ ok: true });
+    }
+    expect(redeemed).toBe(7);
+    expect(holds).toBe(0);
+  });
+
+  it("refuses the hold that no longer fits once the cap is below redeemed_count + live holds", async () => {
+    // 3 already redeemed + 4 live holds but a stale cap of 6: the fourth
+    // reservation that was valid when quoted can no longer settle.
+    let redeemed = 3;
+    let holds = 4;
+    const maxRedemptions = 6;
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes("UPDATE billing_coupon_redemptions")) {
+          if (holds === 0) return { rows: [] };
+          holds -= 1;
+          return { rows: [{ id: `redemption-${holds}` }] };
+        }
+        if (sql.includes("UPDATE billing_coupons")) {
+          if (redeemed >= maxRedemptions) return { rows: [] };
+          redeemed += 1;
+          return { rows: [{ id: "coupon-1" }] };
+        }
+        return { rows: [] };
+      }),
+    };
+
+    for (let index = 0; index < 3; index += 1) {
+      await expect(
+        redeemCouponForQuote(client as never, {
+          couponId: "coupon-1",
+          quoteId: `quote-${index}`,
+          businessId: BUSINESS,
+        }),
+      ).resolves.toEqual({ ok: true });
+    }
+    await expect(
+      redeemCouponForQuote(client as never, {
+        couponId: "coupon-1",
+        quoteId: "quote-3",
+        businessId: BUSINESS,
+      }),
+    ).resolves.toEqual({ ok: false, error: "coupon_exhausted" });
+    expect(redeemed).toBe(6);
   });
 });

@@ -59,6 +59,11 @@ const ACTION_LABELS: Record<string, string> = {
   "wallet.adjusted": "تنظیم دستی کیف پول",
   "refund.created": "ثبت بازپرداخت",
   "billing.spend_policy.updated": "تغییر سیاست سقف هزینه",
+  "billing.coupon.created": "ایجاد کوپن",
+  "billing.coupon.updated": "ویرایش کوپن",
+  "billing.coupon.paused": "توقف کوپن",
+  "billing.coupon.resumed": "ازسرگیری کوپن",
+  "billing.coupon.retired": "بازنشستگی کوپن",
 };
 
 export function BillingAuditTab() {

@@ -29,10 +29,12 @@ import {
 type RegisterDirty = (id: string, dirty: boolean) => void;
 
 const DirtyRegistryContext = createContext<RegisterDirty | null>(null);
+const DiscardGenerationContext = createContext(0);
 
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const dirtyIds = useRef(new Set<string>());
   const [dirtyCount, setDirtyCount] = useState(0);
+  const [discardGeneration, setDiscardGeneration] = useState(0);
 
   const register = useCallback((id: string, dirty: boolean) => {
     const had = dirtyIds.current.has(id);
@@ -46,12 +48,19 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     onDiscard: () => {
       dirtyIds.current.clear();
       setDirtyCount(0);
+      // A confirmed discard may only clear the form(s) that actually reset;
+      // re-reporting lets any other still-dirty form stay tracked after the
+      // local discard callback runs (e.g. cancelling one card's edit while
+      // another draft on the same tab remains dirty).
+      setDiscardGeneration((value) => value + 1);
     },
   });
 
   return (
     <DirtyRegistryContext.Provider value={register}>
-      {children}
+      <DiscardGenerationContext.Provider value={discardGeneration}>
+        {children}
+      </DiscardGenerationContext.Provider>
       <UnsavedChangesDialog guard={guard}>
         {toPersianDigits(dirtyCount)} فرم در این صفحه تغییرات ذخیره‌نشده دارد. اگر این صفحه یا این تب را ترک کنید، این تغییرات از بین می‌روند.
       </UnsavedChangesDialog>
@@ -65,12 +74,13 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
  */
 export function useUnsavedForm(dirty: boolean) {
   const register = useContext(DirtyRegistryContext);
+  const discardGeneration = useContext(DiscardGenerationContext);
   const id = useId();
 
   useEffect(() => {
     if (!register) return;
     register(id, dirty);
-  }, [register, id, dirty]);
+  }, [register, id, dirty, discardGeneration]);
 
   useEffect(() => {
     if (!register) return;
