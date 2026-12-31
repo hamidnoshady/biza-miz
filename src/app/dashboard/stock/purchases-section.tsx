@@ -21,6 +21,8 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import Decimal from "decimal.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PurchasePaymentAccountSelect } from "@/app/dashboard/purchase-payment-account-select";
 import { JournalPeekDialog } from "@/app/(app)/accounting/journal-peek-dialog";
@@ -401,6 +403,7 @@ function PurchaseHistory({
   listError: string;
 }) {
   const money = useMoney();
+  const purchaseParam = useSearchParams()?.get("purchase")?.toLowerCase();
   // Expanded receipt detail, keyed by purchase id. `null` = loading. The
   // token invalidates outstanding fetches: expanding one row and quickly
   // another (or collapsing during the flight) must not let an older response
@@ -413,6 +416,7 @@ function PurchaseHistory({
 
   const loadDetail = useCallback((id: string) => {
     const request = ++detailRequestRef.current;
+    setExpandedId(id);
     setDetail(null);
     setDetailError("");
     api<PurchaseDetail>(`/api/stock/purchases/${id}`)
@@ -427,16 +431,20 @@ function PurchaseHistory({
       });
   }, []);
 
+  useEffect(() => {
+    if (isUuid(purchaseParam)) loadDetail(purchaseParam);
+  }, [purchaseParam, loadDetail]);
+
+  function closeDetail() {
+    detailRequestRef.current += 1;
+    setExpandedId(null);
+    setDetail(null);
+    setDetailError("");
+  }
+
   function toggleExpanded(id: string) {
-    if (expandedId === id) {
-      detailRequestRef.current += 1;
-      setExpandedId(null);
-      setDetail(null);
-      setDetailError("");
-      return;
-    }
-    setExpandedId(id);
-    loadDetail(id);
+    if (expandedId === id) closeDetail();
+    else loadDetail(id);
   }
 
   // Print-ready copy of a posted receipt (issue #915 phase 3). The HTML is
@@ -475,6 +483,13 @@ function PurchaseHistory({
 
   const pages = pagination?.pages ?? 1;
   const total = pagination?.total ?? purchases.length;
+  // A linked receipt may not be on this page. Reuse the expanded row from
+  // its authorized detail response without changing register counts or totals.
+  const linkedOutsidePage = isUuid(purchaseParam) && expandedId === purchaseParam &&
+    !purchases.some((purchase) => purchase.id === purchaseParam);
+  const displayedPurchases = linkedOutsidePage && detail
+    ? [{ ...detail.purchase, lineCount: detail.lines.length }, ...purchases]
+    : purchases;
   const hasFilter = Boolean(filterSupplier || filterFrom || filterTo || filterStatus || filterItem || filterInvoice);
 
   return (
@@ -542,6 +557,20 @@ function PurchaseHistory({
         </div>
       ) : null}
 
+      {linkedOutsidePage && !detail ? (
+        <div className="space-y-2">
+          {detailError ? <ErrorBox>{detailError}</ErrorBox> : (
+            <LoadingSkeleton rows={2} compact label="در حال بارگذاری جزئیات خرید" />
+          )}
+          {detailError ? (
+            <V18Button type="button" size="sm" onClick={() => loadDetail(purchaseParam)}>
+              تلاش دوباره
+            </V18Button>
+          ) : null}
+          <V18Button type="button" size="sm" variant="ghost" onClick={closeDetail}>بستن</V18Button>
+        </div>
+      ) : null}
+
       {listError ? (
         <div className="space-y-2">
           <p className="text-sm text-destructive" role="alert">{listError}</p>
@@ -549,13 +578,13 @@ function PurchaseHistory({
             تلاش دوباره
           </V18Button>
         </div>
-      ) : purchases.length === 0 ? (
+      ) : displayedPurchases.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
           {hasFilter ? "خریدی مطابق فیلترها یافت نشد." : "هنوز خریدی ثبت نشده است."}
         </p>
       ) : (
         <ul className="divide-y divide-border/80 text-sm">
-          {purchases.map((p) => {
+          {displayedPurchases.map((p) => {
             const isExpanded = expandedId === p.id;
             return (
               <li key={p.id} className="py-2">

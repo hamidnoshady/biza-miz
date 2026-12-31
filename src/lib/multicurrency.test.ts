@@ -7,6 +7,7 @@
  * base value exactly across however many settlements a lot takes, and a
  * revaluation's gain/loss flips with the account's normal side.
  */
+import { reviewedRevaluation } from "./multicurrency";
 import { describe, expect, it } from "vitest";
 import {
   buildMulticurrencyDocument,
@@ -16,6 +17,7 @@ import {
   isValidRateText,
   minorToMajorText,
   multicurrencyDocumentProblemMessage,
+  planSettlementLots,
   parseMulticurrencyEntryPayload,
   parseRatePayload,
   parseSettlementPayload,
@@ -345,6 +347,31 @@ describe("consumeOpenLots — exact FIFO settlement", () => {
     expect(consumeOpenLots([lot("l1", 50n, 30n)], 0n)).toEqual({ ok: false, problem: "invalid_amount" });
     expect(consumeOpenLots([lot("l1", 50n, 30n)], -1n)).toEqual({ ok: false, problem: "invalid_amount" });
   });
+
+  it("amount mode previews all open lots FIFO and matches the posted allocation when boxes were checked", () => {
+    const lots = [
+      { ...lot("old-30", 30n, 30n), entryDate: "2026-01-01" },
+      { ...lot("old-30b", 30n, 30n), entryDate: "2026-01-02" },
+      { ...lot("new-100", 100n, 100n), entryDate: "2026-01-03" },
+    ];
+    // Operator checked only the newest lot, then typed 50.
+    const plan = planSettlementLots(lots, ["new-100"], true);
+    expect(plan.mode).toBe("amount");
+    expect(plan.lots.map((l) => l.lineId)).toEqual(["old-30", "old-30b", "new-100"]);
+    const consumed = consumeOpenLots(plan.lots, 50n);
+    expect(consumed.ok).toBe(true);
+    if (!consumed.ok) return;
+    expect(consumed.value.map((a) => ({ lineId: a.lineId, foreignApplied: a.foreignApplied }))).toEqual([
+      { lineId: "old-30", foreignApplied: 30n },
+      { lineId: "old-30b", foreignApplied: 20n },
+    ]);
+    expect(consumed.value).toHaveLength(2);
+
+    // Without an amount, the checked subset stays authoritative.
+    const selectedPlan = planSettlementLots(lots, ["new-100"], false);
+    expect(selectedPlan.mode).toBe("selection");
+    expect(selectedPlan.lots.map((l) => l.lineId)).toEqual(["new-100"]);
+  });
 });
 
 describe("realized & unrealized FX", () => {
@@ -521,4 +548,13 @@ describe("policy constants", () => {
   it("round-trips a rate that is itself the base (IRR when base is IRR)", () => {
     expect(convertToBaseMinor(1000n, IRR_RATE, 0)).toBe(1000n);
   });
+});
+
+it("binds revaluation retries to the reviewed selection and expires at the boundary", () => {
+  const review = { currencyCode: "USD", asOf: "2026-01-01", reviewVersion: "a".repeat(64), idempotencyKey: "retry", expiresAt: 100 };
+  expect(reviewedRevaluation(review, "EUR", review.asOf, 10)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", "2026-01-02", 10)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", review.asOf, 100)).toBeNull();
+  expect(reviewedRevaluation(review, "USD", review.asOf, 99)).toEqual(reviewedRevaluation(review, "USD", review.asOf, 1));
+  expect(reviewedRevaluation(review, "USD", review.asOf, 1)?.idempotencyKey).toBe("retry");
 });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission, withTenantScope } from "@/lib/auth";
+import { withTenantScope } from "@/lib/auth";
+import { requireInboxPermission } from "@/lib/conversations/inbox-authorization";
 import { PERMISSIONS } from "@/lib/permissions";
 import { isUuid } from "@/lib/uuid";
 import { isConversationStatus } from "@/lib/conversations/order-status";
@@ -13,7 +14,7 @@ import { getInboxConversation, mutateConversation } from "@/lib/conversations/co
  * decides who a person is, which must not happen on a read-only grant.
  */
 export const GET = withTenantScope(async (_request: NextRequest, context: { params: Promise<{ id: string }> }) => {
-  const { session, error } = await requirePermission(PERMISSIONS.crmView);
+  const { session, error } = await requireInboxPermission(PERMISSIONS.crmView);
   if (error) return error;
 
   const { id } = await context.params;
@@ -33,7 +34,7 @@ type MutationBody =
 
 export const PATCH = withTenantScope(
   async (request: NextRequest, context: { params: Promise<{ id: string }> }) => {
-    const { session, error } = await requirePermission(PERMISSIONS.crmManage);
+    const { session, error } = await requireInboxPermission(PERMISSIONS.crmManage);
     if (error) return error;
 
     const { id } = await context.params;

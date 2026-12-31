@@ -14,6 +14,12 @@ import { canViewCrmSection, crmFallbackHref } from "../crm-routes";
  * Owner/manager only: the dashboard aggregates the whole customer base's spend,
  * the pipeline's expected value and consent coverage. A cashier who lands here
  * from a bookmark is sent to the directory rather than out of the app.
+ *
+ * The page's V18 shell (canonical two-row command header, KPI tiles, panels,
+ * featured playbooks, skeletons) is owned by `overview-section.tsx` inside
+ * `.v18-surface-root`; `crm-app-shell.tsx` renders no legacy header above this
+ * route, so the migrated home carries exactly one `<h1>`. This file stays a
+ * pure gate: session, section permission, then the section screen.
  */
 export default async function CrmOverviewPage() {
   const session = await getSession();

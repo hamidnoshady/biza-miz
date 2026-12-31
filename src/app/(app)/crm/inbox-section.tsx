@@ -53,7 +53,7 @@ import {
   SectionCardSkeleton,
   StatusBadge,
 } from "@/app/dashboard/page-chrome";
-import { FilterChip, FilterChipRow, SearchField } from "@/app/dashboard/filters";
+import { SearchField } from "@/app/dashboard/filters";
 import { api, ErrorBox, Field, InfoBox, inputClass } from "@/app/dashboard/ui";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useMoney } from "@/components/money/money-context";
@@ -85,6 +85,7 @@ import {
 } from "@/lib/conversations/order-status";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { crmCustomerHref } from "./crm-routes";
+import styles from "./inbox-section.module.css";
 
 interface ConversationSummary {
   id: string;
@@ -137,6 +138,7 @@ interface ProposedOrder {
   delivery_address: string | null;
   lines: { menuItemId: string; name: string; unitPrice: number; quantity: number; lineTotal: number }[];
   preview_subtotal: string;
+  preview_discount: string;
   preview_tax: string;
   preview_total: string;
   canonical_order_id: string | null;
@@ -421,21 +423,32 @@ export function InboxSection({ permissions }: { permissions?: readonly string[] 
       </div>
 
       <div className="space-y-3">
-        <FilterChipRow label="فیلتر وضعیت گفتگو">
-          {INBOX_STATUS_FILTERS.map((entry) => (
-            <FilterChip
-              key={entry.key}
-              selected={status === entry.key}
-              onClick={() => setStatus(entry.key)}
-              title={entry.description}
+        <div className="v18-surface-root">
+          <div className="v19-filter-row" role="group" data-tour-id="page.filters" aria-label="فیلتر وضعیت گفتگو">
+            {INBOX_STATUS_FILTERS.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                className={`v19-filter-chip ${styles.filterChip}`}
+                aria-pressed={status === entry.key}
+                onClick={() => setStatus(entry.key)}
+                title={entry.description}
+              >
+                {status === entry.key ? <CheckIcon size={14} aria-hidden="true" /> : null}
+                {entry.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`v19-filter-chip ${styles.filterChip}`}
+              aria-pressed={syncFailure}
+              onClick={() => setSyncFailure((value) => !value)}
             >
-              {entry.label}
-            </FilterChip>
-          ))}
-          <FilterChip selected={syncFailure} onClick={() => setSyncFailure((value) => !value)}>
-            خطای همگام‌سازی
-          </FilterChip>
-        </FilterChipRow>
+              {syncFailure ? <CheckIcon size={14} aria-hidden="true" /> : null}
+              خطای همگام‌سازی
+            </button>
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-end gap-2">
           <SearchField
@@ -1087,7 +1100,7 @@ function ContextPanel({
               <li key={proposal.id} className="rounded-lg border border-border/70 p-2">
                 <p className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-foreground">
-                    {money.formatText(proposal.preview_total)}
+                    مبلغ برآوردی: {money.formatText(proposal.preview_total)}
                   </span>
                   <StatusBadge tone={toneFor(proposedOrderStatusTone(proposal.status))}>
                     {proposedOrderStatusLabel(proposal.status)}
@@ -1097,6 +1110,11 @@ function ContextPanel({
                   {toPersianDigits(String(Array.isArray(proposal.lines) ? proposal.lines.length : 0))} قلم ·{" "}
                   {proposal.fulfillment === "delivery" ? "ارسال" : "تحویل حضوری"}
                 </p>
+                {Number(proposal.preview_discount) > 0 ? (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    تخفیف خودکار: {money.formatText(proposal.preview_discount)}
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -1360,7 +1378,7 @@ function DraftDialog({
           </Field>
 
           <p className="flex items-center justify-between text-sm font-semibold">
-            <span>جمع پیش‌نمایش</span>
+            <span>جمع اقلام پیش از تخفیف و مالیات</span>
             <span>{money.format(subtotal)}</span>
           </p>
         </div>
@@ -1422,6 +1440,7 @@ function ConfirmDialog({
           <InfoBox>
             با تأیید، سفارش واقعی ساخته می‌شود و اثرهای انبار و حسابداری طبق چرخهٔ رسمی سفارش آغاز
             می‌شود. قیمت دوباره از فهرست خوانده می‌شود؛ اگر تغییر کرده باشد، تأیید متوقف می‌شود.
+            تخفیف و مالیات هم در زمان ثبت دوباره محاسبه می‌شوند.
           </InfoBox>
           <ul className="divide-y divide-border/70 rounded-lg border border-border/70">
             {Array.isArray(proposal.lines)
@@ -1435,10 +1454,28 @@ function ConfirmDialog({
                 ))
               : null}
           </ul>
-          <p className="flex items-center justify-between text-sm font-semibold">
-            <span>مبلغ قابل پرداخت</span>
-            <span>{money.formatText(proposal.preview_total)}</span>
-          </p>
+          <dl className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <dt>جمع اقلام</dt>
+              <dd>{money.formatText(proposal.preview_subtotal)}</dd>
+            </div>
+            {Number(proposal.preview_discount) > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <dt>تخفیف خودکار</dt>
+                <dd>{money.formatText(proposal.preview_discount)}</dd>
+              </div>
+            ) : null}
+            {Number(proposal.preview_tax) > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <dt>مالیات</dt>
+                <dd>{money.formatText(proposal.preview_tax)}</dd>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <dt>مبلغ قابل پرداخت برآوردی</dt>
+              <dd>{money.formatText(proposal.preview_total)}</dd>
+            </div>
+          </dl>
           {proposal.note ? (
             <p className="text-xs leading-6 text-muted-foreground">یادداشت: {proposal.note}</p>
           ) : null}

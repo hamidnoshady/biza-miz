@@ -76,7 +76,15 @@ shown as its own line («تنظیمات شعبه از ابر») on the sync pane
 push or pull and does not change the overall sync badge. The operator's
 «به‌روزرسانی» (`sync-now`) runs the same profile fetch first, forced past the
 30-second gate and a pending backoff, so a click is an answer from the cloud and
-not a replay of the last tick.
+a forced event push also claims rows whose per-row `next_push_at` backoff is in
+the future (retracted, errored/quarantined and out-of-branch rows stay excluded);
+not a replay of the last tick. `POST /api/server-sync/reconcile` also accepts
+`send` (Local → Cloud: master push and event push) and `receive` (Cloud → Local:
+forced branch profile, master pull and event pull); `sync-now` remains both.
+One owner-requested round is serialized per business with a Postgres advisory
+lock (a concurrent click answers 409 `sync_in_progress`), and the response
+reports `state: "verified"` only when every executed step succeeded, otherwise
+`partial` with the failed step's result.
 
 **Rollout: deploy the cloud first.** The shift events (`shift.opened@1`,
 `shift.closed@1`) record on both sides. A desktop still on an older version

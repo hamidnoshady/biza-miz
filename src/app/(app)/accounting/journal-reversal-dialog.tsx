@@ -24,15 +24,7 @@
  * authoritative — this dialog is the second lock, never the only one.
  */
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { V18Button, V18SlideOver } from "@/app/dashboard/v18/v18-ui";
 import { DataTable, DataTableBody, DataTableHead, DataTableRow, Td, Th } from "@/app/dashboard/data-table";
 import { JalaliDatePicker } from "@/app/dashboard/jalali-date-picker";
 import { ErrorBox, InfoBox, api, inputClass } from "@/app/dashboard/ui";
@@ -65,7 +57,7 @@ function reversalErrorMessage(code: string | undefined): string {
   return REVERSAL_ERRORS[code ?? ""] ?? "برگشت سند انجام نشد. دوباره تلاش کنید.";
 }
 
-export function JournalReversalDialog({
+export function JournalReversalSlideOver({
   entry,
   onClose,
   onReversed,
@@ -113,15 +105,27 @@ export function JournalReversalDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>برگشت سند حسابداری</DialogTitle>
-          <DialogDescription>
-            سند اصلی در دفتر باقی می‌ماند و یک سند جدید با بدهکار و بستانکارِ وارونه ثبت می‌شود.
-          </DialogDescription>
-        </DialogHeader>
-
+    <V18SlideOver
+      open
+      width="lg"
+      title="برگشت سند حسابداری"
+      description="سند اصلی در دفتر باقی می‌ماند و یک سند جدید با بدهکار و بستانکارِ وارونه ثبت می‌شود."
+      onClose={() => { if (!submitting) onClose(); }}
+      footer={<>
+        <V18Button className="min-h-11" onClick={onClose} disabled={submitting}>
+          انصراف
+        </V18Button>
+        <V18Button
+          className="min-h-11"
+          variant="danger"
+          onClick={() => void submit()}
+          disabled={submitting || memoTooLong}
+        >
+          {submitting ? "در حال ثبت…" : "تأیید و ثبت سند برگشتی"}
+        </V18Button>
+      </>}
+    >
+      <div className="space-y-4">
         <InfoBox>
           این کار «حذف» یا «ویرایش» نیست: یک سند حسابداریِ دائمیِ تازه ثبت می‌شود، اثر مالی دو سند روی هم
           صفر می‌شود و هر دو سند برای همیشه در دفتر دیده خواهند شد.
@@ -191,22 +195,24 @@ export function JournalReversalDialog({
         </section>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
+          <div className="block">
             <span className="mb-1.5 block text-xs text-muted-foreground">تاریخ سند برگشتی</span>
             <JalaliDatePicker
+              className={`${inputClass} min-h-11`}
               value={entryDate}
               onChange={setEntryDate}
               placeholder="امروز"
               ariaLabel="تاریخ سند برگشتی"
+              phoneTouch
             />
             <span className="mt-1 block text-xs text-muted-foreground">
               خالی بگذارید تا سند با تاریخ امروز ثبت شود؛ سند برگشتی به دورهٔ سند اصلی برنمی‌گردد.
             </span>
-          </label>
+          </div>
           <label className="block">
             <span className="mb-1.5 block text-xs text-muted-foreground">دلیل برگشت (اختیاری)</span>
             <input
-              className={inputClass}
+              className={`${inputClass} min-h-11`}
               value={memo}
               onChange={(event) => setMemo(event.target.value)}
               placeholder={`برگشت سند: ${journalMemoForDisplay(entry.memo, entry.sourceType) ?? ""}`.trim()}
@@ -219,21 +225,7 @@ export function JournalReversalDialog({
         </div>
 
         <ErrorBox>{memoTooLong ? "دلیل برگشت بیش از حد طولانی است." : error}</ErrorBox>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
-            انصراف
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => void submit()}
-            disabled={submitting || memoTooLong}
-          >
-            {submitting ? "در حال ثبت…" : "تأیید و ثبت سند برگشتی"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </V18SlideOver>
   );
 }

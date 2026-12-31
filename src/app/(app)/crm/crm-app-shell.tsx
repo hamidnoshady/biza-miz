@@ -48,28 +48,40 @@ export function CrmAppShell({
   permissions?: readonly string[];
 }) {
   const pathname = usePathname();
-  if (v18Enabled && pathname === "/crm/appointments") {
+  const isOverview = pathname === "/crm/overview";
+  // The overview owns the page heading in both modes. The appointments screen
+  // under V18 likewise supplies its own shell. Only the new global shell may
+  // omit the legacy app controls: it supplies its own search/AI.
+  if (v18Enabled && (isOverview || pathname === "/crm/appointments")) {
     return <div className="min-w-0">{children}</div>;
   }
   const heading = pathname === CRM_SETTINGS_HREF ? SETTINGS_HEADING : APP_HEADING;
 
+  const assistant = (
+    <AskAssistant
+      app="crm"
+      context="وضعیت مشتریان را بررسی کن: مشتریان تازه، مشتریان در معرض ریزش، بخش‌های تعریف‌شده و تعداد قابل‌ارسال هرکدام، کارهای عقب‌افتاده و تیکت‌های باز."
+    />
+  );
+
   return (
     <PageShell className="space-y-4 sm:space-y-5">
-      <PageHeader
-        title={heading.title}
-        description={heading.description}
-        actions={
-          <>
-            {/* No `section`: this header serves every CRM sub-page, so the
-                button resolves the current route itself. */}
-            <KnowledgeHelpButton />
-            <AskAssistant
-              app="crm"
-              context="وضعیت مشتریان را بررسی کن: مشتریان تازه، مشتریان در معرض ریزش، بخش‌های تعریف‌شده و تعداد قابل‌ارسال هرکدام، کارهای عقب‌افتاده و تیکت‌های باز."
-            />
-          </>
-        }
-      />
+      {isOverview ? (
+        <div className="flex flex-wrap justify-end gap-2">{assistant}</div>
+      ) : (
+        <PageHeader
+          title={heading.title}
+          description={heading.description}
+          actions={
+            <>
+              {/* No `section`: this header serves every CRM sub-page, so the
+                  button resolves the current route itself. */}
+              <KnowledgeHelpButton />
+              {assistant}
+            </>
+          }
+        />
+      )}
       {/* The command field belongs to the app, not to a screen: «چه چیزی عقب
           افتاده؟» is a question you arrive with, not a question one page asks.
           It is the same field on every CRM screen, which is also why it can

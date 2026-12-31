@@ -337,6 +337,12 @@ const PUBLIC_ROUTES: Record<string, string> = {
     "the host-neutral twin of platform/pairing/redeem, session-less for the identical reason — " +
     "it exists because middleware moves everything under /api/platform to the console's host, " +
     "and an owner now issues a desktop code from their own business origin (src/lib/pairing-redeem.ts)",
+  "pairing/initial-sync":
+    "desktop durable initial-sync chunk protocol (issue #1115) — session-less on the same terms as " +
+    "pairing/redeem: `start` authenticates the one-time pairing code plus installation id through " +
+    "redeemPairingCode, while status/chunk/cancel/ack require the code hash, canonical installation id, " +
+    "an unexpired pairing session and the session/job binding; non-chunk actions keep the strict " +
+    "20/min per-IP credential budget in the route",
   "pairing/activate": "legacy machine-authenticated pairing acknowledgement alias",
   "pairing/acknowledge": "machine-authenticated resumable pairing acknowledgement bound to the desktop installation identity",
   "local-activation/cloud":
@@ -895,6 +901,12 @@ describe("every API route is guarded", () => {
       // Issue #1128 §D — `agencyOwner(PERMISSIONS.workspace…)`, which delegates
       // to the workspace owner gate. See isAgencyGuarded.
       if (isAgencyGuarded(src)) return;
+      if (key === "crm/inbox" || key.startsWith("crm/inbox/")) {
+        expect(src).toMatch(/import \{ requireInboxPermission \} from "@\/lib\/conversations\/inbox-authorization"/);
+        expect(src).toMatch(/requireInboxPermission\(PERMISSIONS\.(?:crmView|crmManage|ordersCreate)\)/);
+        expect(src).toMatch(/withTenantScope\(/);
+        return;
+      }
       // Phase 35 — `requireMember` is the fourth guard: any signed-in member,
       // for endpoints where every member acts only on their own rows and there
       // is therefore no role left to gate (notification devices, rules, inbox).
@@ -1008,7 +1020,7 @@ describe("capability-based back-office guards", () => {
     for (const [key, src] of sources) {
       if (!CAPABILITY_PREFIXES.some((prefix) => key === prefix.replace(/\/$/, "") || key.startsWith(prefix))) continue;
       if (PUBLIC_ROUTES[key] || SELF_GUARDING_ROUTES[key]) continue;
-      expect(src, `src/app/api/${key}/route.ts`).toMatch(/requirePermission\(/);
+      expect(src, `src/app/api/${key}/route.ts`).toMatch(/\brequirePermissions?\(/);
       expect(requireRoleCalls(src), `src/app/api/${key}/route.ts retains an ordinary role gate`).toEqual([]);
     }
   });

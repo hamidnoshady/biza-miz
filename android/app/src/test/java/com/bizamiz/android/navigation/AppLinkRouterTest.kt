@@ -73,6 +73,12 @@ class AppLinkRouterTest {
     }
 
     @Test
+    fun notificationSchemeDoesNotOpenResourceWithoutTheWebTenantCheck() {
+        val notification = "bizamiz://app/dashboard/invoices/101?businessId=other-tenant"
+        assertEquals(LaunchDecision.Open(home), AppLinkRouter.decide(notification, origin))
+    }
+
+    @Test
     fun nonStandardPortFallsBackToHome() {
         assertEquals(LaunchDecision.Open(home), AppLinkRouter.decide("https://app.example.test:8443/x", origin))
     }

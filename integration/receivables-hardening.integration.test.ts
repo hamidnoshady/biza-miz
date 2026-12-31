@@ -474,6 +474,12 @@ describe("drill-down", () => {
     const debit = payload.entry.lines.reduce((sum, line) => sum + line.debit, 0);
     const credit = payload.entry.lines.reduce((sum, line) => sum + line.credit, 0);
     expect(debit).toBe(credit);
+
+    const voucher = await entryRoute.GET(jsonRequest(`/api/ledger/entries/${entryId}?voucher=1`), {
+      params: Promise.resolve({ id: entryId }),
+    });
+    expect(voucher.status).toBe(200);
+    expect(await voucher.json()).toMatchObject({ entry: { id: entryId, locationId: null, sourceType: "order" } });
   });
 
   it("hides another business's entry behind the same 404 as one that does not exist", async () => {

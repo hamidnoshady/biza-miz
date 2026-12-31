@@ -932,12 +932,12 @@ const WRITE_TOOL_SPECS: WriteToolSpec[] = [
   {
     name: "write_multicurrency_manage",
     actionType: "multicurrency.manage",
-    english: "Post, reverse, settle or revalue a foreign-currency document.",
+    english: "Post, reverse or settle a foreign-currency document.",
     destructive: true,
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["post_entry", "reverse_entry", "settle", "revalue"] },
+        action: { type: "string", enum: ["post_entry", "reverse_entry", "settle"] },
         entryId: { type: "string" },
         record: { type: "object", additionalProperties: true },
       },

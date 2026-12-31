@@ -4,11 +4,11 @@
  *
  * ## The boundary
  *
- * The draft path *reads* the catalogue (`resolveCartItems` prices every line
- * from the database) and writes one row. It does not deduct stock, post a
- * journal entry, take a payment or mint an invoice. Those happen only when
- * `createOrder` runs — the same function the POS, the CMS checkout and the
- * offline replay use — and only after an explicit confirmation.
+ * The draft path reads the catalogue and automatic promotions to snapshot
+ * the expected totals. It does not deduct stock, post a journal entry, take
+ * a payment, mint an invoice or record a promotion application. Only explicit
+ * confirmation calls `createOrder`, as used by the POS, CMS checkout and
+ * offline replay.
  *
  * ## Exactly once
  *
@@ -26,9 +26,11 @@
  */
 import type { Role } from "../auth-edge";
 import { query } from "../db";
+import { formatPersianNumber } from "../digits";
 import { resolveCartItems } from "../order-cart";
 import { createOrder } from "../order-mutations";
-import type { DiscountInput } from "../orders";
+import { computeOrderTotals, type DiscountInput } from "../orders";
+import { listPromotions } from "../promotions-service";
 import { appendConversationEvent } from "./conversation-service";
 import {
   canProposeOrder,
@@ -48,6 +50,7 @@ export interface ProposedOrderDraft {
   deliveryAddress: string | null;
   lines: PricedProposedLine[];
   previewSubtotal: number;
+  previewDiscount: number;
   previewTax: number;
   previewTotal: number;
   canonicalOrderId: string | null;
@@ -78,6 +81,9 @@ interface ProposalRow extends Record<string, unknown> {
 }
 
 function toDraft(row: ProposalRow): ProposedOrderDraft {
+  const previewSubtotal = Number(row.preview_subtotal);
+  const previewTax = Number(row.preview_tax);
+  const previewTotal = Number(row.preview_total);
   return {
     id: row.id,
     status: row.status,
@@ -85,9 +91,11 @@ function toDraft(row: ProposalRow): ProposedOrderDraft {
     note: row.note,
     deliveryAddress: row.delivery_address,
     lines: Array.isArray(row.lines) ? row.lines : [],
-    previewSubtotal: Number(row.preview_subtotal),
-    previewTax: Number(row.preview_tax),
-    previewTotal: Number(row.preview_total),
+    previewSubtotal,
+    // Like confirmation, a CRM draft has no manual discount or delivery fee.
+    previewDiscount: previewSubtotal + previewTax - previewTotal,
+    previewTax,
+    previewTotal,
     canonicalOrderId: row.canonical_order_id,
     canonicalOrderNumber: row.canonical_order_number,
     canonicalOrderStatus: row.canonical_order_status,
@@ -188,12 +196,17 @@ export async function createProposedOrder(input: {
   const priced = priceProposedLines(resolved.preparedItems);
   if (priced.lines.length === 0) return { ok: false, error: "no_items", status: 400 };
 
+  // Use the same promotion catalogue and totals calculation as createOrder,
+  // without issuing its sale or usage writes. Confirmation still prices afresh.
+  const promotions = await listPromotions(input.businessId, false);
+  const totals = computeOrderTotals(resolved.cartLines, NO_DISCOUNT, 0, promotions);
+
   const { rows: inserted } = await query<{ id: string }>(
     `INSERT INTO crm_proposed_orders
        (business_id, location_id, conversation_id, party_id, fulfillment,
         delivery_address, note, lines, preview_subtotal, preview_tax, preview_total,
         source_channel, source_provider_ref, client_key, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, 0, $9, $10, $11, $12, $13)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15)
      ON CONFLICT (business_id, client_key) DO NOTHING
      RETURNING id`,
     [
@@ -205,7 +218,9 @@ export async function createProposedOrder(input: {
       deliveryAddress,
       input.note?.trim() || null,
       JSON.stringify(priced.lines),
-      priced.subtotal,
+      totals.subtotal,
+      totals.tax,
+      totals.total,
       conversation.channel,
       conversation.provider_conversation_id,
       input.clientKey,
@@ -239,10 +254,16 @@ export async function createProposedOrder(input: {
     direction: "internal",
     kind: "order",
     idempotencyKey: `proposed-order-created:${proposalId}`,
-    body: `پیش‌نویس سفارش ساخته شد — ${priced.lines.length} قلم، مبلغ پیش‌نمایش ${priced.subtotal.toLocaleString("fa-IR")} ریال`,
+    body: `پیش‌نویس سفارش ساخته شد — ${priced.lines.length} قلم، مبلغ برآوردی ${formatPersianNumber(totals.total)} ریال`,
     actorMembershipId: input.actorMembershipId,
     actorLabel: input.actorLabel,
-    metadata: { proposedOrderId: proposalId, subtotal: priced.subtotal },
+    metadata: {
+      proposedOrderId: proposalId,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      tax: totals.tax,
+      total: totals.total,
+    },
   });
 
   const stored = await loadProposal(input.businessId, proposalId);

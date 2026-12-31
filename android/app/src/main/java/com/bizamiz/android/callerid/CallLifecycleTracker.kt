@@ -43,6 +43,7 @@ class CallLifecycleTracker {
     ) {
         fun toBridgeEventPayload(): JSONObject =
             BridgeProtocol.buildCrmCallEndedEventPayload(
+                businessId = businessId,
                 phoneNormalized = phoneNormalized,
                 direction = direction,
                 durationSeconds = durationSeconds,
@@ -114,6 +115,11 @@ class CallLifecycleTracker {
 
     @Synchronized
     fun getActiveSession(): ScreenedCallSession? = activeSession
+
+    @Synchronized
+    fun clearTenant(businessId: String) {
+        if (activeSession?.businessId == businessId) activeSession = null
+    }
 
     @Synchronized
     fun clear() {

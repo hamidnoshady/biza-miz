@@ -47,6 +47,8 @@ export const LOCK_KEYS = {
   tenantRestore: (businessId: string) => `restore:tenant:${businessId}`,
   /** the first-run restore on a site install */
   setupRestore: "restore:setup",
+  /** one operator-requested data sync round per business/site */
+  serverSyncRound: (businessId: string) => `sync:server-round:${businessId}`,
   /** the central logical tenant snapshot (per business) */
   tenantSnapshot: (businessId: string) => `backup:tenant-snapshot:${businessId}`,
   /** the fleet's nightly byte-day settlement, once per window (issue #903 §7) */

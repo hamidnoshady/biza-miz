@@ -21,7 +21,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../scripts/migrate";
-import type { CatalogueMapping, CatalogueSheet, CatalogueTarget } from "../src/lib/data-transfer/catalogue-profile";
+import { readCatalogueCsv, type CatalogueMapping, type CatalogueSheet, type CatalogueTarget } from "../src/lib/data-transfer/catalogue-profile";
 import type { CatalogueValueMode } from "../src/lib/data-transfer/catalogue-values";
 
 const rootDatabaseUrl = process.env.DATABASE_URL;
@@ -473,5 +473,34 @@ describe("re-importing prices and stock for existing products", () => {
     expect(await stockOf(items.serial)).toBeNull();
     expect(await historyOf(items.serial)).toEqual([{ price_kind: "sale", old_price: null, new_price: "900000" }]);
     expect(await countLinesOf(items.serial)).toEqual([]);
+  });
+});
+
+describe("reviewed file intake to Accounting Products", () => {
+  it("shows a successfully applied CSV product once, still a zero-stock draft", async () => {
+    const { listVariantBoard } = await import("../src/lib/accessories-service");
+    const boardRows = async () => (await asBusiness(() => listVariantBoard(biz.locationId)))
+      .filter((row) => row.sku === "FILE-1753");
+    const sourceFile = new TextEncoder().encode("SKU,Name\nFILE-1753,Imported draft\n");
+    const sheet = readCatalogueCsv(sourceFile.buffer, 10);
+    const stage = (fingerprint: string) => asBusiness(() => catalogue.stageCatalogue(owner("retail"), {
+      sheet, mapping: { sku: 0, title: 1 }, fileName: "catalogue-1753.csv", sourceName: "catalogue-1753",
+      fingerprint, fallbackBrand: "برند آزمون", duplicateRows: [], axis: "", valueMode: "catalogue_only",
+    }));
+    const run = await stage("file-1753-first");
+    expect(await boardRows()).toEqual([]);
+    expect((await asBusiness(() => catalogue.applyCatalogue(owner("retail"), run, true))).run.status).toBe("applied");
+    const visible = await boardRows();
+    expect(visible).toMatchObject([{ sku: "FILE-1753", quantity: "0", publishStatus: "draft", isActive: true }]);
+    const id = visible[0].id;
+    const { rows } = await db.query<{ canonical_id: string }>(
+      `SELECT canonical_id FROM source_identities WHERE business_id = $1 AND domain = 'product'
+         AND external_id = 'sku:FILE-1753' AND canonical_type = 'items' AND verified AND retired_at IS NULL`,
+      [biz.id],
+    );
+    expect(rows).toEqual([{ canonical_id: id }]);
+    const replay = await stage("file-1753-reimport");
+    expect((await asBusiness(() => catalogue.applyCatalogue(owner("retail"), replay, true))).run.status).toBe("applied");
+    expect((await boardRows()).map((row) => row.id)).toEqual([id]);
   });
 });

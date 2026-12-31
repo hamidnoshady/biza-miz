@@ -34,7 +34,7 @@ import { authorizedReportScopeForUser, reportScopeDenialReasonText } from "./rep
 import { computeSetupState, resolveActiveLocationForUser } from "./setup-state";
 import { getArAging, getCustomerStatement, getReceiptDetail, listCustomerBalancePage, listCustomerDirectory } from "./ar-service";
 import { getRecurringTemplate, listRecurringTemplates, RecurringVoucherError } from "./recurring-voucher-service";
-import { getBusinessCurrencyConfig, listCurrencies, listOpenLots, listRates, MulticurrencyError, previewFxRevaluation } from "./multicurrency-service";
+import { getBusinessCurrencyConfig, listCurrencies, listOpenLots, listRates, MulticurrencyError } from "./multicurrency-service";
 import { accountStatement as multicurrencyAccountStatement, currencyExposure, foreignBankBalances, foreignPartyBalances, foreignTrialBalance, gainLossReport } from "./multicurrency-reports-service";
 import { getOpeningSet, listOpeningSets, OpeningBalanceError, reconcileCarryForwardSet } from "./opening-balances-service";
 import { getSummaryVoucher, listRenumberLog, listSummaryVouchers, listVoucherRegister, VoucherError, voucherGapReport } from "./voucher-numbering-service";
@@ -3481,10 +3481,10 @@ export async function runReadTool(
             if (!currency || !partyId) return { ok: false, data: { error: "bad_request" } };
             return { ok: true, data: { lots: await listOpenLots({ businessId, direction, currencyCode: currency, partyId }) } };
           }
+          // Revaluation is a business-wide, actor-bound app review. The read
+          // executor's optional actor/branch context is not that review flow.
           if (view === "preview") {
-            const asOf = strArg(extra.asOf);
-            if (!currency || !asOf) return { ok: false, data: { error: "bad_request" } };
-            return { ok: true, data: await previewFxRevaluation({ businessId, currencyCode: currency, asOf, rateId: null }) };
+            return { ok: false, data: { error: "revaluation_requires_app_confirmation" } };
           }
           const dateFrom = strArg(extra.dateFrom) ?? from;
           const dateTo = strArg(extra.dateTo) ?? to;

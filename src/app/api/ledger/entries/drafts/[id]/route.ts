@@ -1,3 +1,5 @@
+import { evidenceScope } from "@/lib/journal-evidence-access";
+import { EvidenceError } from "@/lib/journal-evidence";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -44,7 +46,7 @@ export const GET = withTenantScope(async (_request: NextRequest, ctx: Ctx) => {
  * therefore the one that *requires* the reason.
  */
 export const DELETE = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerView);
   if (error) return error;
 
   const { id } = await ctx.params;
@@ -66,6 +68,7 @@ export const DELETE = withTenantScope(async (request: NextRequest, ctx: Ctx) => 
       businessId: session.businessId,
       draftId: id,
       actorId: session.sub,
+      evidenceAccess: () => evidenceScope(session, membership.permissions),
       reason,
       // No reason is a legitimate withdrawal of one's own draft; a reviewer
       // discarding somebody else's has to explain it, which is what the
@@ -74,7 +77,7 @@ export const DELETE = withTenantScope(async (request: NextRequest, ctx: Ctx) => 
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    if (err instanceof ManualJournalError) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (err instanceof ManualJournalError || err instanceof EvidenceError) return NextResponse.json({ error: err.message }, { status: err.status });
     throw err;
   }
 });

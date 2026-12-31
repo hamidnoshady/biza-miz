@@ -14,7 +14,8 @@ export const GET = withTenantScope(
     const guard = await requirePermission(PERMISSIONS.aiAutomationsManage);
     if (guard.error) return guard.error;
     const { id } = await context.params;
-    const preview = await previewAutomation(guard.session.businessId, id);
+    const isOwner = (guard.membership?.role ?? guard.session.role) === "owner";
+    const preview = await previewAutomation(guard.session.businessId, id, new Date(), isOwner);
     if (!preview) return NextResponse.json({ error: "not_found" }, { status: 404 });
     return NextResponse.json({ preview });
   },

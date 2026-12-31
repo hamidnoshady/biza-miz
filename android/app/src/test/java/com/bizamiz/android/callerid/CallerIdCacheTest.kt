@@ -180,6 +180,7 @@ class CallerIdCacheTest {
         )
         assertNotNull(completed)
         val json = completed!!.toBridgeEventPayload()
+        assertEquals("biz-alpha", json.getString("businessId"))
         assertEquals("+989121112233", json.getString("phoneNormalized"))
         assertEquals("incoming", json.getString("direction"))
         assertEquals(95, json.getInt("durationSeconds"))
@@ -190,5 +191,11 @@ class CallerIdCacheTest {
 
         // Subsequent disconnect with no active call returns null.
         assertNull(tracker.onCallDisconnected(1_700_000_105_000L))
+
+        tracker.onCallScreened(entry, "biz-alpha", "incoming", 1_700_000_106_000L)
+        tracker.clearTenant("biz-beta")
+        assertNotNull(tracker.getActiveSession())
+        tracker.clearTenant("biz-alpha")
+        assertNull(tracker.onCallDisconnected(1_700_000_107_000L))
     }
 }

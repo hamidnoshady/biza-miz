@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { requirePlatformCapability } from "@/lib/platform-auth";
+import type { PoolClient } from "pg";
+import { platformAudit, requirePlatformCapability } from "@/lib/platform-auth";
 import { previewSystemPrompt } from "@/lib/ai-prompt-resolver";
-import { publishPromptVersion, savePromptDraft } from "@/lib/ai-prompt-store";
+import { publishPromptVersion, savePromptDraft, type PromptVersionRow } from "@/lib/ai-prompt-store";
 import { GET, POST } from "./route";
 
 vi.mock("@/lib/platform-auth", () => ({ requirePlatformCapability: vi.fn(), platformAudit: vi.fn() }));
@@ -19,7 +20,10 @@ vi.mock("@/lib/ai-prompt-store", () => ({
 vi.mock("@/lib/ai-system-agents", () => ({ listSystemAgents: vi.fn() }));
 
 const path = "https://app.test/api/platform/ai/prompts";
-const request = (body: unknown) => new NextRequest(path, { method: "POST", body: JSON.stringify(body) });
+const request = (body: unknown) => new NextRequest(path, {
+  method: "POST", body: JSON.stringify(body),
+  headers: { "x-forwarded-for": "203.0.113.43", "user-agent": "Prompt audit test" },
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,6 +54,24 @@ describe("Superadmin prompt scope and publication guards", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(previewSystemPrompt).toHaveBeenCalledWith("base", "thinking");
+  });
+
+  it("passes the request metadata to the audit in the publisher's transaction", async () => {
+    const client = { query: vi.fn() } as unknown as PoolClient;
+    const version: PromptVersionRow = {
+      id: "01234567-89ab-4def-8123-456789abcdef", scopeKey: "base", version: 1,
+      text: "prompt", notes: "", state: "published", createdBy: "admin@example.test",
+      publishedBy: "admin@example.test", publishedAt: "2026-12-27T12:00:00Z", createdAt: "2026-12-27T11:00:00Z",
+    };
+    vi.mocked(publishPromptVersion).mockImplementationOnce(async ({ audit }) => {
+      await audit?.(version, client);
+      return { ok: true, published: version, retired: null };
+    });
+    expect((await POST(request({ action: "publish", id: version.id }))).status).toBe(200);
+    expect(platformAudit).toHaveBeenCalledWith(expect.objectContaining({
+      adminId: "admin", action: "ai.prompt.published", entityId: version.id,
+      ipAddress: "203.0.113.43", userAgent: "Prompt audit test",
+    }), client);
   });
 
   it("sends the reviewed draft and live-version expectation to the transactional publisher", async () => {

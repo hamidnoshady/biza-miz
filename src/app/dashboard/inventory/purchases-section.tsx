@@ -4,6 +4,8 @@ import { LoadingSkeleton } from "@/app/dashboard/page-chrome";
 
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import Decimal from "decimal.js";
 import { formatQuantity } from "@/lib/digits";
 import { useMoney } from "@/components/money/money-context";
@@ -77,6 +79,13 @@ interface PurchaseDetailItem {
   unit_cost: string | number;
   extended_cost: string | number;
   inventory_lot_id: string | null;
+}
+
+interface SupplierReturnDetail {
+  id: string;
+  purchase_id: string;
+  reason: string;
+  total_value_rial: string;
 }
 
 interface PurchaseDetail {
@@ -344,6 +353,47 @@ export function PurchasesSection({
         setDetailError("خواندن جزئیات خرید ناموفق بود. اتصال را بررسی کنید.");
       });
   }, []);
+
+  const searchParams = useSearchParams();
+  const purchaseParam = searchParams?.get("purchase")?.toLowerCase();
+  const returnParam = searchParams?.get("return")?.toLowerCase();
+  const [linkedReturn, setLinkedReturn] = useState<SupplierReturnDetail | null>(null);
+
+  useEffect(() => {
+    if (!isUuid(returnParam) && !isUuid(purchaseParam)) {
+      setLinkedReturn(null);
+      return;
+    }
+    const request = ++detailRequestRef.current;
+    setEditing(false);
+    setReturning(false);
+    setLinkedReturn(null);
+    setExpandedId(null);
+    setDetail(null);
+    setDetailError("");
+    if (isUuid(returnParam)) {
+      // A return ID is not a purchase ID. Resolve the specific return first,
+      // then open its receipt using the same scoped detail read as a row click.
+      void api<{ supplierReturn: SupplierReturnDetail }>(`/api/inventory/supplier-returns?id=${returnParam}`)
+        .then(({ ok, data }) => {
+          if (request !== detailRequestRef.current) return;
+          if (!ok) {
+            setDetailError("برگشت به تأمین‌کننده پیدا نشد یا قابل مشاهده نیست.");
+            return;
+          }
+          setLinkedReturn(data.supplierReturn);
+          setExpandedId(data.supplierReturn.purchase_id);
+          loadDetail(data.supplierReturn.purchase_id);
+        })
+        .catch(() => {
+          if (request === detailRequestRef.current) setDetailError("خواندن جزئیات برگشت ناموفق بود.");
+        });
+    } else if (isUuid(purchaseParam)) {
+      setExpandedId(purchaseParam);
+      loadDetail(purchaseParam);
+    }
+    return () => { detailRequestRef.current += 1; };
+  }, [purchaseParam, returnParam, loadDetail]);
 
   function toggleExpanded(id: string) {
     setEditing(false);
@@ -821,8 +871,26 @@ export function PurchasesSection({
     }
   }
 
+  // A linked purchase can be older than the current page. Pin its authorized
+  // detail without changing the register's pagination, totals or CSV export.
+  const linkedId = linkedReturn?.purchase_id ?? purchaseParam;
+  const linkedOutsidePage = isUuid(linkedId) && expandedId === linkedId &&
+    !purchases?.some((purchase) => purchase.id === linkedId);
+  const displayedPurchases = linkedOutsidePage && detail
+    ? [detail.purchase, ...(purchases ?? [])]
+    : purchases ?? [];
+
   return (
     <div className="space-y-4 sm:space-y-5">
+      {linkedReturn && expandedId === linkedReturn.purchase_id ? (
+        <div className="rounded-xl border border-border p-3 text-sm">
+          <strong>برگشت به تأمین‌کننده</strong> · {money.formatText(linkedReturn.total_value_rial)}
+          <p className="break-words">علت برگشت: {linkedReturn.reason}</p>
+        </div>
+      ) : null}
+      {detailError && (linkedOutsidePage || (!expandedId && isUuid(returnParam))) ? (
+        <ErrorBox>{detailError}</ErrorBox>
+      ) : null}
       {/* Issue #915 — creating a draft (by scan or by hand) is a mutation;
           without `purchases.manage` only the history below renders. */}
       <ErrorBox>{localError}</ErrorBox>
@@ -1003,7 +1071,7 @@ export function PurchasesSection({
         </div>
 
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {(purchases ?? []).map((p) => {
+          {displayedPurchases.map((p) => {
             const isExpanded = expandedId === p.id;
             return (
               <li key={p.id} className="min-w-0 px-3 py-4 text-sm sm:px-4">
@@ -1309,7 +1377,7 @@ export function PurchasesSection({
               </V18Button>
             </li>
           ) : null}
-          {purchases && purchases.length === 0 && !listError ? (
+          {purchases && displayedPurchases.length === 0 && !listError ? (
             <li className="p-3 text-sm text-muted-foreground">خریدی ثبت نشده است.</li>
           ) : null}
         </ul>
