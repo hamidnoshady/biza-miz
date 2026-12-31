@@ -103,6 +103,8 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
   const [version, setVersion] = useState<number | null>(null);
   const [amount, setAmount] = useState("");
   const [published, setPublished] = useState(false);
+  const [publishedAmount, setPublishedAmount] = useState("");
+  const [revising, setRevising] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [message, setMessage] = useState("");
@@ -110,6 +112,8 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
   type Price = { version: number; priceRial: number; published: boolean };
   const validAmount = /^[0-9]+$/.test(amount) && Number.isSafeInteger(Number(amount));
   const priceRial = Number(amount);
+  const canEdit = !published || revising;
+  const revisingPublished = published && revising;
 
   useEffect(() => {
     let active = true;
@@ -120,13 +124,16 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
       const price = result.data.price;
       setVersion(price?.version ?? 0);
       setAmount(price ? String(price.priceRial) : "");
+      setPublishedAmount(price ? String(price.priceRial) : "");
       setPublished(price?.published ?? false);
+      setRevising(false);
     });
     return () => { active = false; };
   }, [service.kind, service.key]);
 
   async function save(publish: boolean) {
-    if (!validAmount || published || version === null) return;
+    if (!validAmount || version === null || (!publish && published) || (published && !revising)) return;
+    const revise = published && revising;
     setBusy(true);
     const result = await api<{ price: Price }>(url, {
       method: "POST",
@@ -137,26 +144,41 @@ function MonthlyDraftEditor({ service }: { service: ServiceRow }) {
     if (result.ok) {
       setVersion(result.data.price.version);
       setPublished(result.data.price.published);
+      setPublishedAmount(String(result.data.price.priceRial));
       setAmount(String(result.data.price.priceRial));
+      setRevising(false);
     }
-    setMessage(result.ok ? (publish ? "قیمت ماهانه منتشر شد." : "پیش‌نویس ذخیره شد.") : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
+    setMessage(result.ok ? (publish ? (revise ? "نسخهٔ جدید قیمت ماهانه منتشر شد." : "قیمت ماهانه منتشر شد.") : "پیش‌نویس ذخیره شد.") : "ذخیره نشد. قیمت را دوباره بارگذاری کنید.");
   }
   return (
     <Card title={"قیمت ماهانهٔ " + service.label}>
       <Field label="مبلغ یک ماه (ریال)">
-        <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={published || busy || version === null} />
+        <PersianNumberInput className={inputClass} value={amount} onChange={(event) => setAmount(event.target.value)} disabled={!canEdit || busy || version === null} />
       </Field>
-      {published ? <p>این قیمت منتشر شده است.</p> :
+      {published && !revising ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>این قیمت منتشر شده است.</p>
+          <Button disabled={busy || version === null} onClick={() => setRevising(true)}>انتشار قیمت ماهانهٔ جدید</Button>
+        </div>
+      ) : revisingPublished ? (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy || version === null || !validAmount} onClick={() => setConfirmPublish(true)}>ثبت و انتشار نسخهٔ جدید</Button>
+          <Button disabled={busy} onClick={() => { setAmount(publishedAmount); setRevising(false); }}>انصراف</Button>
+        </div>
+      ) : (
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || version === null || !validAmount} onClick={() => void save(false)}>ذخیرهٔ پیش‌نویس</Button>
           <Button disabled={busy || version === null || !validAmount} onClick={() => setConfirmPublish(true)}>انتشار قیمت ماهانه</Button>
-        </div>}
+        </div>
+      )}
       <p role="status">{message}</p>
       <PlatformConfirmDialog
         open={confirmPublish}
         onOpenChange={setConfirmPublish}
-        title="انتشار قیمت ماهانه"
-        description={`قیمت ماهانهٔ ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم یک‌ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`}
+        title={revisingPublished ? "انتشار نسخهٔ جدید قیمت ماهانه" : "انتشار قیمت ماهانه"}
+        description={revisingPublished
+          ? `قیمت فعلی ${service.label} (${tomanLabel(Number(publishedAmount))}) از همین لحظه به مبلغ ${tomanLabel(priceRial)} تغییر کند؟ نسخهٔ جدید از همین لحظه معتبر می‌شود و قیمت‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`
+          : `قیمت ماهانهٔ ${service.label} به مبلغ ${tomanLabel(priceRial)} منتشر شود؟ این نسخه از همین لحظه برای فروش ترم یک‌ماهه معتبر می‌شود و نسخه‌های قبلی برای دورهٔ خودشان دست‌نخورده می‌مانند.`}
         confirmLabel="انتشار"
         busy={busy}
         onConfirm={() => void save(true)}
