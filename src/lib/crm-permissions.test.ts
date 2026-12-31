@@ -331,7 +331,7 @@ function guardOf(route: string, method: string): string[] {
   );
   for (let index = 1; index < parts.length; index += 2) {
     if (parts[index] !== method) continue;
-    return [...parts[index + 1].matchAll(/requirePermission\(PERMISSIONS\.(\w+)\)/g)].map(
+    return [...parts[index + 1].matchAll(/require(?:Inbox)?Permission\(PERMISSIONS\.(\w+)\)/g)].map(
       (match) => match[1],
     );
   }
@@ -389,6 +389,17 @@ describe("the route permission matrix", () => {
         ? ""
         : `These routes refuse members the section gate admits:\n  ${offenders.join("\n  ")}`,
     ).toEqual([]);
+  });
+
+  it("requires the inbox section gate at every method, not only the action capability", () => {
+    const authorization = readFileSync(new URL("./conversations/inbox-authorization.ts", import.meta.url), "utf8");
+    expect(authorization).toContain('canViewCrmSection(access.membership.permissions, "inbox")');
+    expect(authorization).toContain("requirePermission(permission)");
+    for (const { route, method } of ROUTES.filter(({ section }) => section === "inbox")) {
+      const source = readFileSync(`${API_DIR}/${route}`, "utf8");
+      const body = source.split(`export const ${method} =`)[1]?.split(/^export const /m)[0];
+      expect(body, `${method} ${route}`).toMatch(/await requireInboxPermission\(PERMISSIONS\.\w+\);\s+if \(error\) return error;/);
+    }
   });
 
   it("performs each action on the permission the table promises", () => {
@@ -514,7 +525,7 @@ describe("who the CRM lets in", () => {
     const cashier = permissionsFor("cashier");
     expect(canViewCrmSection(cashier, "directory")).toBe(true);
     expect(canViewCrmSection(cashier, "cases")).toBe(true);
-    for (const key of ["overview", "deals", "leads", "segments", "consent", "audit", "settings", "duplicates", "reconciliation"] as CrmSectionKey[]) {
+    for (const key of ["overview", "deals", "leads", "inbox", "segments", "consent", "audit", "settings", "duplicates", "reconciliation"] as CrmSectionKey[]) {
       expect(canViewCrmSection(cashier, key), key).toBe(false);
     }
   });
