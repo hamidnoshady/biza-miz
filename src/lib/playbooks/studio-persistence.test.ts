@@ -62,7 +62,7 @@ describe("Template Studio persistence contracts", () => {
     expect(sameCanonicalBinding(lead, { ...lead, localized: { ...lead.localized, titleFa: "جدید" } })).toBe(true);
     const hijacked: PlaybookTemplate = {
       ...lead,
-      executionBinding: { ...lead.executionBinding, action: "growth.send_message" },
+      executionBinding: { ...lead.executionBinding, action: "crm.duplicate_review_queue" },
     };
     expect(sameCanonicalBinding(lead, hijacked)).toBe(false);
     expect(applyPublishedOverrides(PLAYBOOK_CATALOG, [hijacked])).toEqual(PLAYBOOK_CATALOG);
