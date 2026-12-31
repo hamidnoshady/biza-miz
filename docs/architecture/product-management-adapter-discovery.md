@@ -125,3 +125,30 @@ Food Service and service/project industries do not have this catalogue entry.
   replace database, integration, full responsive/RTL, accessibility, or visual
   screenshot QA across the eight industries. Those remain required before
   marking the epic done.
+
+## Product source reconciliation (ESH-257, #1753)
+
+The unit of identity is a local catalogue ID, not a SKU, display name, store
+listing or stock balance. Resolve the authorized active branch first, then
+apply the trade's catalogue rules. For variant trades (including fashion),
+untracked simple goods and family/variant rows are supported; cosmetics also
+supports batch rows. Zero stock and an unpublished draft do not exclude a
+supported row. An inactive flag does not make a row active again, and a
+non-sellable flag is not a stock balance or permission to sell. Inventory's
+non-family, active stock list can include tracking types the trade catalogue
+doesn't support. Do not use that stock API as a catalogue or use its totals
+as the Products totals. Watch serial models, jewelry weight pieces, vehicles,
+food menus and service templates keep their own read rules.
+
+| Source | Identity and inclusion | Pending or not eligible |
+| --- | --- | --- |
+| Manual / Inventory | Same branch `items.id` where the native catalogue supports the record. `item_stock` holds quantity and cost; it does not define or create product identity. | Stock-only/internal and unsupported tracking must not be converted to sellable goods to make totals match. A reliable stock-only classification for existing variant rows is not established by this fix. |
+| WooCommerce | `integration_mappings` resolves `(business, connection, product object ID)` to a local ID; a variation's remote parent ID is a separate sync fact. `upsertProductFromWoo` can materialize a simple item, parent or child. The variant Products source filter matches every scoped provider, while the existing badge keeps the oldest in-scope mapping. Per-store detail remains behind the integration-view grant. | Remote-only, unresolved identities and SKU collisions stay in Woo/reconciliation. A generic Woo row with `tracking='none'` is not a watch model or jewelry weight piece. A separate reviewed specialist reconciliation path is required; don't infer serials, weight or purity. |
+| Reviewed CSV / workbook | `/api/data/catalogue` resolves the active branch and parses CSV or workbook into `stageCatalogue` / `applyCatalogue`. Approved compatible goods get a canonical ID and a verified `source_identities` entry where there is a stable external key. New catalogue rows are drafts. Watch file models are serial-tracked; no quantity invents physical units. The board's integration-provider filter is not a file audit report. | Preview does not create rows. Conflicts, invalid rows and unsupported values stay in the run with reasons. General data-transfer jobs use a separate reconciliation profile; do not assume equivalent eligibility or persisted identity for every legacy CSV. |
+| Eshobe CMS | `website_product_map` can reference an existing local item or menu item under a connection. The canonical local row is listed under the same native rules regardless of its website link. | `createCmsProduct` / `upsertWebsiteProduct` write website content; `website/sync-service.ts` projects local rows outward. No inbound CMS-only-to-Accounting application was verified. A reviewed import/link or explicit remote-only reconciliation flow is separate work. |
+
+Filter and count the authorized local set, not the source rows. Branchless
+legacy store connections follow the existing same-business mapping rule;
+branch-pinned connections must match the item's branch. Do not resolve identity
+by display name or automatically merge a shared SKU. Keep shop-specific remote
+IDs and content out of other branches' results.
