@@ -12,7 +12,7 @@ import { settingsTabHref } from "@/lib/settings-routes";
 import { REPORTS_TABS, reportsTabHref } from "@/app/dashboard/reports/reports-nav";
 import { REPORT_CAPABILITY_PERMISSIONS } from "@/lib/report-permissions";
 import { isLockableFeature } from "@/lib/features";
-import { INDUSTRY_LABELS, type Industry } from "@/lib/industries";
+import { hasSellableCatalogue, INDUSTRY_LABELS, type Industry } from "@/lib/industries";
 import { hasCapability, hasModule, labelFor } from "@/lib/industry-profile";
 import { PERMISSIONS, POS_REQUIRED_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { GROWTH_APP_PERMISSIONS } from "@/lib/growth-access";
@@ -213,7 +213,7 @@ export function navItemsFor(industry: Industry, ctx: NavContext): NavItem[] {
           children: PRODUCT_WORKSPACE_SECTIONS
             .filter(({ key }) => key === "list" || key === "new")
             .map(({ key, href, label }) => ({
-              label: key === "new" && industry !== "food_service" ? "افزودن الگوی خدمت" : label,
+              label: key === "new" && !hasSellableCatalogue(industry) ? "افزودن الگوی خدمت" : label,
               module: simpleCatalogue.module,
               href,
               requiredAnyPermission: [simpleCatalogue.read],

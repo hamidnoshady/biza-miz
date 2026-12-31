@@ -120,7 +120,7 @@ config/defaults/validation, targeting validated **server-side**, synthetic simul
 draft→validation→review→publish→staged rollout→immutable versions→diff→audit→rollback,
 analytics from real events.
 
-**Landed bounded persistence slice (migration `0352_playbook_template_studio.sql`):**
+**Landed bounded persistence slice (migration `0353_playbook_template_studio.sql`):**
 `playbook_templates` + append-only `playbook_template_revisions` (exempt platform catalogue tables
 in `src/lib/tenant-tables.ts`) govern the existing canonical template keys. The API validates
 whitelisted typed definitions server-side (`parseStudioTemplateInput`, no arbitrary SQL/JS and no
@@ -173,7 +173,7 @@ checklists.
 | G8 | ≥1 CRM + ≥1 Growth end-to-end, trustworthy | CRM executor + Growth message-campaign adapter | integration test | in-progress |
 | G9 | Missing capabilities disable safely | `eligibility` | `eligibility.test.ts` | in-progress |
 | G10 | No duplicate engine | reuses canonical services | `crm-app-boundaries`, arch test | verified |
-| G11 | Studio author/validate/publish/target/version/rollback | `studio.ts`, `studio-persistence.ts`, `studio-service.ts`, migration 0352, `/api/platform/template-studio/*`, V18 `/platform/template-studio` | `studio.test.ts`, `studio-persistence.test.ts`, `template-studio/route.test.ts`, `template-studio/page.test.tsx` | in-progress (no-code block builder/staged rollout/analytics pending) |
+| G11 | Studio author/validate/publish/target/version/rollback | `studio.ts`, `studio-persistence.ts`, `studio-service.ts`, migration 0353, `/api/platform/template-studio/*`, V18 `/platform/template-studio` | `studio.test.ts`, `studio-persistence.test.ts`, `template-studio/route.test.ts`, `template-studio/page.test.tsx` | in-progress (no-code block builder/staged rollout/analytics pending) |
 | G12 | Active instances immutable across publish | `template_version` snapshot | — | in-progress |
 | G13 | Inline AI same forms, no escalation | — | — | not-started |
 | G14 | Tenant/branch isolation; approval; consent | RLS + permission re-check | tenant-isolation test | in-progress |

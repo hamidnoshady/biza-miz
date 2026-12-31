@@ -1943,6 +1943,56 @@ export const PLATFORM_COVERAGE: CoverageEntity[] = [
     test: "src/lib/complimentary-grants.test.ts",
   },
   {
+    id: "platform.billing-coupons",
+    module: "Platform — Billing",
+    entity: "Coupon catalogue, redemptions and conflict-safe lifecycle",
+    routes: ["platform/billing/coupons"],
+    status: "route-only (by design)",
+    note:
+      "issue #1382: Superadmin coupon catalogue create/edit/pause/resume/retire with recent-auth step-up and platform audit; discount policy prices every tenant's subscription and redemption history exposes commercial campaigns, so these lanes stay console-side with no chat-channel verb.",
+    test: "src/app/api/platform/billing/coupons/route.test.ts + src/app/api/platform/billing/coupons/detail/route.test.ts",
+  },
+  {
+    id: "platform.billing-policy-versions",
+    module: "Platform — Billing",
+    entity: "Deployment commercial policy versions and tenant enrolment",
+    routes: ["platform/billing/policy-versions"],
+    status: "route-only (by design)",
+    note:
+      "issue #1379: publishing and retiring immutable commercial policy versions and enrolling tenants changes prices fleet-wide and is an audited Superadmin act with recent-auth step-up; no chat-channel write verb may publish commercial policy.",
+    test: "src/app/api/platform/billing/policy-versions/route.test.ts",
+  },
+  {
+    id: "platform.billing-price-history",
+    module: "Platform — Billing",
+    entity: "Commercial price history and affected-business preview",
+    routes: ["platform/billing/price-history"],
+    status: "route-only (by design)",
+    note:
+      "issue #1379: the Superadmin price-preview lane reads current and historical price versions together with the businesses each change affects; that commercial catalogue stays in the console with the rest of platform pricing.",
+    test: "src/app/api/platform/billing/price-history/route.test.ts",
+  },
+  {
+    id: "platform.billing-simulator",
+    module: "Platform — Billing",
+    entity: "Read-only commercial quote simulator",
+    routes: ["platform/billing/simulator"],
+    status: "route-only (by design)",
+    note:
+      "issue #1379: the simulator evaluates arbitrary cart, coupon and term combinations against draft and unpublished commercial policy to preview what a quote would cost; exposing unpublished pricing proposals outside the Superadmin console is not a chat-channel operation.",
+    test: "src/app/api/platform/billing/simulator/route.test.ts",
+  },
+  {
+    id: "platform.demo-sessions",
+    module: "Platform — Growth",
+    entity: "Demo deployment sessions and maintenance controls",
+    routes: ["platform/demo/sessions"],
+    status: "route-only (by design)",
+    note:
+      "issue #1343: demo session credentials, expiry and cleanup run only on the guarded demo deployment under demo.read/demo.manage with recent-auth step-up and platform audit; the controls mint session secrets and reset demo state, so they stay console-side.",
+    test: "src/app/api/platform/demo/sessions/route.test.ts",
+  },
+  {
     id: "platform.services",
     module: "Platform — Billing",
     entity: "Per-service setup/hourly tariffs and data-retention policy",

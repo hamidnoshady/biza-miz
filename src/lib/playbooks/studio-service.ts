@@ -1,5 +1,5 @@
 /**
- * Persisted Template Studio service (issue #1590 / ESH-233, migration 0352).
+ * Persisted Template Studio service (issue #1590 / ESH-233, migration 0353).
  *
  * Mirrors the authored-tour catalogue rules: append-only revisions, explicit
  * expectedVersion concurrency, publish gate + synthetic simulation before a

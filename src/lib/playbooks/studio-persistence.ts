@@ -1,6 +1,6 @@
 /**
  * Persisted Superadmin Template Studio contracts (issue #1590 / ESH-233,
- * migration 0352).
+ * migration 0353).
  *
  * Framework-free validation and shape helpers shared by the platform API and
  * the Studio UI. The canonical catalogue in `catalog.ts` remains the seed and

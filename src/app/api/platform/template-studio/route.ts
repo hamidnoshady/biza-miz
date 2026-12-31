@@ -9,7 +9,7 @@ import { listStudioTemplates, saveStudioTemplate } from "@/lib/playbooks/studio-
 import { studioError } from "./studio-error";
 
 /**
- * Superadmin Template Studio registry (issue #1590 / ESH-233, migration 0352).
+ * Superadmin Template Studio registry (issue #1590 / ESH-233, migration 0353).
  *
  * GET  lists authored canonical-template working copies (any platform admin).
  * POST validates and saves a new working-copy revision; needs

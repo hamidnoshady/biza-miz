@@ -26,6 +26,7 @@ vi.mock("@/lib/platform-client", async (importOriginal) => {
 });
 
 import { todayIsoDate } from "@/lib/jalali";
+import type { PlatformCapability } from "@/lib/platform-admin";
 import { CapabilityContext } from "../../_lib/capability-context";
 import { BillingTabBar } from "./tab-bar";
 import { CouponManagerCard } from "./coupon-manager-card";
@@ -70,7 +71,7 @@ const COUPON = {
   },
 };
 
-function renderCard(capabilities: string[] = ["billing.view", "billing.manage"], onChange = vi.fn()) {
+function renderCard(capabilities: PlatformCapability[] = ["billing.view", "billing.manage"], onChange = vi.fn()) {
   render(
     <AppRouterContext.Provider value={router as never}>
       <CapabilityContext.Provider value={capabilities}>

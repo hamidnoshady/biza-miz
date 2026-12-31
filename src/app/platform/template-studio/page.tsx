@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Superadmin Template Studio (issue #1590 / ESH-233, migration 0352).
+ * Superadmin Template Studio (issue #1590 / ESH-233, migration 0353).
  *
  * Persisted governance over the canonical typed playbook catalogue:
  * draft working copies + immutable revisions, semantic version bump, publish

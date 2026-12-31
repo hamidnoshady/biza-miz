@@ -35,7 +35,7 @@ it is a migration, not a rename.
 | `electron/package.json` `name` (`business-suite-desktop`), CI artifact names | npm / CI plumbing, not shown to users. |
 | `com.bizamiz.*` application ids, `bizamiz://` scheme, Kotlin class names | Already Bizamiz-spelled; the Play listing id cannot change after publishing. |
 | `BizaMizOfficialBot` (Telegram bot username) | A Telegram handle; renaming it is done in BotFather and changes every t.me link. Needs Hamid. |
-| `cafe-restaurant-pos` (npm package name, backup manifest `app`, GitHub repo, `source: "cafe-pos"` key alias metadata) | Backups, restores and the LiteLLM key metadata compare these strings. |
+| `cafe-restaurant-pos` (root `package.json` npm package name, backup manifest `app`, `source: "cafe-pos"` key alias metadata) | Backups, restores and the LiteLLM key metadata compare these strings. The package description and repository URLs carry the Bizamiz suite identity (#1004), but the npm package name itself stays. |
 | `public/windows/cafe-pos-print-connector.ps1`, `%LOCALAPPDATA%\CafePOS\PrintConnector`, `CAFE_POS_*` markers | Installed connectors find themselves by path and marker. |
 | `eshobe-cms`, `ESHOBE_CMS_*`, `x-eshobe-signature`, `eshobe_cms_connections`, `*.eshobe.com` domains | The external CMS deployment's repo, env contract, webhook header, tables and hosting domains. The CMS manager's *label* is now «سایت‌ساز بیزامیز». |
 | `userData` folder (`%APPDATA%\Business Suite` / `business-suite-desktop`) | The desktop pins it explicitly (`electron/user-data-path.js`): an existing install keeps its database; a fresh machine gets `%APPDATA%\Bizamiz`. |

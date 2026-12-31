@@ -174,6 +174,11 @@ const UNCHECKED_ATTRIBUTIONS: Record<string, string> = {
   'integration_connections.created_by': 'integration setup',
   'integration_reconciliations.created_by': 'integration tooling',
   'item_supplier_return_attachments.created_by': 'support-file link metadata; the media asset remains independently owned',
+  // Issue #1073 — warehouse-voucher supporting files. As with supplier-return
+  // attachments, this is link metadata: the media asset stays independently
+  // owned and the document itself is immutable.
+  'warehouse_document_attachments.created_by': 'support-file link metadata; the media asset remains independently owned',
+  'retail_warehouse_document_attachments.created_by': 'support-file link metadata; the media asset remains independently owned',
   'inventory_item_visual_profiles.created_by': 'inventory view config',
   'invitations.accepted_user_id': 'team invitation lifecycle',
   'invitations.invited_by': 'team invitation lifecycle',

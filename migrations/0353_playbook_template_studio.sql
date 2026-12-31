@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0352_playbook_template_studio.sql — persisted Superadmin Template Studio
+-- 0353_playbook_template_studio.sql — persisted Superadmin Template Studio
 -- governance for the canonical playbook catalogue (issue #1590 / ESH-233).
 --
 -- The seeded catalogue still lives in typed code (src/lib/playbooks/catalog.ts).

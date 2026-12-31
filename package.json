@@ -161,21 +161,21 @@
     "unzipper": "^0.12.5",
     "tedious": "^20.4.4"
   },
-  "description": "Persian-first (RTL, Jalali calendar, Toman display) point-of-sale system for cafes and restaurants. Built with Next.js + PostgreSQL.",
+  "description": "Persian-first (RTL, Jalali calendar, business-selected money display) multi-app business platform - accounting, CRM, growth and marketing, and website management. Built with Next.js + PostgreSQL.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hamidnoshady/cafe-restaurant-pos.git"
+    "url": "git+https://github.com/hamidnoshady/biza-miz.git"
   },
   "keywords": [],
-  "author": "",
+  "author": "Bizamiz",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/hamidnoshady/cafe-restaurant-pos/issues"
+    "url": "https://github.com/hamidnoshady/biza-miz/issues"
   },
-  "homepage": "https://github.com/hamidnoshady/cafe-restaurant-pos#readme"
+  "homepage": "https://github.com/hamidnoshady/biza-miz#readme"
 }
