@@ -367,6 +367,8 @@ export function V18SlideOver({
     document.body.style.overflow = "hidden";
     closeRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
+      // A nested Jalali picker consumes Escape at document level first.
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -392,10 +394,10 @@ export function V18SlideOver({
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = overflow;
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey);
       if (previous.current instanceof HTMLElement) previous.current.focus({ preventScroll: true });
     };
   }, [open]);

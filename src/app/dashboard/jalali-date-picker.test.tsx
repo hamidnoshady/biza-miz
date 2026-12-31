@@ -16,6 +16,8 @@ import { toPersianDigits } from "@/lib/digits";
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function openPicker(): { trigger: HTMLButtonElement } {
@@ -23,6 +25,43 @@ function openPicker(): { trigger: HTMLButtonElement } {
   fireEvent.click(trigger);
   return { trigger };
 }
+
+describe("JalaliDatePicker — opt-in phone layout", () => {
+  it("keeps compact callers compact even on a phone", () => {
+    vi.stubGlobal("innerWidth", 320);
+    render(<JalaliDatePicker value="" onChange={() => {}} ariaLabel="انتخاب تاریخ" />);
+    openPicker();
+    const panel = screen.getByRole("dialog");
+    expect(panel.style.width).toBe("288px");
+    expect(panel.querySelector('[role="grid"] button')?.classList.contains("h-8")).toBe(true);
+    expect(screen.getByRole("button", { name: "ماه قبل" }).style.minWidth).toBe("");
+  });
+
+  it("restores the compact desktop layout and root scrollbar on resize or dismissal", () => {
+    vi.stubGlobal("innerWidth", 320);
+    const root = document.documentElement;
+    const previous = root.style.scrollbarWidth;
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(new DOMRect(15, 0, 305, 560));
+    const onChange = vi.fn();
+    render(<JalaliDatePicker value="2024-03-20" onChange={onChange} ariaLabel="انتخاب تاریخ" phoneTouch />);
+    const { trigger } = openPicker();
+    expect(root.style.scrollbarWidth).toBe("none");
+    const next = screen.getByRole("button", { name: "ماه بعد" });
+    expect(next.style.minWidth).toBe("44px");
+    vi.stubGlobal("innerWidth", 1280);
+    fireEvent.resize(window);
+    expect(root.style.scrollbarWidth).toBe(previous);
+    expect(screen.getByRole("dialog").style.width).toBe("288px");
+    expect(next.style.minWidth).toBe("");
+    vi.stubGlobal("innerWidth", 320);
+    fireEvent.resize(window);
+    expect(root.style.scrollbarWidth).toBe("none");
+    fireEvent.click(screen.getByRole("button", { name: "پاک کردن" }));
+    expect(onChange).toHaveBeenCalledWith("");
+    expect(document.activeElement).toBe(trigger);
+    expect(root.style.scrollbarWidth).toBe(previous);
+  });
+});
 
 describe("JalaliDatePicker — dialog focus behaviour", () => {
   it("moves focus onto today's cell when it opens with no value selected", () => {

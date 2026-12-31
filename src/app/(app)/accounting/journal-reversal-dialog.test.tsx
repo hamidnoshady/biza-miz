@@ -12,10 +12,10 @@
  * is explained here rather than in a page-level box the reader has scrolled
  * away from.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MoneyProvider } from "@/components/money/money-context";
-import { JournalReversalDialog } from "./journal-reversal-dialog";
+import { JournalReversalSlideOver } from "./journal-reversal-dialog";
 import type { JournalEntryView } from "./journal-view";
 
 const ENTRY: JournalEntryView = {
@@ -80,7 +80,7 @@ function serve(body: unknown, status = 201) {
 function renderDialog(onReversed = vi.fn()) {
   render(
     <MoneyProvider unit="rial">
-      <JournalReversalDialog entry={ENTRY} onClose={vi.fn()} onReversed={onReversed} />
+      <JournalReversalSlideOver entry={ENTRY} onClose={vi.fn()} onReversed={onReversed} />
     </MoneyProvider>,
   );
   return onReversed;
@@ -100,9 +100,48 @@ function bodyOf(fetchMock: {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe("JournalReversalDialog — what the reader is shown before anything is posted", () => {
+describe("JournalReversalSlideOver — phone calendar", () => {
+  it.each([320, 390])("keeps month, day and footer buttons touch-sized at %ipx and consumes only the first Escape", (width) => {
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", 320);
+    const fetchMock = serve({ entryId: "rev-1" });
+    const onClose = vi.fn();
+    render(<MoneyProvider unit="rial">
+      <JournalReversalSlideOver entry={ENTRY} onClose={onClose} onReversed={vi.fn()} />
+    </MoneyProvider>);
+    const trigger = screen.getByRole("button", { name: "تاریخ سند برگشتی" });
+    fireEvent.click(trigger);
+    const panel = screen.getByRole("dialog", { name: "انتخاب تاریخ شمسی" });
+    expect(panel.style.width).toBe("calc(100% - 6px)");
+    expect(panel.style.minWidth).toBe("314px");
+    expect(panel.style.maxWidth).toBe("352px");
+    expect(panel.style.maxHeight).toBe("calc(100dvh - 16px)");
+    expect(panel.style.overflow).toBe("auto");
+    expect(within(panel).getByRole("grid").classList.contains("gap-y-1")).toBe(true);
+    for (const name of ["ماه قبل", "ماه بعد", "امروز", "پاک کردن"]) {
+      expect(within(panel).getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.click(within(panel).getByRole("button", { name: "ماه بعد" }));
+    const days = within(panel).getByRole("grid").querySelectorAll("button");
+    expect(days.length).toBeGreaterThanOrEqual(29);
+    for (const button of within(panel).getAllByRole("button")) {
+      expect(button.style.minHeight).toBe("44px");
+      expect(button.style.minWidth).toBe("44px");
+    }
+    fireEvent.keyDown(days[0], { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "انتخاب تاریخ شمسی" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("JournalReversalSlideOver — what the reader is shown before anything is posted", () => {
   it("summarises the original and says plainly that this is not an undo", () => {
     const fetchMock = serve({ entryId: "rev-1" });
     renderDialog();
@@ -118,8 +157,6 @@ describe("JournalReversalDialog — what the reader is shown before anything is 
   it("previews the lines with debit and credit swapped, at exact BIGINT precision", () => {
     serve({ entryId: "rev-1" });
     renderDialog();
-    // The dialog renders through a portal, so the document — not the render
-    // container — is where it lives.
     const rows = document.querySelectorAll("tbody tr");
     // The expense line was a debit; in the reversing document it is a credit.
     const expenseCells = rows[0].querySelectorAll("td");
@@ -129,7 +166,7 @@ describe("JournalReversalDialog — what the reader is shown before anything is 
   });
 });
 
-describe("JournalReversalDialog — what reaches the API", () => {
+describe("JournalReversalSlideOver — what reaches the API", () => {
   it("posts to the entry's reverse route with the typed reason", async () => {
     const fetchMock = serve({ entryId: "rev-1" });
     const onReversed = renderDialog();
@@ -170,7 +207,7 @@ describe("JournalReversalDialog — what reaches the API", () => {
   });
 });
 
-describe("JournalReversalDialog — one document, one reversal", () => {
+describe("JournalReversalSlideOver — one document, one reversal", () => {
   it("ignores a second click while the first is still in flight", async () => {
     const { fetchMock, release } = deferredFetch();
     renderDialog();
@@ -206,7 +243,7 @@ describe("JournalReversalDialog — one document, one reversal", () => {
   });
 });
 
-describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
+describe("JournalReversalSlideOver — the original's memo (issue #1060)", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -215,7 +252,7 @@ describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
   it("quotes a manual original verbatim in the summary and the default reason — user text is never translated", () => {
     render(
       <MoneyProvider unit="rial">
-        <JournalReversalDialog
+        <JournalReversalSlideOver
           entry={{ ...ENTRY, memo: "Order payment", sourceType: "manual" }}
           onClose={vi.fn()}
           onReversed={vi.fn()}
@@ -230,7 +267,7 @@ describe("JournalReversalDialog — the original's memo (issue #1060)", () => {
   it("summarizes a system original by its Persian display memo", () => {
     render(
       <MoneyProvider unit="rial">
-        <JournalReversalDialog
+        <JournalReversalSlideOver
           entry={{ ...ENTRY, memo: "Order payment", sourceType: "order" }}
           onClose={vi.fn()}
           onReversed={vi.fn()}

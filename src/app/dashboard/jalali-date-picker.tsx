@@ -46,6 +46,7 @@ export function JalaliDatePicker({
   className,
   placeholder = "انتخاب تاریخ",
   clearable = true,
+  phoneTouch = false,
   disabled = false,
   popoverClass,
   labelledBy,
@@ -60,6 +61,8 @@ export function JalaliDatePicker({
   className?: string;
   placeholder?: string;
   clearable?: boolean;
+  /** Opt into a touch-sized calendar on phones; keep compact desktop placement. */
+  phoneTouch?: boolean;
   disabled?: boolean;
   /** Override the popover's background/text token classes (e.g. the dark
    *  super-admin console, where the shadcn `--popover` tokens are light). */
@@ -101,7 +104,12 @@ export function JalaliDatePicker({
    * the screen on a 375px phone, and a trigger near the bottom of a table
    * opened a panel below the fold. Both are calculated here once on open.
    */
-  const [placement, setPlacement] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [placement, setPlacement] = useState<{ top: number; left: number; width: number } | "phone" | null>(null);
+  const phone = placement === "phone";
+  // The unlayered V18 button reset overrides utility padding.
+  const touchTarget = phone ? {
+    minWidth: 44, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center",
+  } : undefined;
 
   useLayoutEffect(() => {
     if (!open) {
@@ -114,7 +122,25 @@ export function JalaliDatePicker({
     const height = 344;
     const gap = 6;
     const margin = 8;
+    const root = document.documentElement;
+    let restoreGutter: (() => void) | undefined;
     const update = () => {
+      if (restoreGutter && window.innerWidth >= 340) {
+        restoreGutter();
+        restoreGutter = undefined;
+      }
+      if (phoneTouch && window.innerWidth <= 769) {
+        // Seven 44px columns plus padding and borders need 314px. A classic
+        // scrollbar can reserve 15px even when the drawer locks body scroll.
+        const rootWidth = root.getBoundingClientRect().width || root.clientWidth || window.innerWidth;
+        if (!restoreGutter && window.innerWidth >= 314 && rootWidth < 314) {
+          const previous = root.style.scrollbarWidth;
+          root.style.scrollbarWidth = "none";
+          restoreGutter = () => { root.style.scrollbarWidth = previous; };
+        }
+        setPlacement("phone");
+        return;
+      }
       const rect = trigger.getBoundingClientRect();
       const below = window.innerHeight - rect.bottom;
       const openUp = below < height + margin && rect.top > below;
@@ -133,8 +159,9 @@ export function JalaliDatePicker({
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
+      restoreGutter?.();
     };
-  }, [open]);
+  }, [open, phoneTouch]);
 
   useEffect(() => {
     if (!open) return;
@@ -237,7 +264,7 @@ export function JalaliDatePicker({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className={`${className ?? DEFAULT_INPUT_CLASS} ${clearable && value ? "pe-16" : "pe-3"} flex items-center justify-between gap-2 text-start`}
+        className={`${className ?? DEFAULT_INPUT_CLASS} ${clearable && value ? (phoneTouch ? "pe-16 max-[770px]:pe-20" : "pe-16") : "pe-3"} flex items-center justify-between gap-2 text-start`}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : labelledBy}
         aria-haspopup="dialog"
@@ -250,7 +277,7 @@ export function JalaliDatePicker({
         <button
           type="button"
           disabled={disabled}
-          className="absolute end-8 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring focus-visible:ring-ring/50 disabled:pointer-events-none"
+          className={`absolute end-8 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring focus-visible:ring-ring/50 disabled:pointer-events-none ${phoneTouch ? "max-[770px]:min-h-[44px] max-[770px]:min-w-[44px] max-[770px]:grid max-[770px]:place-items-center" : ""}`}
           aria-label="پاک کردن تاریخ"
           onClick={() => {
             // This button removes itself from the DOM the instant `value`
@@ -274,7 +301,12 @@ export function JalaliDatePicker({
           aria-label="انتخاب تاریخ شمسی"
           aria-modal="true"
           onKeyDown={trapTab}
-          style={placement ? { position: "fixed", top: placement.top, left: placement.left, width: placement.width } : undefined}
+          style={placement === "phone" ? {
+            // Center inside the drawer's viewport; only the panel scrolls on short screens.
+            position: "fixed", inset: 0, margin: "auto", width: "calc(100% - 6px)", minWidth: 314, maxWidth: 352,
+            height: "fit-content", maxHeight: "calc(100dvh - 16px)", padding: "8px 2px",
+            overflow: "auto", overscrollBehavior: "contain", scrollbarWidth: "none",
+          } : placement ? { position: "fixed", top: placement.top, left: placement.left, width: placement.width } : undefined}
           className={
             popoverClass ??
             `z-50 ${popoverPanelClass} p-3`
@@ -285,6 +317,7 @@ export function JalaliDatePicker({
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="ماه قبل"
+              style={touchTarget}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronRightIcon className="size-4" />
@@ -296,13 +329,14 @@ export function JalaliDatePicker({
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="ماه بعد"
+              style={touchTarget}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronLeftIcon className="size-4" />
             </button>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+          <div className={`mb-1 grid grid-cols-7 ${phone ? "gap-y-1" : "gap-1"} text-center text-xs text-muted-foreground`}>
             {WEEKDAY_SHORT.map((w, i) => (
               <span key={i} className="py-1">
                 {w}
@@ -310,7 +344,7 @@ export function JalaliDatePicker({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1" role="grid" aria-labelledby={gridId}>
+          <div className={`grid grid-cols-7 ${phone ? "gap-y-1" : "gap-1"}`} role="grid" aria-labelledby={gridId}>
             {Array.from({ length: leadingBlanks }).map((_, i) => (
               <span key={`b${i}`} />
             ))}
@@ -325,7 +359,8 @@ export function JalaliDatePicker({
                   aria-label={`${toPersianDigits(d)} ${JALALI_MONTHS[view.jm - 1]} ${toPersianDigits(view.jy)}`}
                   aria-current={isToday ? "date" : undefined}
                   aria-pressed={isSelected || undefined}
-                  className={`flex h-8 items-center justify-center rounded-lg text-sm transition-colors ${
+                  style={touchTarget}
+                  className={`flex ${phone ? "h-[44px]" : "h-8"} items-center justify-center rounded-lg text-sm transition-colors ${
                     isSelected
                       ? "bg-primary font-semibold text-primary-foreground"
                       : isToday
@@ -340,7 +375,7 @@ export function JalaliDatePicker({
           </div>
 
           <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs">
-            <button type="button" onClick={goToday} className="font-medium text-primary hover:underline">
+            <button type="button" onClick={goToday} style={touchTarget} className="font-medium text-primary hover:underline">
               امروز
             </button>
             {clearable ? (
@@ -350,6 +385,7 @@ export function JalaliDatePicker({
                   onChange("");
                   close();
                 }}
+                style={touchTarget}
                 className="text-muted-foreground hover:text-foreground"
               >
                 پاک کردن
