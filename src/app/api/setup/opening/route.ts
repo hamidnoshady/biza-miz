@@ -147,6 +147,56 @@ async function openingInventory(
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+    // The setup event is once per business. Lock even when no event exists yet,
+    // so two first submissions cannot both pass the retry check.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('setup_opening_inventory'), hashtext($1))", [businessId]);
+
+    // Both legacy inventory writers use legacy-opening:<source key> as the
+    // idempotency note. Multiple source rows may contribute to one item, but
+    // every movement must have a distinct import key and the same unit cost.
+    // Any other history makes reuse unsafe. Compare persisted decimals in SQL.
+    const { rows: imported } = await client.query<{ row_index: number; reusable: boolean }>(
+      `WITH submitted AS (
+         SELECT *, count(*) OVER (PARTITION BY lower(btrim(name))) AS submitted_matches
+           FROM jsonb_to_recordset($3::jsonb) AS s(
+             row_index int, name text, unit text, quantity numeric, unit_cost numeric)
+       )
+       SELECT s.row_index,
+              max(s.submitted_matches) = 1 AND count(DISTINCT i.id) = 1
+              AND count(DISTINCT sm.note) = count(sm.id)
+              AND sum(sm.quantity) = max(s.quantity)
+              AND bool_and(coalesce(
+                sm.type = 'adjustment' AND sm.source_type = 'opening'
+                AND sm.note LIKE 'legacy-opening:%'
+                AND btrim(substr(sm.note, length('legacy-opening:') + 1)) <> ''
+                AND sm.source_id IS NULL AND sm.inventory_event_id IS NULL
+                AND sm.quantity > 0 AND sm.unit_cost = s.unit_cost
+                AND i.avg_cost = s.unit_cost AND btrim(i.unit) = s.unit, false)
+              ) AS reusable
+         FROM submitted s
+         JOIN locations l ON l.id = $2 AND l.business_id = $1
+         JOIN inventory_items i ON i.location_id = l.id AND lower(btrim(i.name)) = lower(btrim(s.name))
+         LEFT JOIN stock_movements sm ON sm.inventory_item_id = i.id AND sm.location_id = l.id
+        GROUP BY s.row_index
+       HAVING bool_or(sm.source_type = 'opening' AND sm.note LIKE 'legacy-opening:%')`,
+      [businessId, location.id, JSON.stringify(items.map((item, row_index) => ({
+        row_index, name: item.name!.trim(), unit: item.unit?.trim() || "unit",
+        quantity: String(Number(item.quantity)), unit_cost: String(Number(item.unitCost ?? 0)),
+      })))],
+    );
+    if (imported.some((row) => !row.reusable)) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ error: "conflict" }, { status: 409 });
+    }
+    const reused = new Set(imported.map((row) => row.row_index));
+    const newItems = items.filter((_, index) => !reused.has(index));
+    const reuseResult = reused.size > 0 ? { reusedImportedStock: true } : {};
+    if (newItems.length === 0) {
+      const progress = await markStepDone(businessId, "opening", client);
+      await client.query("COMMIT");
+      return NextResponse.json({ ok: true, idempotent: true, reusedImportedStock: true, totalValue: "0", progress });
+    }
+
     const { rows: prior } = await client.query<{id:string}>(
       "SELECT id FROM inventory_events WHERE business_id=$1 AND event_type='opening' FOR UPDATE",[businessId]);
     if (prior.length) {
@@ -157,13 +207,13 @@ async function openingInventory(
       // from it, in the same transaction.
       const progress = await markStepDone(businessId, "opening", client);
       await client.query("COMMIT");
-      return NextResponse.json({ ok: true, eventId: prior[0].id, idempotent: true, progress });
+      return NextResponse.json({ ok: true, eventId: prior[0].id, idempotent: true, ...reuseResult, progress });
     }
     const { rows: eventRows } = await client.query<{id:string}>(
       `INSERT INTO inventory_events(business_id,location_id,event_type,source_type,created_by)
        VALUES($1,$2,'opening','setup_opening',$3) RETURNING id`,[businessId,location.id,userId]);
     const eventId=eventRows[0].id;
-    for (const it of items) {
+    for (const it of newItems) {
       const name = it.name!.trim();
       const unit = it.unit?.trim() || "unit";
       const qty = Number(it.quantity);
@@ -214,7 +264,7 @@ async function openingInventory(
     // disagree in the direction that silently skips the step.
     const progress = await markStepDone(businessId, "opening", client);
     await client.query("COMMIT");
-    return NextResponse.json({ ok: true, totalValue: totalValue.toString(), progress });
+    return NextResponse.json({ ok: true, totalValue: totalValue.toString(), ...reuseResult, progress });
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
