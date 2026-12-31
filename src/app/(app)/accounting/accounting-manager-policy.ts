@@ -13,6 +13,7 @@ export function accountingSectionNeedsAccountList(section: AccountingSectionKey)
   return (
     section === "manual" ||
     section === "recurring-vouchers" ||
+    section === "period-adjustments" ||
     section === "expenses" ||
     section === "fixed-assets" ||
     section === "intangible-assets" ||

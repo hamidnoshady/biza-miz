@@ -47,10 +47,11 @@ import {
   type TimelineEvent,
   type TimelineKind,
 } from "@/lib/crm-shared";
+import type { Permission } from "@/lib/permissions";
 import type { CustomerFile } from "@/lib/crm-service";
 import { EmptyState, SectionCard, StatusBadge } from "@/app/dashboard/page-chrome";
 import { api, ErrorBox, errorMessage, Field, inputClass } from "@/app/dashboard/ui";
-import { crmCustomerHref, crmSectionHref } from "./crm-routes";
+import { canViewCrmSection, crmCustomerHref, crmSectionHref } from "./crm-routes";
 import { CustomerRelationshipsCard } from "./customer-relationships-card";
 import { CustomerOrganizationCard } from "./customer-organization-card";
 import { HistoricalInvoiceHistory } from "@/components/data-transfer/historical-invoice-history";
@@ -68,6 +69,7 @@ export function CustomerFileSection({ customerId, permissions }: { customerId: s
   const money = useMoney();
   const permissionSet = new Set(permissions);
   const canManageConsent = permissionSet.has("crm.consent_manage");
+  const canViewAppointments = canViewCrmSection(new Set(permissions as readonly Permission[]),"appointments");
   // A cashier can open this file (it's floor work) but not the CRM
   // «میز کار» — `overview` is management-only in `crm-routes.ts`. Telling
   // them to go recompute there anyway would be a dead end.
@@ -256,6 +258,7 @@ export function CustomerFileSection({ customerId, permissions }: { customerId: s
           .join(" · ")}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
+            {canViewAppointments ? <Link className="inline-flex min-h-11 items-center rounded-md px-2 text-sm underline" href={`/crm/appointments?customer=${encodeURIComponent(customerId)}`}>نوبت‌های مشتری</Link> : null}
             <StatusBadge tone={file.isActive ? "positive" : "neutral"}>
               {file.isActive ? "فعال" : "آرشیو"}
             </StatusBadge>

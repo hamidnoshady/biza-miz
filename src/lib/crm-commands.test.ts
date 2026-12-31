@@ -87,7 +87,7 @@ describe("interpretCrmCommand", () => {
     const reachable = new Set<string>();
     for (const section of CRM_SECTION_KEYS) {
       const queries = [
-        "امروز", "مشتریان", "سرنخ‌ها", "فرصت‌ها", "بریف", "پیشنهاد قیمت", "پیگیری‌ها",
+        "امروز", "مشتریان", "سرنخ‌ها", "فرصت‌ها", "بریف", "پیشنهاد قیمت", "پیگیری‌ها", "نوبت خدمات",
         // Issue #1087 — the conversation inbox is a menu destination like any
         // other, so it must be reachable by the words a person types for it.
         "صندوق گفتگو", "گفتگو",

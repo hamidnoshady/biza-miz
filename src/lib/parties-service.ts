@@ -2094,6 +2094,7 @@ export async function removeParty(businessId: string, id: string): Promise<Remov
        ) AS has_orders,
        EXISTS (SELECT 1 FROM ar_receipts WHERE business_id = $1 AND customer_id = $2) AS has_receipts,
        EXISTS (SELECT 1 FROM customer_points WHERE business_id = $1 AND customer_id = $2) AS has_points,
+       EXISTS (SELECT 1 FROM crm_appointments WHERE business_id = $1 AND customer_id = $2) AS has_appointments,
        EXISTS (SELECT 1 FROM suppliers WHERE party_id = $2) AS has_supplier_rows,
        EXISTS (SELECT 1 FROM parties p WHERE p.merged_into_id = $2) AS has_merges,
        /*
@@ -2116,6 +2117,7 @@ export async function removeParty(businessId: string, id: string): Promise<Remov
     refRows[0]?.has_orders ||
     refRows[0]?.has_receipts ||
     refRows[0]?.has_points ||
+    refRows[0]?.has_appointments ||
     refRows[0]?.has_supplier_rows ||
     refRows[0]?.has_merges ||
     refRows[0]?.has_membership;

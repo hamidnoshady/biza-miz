@@ -21,7 +21,9 @@ import { usePathname, useRouter } from "next/navigation";
 import type { PlatformCapability } from "@/lib/platform-admin";
 import type { PlatformAdminRole } from "@/lib/platform-admin";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { api, PlatformPageSkeleton } from "./ui";
+import { api } from "./ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import "../dashboard/v18/tokens.css";
 import { CapabilityContext } from "./_lib/capability-context";
 import { ConsoleShell } from "./_components/console-shell";
 import { PlatformAiChatProvider } from "./ai/platform-ai-chat-session";
@@ -110,11 +112,13 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
     };
   }, [openBusinessId]);
 
-  // The login page renders inside this layout but outside its chrome.
+  // The login page renders inside this layout but outside its chrome. It
+  // still sits on the V18 surface so the dark gutter (#0a0a0a) and the light
+  // surface match the authenticated console exactly.
   if (isLogin) {
     return (
-      <div className="relative min-h-screen bg-background" dir="rtl">
-        <div className="absolute start-4 top-4 z-10">
+      <div className="v18-surface-root relative min-h-dvh" dir="rtl">
+        <div className="absolute start-4 top-4 z-10 [&>button]:size-11">
           <ThemeToggle />
         </div>
         {children}
@@ -123,7 +127,26 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   }
 
   if (loading || !me?.admin) {
-    return <PlatformPageSkeleton fullScreen />;
+    return (
+      <div
+        className="v18-surface-root min-h-dvh p-4 sm:p-8"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-label="در حال بارگذاری صفحه مدیریت"
+      >
+        <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4" aria-hidden="true">
+          <V18Skeleton style={{ height: 36, maxWidth: 320 }} />
+          <V18Skeleton style={{ height: 16, maxWidth: 560 }} />
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[0, 1, 2].map((item) => (
+              <V18Skeleton key={item} style={{ height: 96 }} />
+            ))}
+          </div>
+          <V18Skeleton style={{ height: 240 }} />
+        </div>
+      </div>
+    );
   }
 
   const caps = me.capabilities ?? [];

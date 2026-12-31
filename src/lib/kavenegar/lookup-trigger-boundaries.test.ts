@@ -129,7 +129,7 @@ describe("the auth OTP path never borrows a business's child account", () => {
 });
 
 describe("the trigger vocabulary cannot grow a login code", () => {
-  it("names only the two business events in code", () => {
+  it("does not name an authentication event in code", () => {
     for (const file of ["lookup-trigger-facts.ts", "lookup-triggers.ts"]) {
       expect(code(readFileSync(`${ROOT}src/lib/kavenegar/${file}`, "utf8"))).not.toContain("login_code");
     }
@@ -140,5 +140,10 @@ describe("the trigger vocabulary cannot grow a login code", () => {
     // would have to argue with.
     const migration = readFileSync(`${ROOT}migrations/0266_kavenegar_lookup_triggers.sql`, "utf8");
     expect(migration).toContain("trigger_key IN ('order_ready', 'payment_received')");
+    const appointments = readFileSync(`${ROOT}migrations/0351_crm_service_appointments.sql`, "utf8");
+    const appointmentChecks = appointments.match(/ADD CHECK \(trigger_key IN \([^)]+\)\)/g);
+    expect(appointmentChecks).toEqual(Array(2).fill(
+      "ADD CHECK (trigger_key IN ('order_ready','payment_received','appointment_confirmed','appointment_reminder'))",
+    ));
   });
 });

@@ -64,7 +64,7 @@ describe("LedgerWorkspaceSection — the workspace page lists the permitted tool
     // while the workspace's own name belongs to the page header — this page is
     // an index of tools, and each card is one of them.
     expect(screen.getByRole("link", { name: /تراز آزمایشی/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /دفتر روزنامه/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^دفتر روزنامه/ })).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: new RegExp(`^${LEDGER_WORKSPACE_LABEL}$`) }),
     ).toBeNull();

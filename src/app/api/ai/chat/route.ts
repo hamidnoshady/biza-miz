@@ -60,6 +60,8 @@ import {
   settleAiTurn,
 } from "@/lib/ai-wallet-billing";
 import { boundProposal, createAiActionAudit } from "@/lib/ai-action-audit";
+import { persistAiPlan } from "@/lib/ai-plans";
+import type { ProposedPlan } from "@/lib/ai-plan-shared";
 import {
   appendMessage,
   getConversationProjectId,
@@ -781,6 +783,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
             // only this member; the model never names a user id.
             actorUserId: session.sub,
             browserNavigation: mode === "dashboard",
+            allowPlans: mode === "dashboard" && Boolean(conversationId),
             permissions: effectivePermissions,
             systemPrompt,
             floorScope:
@@ -1016,31 +1019,56 @@ export const POST = withTenantScope(async (request: NextRequest) => {
           // GH #1567 F7 — the card shows the payload exactly as the audit row
           // stores (and the apply path runs) it, with the hash its approval
           // must present.
-          const bound = reply.proposedAction ? boundProposal(reply.proposedAction) : null;
-          const proposedAction = reply.proposedAction && bound
-            ? { ...reply.proposedAction, payload: bound.payload }
-            : reply.proposedAction;
-          const auditId = reply.proposedAction
+          const singleAction = reply.proposedPlan ? null : reply.proposedAction;
+          const bound = singleAction ? boundProposal(singleAction) : null;
+          const proposedAction = singleAction && bound
+            ? { ...singleAction, payload: bound.payload }
+            : singleAction;
+          const auditId = singleAction
             ? await createAiActionAudit({
                 businessId: session.businessId,
                 actorUserId: session.sub,
                 actorName: session.fullName,
                 prompt: latestPrompt,
-                proposal: reply.proposedAction,
+                proposal: singleAction,
                 conversationId,
               })
             : null;
+
+          let proposedPlan: ProposedPlan | null = null;
+          let content = reply.content;
+          if (reply.proposedPlan) {
+            try {
+              if (mode !== "dashboard" || !conversationId || !allowActions) throw new Error("plan_not_available");
+              proposedPlan = await persistAiPlan({
+                plan: reply.proposedPlan,
+                businessId: session.businessId,
+                actorUserId: session.sub,
+                actorName: session.fullName,
+                locationId,
+                conversationId,
+                projectId: activeProjectId,
+                prompt: latestPrompt,
+                content,
+              });
+            } catch {
+              // No model or tenant data in this log. The plan transaction rolled
+              // back, so the reply contains no card or executable audit ids.
+              console.error("ai plan persistence failed");
+              content = "ذخیرهٔ طرح تأیید نشد؛ هیچ گامی برای اجرا آماده نیست. لطفاً دوباره درخواست کنید.";
+            }
+          }
 
           // Phase E — persist the assistant turn, then attach a typed input
           // request to it when the model raised one. The request row links back
           // to this message so the transcript and the still-open card stay in
           // one join.
           let inputRequestId: string | null = null;
-          if (conversationId) {
+          if (conversationId && !proposedPlan) {
             const messageId = await appendMessage({
               conversationId,
               role: "assistant",
-              content: reply.content,
+              content,
               proposal: proposedAction,
               auditId,
             }).catch((err) => {
@@ -1061,11 +1089,12 @@ export const POST = withTenantScope(async (request: NextRequest) => {
           }
 
           emit("done", {
-            content: reply.content,
+            content,
             navigation: reply.navigation ?? null,
             guidedTour: reply.guidedTour ?? null,
             genUi: reply.genUi ?? null,
             proposedAction,
+            ...(proposedPlan ? { proposedPlan } : {}),
             payloadHash: bound?.payloadHash ?? null,
             // Phase E — the typed input request (spec + its persisted id), so
             // the client can render the card and submit an answer against it.

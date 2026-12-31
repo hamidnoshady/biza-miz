@@ -43,6 +43,86 @@ afterEach(() => {
   externalToolsForTurn.mockReset();
 });
 
+describe("in-app ordered plans", () => {
+  const price = { type: "menu.item.priceUpdate" as const, title: "قیمت", summary: "تغییر قیمت", payload: { menuItemId: "item-1", price: 100 } };
+  const discount = { type: "order.discount.apply", title: "تخفیف", summary: "ثبت تخفیف", payload: { orderId: "order-1", amount: 10 } };
+
+  async function turn(args: unknown, options: Partial<Parameters<typeof runAgentTurn>[0]> = {}, tool = "propose_plan") {
+    const fetchMock = vi.fn().mockResolvedValueOnce(providerReply({
+      tool_calls: [{ id: "proposal", type: "function", function: { name: tool, arguments: JSON.stringify(args) } }],
+    })).mockResolvedValueOnce(providerReply({ content: "پاسخ" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const executeReadTool = vi.fn(async () => ({ ok: true, data: {} }));
+    const reply = await runAgentTurn({
+      config, mode: "dashboard", promptContext: { mode: "dashboard", role: "owner" },
+      messages: [{ role: "user", content: "تغییرات را برای بررسی آماده کن" }],
+      allowPlans: true, executeReadTool, ...options,
+    });
+    const providerBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(executeReadTool).not.toHaveBeenCalled();
+    return { reply, tools: providerBody.tools };
+  }
+
+  it("assigns order and approval risk on the server, ignoring model flags and limiting evidence", async () => {
+    const { reply } = await turn({
+      title: "طرح",
+      steps: [
+        { ...price, id: 99, riskTier: "standard", requiresIndividualApproval: false, evidence: ["گزارش\u202e موجودی", null, "سند", "اضافی"] },
+        { ...discount, dependsOn: [1], requiresIndividualApproval: false },
+      ],
+    });
+    expect(reply.proposedAction).toBeNull();
+    expect(reply.proposedPlan?.steps).toMatchObject([
+      { id: 1, riskTier: "high", requiresIndividualApproval: true, evidence: [{ label: "گزارش  موجودی" }, { label: "سند" }] },
+      { id: 2, riskTier: "high", requiresIndividualApproval: true, dependsOn: [1] },
+    ]);
+  });
+
+  it("recognizes only reviewed task status payloads as standard, not arbitrary fields on the same action", async () => {
+    const task = { ...price, type: "task.status", payload: { taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "done" } };
+    const { reply } = await turn({ title: "طرح", steps: [task, { ...task, payload: { ...task.payload, price: 120 } }] });
+    expect(reply.proposedPlan?.steps.map((step) => step.riskTier)).toEqual(["standard", "high"]);
+  });
+
+  it.each([
+    { steps: [price] },
+    { steps: Array.from({ length: 7 }, () => price) },
+    { steps: [price, { ...discount, dependsOn: [2] }] },
+    { steps: [price, { ...discount, payload: [] }] },
+    { steps: [price, { ...discount, type: "unknown.action" }] },
+    { steps: [price, { ...discount, type: "project.memory.add" }] },
+  ])("rejects the entire plan when steps do not fit the protocol", async (args) => {
+    const { reply } = await turn({ title: "طرح", ...args });
+    expect(reply.proposedPlan).toBeNull();
+    expect(reply.proposedAction).toBeNull();
+  });
+
+  it("uses the exact single-proposal declaration for the plan allowlist", async () => {
+    const { reply, tools } = await turn({ title: "طرح", steps: [price, discount] }, { actionTypes: [price.type] });
+    const plan = tools.find((tool: { function: { name: string } }) => tool.function.name === "propose_plan");
+    expect(plan.function.parameters.properties.steps.items.properties.type.enum).toEqual([price.type]);
+    expect(reply.proposedPlan).toBeNull();
+  });
+
+  it("permits a project step only in the ambient project scope", async () => {
+    const { reply } = await turn({ title: "طرح", steps: [{ ...price, type: "project.memory.add" }, price] }, { projectScoped: true });
+    expect(reply.proposedPlan?.steps[0].proposedAction.type).toBe("project.memory.add");
+  });
+
+  it.each([{ allowActions: false }, { allowPlans: false }, { permissions: new Set<never>() }, { actionTypes: [] }])("does not enable a plan without in-app write opt-in", async (options) => {
+    const { reply, tools } = await turn({ title: "طرح", steps: [price, discount] }, options);
+    expect(tools.map((tool: { function: { name: string } }) => tool.function.name)).not.toContain("propose_plan");
+    expect(reply.proposedPlan).toBeUndefined();
+    expect(reply.proposedAction).toBeNull();
+  });
+
+  it("keeps single propose_action replies unchanged even if plans are enabled", async () => {
+    const { reply } = await turn(price, {}, "propose_action");
+    expect(reply.proposedAction).toEqual(price);
+    expect(reply.proposedPlan).toBeUndefined();
+  });
+});
+
 describe("Phase 18b Wave 3 agent isolation", () => {
   it("treats a crafted propose_action from the floor agent as an unknown read tool", async () => {
     const fetchMock = vi

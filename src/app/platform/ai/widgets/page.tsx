@@ -6,7 +6,11 @@ import {
   WIDGET_FORMAT_LABELS, WIDGET_LAYOUT_PRESETS, cataloguedWidgetSource, validateWidgetTemplateInput,
   widgetIndustryLabel, widgetPermissionLabel, widgetSourceLabel, widgetTemplateIndustryOptions, type WidgetFieldErrors,
 } from "@/lib/ai-widget-template-policy";
-import { api, Button, Card, EmptyState, ErrorBox, errorMessage, Field, InfoBox, inputClass, SkeletonRows, StatusBadge, useCan } from "../../ui";
+import { api, errorMessage } from "../../ui";
+import { useCan } from "../../_lib/capability-context";
+import { V18Alert, V18Button, V18Field, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
+import { V18Skeleton } from "@/app/dashboard/v18/v18-skeleton";
+import { formatPersianNumber } from "@/lib/digits";
 import { AiConsoleNav } from "../ai-console-nav";
 import { EMPTY_FILTERS, GROUP_LABELS, STATUS_LABELS, groupWidgetCatalogue, type WidgetFilters, type WidgetGroup } from "./widget-catalogue";
 import { WidgetEditor, WidgetSourceOptions, type WidgetDraft } from "./widget-editor";
@@ -184,123 +188,133 @@ export default function PlatformAiWidgetsPage() {
   }
 
   const editor = canManage && draft ? (
-    discard ? <Card title="لغو پیش‌نویس">
+    discard ? <V18Panel title="لغو پیش‌نویس">
       <p className="mb-3 text-sm">تغییرات ذخیره نشده‌اند. آیا پیش‌نویس را کنار می‌گذارید؟</p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="danger" onClick={closeEditor}>کنار گذاشتن تغییرات</Button>
-        <Button variant="ghost" onClick={() => setDiscard(false)}>ادامهٔ ویرایش</Button>
+        <V18Button variant="danger" className="platform-touch" onClick={closeEditor}>کنار گذاشتن تغییرات</V18Button>
+        <V18Button variant="ghost" className="platform-touch" onClick={() => setDiscard(false)}>ادامهٔ ویرایش</V18Button>
       </div>
-    </Card> : <WidgetEditor key={draft.id ?? "new"} draft={draft} errors={fields} saveError={saveError} dirty={dirty} saving={busy === "save"}
+    </V18Panel> : <WidgetEditor key={draft.id ?? "new"} draft={draft} errors={fields} saveError={saveError} dirty={dirty} saving={busy === "save"}
       onChange={changeDraft} onSave={() => void save()} onCancel={() => dirty ? setDiscard(true) : closeEditor()} />
   ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4" dir="rtl">
-      <AiConsoleNav />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl font-bold text-foreground">ویجت‌های پیشنهادی</h1>
-          <p className="text-sm text-muted-foreground">قالب‌های پیشنهادی دستیار را برای نوع کسب‌وکار، برنامه و مجوزهای کاربران مدیریت کنید.</p>
+    <div className="min-w-0 space-y-4" dir="rtl">
+      <div className="v19-command">
+        <div className="v19-command-top">
+          <div className="v19-command-title">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1>ویجت‌های پیشنهادی</h1>
+              <V18Pill tone={templates.length > 0 ? "positive" : "neutral"}>{formatPersianNumber(templates.length)} قالب</V18Pill>
+            </div>
+            <p>قالب‌های پیشنهادی دستیار را برای نوع کسب‌وکار، برنامه و مجوزهای کاربران مدیریت کنید.</p>
+          </div>
+          <div className="v19-command-controls">
+            {canManage && <V18Button variant="primary" className="platform-touch" disabled={catalogueLocked || Boolean(loadError)} onClick={() => openEditor()}>ویجت پیشنهادی جدید</V18Button>}
+          </div>
         </div>
-        {canManage && <Button disabled={catalogueLocked || Boolean(loadError)} onClick={() => openEditor()}>ویجت پیشنهادی جدید</Button>}
+        <div className="v19-command-bottom">
+          <AiConsoleNav />
+        </div>
       </div>
-      <InfoBox>این قالب‌ها اختیاری‌اند و دسترسی تازه‌ای به کاربران نمی‌دهند. تغییر یا بازنشستگی قالب، ویجت‌های شخصی اعضا را تغییر نمی‌دهد.
+      <V18Alert tone="info" title="راهنما">
+        این قالب‌ها اختیاری‌اند و دسترسی تازه‌ای به کاربران نمی‌دهند. تغییر یا بازنشستگی قالب، ویجت‌های شخصی اعضا را تغییر نمی‌دهد.
         {!canManage && " این صفحه برای شما فقط خواندنی است."}
-      </InfoBox>
-      {notice && <div role="status"><InfoBox>{notice}</InfoBox></div>}
-      {loadError && <div role="alert"><ErrorBox>{loadError} <Button variant="ghost" disabled={Boolean(busy)} onClick={() => void load()}>بارگیری دوباره</Button></ErrorBox></div>}
+      </V18Alert>
+      {notice && <V18Alert tone="positive" title={notice} />}
+      {loadError && <V18Alert tone="danger" title={loadError} action={<V18Button variant="ghost" className="platform-touch" disabled={Boolean(busy)} onClick={() => void load()}>بارگیری دوباره</V18Button>} />}
       {draft && !draft.id && editor}
 
-      {busy === "load" ? <SkeletonRows label="در حال بارگیری فهرست ویجت‌های پیشنهادی" /> : !loadError && <>
-        <Card title="فهرست ویجت‌ها">
+      {busy === "load" ? <div role="status" aria-live="polite" aria-busy="true" aria-label="در حال بارگیری فهرست ویجت‌های پیشنهادی" className="space-y-2"><V18Skeleton style={{ height: 48 }} /><V18Skeleton style={{ height: 48 }} /><V18Skeleton style={{ height: 48 }} /><V18Skeleton style={{ height: 48 }} /></div> : !loadError && <>
+        <V18Panel title="فهرست ویجت‌ها">
           <fieldset disabled={catalogueLocked} className="min-w-0">
             <div className="grid gap-x-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label="جست‌وجوی ویجت">
-                <input type="search" className={inputClass} value={filters.search} placeholder="نام، توضیح یا مجوز" onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
-              </Field>
-              <Field label="نوع کسب‌وکار">
-                <select className={inputClass} value={filters.industry} onChange={(e) => setFilters({ ...filters, industry: e.target.value })}>
+              <V18Field label="جست‌وجوی ویجت" htmlFor="widget-filter-search">
+                <input id="widget-filter-search" type="search" className="v18-input" value={filters.search} placeholder="نام، توضیح یا مجوز" onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+              </V18Field>
+              <V18Field label="نوع کسب‌وکار" htmlFor="widget-filter-industry">
+                <select id="widget-filter-industry" className="v18-select" value={filters.industry} onChange={(e) => setFilters({ ...filters, industry: e.target.value })}>
                   <option value="">همهٔ گروه‌های کسب‌وکار</option>
                   {INDUSTRY_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
-              <Field label="برنامه یا قابلیت مبدأ">
-                <select className={inputClass} value={filters.app} onChange={(e) => setFilters({ ...filters, app: e.target.value })}>
+              </V18Field>
+              <V18Field label="برنامه یا قابلیت مبدأ" htmlFor="widget-filter-app">
+                <select id="widget-filter-app" className="v18-select" value={filters.app} onChange={(e) => setFilters({ ...filters, app: e.target.value })}>
                   <option value="">همهٔ مبدأها</option><WidgetSourceOptions />
                 </select>
-              </Field>
-              <Field label="قالب نمایش">
-                <select className={inputClass} value={filters.format} onChange={(e) => setFilters({ ...filters, format: e.target.value })}>
+              </V18Field>
+              <V18Field label="قالب نمایش" htmlFor="widget-filter-format">
+                <select id="widget-filter-format" className="v18-select" value={filters.format} onChange={(e) => setFilters({ ...filters, format: e.target.value })}>
                   <option value="">همهٔ قالب‌ها</option>
                   {Object.entries(WIDGET_FORMAT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
-              <Field label="وضعیت">
-                <select className={inputClass} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+              </V18Field>
+              <V18Field label="وضعیت" htmlFor="widget-filter-status">
+                <select id="widget-filter-status" className="v18-select" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
                   <option value="">همهٔ وضعیت‌ها</option>
                   {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
-              <Field label="گروه‌بندی بر اساس">
-                <select className={inputClass} value={groupBy} onChange={(e) => setGroupBy(e.target.value as WidgetGroup)}>
+              </V18Field>
+              <V18Field label="گروه‌بندی بر اساس" htmlFor="widget-filter-group">
+                <select id="widget-filter-group" className="v18-select" value={groupBy} onChange={(e) => setGroupBy(e.target.value as WidgetGroup)}>
                   {Object.entries(GROUP_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </Field>
+              </V18Field>
             </div>
-            {filtered && <Button variant="ghost" onClick={() => setFilters(EMPTY_FILTERS)}>پاک کردن فیلترها</Button>}
+            {filtered && <V18Button variant="ghost" className="platform-touch" onClick={() => setFilters(EMPTY_FILTERS)}>پاک کردن فیلترها</V18Button>}
           </fieldset>
-          {draft && <p className="mt-1 text-xs text-muted-foreground">برای تغییر فیلترها، ابتدا پیش‌نویس را ذخیره یا لغو کنید.</p>}
-        </Card>
+          {draft && <p className="platform-muted mt-1 text-xs">برای تغییر فیلترها، ابتدا پیش‌نویس را ذخیره یا لغو کنید.</p>}
+        </V18Panel>
         {groups.length === 0 && (filtered && templates.length > 0
-          ? <EmptyState title="ویجتی مطابق فیلترها پیدا نشد" hint="عبارت جست‌وجو یا فیلترها را تغییر دهید." />
-          : <EmptyState title="هنوز قالب پیشنهادی ثبت نشده است" hint={canManage ? "برای شروع، یک ویجت پیشنهادی جدید بسازید." : undefined} />)}
+          ? <V18Panel><p className="py-8 text-center text-sm font-medium">ویجتی مطابق فیلترها پیدا نشد</p><p className="platform-muted pb-8 text-center text-sm">عبارت جست‌وجو یا فیلترها را تغییر دهید.</p></V18Panel>
+          : <V18Panel><p className="py-8 text-center text-sm font-medium">هنوز قالب پیشنهادی ثبت نشده است</p>{canManage ? <p className="platform-muted pb-8 text-center text-sm">برای شروع، یک ویجت پیشنهادی جدید بسازید.</p> : <span className="pb-2" />}</V18Panel>)}
         {groups.map((group) => (
-          <Card key={group.key} title={group.label}>
-            <ul className="divide-y divide-border">
+          <V18Panel key={group.key} title={group.label}>
+            <ul className="divide-y" style={{ borderColor: "var(--v18-border)" }}>
               {group.templates.map((template) => (
                 <li key={template.id} className="space-y-2 py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="min-w-0 wrap-anywhere font-semibold">{template.name}</h3>
-                    <StatusBadge status={template.enabled ? "active" : "بازنشسته / غیرفعال"} />
+                    <V18Pill tone={template.enabled ? "positive" : "neutral"}>{template.enabled ? "فعال" : "بازنشسته / غیرفعال"}</V18Pill>
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="platform-muted text-xs">
                     {widgetIndustryLabel(template.industry)} · {widgetSourceLabel(template.sourceApp)} · {WIDGET_FORMAT_LABELS[template.outputFormat]}
                     {" · "}{WIDGET_LAYOUT_PRESETS.width.find(({ value }) => value === template.defaultWidth)?.label}
                     {" × "}{WIDGET_LAYOUT_PRESETS.height.find(({ value }) => value === template.defaultHeight)?.label}
                   </p>
-                  {template.description && <p className="wrap-anywhere text-sm text-muted-foreground">{template.description}</p>}
-                  <p className="wrap-anywhere text-xs text-muted-foreground">مجوزهای لازم: {template.requiredPermissions.map(widgetPermissionLabel).join("، ") || "بدون مجوز اضافه"}</p>
+                  {template.description && <p className="platform-muted wrap-anywhere text-sm">{template.description}</p>}
+                  <p className="platform-muted wrap-anywhere text-xs">مجوزهای لازم: {template.requiredPermissions.map(widgetPermissionLabel).join("، ") || "بدون مجوز اضافه"}</p>
                   <details className="text-sm">
-                    <summary className="cursor-pointer text-muted-foreground">متن پرسش قالب</summary>
+                    <summary className="platform-summary platform-muted">متن پرسش قالب</summary>
                     <p dir="auto" className="mt-1 whitespace-pre-wrap wrap-anywhere">{template.prompt}</p>
                   </details>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="ghost" disabled={catalogueLocked} onClick={() => setPreviewId(previewId === template.id ? null : template.id)}>
+                    <V18Button variant="ghost" className="platform-touch" disabled={catalogueLocked} onClick={() => setPreviewId(previewId === template.id ? null : template.id)}>
                       {previewId === template.id ? "بستن پیش‌نمایش" : "پیش‌نمایش و شرایط نمایش"}
-                    </Button>
+                    </V18Button>
                     {canManage && <>
-                      <Button variant="ghost" disabled={catalogueLocked} onClick={() => openEditor(template)}>ویرایش</Button>
-                      <Button variant="ghost" disabled={catalogueLocked} onClick={() => askStatus(template)}>{template.enabled ? "بازنشسته کردن" : "فعال‌سازی پیشنهاد"}</Button>
+                      <V18Button variant="ghost" className="platform-touch" disabled={catalogueLocked} onClick={() => openEditor(template)}>ویرایش</V18Button>
+                      <V18Button variant="ghost" className="platform-touch" disabled={catalogueLocked} onClick={() => askStatus(template)}>{template.enabled ? "بازنشسته کردن" : "فعال‌سازی پیشنهاد"}</V18Button>
                     </>}
                   </div>
                   {previewId === template.id && <WidgetPreview template={toDraft(template)} />}
                   {draft?.id === template.id && editor}
-                  {canManage && transition?.id === template.id && <Card title={transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی پیشنهاد"}>
+                  {canManage && transition?.id === template.id && <V18Panel title={transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی پیشنهاد"}>
                     <p className="mb-3 text-sm">{transition.enabled
                       ? <>«{transition.name}» دیگر پیشنهاد نمی‌شود. نسخه‌های افزوده‌شده به ویجت‌های شخصی بدون تغییر می‌مانند.</>
                       : <>«{transition.name}» به کاربران واجد شرایط در «{widgetIndustryLabel(transition.industry)}» پیشنهاد می‌شود.</>}</p>
-                    {statusError && <div role="alert"><ErrorBox>{statusError}</ErrorBox></div>}
+                    {statusError && <V18Alert tone="danger" title={statusError} />}
                     <div className="flex flex-wrap gap-2">
-                      <Button variant={transition.enabled ? "danger" : "primary"} disabled={Boolean(busy)} onClick={() => void changeStatus()}>
-                        {busy === "status" ? "در حال ثبت…" : transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی"}
-                      </Button>
-                      <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setTransition(null)}>لغو</Button>
+                      <V18Button variant={transition.enabled ? "danger" : "primary"} className="platform-touch" busy={busy === "status"} busyLabel="در حال ثبت…" disabled={Boolean(busy)} onClick={() => void changeStatus()}>
+                        {transition.enabled ? "تأیید بازنشستگی" : "تأیید فعال‌سازی"}
+                      </V18Button>
+                      <V18Button variant="ghost" className="platform-touch" disabled={Boolean(busy)} onClick={() => setTransition(null)}>لغو</V18Button>
                     </div>
-                  </Card>}
+                  </V18Panel>}
                 </li>
               ))}
             </ul>
-          </Card>
+          </V18Panel>
         ))}
       </>}
     </div>

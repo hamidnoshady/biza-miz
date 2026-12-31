@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpIcon, BrainCircuitIcon, SquareIcon, SparklesIcon, ZapIcon } from "lucide-react";
 import { AiMarkdown } from "@/components/ai/ai-markdown";
-import { Button } from "@/components/ui/button";
+import { V18Alert, V18Button } from "@/app/dashboard/v18/v18-ui";
+import { formatPersianNumber } from "@/lib/digits";
 import { AI_CHAT_MODES, type AiRuntimeMode } from "@/lib/ai-runtime-modes-shared";
 import { errorMessage } from "@/app/platform/ui";
 
@@ -41,7 +42,7 @@ const LABELS = { auto: "خودکار", instant: "سریع", thinking: "تفکر 
 const ICONS = { auto: SparklesIcon, instant: ZapIcon, thinking: BrainCircuitIcon } as const;
 const STREAM_ERRORS: Record<string, string> = {
   model_unavailable: "مدل در تنظیمات فعال یا در دسترس نیست.",
-  provider_auth: "درگاه مدل درخواست را رد کرد. اتصال LiteLLM را بررسی کنید.",
+  provider_auth: "درگاه مدل درخواست را رد کرد. اتصال دروازهٔ هوش مصنوعی را بررسی کنید.",
   provider_rate_limited: "درگاه مدل به محدودیت درخواست رسیده است. کمی بعد دوباره ارسال کنید.",
   provider_timeout: "زمان پاسخ مدل به پایان رسید.",
   provider_failed: "دریافت پاسخ مدل ممکن نشد. دوباره تلاش کنید.",
@@ -210,62 +211,91 @@ export function PlatformAiChatPanel({ compact = false }: { compact?: boolean }) 
   const chat = usePlatformAiChat();
   return <section dir="rtl" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="گفتگوی مدیر پلتفرم">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="text-xs text-muted-foreground">
+      <div className="platform-muted min-w-0 text-xs">
         {chat.draftTest ? "آزمایش پیش‌نویس ذخیره‌شده" : "آزمایش مدل و پرامپت"}
-        {!chat.draftTest && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={chat.tools} disabled={chat.busy}
+        {!chat.draftTest && <label className="platform-check-row mt-1">
+          <input type="checkbox" className="platform-check" checked={chat.tools} disabled={chat.busy}
             onChange={(event) => chat.setTools(event.target.checked)} />
           فعال‌کردن ابزارهای فقط‌خواندنی سلامت پلتفرم
         </label>}
       </div>
-      <Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.busy}>گفتگوی جدید</Button>
+      <V18Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.busy} className="platform-touch">گفتگوی جدید</V18Button>
     </div>
-    <div className={`flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-muted/10 p-3 ${compact ? "max-h-[55vh]" : "max-h-[65vh]"}`}>
-      {chat.turns.length === 0 && chat.pending.length === 0 ? <p className="text-sm text-muted-foreground">سؤالی بنویسید تا مدل انتخاب‌شده و پرامپت فعال آزمایش شود.</p> : null}
-      {[...chat.turns, ...chat.pending].map((turn, index) => <div key={index} dir="auto"
-        className={`max-w-[94%] whitespace-pre-wrap break-words rounded-xl border border-border p-3 text-sm ${turn.role === "user" ? "self-start bg-card" : "self-end bg-muted"}`}>
-        {turn.role === "assistant" ? <AiMarkdown content={turn.content} plainLinks /> : turn.content}
-      </div>)}
+    <div
+      className={`flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto p-3 ${compact ? "max-h-[55vh]" : "max-h-[65vh]"}`}
+      style={{
+        border: "1px solid var(--v18-border)",
+        borderRadius: "var(--v18-radius-lg)",
+        background: "var(--v18-surface)",
+      }}
+    >
+      {chat.turns.length === 0 && chat.pending.length === 0 ? <p className="platform-muted text-sm">سؤالی بنویسید تا مدل انتخاب‌شده و پرامپت فعال آزمایش شود.</p> : null}
+      {[...chat.turns, ...chat.pending].map((turn, index) => (
+        <div key={index} className={`flex max-w-[94%] items-start gap-2 ${turn.role === "user" ? "self-start" : "self-end"}`} dir="rtl">
+          <span className="v18-avatar" aria-hidden="true">{turn.role === "user" ? "ش" : "د"}</span>
+          <div
+            dir="auto"
+            className="min-w-0 whitespace-pre-wrap break-words p-3 text-sm"
+            style={{
+              border: "1px solid var(--v18-border)",
+              borderRadius: "var(--v18-radius-lg)",
+              background: turn.role === "user" ? "var(--v18-elevated)" : "var(--v18-hover)",
+              color: "var(--v18-text)",
+            }}
+          >
+            {turn.role === "assistant" ? <AiMarkdown content={turn.content} plainLinks /> : turn.content}
+          </div>
+        </div>
+      ))}
     </div>
-    {chat.diagnostics && <details className="break-words text-xs text-muted-foreground">
-      <summary className="cursor-pointer">جزئیات اجرا · <bdi>{chat.diagnostics.modelAlias}</bdi></summary>
+    {chat.diagnostics && <details className="platform-muted min-w-0 break-words text-xs">
+      <summary className="platform-summary">جزئیات اجرا · <bdi dir="ltr">{chat.diagnostics.modelAlias}</bdi></summary>
       <div className="mt-1 space-y-1">
-        <div>شناسهٔ درخواست <bdi>{chat.diagnostics.requestId}</bdi></div>
-        <div>نسخهٔ پایه {chat.diagnostics.promptVersions.base ?? "پیش‌فرض"}</div>
-        <div>نسخهٔ حالت {chat.diagnostics.promptVersions.mode ?? "پیش‌فرض"}</div>
-        {chat.diagnostics.draftScope && <div>پیش‌نویس <bdi>{chat.diagnostics.draftScope}</bdi> · {chat.diagnostics.draftVersion}</div>}
-        {chat.diagnostics.durationMs !== undefined && <div>مدت اجرا {chat.diagnostics.durationMs} میلی‌ثانیه</div>}
-        {chat.diagnostics.tokens != null && <div>تعداد توکن {chat.diagnostics.tokens}</div>}
+        <div>شناسهٔ درخواست <bdi dir="ltr">{chat.diagnostics.requestId}</bdi></div>
+        <div>نسخهٔ پایه <bdi dir="ltr">{chat.diagnostics.promptVersions.base != null ? formatPersianNumber(chat.diagnostics.promptVersions.base) : "پیش‌فرض"}</bdi></div>
+        <div>نسخهٔ حالت <bdi dir="ltr">{chat.diagnostics.promptVersions.mode != null ? formatPersianNumber(chat.diagnostics.promptVersions.mode) : "پیش‌فرض"}</bdi></div>
+        {chat.diagnostics.draftScope && <div>پیش‌نویس <bdi dir="ltr">{chat.diagnostics.draftScope}</bdi> · <bdi dir="ltr">{chat.diagnostics.draftVersion != null ? formatPersianNumber(chat.diagnostics.draftVersion) : "—"}</bdi></div>}
+        {chat.diagnostics.durationMs !== undefined && <div>مدت اجرا <bdi dir="ltr">{formatPersianNumber(chat.diagnostics.durationMs)} میلی‌ثانیه</bdi></div>}
+        {chat.diagnostics.tokens != null && <div>تعداد توکن <bdi dir="ltr">{formatPersianNumber(chat.diagnostics.tokens)}</bdi></div>}
         {chat.diagnostics.toolResults?.map((tool, index) => <div key={index}>
-          <bdi>{tool.name}</bdi> · {tool.allowed ? "اجرا شد" : "رد شد"} · {tool.durationMs} میلی‌ثانیه
+          <bdi dir="ltr">{tool.name}</bdi> · {tool.allowed ? "اجرا شد" : "رد شد"} · <bdi dir="ltr">{formatPersianNumber(tool.durationMs)} میلی‌ثانیه</bdi>
         </div>)}
       </div>
     </details>}
-    {chat.error ? <p role="alert" className="text-sm text-destructive">{chat.error}</p> : null}
-    <div className="shrink-0 rounded-xl border border-border bg-card p-2">
+    {chat.error ? <V18Alert tone="danger" title={chat.error} /> : null}
+    <div
+      className="shrink-0 p-2"
+      style={{
+        border: "1px solid var(--v18-border)",
+        borderRadius: "var(--v18-radius-lg)",
+        background: "var(--v18-elevated)",
+      }}
+    >
       <textarea rows={compact ? 2 : 3} maxLength={3000} value={chat.text}
-        aria-label="پیام آزمایشی" placeholder="پیام خود را بنویسید..."
+        aria-label="پیام آزمایشی" placeholder="پیام خود را بنویسید…"
         disabled={chat.busy} onChange={(e) => chat.setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault(); void chat.send();
           }
         }}
-        className="w-full resize-none bg-transparent px-2 py-1 text-sm outline-none"
+        className="v18-input platform-textarea w-full resize-none"
       />
-      <div className="flex items-center justify-end gap-1" dir="rtl">
+      <div className="mt-1 flex items-center justify-end gap-1" dir="rtl">
         {AI_CHAT_MODES.map((key) => {
           const Icon = ICONS[key];
-          return <Button key={key} size="icon-sm" variant={chat.mode === key ? "secondary" : "ghost"}
+          const selected = chat.mode === key;
+          return <V18Button key={key} size="sm" variant={selected ? "primary" : "ghost"}
+            className="platform-touch"
             disabled={chat.busy || chat.draftTest} aria-label={`حالت پاسخ‌گویی: ${LABELS[key]}`}
-            aria-pressed={chat.mode === key} title={LABELS[key]} onClick={() => chat.setMode(key)}>
-            <Icon className="size-4" />
-          </Button>;
+            aria-pressed={selected} title={LABELS[key]} onClick={() => chat.setMode(key)}>
+            <Icon size={16} aria-hidden="true" />
+          </V18Button>;
         })}
         {chat.busy
-          ? <Button size="icon-sm" onClick={chat.stop} aria-label="توقف پاسخ"><SquareIcon className="size-4" /></Button>
-          : <Button size="icon-sm" disabled={!chat.text.trim()} onClick={() => void chat.send()}
-              aria-label={chat.error ? "ارسال دوبارهٔ پیام آزمایشی" : "ارسال پیام آزمایشی"}><ArrowUpIcon className="size-4" /></Button>}
+          ? <V18Button variant="danger" className="platform-touch" onClick={chat.stop} aria-label="توقف پاسخ"><SquareIcon size={16} aria-hidden="true" /></V18Button>
+          : <V18Button variant="primary" className="platform-touch" disabled={!chat.text.trim()} onClick={() => void chat.send()}
+              aria-label={chat.error ? "ارسال دوبارهٔ پیام آزمایشی" : "ارسال پیام آزمایشی"}><ArrowUpIcon size={16} aria-hidden="true" /></V18Button>}
       </div>
     </div>
   </section>;

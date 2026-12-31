@@ -43,7 +43,7 @@
   border: 1px solid var(--v18-dark-2);
   border-radius: var(--v18-radius-lg, 8px);
   background-color: var(--v18-dark);
-  color: var(--v18-on-primary);
+  color: var(--v18-on-dark);
   background-image: linear-gradient(to right, rgb(255 255 255 / 6%) 1px, transparent 1px), linear-gradient(to bottom, rgb(255 255 255 / 6%) 1px, transparent 1px);
   background-size: 40px 40px;
   padding: 12px;

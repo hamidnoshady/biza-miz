@@ -10,6 +10,7 @@
  */
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toPersianDigits } from "@/lib/digits";
 import {
   isoDateToJalali,
@@ -33,6 +34,12 @@ const DEFAULT_INPUT_CLASS =
 
 // شنبه … جمعه — the Persian week, starting Saturday.
 const WEEKDAY_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"] as const;
+// 7 × 44px, plus 2px padding and a 1px border on each side of the panel.
+const TOUCH_TARGET = 44;
+const TOUCH_GRID_WIDTH = 7 * TOUCH_TARGET;
+// Two action rows grow from 16px to 44px before the first panel measurement.
+const TOUCH_HEIGHT_ESTIMATE = 396 + 2 * (TOUCH_TARGET - 16);
+const TOUCH_PANEL_MIN_WIDTH = TOUCH_GRID_WIDTH + 6;
 
 function pad2(n: number): string {
   return toPersianDigits(String(n).padStart(2, "0"));
@@ -51,6 +58,7 @@ export function JalaliDatePicker({
   popoverClass,
   labelledBy,
   timeZone = "Asia/Tehran",
+  touchSize = false,
 }: {
   value: string;
   onChange: (iso: string) => void;
@@ -69,6 +77,8 @@ export function JalaliDatePicker({
   popoverClass?: string;
   /** Branch-local wall-clock zone used to determine the current Jalali day. */
   timeZone?: string;
+  /** Opt in to the appointment calendar’s larger, viewport-clamped popup. */
+  touchSize?: boolean;
   /**
    * id of an existing visible label, when the form renders its own `<label>`
    * element rather than passing text through `ariaLabel`. `id` above wires the
@@ -98,14 +108,20 @@ export function JalaliDatePicker({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridId = useId();
+  const monthLen = jalaliMonthLength(view.jy, view.jm);
+  const leadingBlanks = jalaliWeekdayColumn(view.jy, view.jm, 1);
+  const touchWeeks = touchSize ? Math.ceil((monthLen + leadingBlanks) / 7) : 0;
   /**
    * The popover floats in the viewport, not in the document flow. A fixed
    * 256px panel anchored under a trigger near the right edge used to run off
    * the screen on a 375px phone, and a trigger near the bottom of a table
-   * opened a panel below the fold. Both are calculated here once on open.
+   * opened a panel below the fold. Position is calculated against the viewport.
    */
-  const [placement, setPlacement] = useState<{ top: number; left: number; width: number } | "phone" | null>(null);
+  const [placement, setPlacement] = useState<
+    { top: number; left: number; width: number; maxHeight?: number } | "phone" | null
+  >(null);
   const phone = placement === "phone";
+  const fixedPlacement = placement && placement !== "phone" ? placement : null;
   // The unlayered V18 button reset overrides utility padding.
   const touchTarget = phone ? {
     minWidth: 44, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center",
@@ -122,9 +138,73 @@ export function JalaliDatePicker({
     const height = 344;
     const gap = 6;
     const margin = 8;
+    const visual = touchSize ? window.visualViewport : undefined;
     const root = document.documentElement;
     let restoreGutter: (() => void) | undefined;
+    let reclaimed = 0;
+    function inlineBounds() {
+      // A scroll-locked drawer can report the full clientWidth even while a
+      // classic scrollbar still occupies one edge of the root box.
+      const box = root.getBoundingClientRect();
+      const start = box.width ? Math.max(0, box.left) : 0;
+      const end = Math.min(window.innerWidth, box.width ? box.right : window.innerWidth,
+        start + (root.clientWidth || window.innerWidth));
+      const left = Math.max(start, visual?.offsetLeft ?? 0);
+      const right = visual ? Math.min(end, visual.offsetLeft + visual.width) : end;
+      return { left, width: Math.max(0, right - left) };
+    }
     const update = () => {
+      if (touchSize) {
+        let bounds = inlineBounds();
+        // Seven 44px days alone need 308px. At 320px a classic gutter can
+        // leave only 305px. Reclaim it only for this open touch calendar.
+        if (restoreGutter && bounds.width - reclaimed >= TOUCH_PANEL_MIN_WIDTH) {
+          restoreGutter();
+          restoreGutter = undefined;
+          bounds = inlineBounds();
+        }
+        if (!restoreGutter && bounds.width < TOUCH_PANEL_MIN_WIDTH &&
+            window.innerWidth >= TOUCH_PANEL_MIN_WIDTH && (visual?.scale ?? 1) === 1) {
+          const previous = root.style.getPropertyValue("scrollbar-width");
+          const priority = root.style.getPropertyPriority("scrollbar-width");
+          root.style.setProperty("scrollbar-width", "none");
+          restoreGutter = () => {
+            if (previous) root.style.setProperty("scrollbar-width", previous, priority);
+            else root.style.removeProperty("scrollbar-width");
+          };
+          const before = bounds.width;
+          bounds = inlineBounds();
+          reclaimed = bounds.width - before;
+        }
+        const rect = trigger.getBoundingClientRect();
+        const { left: viewLeft, width: viewWidth } = bounds;
+        const viewTop = visual?.offsetTop ?? 0;
+        const viewHeight = visual?.height ?? window.innerHeight;
+        const inlineMargin = Math.min(margin, Math.max(0, (viewWidth - TOUCH_PANEL_MIN_WIDTH) / 2));
+        const touchWidth = Math.max(0, Math.min(352, viewWidth - 2 * inlineMargin));
+        const blockMargin = Math.min(margin, viewHeight / 2);
+        const maxHeight = Math.max(0, viewHeight - 2 * blockMargin);
+        const panel = panelRef.current;
+        // scrollHeight keeps reporting the full content even after a previous trim.
+        const contentHeight = panel ? panel.scrollHeight + panel.offsetHeight - panel.clientHeight : 0;
+        const touchHeight = Math.min(contentHeight || TOUCH_HEIGHT_ESTIMATE, maxHeight);
+        const viewBottom = viewTop + viewHeight;
+        const below = viewBottom - rect.bottom;
+        const above = rect.top - viewTop;
+        const openUp = below < touchHeight + gap + blockMargin && above > below;
+        const preferredTop = openUp ? rect.top - touchHeight - gap : rect.bottom + gap;
+        const targetLeft = Math.max(viewLeft + inlineMargin, Math.min(rect.right - touchWidth, viewLeft + viewWidth - touchWidth - inlineMargin));
+        // A left-hand classic scrollbar can shift the fixed positioning origin
+        // itself. Convert the clamped viewport coordinate to a CSS inset once.
+        const fixedOrigin = panel?.offsetWidth ? panel.offsetLeft - Math.round(parseFloat(panel.style.left)) : 0;
+        setPlacement({
+          width: touchWidth,
+          left: targetLeft - fixedOrigin,
+          top: Math.max(viewTop + blockMargin, Math.min(preferredTop, viewBottom - blockMargin - touchHeight)),
+          maxHeight,
+        });
+        return;
+      }
       if (restoreGutter && window.innerWidth >= 340) {
         restoreGutter();
         restoreGutter = undefined;
@@ -156,12 +236,16 @@ export function JalaliDatePicker({
     update();
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    visual?.addEventListener("resize", update);
+    visual?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
+      visual?.removeEventListener("resize", update);
+      visual?.removeEventListener("scroll", update);
       restoreGutter?.();
     };
-  }, [open, phoneTouch]);
+  }, [open, touchSize, touchWeeks, phoneTouch]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,7 +294,8 @@ export function JalaliDatePicker({
   useEffect(() => {
     if (!open) return;
     function onDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
@@ -225,12 +310,14 @@ export function JalaliDatePicker({
       close();
     }
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    // The portaled appointment panel sits above V18SlideOver, whose Escape
+    // handler is also on document. Handle this layer first, during capture.
+    document.addEventListener("keydown", onKey, touchSize);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, touchSize);
     };
-  }, [open, close]);
+  }, [open, close, touchSize]);
 
   function shiftMonth(delta: number) {
     setView((v) => {
@@ -250,11 +337,17 @@ export function JalaliDatePicker({
     close();
   }
 
-  const monthLen = jalaliMonthLength(view.jy, view.jm);
-  const leadingBlanks = jalaliWeekdayColumn(view.jy, view.jm, 1);
   const label = selected
     ? `${toPersianDigits(selected.jy)}/${pad2(selected.jm)}/${pad2(selected.jd)}`
     : "";
+
+  const renderPanel = (panel: React.ReactElement) => touchSize ? createPortal(panel, document.body) : panel;
+  const touchColumns = "min-w-[308px] gap-y-1";
+  // The V18 popover resets button padding outside the utility layer.
+  const touchAction = touchSize ? {
+    minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET,
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
+  } : undefined;
 
   return (
     <div ref={rootRef} className="relative inline-block w-full" dir="rtl">
@@ -294,30 +387,34 @@ export function JalaliDatePicker({
         </button>
       ) : null}
 
-      {open ? (
+      {open ? renderPanel(
         <div
           ref={panelRef}
+          dir={touchSize ? "rtl" : undefined}
           role="dialog"
           aria-label="انتخاب تاریخ شمسی"
           aria-modal="true"
           onKeyDown={trapTab}
-          style={placement === "phone" ? {
-            // Center inside the drawer's viewport; only the panel scrolls on short screens.
-            position: "fixed", inset: 0, margin: "auto", width: "calc(100% - 6px)", minWidth: 314, maxWidth: 352,
-            height: "fit-content", maxHeight: "calc(100dvh - 16px)", padding: "8px 2px",
-            overflow: "auto", overscrollBehavior: "contain", scrollbarWidth: "none",
-          } : placement ? { position: "fixed", top: placement.top, left: placement.left, width: placement.width } : undefined}
-          className={
-            popoverClass ??
-            `z-50 ${popoverPanelClass} p-3`
-          }
+          // The unlayered V18 defaults would override utility classes here.
+          // Keep the portal above the drawer (160) and leave 308px for the grid at 320px.
+          style={touchSize
+            ? { position: "fixed", left: 0, ...(fixedPlacement ?? {}), zIndex: 200, padding: "8px 2px" }
+            : placement === "phone" ? {
+              // Center inside the drawer's viewport; only the panel scrolls on short screens.
+              position: "fixed", inset: 0, margin: "auto", width: "calc(100% - 6px)", minWidth: 314, maxWidth: 352,
+              height: "fit-content", maxHeight: "calc(100dvh - 16px)", padding: "8px 2px",
+              overflow: "auto", overscrollBehavior: "contain", scrollbarWidth: "none",
+            } : fixedPlacement ? { position: "fixed", top: fixedPlacement.top, left: fixedPlacement.left, width: fixedPlacement.width } : undefined}
+          className={touchSize
+            ? `v18-popover border border-border box-border overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${popoverClass ?? ""}`
+            : popoverClass ?? `z-50 ${popoverPanelClass} p-3`}
         >
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="ماه قبل"
-              style={touchTarget}
+              style={touchSize ? touchAction : touchTarget}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronRightIcon className="size-4" />
@@ -329,14 +426,14 @@ export function JalaliDatePicker({
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="ماه بعد"
-              style={touchTarget}
+              style={touchSize ? touchAction : touchTarget}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <ChevronLeftIcon className="size-4" />
             </button>
           </div>
 
-          <div className={`mb-1 grid grid-cols-7 ${phone ? "gap-y-1" : "gap-1"} text-center text-xs text-muted-foreground`}>
+          <div className={`mb-1 grid grid-cols-7 text-center text-xs text-muted-foreground ${touchSize ? touchColumns : phone ? "gap-y-1" : "gap-1"}`}>
             {WEEKDAY_SHORT.map((w, i) => (
               <span key={i} className="py-1">
                 {w}
@@ -344,7 +441,7 @@ export function JalaliDatePicker({
             ))}
           </div>
 
-          <div className={`grid grid-cols-7 ${phone ? "gap-y-1" : "gap-1"}`} role="grid" aria-labelledby={gridId}>
+          <div className={`grid grid-cols-7 ${touchSize ? touchColumns : phone ? "gap-y-1" : "gap-1"}`} role="grid" aria-labelledby={gridId}>
             {Array.from({ length: leadingBlanks }).map((_, i) => (
               <span key={`b${i}`} />
             ))}
@@ -359,8 +456,8 @@ export function JalaliDatePicker({
                   aria-label={`${toPersianDigits(d)} ${JALALI_MONTHS[view.jm - 1]} ${toPersianDigits(view.jy)}`}
                   aria-current={isToday ? "date" : undefined}
                   aria-pressed={isSelected || undefined}
-                  style={touchTarget}
-                  className={`flex ${phone ? "h-[44px]" : "h-8"} items-center justify-center rounded-lg text-sm transition-colors ${
+                  style={touchSize ? undefined : touchTarget}
+                  className={`flex ${touchSize || phone ? "h-[44px]" : "h-8"} items-center justify-center rounded-lg text-sm transition-colors ${
                     isSelected
                       ? "bg-primary font-semibold text-primary-foreground"
                       : isToday
@@ -375,7 +472,7 @@ export function JalaliDatePicker({
           </div>
 
           <div className="mt-2 flex items-center justify-between border-t border-border pt-2 text-xs">
-            <button type="button" onClick={goToday} style={touchTarget} className="font-medium text-primary hover:underline">
+            <button type="button" onClick={goToday} style={touchSize ? touchAction : touchTarget} className="font-medium text-primary hover:underline">
               امروز
             </button>
             {clearable ? (
@@ -385,7 +482,7 @@ export function JalaliDatePicker({
                   onChange("");
                   close();
                 }}
-                style={touchTarget}
+                style={touchSize ? touchAction : touchTarget}
                 className="text-muted-foreground hover:text-foreground"
               >
                 پاک کردن

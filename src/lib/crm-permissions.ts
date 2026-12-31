@@ -90,6 +90,7 @@ export const CRM_SECTION_KEYS = [
   "client-campaigns",
   "activities",
   "cases",
+  "appointments",
   // The data-quality *workspace*: which records can be trusted. It hosts the
   // duplicate pairs, the external identities waiting for a decision and the
   // list of unusable records, because those three answer one question and
@@ -253,6 +254,13 @@ export const CRM_SECTION_ACCESS: Record<CrmSectionKey, CrmSectionAccess> = {
     routes: {
       "POST inbox/proposed-orders/[id]/confirm": [ordersCreate],
     },
+  },
+  appointments: {
+    read: { all: [crmView, crmManage, partiesView] },
+    write: [crmManage],
+    configure: [crmConfigure],
+    // The front desk can book; only configurators see service and public-link settings.
+    screenOwned: ["configure"],
   },
   // The shared parties directory, seen through the CRM's scope. The screen
   // renders itself from the member's permissions — a cashier takes a phone

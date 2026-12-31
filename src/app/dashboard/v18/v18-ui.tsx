@@ -221,11 +221,11 @@ export function V18Field({
       <label htmlFor={htmlFor}>{label}</label>
       {children}
       {error ? (
-        <p className="v18-field-error" role="alert">
+        <p id={htmlFor ? `${htmlFor}-error` : undefined} className="v18-field-error" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="v18-field-hint">{hint}</p>
+        <p id={htmlFor ? `${htmlFor}-hint` : undefined} className="v18-field-hint">{hint}</p>
       ) : null}
     </div>
   );
@@ -381,6 +381,11 @@ export function V18SlideOver({
       // A nested Jalali picker consumes Escape at document level first.
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
+        // Nested popovers (Radix SearchableSelect, JalaliDatePicker) own the
+        // first Escape. They listen on `document` before this `window`
+        // listener and mark the event defaultPrevented; consume only the
+        // Escape that belongs to the drawer itself.
+        if (event.defaultPrevented) return;
         event.preventDefault();
         close.current();
         return;
@@ -411,6 +416,8 @@ export function V18SlideOver({
         first.focus();
       }
     };
+    // Listen on `window` so nested document-level popover handlers can consume
+    // Escape first (and stop propagation or preventDefault).
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = overflow;
@@ -444,7 +451,7 @@ export function V18SlideOver({
             <h2 id={titleId}>{title}</h2>
             {description ? <p className="v18-slideover-sub">{description}</p> : null}
           </div>
-          <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost" onClick={onClose} />
+          <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost platform-touch" onClick={onClose} />
         </header>
         {tabs ? <div className="v18-slideover-tabs">{tabs}</div> : null}
         <div className="v18-slideover-body">{children}</div>
