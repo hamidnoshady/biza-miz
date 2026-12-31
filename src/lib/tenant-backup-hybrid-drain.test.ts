@@ -26,6 +26,7 @@ function queueRow(name: string, patch: Record<string, unknown> = {}) {
     state: "queued",
     attempts: 0,
     next_attempt_at: new Date(now.getTime() - 1000),
+    queue_now: now,
     ...patch,
   };
 }
@@ -53,12 +54,32 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("drainUploadQueue database clock", () => {
+  it.each([-1, 1])("honours the due boundary with a device offset of %i ms", async (offset) => {
+    routeQuery([
+      queueRow("due.dump.enc", { next_attempt_at: now }),
+      queueRow("later.dump.enc", { attempts: 1, next_attempt_at: new Date(now.getTime() + 1) }),
+    ]);
+    const upload = vi.fn().mockResolvedValue({ ok: true });
+    vi.setSystemTime(now.getTime() + offset);
+    try {
+      const result = await drainUploadQueue("business-a", upload, { concurrency: 2 });
+      expect(result).toEqual({ uploaded: 1, waiting: 1, dead: 0, superseded: 0 });
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(upload).toHaveBeenCalledWith("due.dump.enc", 4);
+      expect(db.query).toHaveBeenCalledWith(expect.stringContaining("FROM tenant_backup_upload_queue"), ["business-a", 10]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("drainUploadQueue concurrency", () => {
   it("attempts exactly one artifact by default", async () => {
     routeQuery([queueRow("a.dump.enc"), queueRow("b.dump.enc"), queueRow("c.dump.enc")]);
     const upload = vi.fn().mockResolvedValue({ ok: true });
 
-    const result = await drainUploadQueue("business-a", upload, now);
+    const result = await drainUploadQueue("business-a", upload);
 
     expect(upload).toHaveBeenCalledTimes(1);
     expect(result.uploaded).toBe(1);
@@ -72,7 +93,7 @@ describe("drainUploadQueue concurrency", () => {
       return { ok: true };
     });
 
-    const result = await drainUploadQueue("business-a", upload, now, { concurrency: 3 });
+    const result = await drainUploadQueue("business-a", upload, { concurrency: 3 });
 
     expect(upload).toHaveBeenCalledTimes(3);
     expect(seen).toEqual(["a.dump.enc", "b.dump.enc", "c.dump.enc"]);
@@ -86,7 +107,7 @@ describe("drainUploadQueue concurrency", () => {
       .mockResolvedValueOnce({ ok: false, error: "upload_failed" })
       .mockResolvedValueOnce({ ok: true });
 
-    const result = await drainUploadQueue("business-a", upload, now, { concurrency: 2 });
+    const result = await drainUploadQueue("business-a", upload, { concurrency: 2 });
 
     expect(result.uploaded).toBe(1);
     // Two results recorded: one success, one failure with its backoff.
@@ -100,7 +121,7 @@ describe("drainUploadQueue concurrency", () => {
     );
     const upload = vi.fn().mockResolvedValue({ ok: true });
 
-    await drainUploadQueue("business-a", upload, now, { concurrency: 500 });
+    await drainUploadQueue("business-a", upload, { concurrency: 500 });
 
     expect(upload).toHaveBeenCalledTimes(MAX_UPLOAD_CONCURRENCY);
   });
@@ -110,7 +131,7 @@ describe("drainUploadQueue concurrency", () => {
     routeQuery([queueRow("a.dump.enc"), queueRow("b.dump.enc")], 9);
     const upload = vi.fn().mockResolvedValue({ ok: true });
 
-    const result = await drainUploadQueue("business-a", upload, now, { concurrency: 2 });
+    const result = await drainUploadQueue("business-a", upload, { concurrency: 2 });
 
     expect(upload).not.toHaveBeenCalled();
     expect(result.superseded).toBe(2);
@@ -120,7 +141,7 @@ describe("drainUploadQueue concurrency", () => {
     routeQuery([queueRow("a.dump.enc"), queueRow("b.dump.enc")]);
     const upload = vi.fn().mockResolvedValue({ ok: true });
 
-    await drainUploadQueue("business-a", upload, now, { concurrency: Number.NaN });
+    await drainUploadQueue("business-a", upload, { concurrency: Number.NaN });
 
     expect(upload).toHaveBeenCalledTimes(1);
   });
