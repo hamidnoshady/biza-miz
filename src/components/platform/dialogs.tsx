@@ -35,6 +35,7 @@ export function PlatformConfirmDialog({
   busy,
   error,
   variant = "default",
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -46,6 +47,8 @@ export function PlatformConfirmDialog({
   busy?: boolean;
   error?: React.ReactNode;
   variant?: "default" | "destructive";
+  /** Optional extra fields (e.g. an audited reason) rendered below the description. */
+  children?: React.ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={busy ? undefined : onOpenChange}>
@@ -54,6 +57,7 @@ export function PlatformConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
+        {children}
         {error ? <PlatformInlineError>{error}</PlatformInlineError> : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>

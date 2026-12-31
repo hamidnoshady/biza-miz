@@ -23,6 +23,8 @@ export const PLATFORM_CAPABILITY_LABELS: Record<PlatformCapability, string> = {
   "signup.read": "خواندن وضعیت ثبت‌نام و قیف ورود",
   "signup.manage": "مدیریت ثبت‌نام عمومی و حالت تعمیرات",
   "signup.inspect": "نمایش جزئیات تماس یک حساب ثبت‌نامی",
+  "demo.read": "خواندن نشست‌های دمو",
+  "demo.manage": "پایان‌دادن نشست‌های دمو",
   "tenant_backup.verify": "راستی‌آزمایی بسته‌های پشتیبان کسب‌وکار",
   "tenant_backup.download": "دریافت بسته پشتیبان یک کسب‌وکار",
   "tenant_backup.restore": "بازگردانی داده یک کسب‌وکار",
@@ -111,4 +113,6 @@ export const POWERFUL_PLATFORM_CAPABILITIES: ReadonlySet<string> = new Set([
   "ai.config.manage",
   // Issue #1388 — unmasking a person's phone/email is a privacy action.
   "signup.inspect",
+  // Issue #1343 — ending live Demo sessions is an operational write.
+  "demo.manage",
 ]);

@@ -87,4 +87,24 @@ describe("platform-errors", () => {
     expect(platformErrorText("delete_confirmation_required")).toContain("حذف");
     expect(platformErrorText("protected_internal_business")).toContain("داخلی");
   });
+
+  it("maps every Demo management code to actionable Persian text (issue #1343)", () => {
+    for (const code of [
+      "demo_deployment_required",
+      "demo_deployment_misconfigured",
+      "demo_database_unverified",
+      "demo_session_not_found",
+      "demo_session_not_active",
+      "invalid_demo_query",
+      "invalid_demo_status",
+      "invalid_demo_industry",
+      "invalid_demo_limit",
+      "invalid_demo_offset",
+      "invalid_demo_session_id",
+      "invalid_demo_reason",
+    ] as const) {
+      expect(isKnownPlatformError(code), code).toBe(true);
+      expect(platformErrorText(code), code).not.toBe("خطای غیرمنتظره. دوباره تلاش کنید.");
+    }
+  });
 });

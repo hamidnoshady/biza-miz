@@ -69,6 +69,8 @@ export const AUDIT_ACTION_FAMILIES: AuditActionFamily[] = [
   // question of any investigation.
   { value: "platform_admin", label: "مدیران سامانه", prefixes: ["platform_admin"] },
   { value: "mcp", label: "اتصال‌های MCP", prefixes: ["platform_mcp"] },
+  // Issue #1343 — the isolated Demo stack's operational events.
+  { value: "demo", label: "دمو", prefixes: ["demo"] },
 ];
 
 const BY_VALUE = new Map(AUDIT_ACTION_FAMILIES.map((family) => [family.value, family]));

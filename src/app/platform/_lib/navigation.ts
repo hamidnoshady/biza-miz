@@ -83,6 +83,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "عملیات",
     items: [
       { label: "سیستم", href: "/platform/system" },
+      { label: "مدیریت دمو", href: "/platform/demo", cap: "demo.read" },
       { label: "پشتیبان‌گیری", href: "/platform/backup", cap: "system.read" },
       // Issue #903 §6 — the managed tenant-backup service (destination, custody
       // and policy) is a page of its own: its trust is `tenant_backup.policy`,

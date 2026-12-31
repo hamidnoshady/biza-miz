@@ -65,6 +65,12 @@ export type PlatformCapability =
   | "signup.read"
   | "signup.manage"
   | "signup.inspect"
+  // Issue #1343 — the isolated Demo stack (a separate deployment/database, see
+  // `deploy/demo/compose.yaml`). Reading the demo session inventory is support
+  // work; ending a live demo session is operational (engineer + owner) and
+  // always requires recent authentication at the route.
+  | "demo.read"
+  | "demo.manage"
   // Issue #903 §10 — the tenant-backup surface is split by trust, exactly like
   // the platform backup capabilities above. Reading metadata is support work;
   // proving an artifact, fetching its bytes, restoring it and changing the
@@ -213,6 +219,9 @@ const READ: PlatformCapability[] = [
   // role — exactly what the billing GET routes allowed when they only checked
   // a login.
   "billing.view",
+  // Issue #1343 — the Demo session inventory is read-only metadata (no token
+  // hash or credential); every admin role may inspect it.
+  "demo.read",
 ];
 
 /** The billing-write split — held by every role that holds `billing.manage`. */
@@ -275,6 +284,9 @@ const CAPABILITIES: Record<PlatformAdminRole, PlatformCapability[]> = {
     // Issue #1388 — an engineer may pause registration for maintenance or
     // close the door during an incident. The audit row names them.
     "signup.manage",
+    // Issue #1343 — ending a live demo session is routine operations on the
+    // isolated Demo stack (recent auth enforced at the route).
+    "demo.manage",
   ],
   owner: [
     ...READ,
@@ -315,6 +327,8 @@ const CAPABILITIES: Record<PlatformAdminRole, PlatformCapability[]> = {
     // unmasked inspection of one account's contact details.
     "signup.manage",
     "signup.inspect",
+    // Issue #1343 — owner keeps the Demo operational write as well.
+    "demo.manage",
     "security.manage",
     "backup.restore",
     // Issue #903 §10 — the tenant-backup counterparts, owner-only: downloading a

@@ -103,6 +103,24 @@ const PLATFORM_ERROR_MESSAGES: Record<string, string> = {
   duplicate_industry: "هر نوع کسب‌وکار فقط یک بار قابل تغییر است.",
   unchanged: "زیردامنه تغییری نکرده است.",
 
+  // Demo management (issue #1343). The Demo stack is a separate deployment and
+  // database; these codes explain either a deployment boundary or a session
+  // lifecycle conflict without leaking infrastructure detail.
+  demo_deployment_required: "مدیریت دمو فقط در استقرار جداگانهٔ دمو در دسترس است.",
+  demo_deployment_misconfigured:
+    "استقرار دمو به‌درستی تنظیم نشده است؛ متغیرهای DEMO_DATABASE_ID و DEMO_SESSION_SECRET را بررسی کنید.",
+  demo_database_unverified:
+    "پایگاه‌دادهٔ فعلی نشانهٔ دمو معتبر ندارد یا با نقش محدود اجرا نمی‌شود؛ عملیاتی انجام نشد.",
+  demo_session_not_found: "نشست دمو پیدا نشد.",
+  demo_session_not_active: "این نشست دمو دیگر فعال نیست و امکان پایان‌دادن آن وجود ندارد.",
+  invalid_demo_query: "عبارت جست‌وجوی دمو بیش از حد بلند است.",
+  invalid_demo_status: "وضعیت انتخاب‌شده برای نشست دمو معتبر نیست.",
+  invalid_demo_industry: "نوع کسب‌وکار انتخاب‌شده معتبر نیست.",
+  invalid_demo_limit: "تعداد نمایش در هر صفحه باید بین ۱ تا ۱۰۰ باشد.",
+  invalid_demo_offset: "شمارهٔ صفحهٔ درخواستی معتبر نیست.",
+  invalid_demo_session_id: "شناسهٔ نشست دمو معتبر نیست.",
+  invalid_demo_reason: "دلیل پایان نشست حداکثر ۳۰۰ نویسه است.",
+
   // Observability (پایش)
   observability_not_configured: "پایش هنوز تنظیم نشده است؛ متغیرهای OPENOBSERVE را در سرور وارد کنید.",
   observability_unreachable: "سرویس پایش در دسترس نیست. آخرین داده‌های موفق نمایش داده می‌شود.",
