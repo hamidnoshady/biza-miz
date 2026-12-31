@@ -9,8 +9,8 @@ import java.util.ArrayDeque
 
 /**
  * Keeps the active [CustomTabsSession] and its callback reachable while the browser is in the
- * foreground, and buffers native-to-web events (such as cold-start notification `navigation.deepLink`
- * or post-call `crm.callEnded`) until [onChannelReady] fires on the Custom Tabs message channel.
+ * foreground, and buffers navigation hints while the message channel opens. CRM call data
+ * is live-only and requires a matching, explicitly bound tenant on the same channel.
  */
 internal object TwaSessionHolder {
     private const val MAX_BUFFERED_EVENTS = 16
@@ -22,6 +22,18 @@ internal object TwaSessionHolder {
     @Volatile
     private var channelReady: Boolean = false
 
+    private var callBusinessId: String? = null
+
+    @Synchronized
+    fun bindCallBusiness(businessId: String?) {
+        callBusinessId = businessId?.trim()?.takeIf { channelReady && it.length in 1..64 }
+    }
+
+    @Synchronized
+    fun clearCallBusiness(businessId: String? = null) {
+        if (businessId == null || callBusinessId == businessId) callBusinessId = null
+    }
+
     private val pendingEvents = ArrayDeque<Pair<String, JSONObject>>()
     private var pendingReconcileProvider: (() -> List<Pair<String, JSONObject>>)? = null
 
@@ -31,6 +43,7 @@ internal object TwaSessionHolder {
         callbackRef = WeakReference(callback)
         sessionRef = WeakReference(session)
         channelReady = false
+        callBusinessId = null
     }
 
     @Synchronized
@@ -42,8 +55,16 @@ internal object TwaSessionHolder {
     fun isChannelReady(): Boolean = channelReady && sessionRef?.get() != null
 
     @Synchronized
-    fun onChannelReady(session: CustomTabsSession?) {
-        val activeSession = session ?: sessionRef?.get() ?: return
+    fun onChannelClosed(session: CustomTabsSession) {
+        if (sessionRef?.get() === session) {
+            channelReady = false
+            callBusinessId = null
+        }
+    }
+
+    @Synchronized
+    fun onChannelReady(activeSession: CustomTabsSession) {
+        if (sessionRef?.get() !== activeSession) return
         channelReady = true
         while (pendingEvents.isNotEmpty()) {
             val (name, payload) = pendingEvents.pollFirst() ?: break
@@ -71,6 +92,9 @@ internal object TwaSessionHolder {
 
     @Synchronized
     fun postEvent(name: String, payload: JSONObject): Boolean {
+        if (name == BridgeProtocol.EVENT_CRM_CALL_ENDED &&
+            (callBusinessId == null || callBusinessId != payload.optString("businessId", ""))
+        ) return false
         val session = sessionRef?.get()
         if (channelReady && session != null) {
             return try {
@@ -78,17 +102,17 @@ internal object TwaSessionHolder {
                 session.postMessage(frame, null)
                 true
             } catch (_: Exception) {
-                enqueuePendingEvent(name, payload)
+                enqueueForNextChannel(name, payload)
                 false
             }
         }
-        enqueuePendingEvent(name, payload)
+        enqueueForNextChannel(name, payload)
         return false
     }
 
     @Synchronized
-    private fun enqueuePendingEvent(name: String, payload: JSONObject) {
-        if (!BridgeProtocol.ALLOWLISTED_EVENTS.contains(name)) return
+    fun enqueueForNextChannel(name: String, payload: JSONObject) {
+        if (name == BridgeProtocol.EVENT_CRM_CALL_ENDED || !BridgeProtocol.ALLOWLISTED_EVENTS.contains(name)) return
         while (pendingEvents.size >= MAX_BUFFERED_EVENTS) {
             pendingEvents.pollFirst()
         }
@@ -101,10 +125,13 @@ internal object TwaSessionHolder {
     }
 
     @Synchronized
-    fun clear() {
+    fun clear(callback: CustomTabsCallback) {
+        if (callbackRef?.get() !== callback) return
         contextRef = null
         callbackRef = null
         sessionRef = null
         channelReady = false
+        callBusinessId = null
+        pendingReconcileProvider = null
     }
 }

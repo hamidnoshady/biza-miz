@@ -1,0 +1,47 @@
+name: Disposable compatibility 1731 to 1745
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  compatibility:
+    # CI Ops must place this single-use, protected tag on the independently reviewed commit.
+    if: github.repository == 'hamidnoshady/biza-miz' && github.ref == 'refs/tags/compat-1731-1745-reviewed' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Pull and verify fixed images
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GHCR_READ_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/compat-1731-1745.sh pull
+      - name: Run isolated startup sequence
+        timeout-minutes: 10
+        shell: bash
+        run: bash scripts/ci/compat-1731-1745.sh test
+      - name: Verify resource cleanup
+        if: always()
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          if [[ -f scripts/ci/compat-1731-1745.sh ]]; then
+            bash scripts/ci/compat-1731-1745.sh cleanup
+          fi
+      - name: Save sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-evidence
+          path: ${{ runner.temp }}/compat-1731-1745.txt
+          if-no-files-found: warn
+          retention-days: 7

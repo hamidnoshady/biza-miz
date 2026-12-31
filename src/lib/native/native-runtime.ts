@@ -121,10 +121,20 @@ export function createNativeRuntimeStore(): NativeRuntimeStore {
   const subscribers = new Set<() => void>();
   const eventListeners = new Map<NativeEventName, Set<(payload: unknown) => void>>();
   let client: NativeBridgeClient | null = null;
+  let pendingDeepLink: { payload: NativeEventPayloads["navigation.deepLink"]; expiresAt: number } | null = null;
 
   function emitEvent<E extends NativeEventName>(name: E, payload: NativeEventPayloads[E]) {
     const handlers = eventListeners.get(name);
-    if (!handlers || handlers.size === 0) return;
+    if (!handlers || handlers.size === 0) {
+      if (name === "navigation.deepLink") {
+        // A cold notification tap can arrive before the authenticated shell mounts.
+        pendingDeepLink = {
+          payload: payload as NativeEventPayloads["navigation.deepLink"],
+          expiresAt: Date.now() + 30_000,
+        };
+      }
+      return;
+    }
     for (const handler of [...handlers]) handler(payload);
   }
 
@@ -136,6 +146,7 @@ export function createNativeRuntimeStore(): NativeRuntimeStore {
   function closeClient() {
     client?.close();
     client = null;
+    pendingDeepLink = null;
   }
 
   function adopt(port: MessagePort, ready: NativeAppInfo | null) {
@@ -186,6 +197,11 @@ export function createNativeRuntimeStore(): NativeRuntimeStore {
       }
       const wrapped = handler as (payload: unknown) => void;
       handlers.add(wrapped);
+      if (name === "navigation.deepLink" && pendingDeepLink) {
+        const { payload, expiresAt } = pendingDeepLink;
+        pendingDeepLink = null;
+        if (Date.now() <= expiresAt) wrapped(payload);
+      }
       return () => {
         eventListeners.get(name)?.delete(wrapped);
       };

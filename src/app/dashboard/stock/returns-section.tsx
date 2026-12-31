@@ -20,6 +20,8 @@ import { printBrowserDocument } from "@/lib/printing/behavior-client";
 import { EyeIcon, FileTextIcon, PlusIcon, PrinterIcon, RefreshCwIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "next/navigation";
+import { isUuid } from "@/lib/uuid";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { formatQuantity, toPersianDigits } from "@/lib/digits";
@@ -1052,6 +1054,7 @@ function ReturnRegister({
   onCreate?: () => void;
 }) {
   const money = useMoney();
+  const returnParam = useSearchParams()?.get("return");
   const [rows, setRows] = useState<ReturnRow[] | null>(null);
   const [canWrite, setCanWrite] = useState(false);
   const [total, setTotal] = useState(0);
@@ -1148,6 +1151,10 @@ function ReturnRegister({
       else setDetailFailed(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (isUuid(returnParam)) openDetail(returnParam);
+  }, [returnParam, openDetail]);
 
   async function refreshSelectedDetail(id: string) {
     const { ok, data } = await api<ReturnDetailResponse>(`/api/stock/returns/${encodeURIComponent(id)}`);

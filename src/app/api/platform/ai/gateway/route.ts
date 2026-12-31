@@ -9,6 +9,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAiRuntimeReadiness, type AiRuntimeReadiness } from "@/lib/ai-config";
 import { platformCan } from "@/lib/platform-admin";
 import { platformAudit, requirePlatformCapability, withPlatformScope } from "@/lib/platform-auth";
+import { platformAiAuditMeta } from "@/lib/platform-ai-audit-meta";
+import { withoutTenantScopeTransaction } from "@/lib/db";
+import { isUuid } from "@/lib/uuid";
 import {
   listAiGatewayFleetPage,
   listAiGatewayLocationPage,
@@ -357,33 +360,42 @@ export const PUT = withPlatformScope(async (request: NextRequest) => {
       return NextResponse.json({ error: "bad_request" }, { status: 400 });
     }
     const input = raw as AiGatewayInput;
-    const current = await getAiGatewayConfig();
-    const merged = mergeGatewayConfig(input, current);
-    const errors = validateGatewayInput(merged);
-    if (errors.length > 0) return NextResponse.json({ error: errors[0], errors }, { status: 400 });
+    const auditMeta = platformAiAuditMeta(request);
     // Issue #757 §B — replacing a credential this deployment cannot decrypt
     // is an explicit decision (the old one may still be live in LiteLLM), so
     // it needs the operator's confirmation, not an ordinary settings save.
     const confirmCredentialReplacement = body.confirmCredentialReplacement === true;
     try {
-      const saved = await saveAiGatewayConfig(input, { confirmCredentialReplacement });
-      await platformAudit({
-        adminId: session.padmin,
-        action: "ai.gateway.save",
-        entity: "platform_ai_gateway",
-        entityId: "true",
-        payload: {
-          enabled: saved.enabled,
-          baseUrl: saved.baseUrl,
-          chatModel: saved.chatModel,
-          embeddingModel: saved.embeddingModel,
-          virtualKeysEnabled: saved.virtualKeysEnabled,
-        },
+      return await withoutTenantScopeTransaction("platform", async (transaction) => {
+        const current = await getAiGatewayConfig();
+        const merged = mergeGatewayConfig(input, current);
+        const errors = validateGatewayInput(merged);
+        if (errors.length > 0) return NextResponse.json({ error: errors[0], errors }, { status: 400 });
+
+        // The transaction also pins the service's ambient queries (including
+        // its credential read and saved-row readback) to this client.
+        const saved = await saveAiGatewayConfig(input, { confirmCredentialReplacement });
+        await platformAudit({
+          ...auditMeta,
+          adminId: session.padmin,
+          action: "ai.gateway.save",
+          entity: "platform_ai_gateway",
+          entityId: "true",
+          payload: {
+            enabled: saved.enabled,
+            baseUrl: saved.baseUrl,
+            chatModel: saved.chatModel,
+            embeddingModel: saved.embeddingModel,
+            virtualKeysEnabled: saved.virtualKeysEnabled,
+          },
+        }, transaction);
+        return NextResponse.json({ gateway: toPublicAiGatewayConfig(saved) });
       });
-      return NextResponse.json({ gateway: toPublicAiGatewayConfig(saved) });
     } catch (err) {
       if (err instanceof GatewayCredentialError) {
+        // The save transaction has rolled back; record the blocked attempt separately.
         await platformAudit({
+          ...auditMeta,
           adminId: session.padmin,
           action: "ai.gateway.save_blocked_undecryptable_credential",
           entity: "platform_ai_gateway",
@@ -411,9 +423,12 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const businessId = typeof body.businessId === "string" ? body.businessId : "";
-  const locationId = typeof body.locationId === "string" && body.locationId ? body.locationId : null;
-  if (!businessId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const businessId = body?.businessId;
+  const locationId = body?.locationId ?? null;
+  if (!isUuid(businessId) || (locationId !== null && !isUuid(locationId))) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  const auditMeta = platformAiAuditMeta(request);
 
   // Every branch-level lifecycle action (provision/verify/rotate/revoke) must
   // refuse a location that does not actually belong to this business — see
@@ -444,6 +459,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         locationId,
       });
       await platformAudit({
+        ...auditMeta,
         adminId: session.padmin,
         businessId,
         action: existing?.virtualKey ? "ai.gateway.key.update" : "ai.gateway.key.create",
@@ -481,6 +497,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         // response so the console shows this as a failure to retry, not a
         // silent success, and audit the failed attempt explicitly.
         await platformAudit({
+          ...auditMeta,
           adminId: session.padmin,
           businessId,
           action: "ai.gateway.key.revoke_failed",
@@ -491,6 +508,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         return NextResponse.json({ error: result.code ?? "ai_gateway_revoke_failed", detail: result.detail }, { status: 502 });
       }
       await platformAudit({
+        ...auditMeta,
         adminId: session.padmin,
         businessId,
         action: "ai.gateway.key.revoke",
@@ -527,6 +545,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
     try {
       const row = await rotateVirtualKey(gateway, businessId, locationId);
       await platformAudit({
+        ...auditMeta,
         adminId: session.padmin,
         businessId,
         action: "ai.gateway.key.rotate",
@@ -544,6 +563,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         // confirmed-revoked by alias either (issue #757 §B) — rotation
         // refused rather than risk an orphaned credential.
         await platformAudit({
+          ...auditMeta,
           adminId: session.padmin,
           businessId,
           action: "ai.gateway.key.rotate_failed",
@@ -559,6 +579,7 @@ export const POST = withPlatformScope(async (request: NextRequest) => {
         // visibly shows "no valid key"). Either way the attempt is audited so
         // an operator can see it happened, not just that it eventually worked.
         await platformAudit({
+          ...auditMeta,
           adminId: session.padmin,
           businessId,
           action: "ai.gateway.key.rotate_failed",

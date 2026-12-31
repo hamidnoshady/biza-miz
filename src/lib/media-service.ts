@@ -1148,7 +1148,7 @@ export interface MediaAssetUsageRef {
 }
 
 export interface ProtectedMediaUsageItem {
-  kind: "workspace_document" | "financial_transfer" | "supplier_return_attachment";
+  kind: "workspace_document" | "financial_transfer" | "supplier_return_attachment" | "journal_evidence";
   id: string;
   name: string;
   reason: string;
@@ -1271,6 +1271,7 @@ export async function getMediaAssetUsage(
     { rows: rawSupplierReturns },
     { rows: rawPettyCash },
     { rows: rawReviewRounds },
+    { rows: journalLinks },
   ] = await Promise.all([
     query<MediaAssetUsageRef>(`SELECT id, name FROM menu_items WHERE image_media_id = $1 ORDER BY name`, [assetId]),
     query<MediaAssetUsageRef>(`SELECT id, name FROM inventory_items WHERE image_media_id = $1 ORDER BY name`, [
@@ -1411,9 +1412,17 @@ export async function getMediaAssetUsage(
         ORDER BY r.created_at DESC`,
       [assetId],
     ).catch(() => ({ rows: [] as MediaAssetUsageRef[] })),
+    // Deliberately do not expose a branch, document id, actor or title in Media Library.
+    query(`SELECT 1 FROM journal_evidence WHERE media_asset_id = $1 LIMIT 1`, [assetId]),
   ]);
 
   const protectedItems: ProtectedMediaUsageItem[] = [];
+  if (journalLinks.length) {
+    protectedItems.push({
+      kind: "journal_evidence", id: assetId, name: "پیوست حسابداری", reason: "journal_evidence",
+      message: "این پرونده پیوست سند حسابداری است و نمی‌توان آن را حذف کرد.", redacted: true,
+    });
+  }
 
   const workspaceDocuments: MediaAssetUsageRef[] = rawWorkspaceDocs.map((doc) => {
     const canSeeTitle =
@@ -1523,7 +1532,8 @@ export async function getMediaAssetUsage(
     transfers.length +
     supplierReturns.length +
     pettyCash.length +
-    reviewRounds.length;
+    reviewRounds.length +
+    journalLinks.length;
 
   return {
     menuItems,

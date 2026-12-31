@@ -22,6 +22,16 @@ import {
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
 
+// Give native permission and activity prompts time to return their own outcome.
+const INTERACTIVE_REQUEST_TIMEOUT_MS: Partial<Record<NativeCommand, number>> = {
+  "notifications.register": 25_000,
+  "printer.discover": 22_000,
+  "printer.print": 12_000,
+  "scanner.scan": 35_000,
+  "biometric.authenticate": 50_000,
+  "media.pick": 65_000,
+};
+
 export class NativeBridgeError extends Error {
   readonly code: NativeErrorCode;
 
@@ -78,7 +88,6 @@ export function createRequestId(): string {
 }
 
 export function createNativeBridgeClient(options: NativeBridgeClientOptions): NativeBridgeClient {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const createId = options.createId ?? createRequestId;
   const setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
@@ -136,6 +145,11 @@ export function createNativeBridgeClient(options: NativeBridgeClientOptions): Na
         return Promise.reject(new NativeBridgeError("bridge_version_too_old"));
       }
       const id = createId();
+      const envelope = buildRequestEnvelope(id, command, payload);
+      if (command === "printer.print" && JSON.stringify(envelope).length > 65_536) {
+        return Promise.reject(new NativeBridgeError("invalid_payload", "Android print job exceeds the bridge frame limit."));
+      }
+      const timeoutMs = options.timeoutMs ?? INTERACTIVE_REQUEST_TIMEOUT_MS[command] ?? DEFAULT_REQUEST_TIMEOUT_MS;
       return new Promise<NativeCommandResults[C]>((resolve, reject) => {
         const timer = setTimer(() => {
           if (pending.delete(id)) reject(new NativeBridgeError("timeout"));
@@ -147,7 +161,7 @@ export function createNativeBridgeClient(options: NativeBridgeClientOptions): Na
           timer,
         });
         try {
-          transport.send(buildRequestEnvelope(id, command, payload));
+          transport.send(envelope);
         } catch {
           pending.delete(id);
           clearTimer(timer);

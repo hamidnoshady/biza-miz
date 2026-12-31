@@ -6,14 +6,14 @@ versioned, allowlisted bridge. It does not contain a second copy of the platform
 not hold a second business database. The web app stays the product, and the backend stays the
 source of truth.
 
-Status: Bridge v3 (`config/native-bridge-contract.json`), the Android TWA shell (`android/`), all 8
-native capability modules, server-side `native_app_devices` registration/revocation/FCM fan-out,
-and mobile UX integration are implemented and verified in automated unit and database integration
-tests. Live Digital Asset Links verification (`sha256_cert_fingerprints` from Google Play App
-Signing), signed staging/production release builds (`android-staging` / `android-production`
-environment secrets), live Firebase Cloud Messaging credentials (`FIREBASE_*`), and physical
-printer/telephony hardware validation remain gated on external prerequisites. The plan and the
-28-criterion evidence matrix are in [`docs/plans/ISSUE_884_PLAN.md`](../plans/ISSUE_884_PLAN.md).
+Status: Bridge v3 (`config/native-bridge-contract.json`), the Android TWA shell (`android/`),
+and server-side `native_app_devices` registration/revocation/FCM fan-out are in the repository.
+Source and automated tests are not proof of installed-device acceptance. Digital Asset Links
+verification needs the public SHA-256 fingerprint of the signer of the installed APK (the Play App
+Signing certificate for APKs installed from Play). Live push needs Firebase client configuration and
+server credentials. Tests for a signed TWA, biometric prompts, scanners, printing, and call screening
+need an authorized Android device and the applicable hardware. See the acceptance criteria in
+[`docs/plans/ISSUE_884_PLAN.md`](../plans/ISSUE_884_PLAN.md).
 
 ## Where things live
 
@@ -35,17 +35,51 @@ holds `bizaVersionName` and `bizaVersionCode`, and `package.json` is not involve
 | Environment | Application ID | Web origin | Notes |
 |---|---|---|---|
 | development | `com.bizamiz.app.dev` | `https://app.invalid` (placeholder) | Used by PR builds. The artifact is labelled NON-PRODUCTION. |
-| staging | `com.bizamiz.app.staging` | from `BIZA_ANDROID_WEB_ORIGIN_STAGING` | Installs beside production |
-| production | `com.bizamiz.app` | from `BIZA_ANDROID_WEB_ORIGIN_PRODUCTION` | The Play listing's package |
+| staging | `com.bizamiz.app.staging` | `https://staging.eshobe.com` | Committed default, not proof of the active staging target |
+| production | `com.bizamiz.app` | `https://app.eshobe.com` | Committed legacy origin; the Play listing's package |
 
-Staging and production have no committed origin on purpose. A release task fails before it
-compiles anything if its origin is missing or is not a bare `https://host`. The origin can be
-set in three ways, in this order: the environment variable, a Gradle property
-(`-Pbiza.webOrigin.staging=https://…`), or the committed value in the config file. Only
-development has a committed value.
+The origin can be set in this order: the environment variable `BIZA_ANDROID_WEB_ORIGIN_<ENV>`, the
+Gradle property (`-Pbiza.webOrigin.staging=https://…`), or the committed value in
+`config/android-environments.json`. A release origin must be a bare `https://host`. Confirm the
+exact build origin and matching deployed Digital Asset Links before testing; a web-domain migration
+does not retarget an installed APK.
 
 The host of each environment's origin needs its own `/.well-known/assetlinks.json`. The file
 under `public/` is served by every host, so the statements are the same on all of them.
+
+## Android runtime checks for #884
+
+- **Bridge and scanner:** Test the `use_as_origin` relationship on the exact signed APK. From the
+  existing web scanner, verify a QR code and a retail barcode, then cancel a scan. Confirm camera,
+  image, or manual entry still works when Google Play services or the `barcode_ui` module is
+  unavailable. Navigation away from a page must not deliver the old bridge reply to the new page.
+- **App lock:** On Android 11+, verify that the system prompt identifies the authenticator used. Also
+  test a device with no permitted authenticator, cancellation, and a revoked device registration;
+  the app lock must stay locked. The existing web PIN remains the fallback. Older Android builds
+  of the OS use device credentials only when allowed.
+- **Notification tap:** Test both cold and warm taps for an active tenant, a different tenant, and a
+  revoked session. The app opens the home page and the authenticated web client resolves the
+  resource route. With no native channel or no authorization it must not open the resource from
+  the incoming notification path.
+- **Media picker:** Check one file, multiple documents, camera capture, cancellation, and a picker
+  that returns after the timeout. The native bridge accepts at most 10 files and 192 KiB total raw
+  data per response to fit the shared Android IPC buffer. Use the existing browser upload for larger
+  files. Inbound share, open-with, and dedicated document scanning are not implemented here.
+- **Post-call privacy:** Only a connected, registered channel for the screened business may receive
+  caller details. Check a tenant switch during an active call, logout with a sheet open, and channel
+  loss before disconnect. Call details are dropped rather than replayed into the next page. Confirm
+  matching calls are written to CRM only after explicit save. Older unscoped call events are ignored.
+- **Offline replay:** Register the Android installation while online before queuing writes. Then
+  verify offline append and reconnect, both with the browser open and after a `waiting_for_app`
+  worker probe. A health probe does not complete replay. Test switching tenants and revoking or
+  reactivating the registered device: Android must not replay old or unbound records under the new
+  context. These local records are not automatically migrated or deleted.
+- **Printing:** Verify raw TCP and paired Bluetooth SPP with authorized printers. Grant Android
+  Nearby devices permission explicitly for paired Bluetooth; status checks never prompt for it.
+  A probe connects only to the configured endpoint and sends no print bytes. Verify the exact TCP
+  port, Bluetooth permission denial, and a disconnected printer. Each raw job must fit one 65,536
+  character bridge request. An unconfirmed write is not automatically sent to a fallback printer.
+  System Print, PDF share, and direct USB are unavailable. A socket write is not proof of paper output.
 
 ## Local development
 

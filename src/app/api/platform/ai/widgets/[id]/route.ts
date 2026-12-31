@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withoutTenantScopeTransaction } from "@/lib/db";
+import { platformAiAuditMeta } from "@/lib/platform-ai-audit-meta";
 import { setAiWidgetTemplateEnabled } from "@/lib/ai-widget-admin";
 import { isWidgetTemplateId } from "@/lib/ai-widget-template-policy";
 import {
@@ -39,6 +40,7 @@ export const PATCH = withPlatformScope(async (request: NextRequest, ctx: Ctx) =>
     if (!template) return NextResponse.json({ error: "template_not_found" }, { status: 404 });
 
     await platformAudit({
+      ...platformAiAuditMeta(request),
       adminId: session.padmin,
       action: template.enabled ? "ai_widget_template.enable" : "ai_widget_template.disable",
       entity: "ai_widget_templates",
