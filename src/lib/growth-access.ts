@@ -210,6 +210,9 @@ export const GROWTH_API_PERMISSIONS: Readonly<Record<string, Partial<Record<Http
     GET: PERMISSIONS.torobView,
     POST: PERMISSIONS.torobConfigure,
   },
+  // Merchant analytics (#1754) is read-only. Report replies are not a view capability.
+  "/api/growth/torob/shops/[id]/clicks": { GET: PERMISSIONS.torobView },
+  "/api/growth/torob/shops/[id]/price-reports": { GET: PERMISSIONS.torobView },
   // Torob-side page control and «تعمیر» (issue #894 Wave 5c). Both change the
   // channel: one changes what shoppers see on Torob, the other spends the shop's
   // rate budget to announce and read — so both are `torob.configure`.

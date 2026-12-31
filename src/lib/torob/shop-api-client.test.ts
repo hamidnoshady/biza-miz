@@ -15,6 +15,7 @@ import {
   createShopApiThrottle,
   cursorFromLink,
   listTorobProducts,
+  readTorobAnalyticsPage,
   readTorobShopInfo,
   setTorobPagesActive,
   torobShopApiBaseUrl,
@@ -81,6 +82,138 @@ describe("the base URL", () => {
       "https://x.test/shop-api/v1/",
     );
   });
+});
+
+describe("#1754 numbered analytics pages", () => {
+  const query = { kind: "price-reports", activeReports: "active", page: 1, pageSize: 1 } as const;
+  const report = {
+    report_id: 17, product_id: "sku", product_name: "fixture", report_type: "price_change_after_order",
+    status: "received", is_open: true, report_count: 2, first_reported_at: "2026-09-10T09:00:00Z",
+    reported_at: "2026-09-11T09:00:00Z", price_at_report_time: 120, current_price: 130,
+    product_url: "https://example.test/?private", user_descriptions: ["private text"],
+  };
+  const page = { count: 2, unanswered_count: 1, results: [report], next: "https://evil.test/?token=private" };
+  const options = { token: "synthetic", domain: "A.Example", env };
+
+  it("retries a rate limit through the same gate, without following links or exposing descriptions", async () => {
+    const { fetchImpl, calls } = scripted(json({}, { status: 429, headers: { "retry-after": "0.001" } }), json(page));
+    const throttle = { take: vi.fn(async () => {}) };
+    const result = await readTorobAnalyticsPage({ ...options, fetchImpl, throttle }, query);
+    expect(throttle.take).toHaveBeenCalledTimes(2);
+    expect(calls.map((entry) => entry.init.method)).toEqual(["GET", "GET"]);
+    expect(calls.every(({ url }) => url === `${BASE}price-reports/?domain=a.example&page=1&page_size=1&active_reports=active`)).toBe(true);
+    expect(result).toMatchObject({ count: 2, unansweredCount: 1, hasNext: true, results: [{
+      reportId: 17, productId: "sku", isOpen: true, reportCount: 2, status: "received",
+      priceAtReportTimeRial: 1200, currentPriceRial: 1300,
+    }] });
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+
+  it("shares slots across both reads for one shop without blocking another shop", async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchImpl, calls } = scripted(json(page), json(page), json({ count: 0, results: [] }));
+      const local = { ...options, domain: "shared.test", fetchImpl };
+      const requests = Promise.all([
+        readTorobAnalyticsPage(local, query),
+        readTorobAnalyticsPage(local, { kind: "clicks", page: 1, pageSize: 1, date: "2026-10-01" }),
+        readTorobAnalyticsPage({ ...local, domain: "other.test" }, query),
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].url).toContain("other.test");
+      await vi.advanceTimersByTimeAsync(200);
+      await requests;
+      expect(calls[2].url).toContain("clicks/?domain=shared.test");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry early when the requested backoff exceeds the endpoint budget", async () => {
+    const { fetchImpl, calls } = scripted(json({}, { status: 429, headers: { "retry-after": "60" } }));
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query)).rejects.toMatchObject({ code: "rate_limited" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not return credentials or upstream errors on exhaustion, refusal or network failure", async () => {
+    for (const [status, code] of [[429, "rate_limited"], [401, "unauthorized"], [403, "forbidden"]] as const) {
+      const { fetchImpl } = scripted(json({ detail: "synthetic private" }, { status }));
+      await expect(readTorobAnalyticsPage({ ...options, fetchImpl, maxRetries: 0 }, query))
+        .rejects.toMatchObject({ code, detail: undefined });
+    }
+    const { fetchImpl } = scripted(() => { throw new Error("synthetic private"); });
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query))
+      .rejects.toMatchObject({ code: "provider_error", detail: undefined });
+  });
+
+  const bodyLimit = 4 * 1024 * 1024;
+
+  it.each([undefined, "1"])("caps streamed bytes and cancels with Content-Length %s", async (length) => {
+    const encoder = new TextEncoder();
+    const cancel = vi.fn();
+    const chunks = [encoder.encode(" ".repeat(bodyLimit / 2)), encoder.encode(" ".repeat(bodyLimit / 2 + 1)), encoder.encode(JSON.stringify(page))];
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const chunk = chunks.shift();
+      if (chunk) controller.enqueue(chunk);
+      else controller.close();
+    });
+    const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+    const { fetchImpl } = scripted(new Response(body, { headers: length ? { "content-length": length } : {} }));
+
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query))
+      .rejects.toMatchObject({ code: "invalid_response", detail: undefined });
+    expect(pull).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
+  it("cancels an oversized declared body without reading it", async () => {
+    const pull = vi.fn();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+    const { fetchImpl } = scripted(new Response(body, { headers: { "content-length": String(bodyLimit + 1) } }));
+
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query))
+      .rejects.toMatchObject({ code: "invalid_response", detail: undefined });
+    expect(pull).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("accepts exactly the byte cap and decodes a split UTF-8 character", async () => {
+    const name = "ک".repeat(512);
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...page, results: [{ ...report, product_name: name }] }));
+    const split = bytes.indexOf(0xda) + 1; // First byte of ک (U+06A9).
+    const body = new ReadableStream<Uint8Array>({ start(controller) {
+      controller.enqueue(bytes.subarray(0, split));
+      controller.enqueue(bytes.subarray(split));
+      controller.enqueue(new Uint8Array(bodyLimit - bytes.byteLength).fill(0x20));
+      controller.close();
+    } });
+    const { fetchImpl } = scripted(new Response(body));
+
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query))
+      .resolves.toMatchObject({ results: [{ productName: name }] });
+  });
+
+  it.each([
+    { product_id: "x".repeat(257) },
+    { product_name: "x".repeat(513) },
+    { report_type: "x".repeat(129) },
+    { reported_at: `2026-09-11T09:00:00.${"0".repeat(23)}Z` },
+  ])("rejects any report field above its limit without exposing its value", async (fields) => {
+    const { fetchImpl } = scripted(json({ ...page, results: [{ ...report, ...fields }] }));
+    await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query))
+      .rejects.toMatchObject({ code: "invalid_response", detail: undefined });
+  });
+
+  it.each([{ ...page, unanswered_count: undefined }, { ...page, results: [{ ...report, status: "unknown" }] },
+    { ...page, results: [{ ...report, current_price: -1 }] }, { ...page, results: [report, report] }])(
+    "rejects malformed or oversized reports rather than inventing answers", async (body) => {
+      const { fetchImpl } = scripted(json(body));
+      await expect(readTorobAnalyticsPage({ ...options, fetchImpl }, query)).rejects.toMatchObject({ code: "invalid_response" });
+    },
+  );
 });
 
 describe("GET /shop/", () => {
