@@ -42,6 +42,7 @@ export function V18Button({
   children,
   className = "",
   disabled,
+  buttonRef,
   ...rest
 }: {
   variant?: "default" | "primary" | "soft" | "danger" | "ghost";
@@ -49,6 +50,7 @@ export function V18Button({
   busy?: boolean;
   busyLabel?: string;
   icon?: LucideIcon;
+  buttonRef?: Ref<HTMLButtonElement>;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const variantClass =
     variant === "primary"
@@ -62,6 +64,7 @@ export function V18Button({
             : "";
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...rest}
       disabled={disabled || busy}
