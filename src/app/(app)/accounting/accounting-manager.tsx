@@ -563,6 +563,8 @@ export function AccountingManager({
               canApprove={canApproveLedger}
               canPropose={canProposeLedger}
               currentUserId={currentUserId}
+              canViewEvidence={canBrowseMedia === true && permissions.includes(PERMISSIONS.ledgerView)}
+              canUploadEvidence={permissions.includes(PERMISSIONS.mediaManage)}
             />
           ) : null}
           {section === "recurring-vouchers" ? (

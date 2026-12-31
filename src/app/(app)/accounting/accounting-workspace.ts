@@ -253,6 +253,7 @@ export function accountingWorkspaceGroups({
   // 2. The business work areas, in the order a day runs: sell, buy, operate.
   for (const group of WORKSPACE_GROUP_SLOTS) {
     const entries = businessEntries(group.slots);
+    if (group.key === "sales") entries.push(...sectionEntry("income"));
     if (entries.length === 0) continue;
     groups.push({ key: group.key, label: group.label, description: group.description, entries });
   }

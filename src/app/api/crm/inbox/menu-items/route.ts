@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission, withTenantScope } from "@/lib/auth";
+import { withTenantScope } from "@/lib/auth";
+import { requireInboxPermission } from "@/lib/conversations/inbox-authorization";
 import { PERMISSIONS } from "@/lib/permissions";
 import { isUuid } from "@/lib/uuid";
 import { query } from "@/lib/db";
@@ -16,7 +17,7 @@ import { query } from "@/lib/db";
  * CRM manager does not need menu administration rights to take an order.
  */
 export const GET = withTenantScope(async (request: NextRequest) => {
-  const { session, error } = await requirePermission(PERMISSIONS.crmManage);
+  const { session, error } = await requireInboxPermission(PERMISSIONS.crmManage);
   if (error) return error;
 
   const locationId = request.nextUrl.searchParams.get("locationId") ?? "";

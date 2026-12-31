@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermission, withTenantScope } from "@/lib/auth";
+import { withTenantScope } from "@/lib/auth";
+import { requireInboxPermission } from "@/lib/conversations/inbox-authorization";
 import { PERMISSIONS } from "@/lib/permissions";
 import { searchInboxCustomers } from "@/lib/conversations/conversation-service";
 
@@ -12,7 +13,7 @@ import { searchInboxCustomers } from "@/lib/conversations/conversation-service";
  * offered.
  */
 export const GET = withTenantScope(async (request: NextRequest) => {
-  const { session, error } = await requirePermission(PERMISSIONS.crmView);
+  const { session, error } = await requireInboxPermission(PERMISSIONS.crmView);
   if (error) return error;
 
   const q = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 120);

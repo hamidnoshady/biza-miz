@@ -42,6 +42,7 @@ export function V18Button({
   children,
   className = "",
   disabled,
+  buttonRef,
   ...rest
 }: {
   variant?: "default" | "primary" | "soft" | "danger" | "ghost";
@@ -49,6 +50,7 @@ export function V18Button({
   busy?: boolean;
   busyLabel?: string;
   icon?: LucideIcon;
+  buttonRef?: Ref<HTMLButtonElement>;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const variantClass =
     variant === "primary"
@@ -62,6 +64,7 @@ export function V18Button({
             : "";
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...rest}
       disabled={disabled || busy}
@@ -101,6 +104,8 @@ export function V18IconButton({
 
 export function V18Panel({
   title,
+  titleId,
+  titleLevel = "h3",
   description,
   actions,
   children,
@@ -108,18 +113,27 @@ export function V18Panel({
   as: Tag = "section",
 }: {
   title?: ReactNode;
+  /** Id for the heading, so a wrapping landmark can point at it (`aria-labelledby`). */
+  titleId?: string;
+  /**
+   * Heading level for the panel title. Defaults to `h3` (a panel under a
+   * page `h1`); a page whose sections are `h2`s passes `"h2"` instead of
+   * hand-rolling panel markup to keep its outline.
+   */
+  titleLevel?: "h2" | "h3";
   description?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
   as?: "section" | "div" | "article";
 }) {
+  const Heading = titleLevel;
   return (
     <Tag className={`v18-panel ${className}`.trim()}>
       {title || actions ? (
         <div className="v18-panel-head">
           <div>
-            {title ? <h3>{title}</h3> : null}
+            {title ? <Heading id={titleId}>{title}</Heading> : null}
             {description ? <p>{description}</p> : null}
           </div>
           {actions ? <div className="v18-panel-actions">{actions}</div> : null}
@@ -141,7 +155,7 @@ export function V18Kpi({
   className = "",
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   unit?: string;
   hint?: ReactNode;
   icon?: LucideIcon;
@@ -364,6 +378,8 @@ export function V18SlideOver({
     document.body.style.overflow = "hidden";
     closeRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
+      // A nested Jalali picker consumes Escape at document level first.
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         // Nested popovers (Radix SearchableSelect, JalaliDatePicker) own the
         // first Escape. They listen on `document` before this `window`
@@ -377,11 +393,17 @@ export function V18SlideOver({
       // Keep Tab inside the open drawer. The page behind it is not inert, so
       // the loop is what actually traps focus for keyboard users.
       if (event.key !== "Tab" || !asideRef.current) return;
-      const focusable = Array.from(
+      const candidates = Array.from(
         asideRef.current.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
-      ).filter((node) => node.offsetParent !== null);
+      );
+      // `offsetParent` separates rendered controls from `display:none` ones in
+      // a laid-out browser. In a layout-less DOM (jsdom) every node reports
+      // null, which would empty the trap entirely; fall back to the raw list
+      // there so the keyboard contract still holds under test.
+      const rendered = candidates.filter((node) => node.offsetParent !== null);
+      const focusable = rendered.length > 0 ? rendered : candidates;
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];

@@ -72,6 +72,7 @@ export const ACCOUNTING_SECTION_ICONS: Record<AccountingSectionKey, LucideIcon> 
   "intangible-assets": LayersIcon,
   shareholders: UsersIcon,
   "financial-reports": BarChart3Icon,
+  income: TrendingUpIcon,
   growth: TrendingUpIcon,
   settings: SettingsIcon,
 };

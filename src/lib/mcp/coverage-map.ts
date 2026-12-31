@@ -80,6 +80,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
   },
   // ============================ Accounting (ledger + banking) ============================
   {
+    id: "accounting.cash-forecast",
+    module: "Accounting",
+    entity: "Branch cash-flow forecast and payment promises",
+    routes: ["ledger/cash-forecast"],
+    note: "Branch-scoped projections stay in the accounting workspace; promise edits are planning-only, require ledger.view and ledger.post, and record an audit event without posting to the ledger. No MCP tool is exposed.",
+    status: "route-only (by design)",
+    test: "src/app/api/ledger/cash-forecast/route.test.ts",
+  },
+  {
     id: "accounting.historical-invoices",
     module: "Accounting",
     entity: "Historical external sales invoice archive",
@@ -114,6 +123,15 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
     note: "manual drafts are intentionally one lane — humans and the assistant both draft through the same parseManualDraftPayload pipeline (journal.manual.propose); reversal makes a new mirrored entry, never an edit",
     ops: { listDetail: ["list_journal_entries", "list_manual_journal_drafts"], create: ["journal.manual.propose"], lifecycle: ["journal.draft.approve", "journal.draft.reject", "journal.entry.reverse"] },
     test: "integration/ledger-reports.integration.test.ts",
+  },
+  {
+    id: "accounting.journal-evidence",
+    module: "Accounting",
+    entity: "Journal evidence attachments",
+    routes: ["ledger/evidence/[target]/[id]"],
+    status: "route-only (by design)",
+    note: "Evidence metadata and file access stay in the permissioned human flow with separate ledger and media permissions; no MCP verbs.",
+    test: "src/app/api/ledger/evidence/[target]/[id]/route.test.ts",
   },
   {
     id: "accounting.recurring-vouchers",
@@ -161,7 +179,7 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
       create: ["multicurrency.manage"],
       lifecycle: ["multicurrency.manage"],
     },
-    note: "reads via get_accounting_registers register=multicurrency (lots, revaluation preview, and the six FX reports: trial_balance/statement/party_balances/gain_loss/exposure/foreign_banks); writes via multicurrency.manage (post_entry/reverse_entry/settle/revalue through the route's own payload parsers, ledger.post step-up). The two plain audit listings (foreign entries, revaluation runs) are inline-SQL route reads and stay route-only until extracted",
+    note: "reads via get_accounting_registers register=multicurrency (lots and the six FX reports: trial_balance/statement/party_balances/gain_loss/exposure/foreign_banks); writes via multicurrency.manage (post_entry/reverse_entry/settle, ledger.post step-up). Revaluation preview, posting and run history stay in the app's business-wide review flow; the foreign-entry audit listing remains route-only",
     test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {

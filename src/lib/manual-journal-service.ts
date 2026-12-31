@@ -16,7 +16,7 @@
  * integration/manual-journal.integration.test.ts.
  */
 import type { PoolClient } from "pg";
-import { getPool, query } from "./db";
+import { getPool, pinToClient, query } from "./db";
 import { postExactJournalEntry, postJournalEntry } from "./ledger-service";
 import { assertDimensionsPostable, dimensionColumnValues, dimensionsFromColumns } from "./accounting-dimensions-service";
 import type { LineDimensions } from "./accounting-dimensions";
@@ -34,6 +34,8 @@ import {
 } from "./manual-journal";
 import type { RialText } from "./inventory-exact";
 import { isUuid } from "./uuid";
+import { addJournalEvidenceInTransaction } from "./journal-evidence-service";
+import type { EvidenceScope, EvidenceInput } from "./journal-evidence";
 import { locationBusinessToday } from "./business-day-service";
 import { voucherReferenceProblem } from "./voucher-numbering";
 import { journalMemoForDisplay, systemJournalMemo } from "./journal-memo";
@@ -362,6 +364,7 @@ export async function createDraft(params: {
   memo: string;
   lines: DraftLineInput[];
   createdBy: string | null;
+  evidence?: { scope: EvidenceScope; files: EvidenceInput[] };
   /** Client-supplied dedupe key; a retry with the same key returns the first draft. */
   idempotencyKey?: string | null;
   /**
@@ -372,6 +375,14 @@ export async function createDraft(params: {
    */
   voucherReference?: string | null;
 }): Promise<{ id: string; duplicate: boolean }> {
+  if (params.evidence) {
+    const { scope } = params.evidence;
+    if (scope.businessId !== params.businessId || scope.actorId !== params.createdBy ||
+        !scope.canViewLedger || !scope.canViewMedia || !scope.canPropose ||
+        !params.locationId || !scope.locationIds.includes(params.locationId)) {
+      throw new ManualJournalError("forbidden", 403);
+    }
+  }
   const memo = typeof params.memo === "string" ? params.memo.trim() : "";
   const memoProblem = manualMemoProblem(memo);
   if (memoProblem) throw new ManualJournalError(memoProblem);
@@ -418,13 +429,19 @@ export async function createDraft(params: {
      * actually decides; this read is what lets the retry report 200 with the
      * id it already got rather than 500 on the constraint.
      */
+    const checkEvidenceReplay = (draft: { created_by: string | null; location_id: string | null }) => {
+      if (params.evidence && (draft.created_by !== params.createdBy || draft.location_id !== params.locationId)) {
+        throw new ManualJournalError("idempotency_conflict", 409);
+      }
+    };
     if (params.idempotencyKey) {
-      const { rows: existing } = await client.query<{ id: string }>(
-        `SELECT id FROM journal_entry_drafts
+      const { rows: existing } = await client.query<{ id: string; created_by: string | null; location_id: string | null }>(
+        `SELECT id, created_by, location_id FROM journal_entry_drafts
           WHERE business_id = $1 AND idempotency_key = $2`,
         [params.businessId, params.idempotencyKey],
       );
       if (existing[0]) {
+        checkEvidenceReplay(existing[0]);
         await client.query("COMMIT");
         return { id: existing[0].id, duplicate: true };
       }
@@ -451,11 +468,12 @@ export async function createDraft(params: {
     // reports it back as a duplicate rather than as a failure.
     if (!rows[0]) {
       if (!params.idempotencyKey) throw new ManualJournalError("draft_not_found", 500);
-      const { rows: winner } = await client.query<{ id: string }>(
-        `SELECT id FROM journal_entry_drafts WHERE business_id = $1 AND idempotency_key = $2`,
+      const { rows: winner } = await client.query<{ id: string; created_by: string | null; location_id: string | null }>(
+        `SELECT id, created_by, location_id FROM journal_entry_drafts WHERE business_id = $1 AND idempotency_key = $2`,
         [params.businessId, params.idempotencyKey],
       );
       if (!winner[0]) throw new ManualJournalError("bad_request");
+      checkEvidenceReplay(winner[0]);
       await client.query("COMMIT");
       return { id: winner[0].id, duplicate: true };
     }
@@ -480,6 +498,10 @@ export async function createDraft(params: {
         [draftId, l.accountId, l.debit, l.credit, index, l.partyId ?? null, dims.cost_center_id, dims.profit_center_id, dims.department_id, dims.detail_dimension_id],
       );
     }
+    if (params.evidence) {
+      const { scope, files } = params.evidence;
+      await addJournalEvidenceInTransaction(client, scope, { target: "draft", id: draftId }, files);
+    }
     await client.query("COMMIT");
     return { id: draftId, duplicate: false };
   } catch (err) {
@@ -487,6 +509,24 @@ export async function createDraft(params: {
     throw err;
   } finally {
     client.release();
+  }
+}
+
+// Approval and withdrawal already hold the draft lock. A concurrent add cannot
+// slip between this check and the decision. Do not change permission requirements
+// for drafts without evidence, or grant an implicit override to a background job.
+async function checkEvidenceReview(client: PoolClient, params: {
+  businessId: string; draftId: string; actorId: string; evidenceAccess?: () => Promise<EvidenceScope>;
+}, locationId: string | null, requiresApprover: boolean) {
+  const { rowCount } = await client.query(
+    "SELECT 1 FROM journal_evidence WHERE business_id = $1 AND draft_id = $2 LIMIT 1",
+    [params.businessId, params.draftId],
+  );
+  if (!rowCount) return;
+  const scope = params.evidenceAccess ? await pinToClient(client, params.evidenceAccess) : undefined;
+  if (!scope || !scope.canViewLedger || !scope.canViewMedia || (requiresApprover && !scope.canApprove) || scope.actorId !== params.actorId ||
+      scope.businessId !== params.businessId || !locationId || !scope.locationIds.includes(locationId)) {
+    throw new ManualJournalError("forbidden", 403);
   }
 }
 
@@ -508,6 +548,7 @@ export async function createDraft(params: {
 export async function rejectDraft(params: {
   businessId: string;
   draftId: string;
+  evidenceAccess?: () => Promise<EvidenceScope>;
   actorId: string;
   reason?: string | null;
   requireReason?: boolean;
@@ -532,10 +573,11 @@ export async function rejectDraft(params: {
       location_id: string | null;
       memo: string;
       entry_date: string | null;
+      created_by: string | null;
       proposed_by: string | null;
       proposed_at: string | null;
     }>(
-      `SELECT id, business_id, location_id, memo, entry_date::text AS entry_date,
+      `SELECT id, business_id, location_id, memo, entry_date::text AS entry_date, created_by,
               proposed_by, proposed_at::text AS proposed_at
          FROM journal_entry_drafts
         WHERE business_id = $1 AND id = $2
@@ -545,11 +587,12 @@ export async function rejectDraft(params: {
     const draft = rows[0];
     if (!draft) throw new ManualJournalError("draft_not_found", 404);
 
-    await client.query(
+    await checkEvidenceReview(client, params, draft.location_id, draft.created_by !== params.actorId);
+    const decision = await client.query<{ id: string }>(
       `INSERT INTO journal_entry_draft_rejections
          (business_id, draft_id, location_id, memo, entry_date, proposed_by, proposed_at,
           rejected_by, rejected_at, rejection_reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9) RETURNING id`,
       [
         params.businessId,
         draft.id,
@@ -561,6 +604,11 @@ export async function rejectDraft(params: {
         params.actorId,
         reason,
       ],
+    );
+    await client.query(
+      `UPDATE journal_evidence SET draft_id = NULL, rejection_id = $3
+        WHERE business_id = $1 AND draft_id = $2`,
+      [params.businessId, draft.id, decision.rows[0].id],
     );
     // Settled *before* the draft is deleted: `occurrences.draft_id` is
     // `ON DELETE SET NULL`, so after the delete there is no row left to point
@@ -640,6 +688,14 @@ export async function deleteDraft(
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+    const draft = await client.query(
+      "SELECT id FROM journal_entry_drafts WHERE business_id = $1 AND id = $2 FOR UPDATE", [businessId, id],
+    );
+    if (!draft.rowCount) throw new ManualJournalError("draft_not_found", 404);
+    const evidence = await client.query(
+      "SELECT 1 FROM journal_evidence WHERE business_id = $1 AND draft_id = $2 LIMIT 1", [businessId, id],
+    );
+    if (evidence.rowCount) throw new ManualJournalError("draft_has_evidence", 409);
     await settleRecurringOccurrencesForDraft(client, {
       businessId,
       draftId: id,
@@ -665,6 +721,7 @@ export async function approveDraft(params: {
   /** Kept for API compatibility; the posted entry uses the draft's own location. */
   locationId: string | null;
   draftId: string;
+  evidenceAccess?: () => Promise<EvidenceScope>;
   actorId: string;
 }): Promise<{ entryId: string }> {
   // See `rejectDraft`: a malformed id is answered as a missing draft, not as a
@@ -681,6 +738,7 @@ export async function approveDraft(params: {
     );
     if (!rows[0]) throw new ManualJournalError("draft_not_found", 404);
     const [draft] = await attachLines(params.businessId, rows, client);
+    await checkEvidenceReview(client, params, draft.locationId, true);
 
     // Re-validated at approval time, not just draft creation: an account the
     // draft referenced may have been edited or removed since.
@@ -741,6 +799,13 @@ export async function approveDraft(params: {
         ],
       );
     }
+    // A failed post or transfer rolls back both the entry and the evidence links.
+    if (!entryId) throw new ManualJournalError("posting_failed", 409);
+    await client.query(
+      `UPDATE journal_evidence SET draft_id = NULL, journal_entry_id = $3
+        WHERE business_id = $1 AND draft_id = $2`,
+      [params.businessId, draft.id, entryId],
+    );
     // Settled *before* the draft is deleted — see `rejectDraft` for why the
     // order is load-bearing (`draft_id ON DELETE SET NULL`).
     await settleRecurringOccurrencesForDraft(client, {

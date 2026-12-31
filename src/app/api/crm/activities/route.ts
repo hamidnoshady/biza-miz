@@ -98,6 +98,7 @@ export const GET = withTenantScope(async (request: NextRequest) => {
 });
 
 interface ActivityBody {
+  androidCall?: { businessId: string; userId: string; deviceId: string; generation: number; sessionId: string };
   customerId?: string | null;
   dealId?: string | null;
   caseId?: string | null;
@@ -126,6 +127,13 @@ export const POST = withTenantScope(async (request: NextRequest) => {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
+  // A second tab may have replaced the cookie after the call sheet opened.
+  const owner = body.androidCall;
+  if (owner !== undefined && (!owner || !session.nativeDeviceId || owner.businessId !== session.businessId ||
+    owner.userId !== session.sub || !session.employeeSessionId || owner.sessionId !== session.employeeSessionId ||
+    owner.deviceId !== session.nativeDeviceId || owner.generation !== session.nativeDeviceGeneration)) {
+    return NextResponse.json({ error: "android_call_session_mismatch" }, { status: 403 });
+  }
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   if (!subject) return NextResponse.json({ error: "activity_subject_required" }, { status: 400 });
   if (subject.length > ACTIVITY_SUBJECT_MAX) {

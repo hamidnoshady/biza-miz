@@ -135,6 +135,13 @@ function renderSection() {
   );
 }
 
+it("places the shared daily queue directly below the app heading on the legacy deals screen", async () => {
+  stubApi();
+  renderSection();
+  const queue = await screen.findByRole("heading", { name: "معامله‌های نیازمند توجه" });
+  expect(queue.tagName).toBe("H2");
+});
+
 describe("DealsSection filters", () => {
   it("carries every control into the request the server reads", async () => {
     const requests = stubApi();

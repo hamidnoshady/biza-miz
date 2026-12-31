@@ -31,6 +31,7 @@ export type PendingActionType =
  * functions that drive `status`/`retryCount` transitions.
  */
 export interface PendingAction {
+  androidOwner?: import("./native/queue-owner").QueueOwner;
   /** uuid; doubles as the server-side idempotency key (client_event_id) */
   id: string;
   type: PendingActionType;

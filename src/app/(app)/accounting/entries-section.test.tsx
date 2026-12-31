@@ -124,6 +124,20 @@ async function openFirstDocument(): Promise<void> {
   fireEvent.click(expanders[0]);
 }
 
+it("loads a direct voucher by ID without querying the filtered register", async () => {
+  search.value = new URLSearchParams({ entry: ENTRY.id, dateFrom: "2026-05-01" });
+  const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "entry_not_found" }), {
+    status: 404,
+    headers: { "Content-Type": "application/json" },
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  renderJournal();
+  expect((await screen.findByRole("alert")).textContent).toContain("سند یافت نشد یا دسترسی ندارید.");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith(`/api/ledger/entries/${ENTRY.id}?voucher=1`, expect.anything());
+  expect(screen.getByRole("link", { name: "بازگشت به دفتر روزنامه" }).getAttribute("href")).toBe("/accounting/entries?dateFrom=2026-05-01");
+});
+
 describe("EntriesSection — the reversal control follows ledger.approve", () => {
   it("offers «برگشت سند» to a member who may approve", async () => {
     serve();

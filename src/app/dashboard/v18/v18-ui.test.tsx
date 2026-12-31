@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { V18SlideOver } from "./v18-ui";
+import { V18Button, V18SlideOver } from "./v18-ui";
 
 function NestedPopup({ onDismiss }: { onDismiss: () => void }) {
   useEffect(() => {
@@ -42,4 +42,12 @@ describe("V18SlideOver Escape layering", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "باز کردن فهرست" }), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it("exposes the native button through buttonRef and clears the ref on unmount", () => {
+  const buttonRef: { current: HTMLButtonElement | null } = { current: null };
+  const { unmount } = render(<V18Button buttonRef={buttonRef}>قاعدهٔ جدید</V18Button>);
+  expect(buttonRef.current).toBe(screen.getByRole("button", { name: "قاعدهٔ جدید" }));
+  unmount();
+  expect(buttonRef.current).toBeNull();
 });

@@ -20,6 +20,11 @@ describe("add-product V20 responsive layout", () => {
     expect(css).toMatch(/@media \(min-width: 1080px\)\s*{\s*\.mobileSave\s*{\s*display: none;/);
   });
 
+  it("stacks save and draft in one flexible column on narrow phones", () => {
+    expect(css).toMatch(/@media \(max-width: 420px\)\s*\{\s*\.mobileSave\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.mobileSave button\s*\{[^}]*height: auto;[^}]*white-space: normal;/);
+  });
+
   it("shows only the sticky mobile submit below 1080px, hiding both header and panel-footer submits", () => {
     expect(studio).toContain("styles.footSubmit");
     expect(studio).toContain("styles.topSubmit");

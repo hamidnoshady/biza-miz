@@ -45,6 +45,7 @@ import { GET as cloudLoginCallback } from "../src/app/api/auth/cloud-login/callb
 import { GET as rosterRoute } from "../src/app/api/auth/pin-login/roster/route";
 import { POST as rosterSyncRoute } from "../src/app/api/auth/pin-login/roster/sync/route";
 import { POST as pairRoute } from "../src/app/api/setup/pair/route";
+import { POST as initialSyncRoute } from "../src/app/api/pairing/initial-sync/route";
 import { POST as logoutRoute } from "../src/app/api/auth/logout/route";
 import { POST as iamStatusRoute } from "../src/app/api/team/iam-status/route";
 import { createSession } from "../src/lib/employee-service";
@@ -178,6 +179,20 @@ vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       return json(legacy);
     }
     return json(payload);
+  }
+  if (url.pathname === "/api/pairing/initial-sync") {
+    // Current clouds serve the durable chunked protocol first; drive the real
+    // route handler against the cloud database so pairing exercises the same
+    // start/chunk/ack contract as production.
+    const request = new NextRequest(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "127.0.0.1",
+      },
+      body: init?.body,
+    });
+    return onCloud(() => initialSyncRoute(request));
   }
   if (url.pathname === "/api/pairing/redeem" || url.pathname === "/api/platform/pairing/redeem") {
     // Mirrors handlePairingRedeem: the desktop's capability is forwarded, and

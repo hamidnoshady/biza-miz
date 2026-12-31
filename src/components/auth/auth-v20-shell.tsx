@@ -25,7 +25,7 @@ import {
 import { brandName } from "@/lib/brand";
 import styles from "./auth-v20.module.css";
 
-type ShellTab = "login" | "signup" | null;
+type ShellPage = "login" | "signup" | null;
 
 const MODULES: Array<{ title: string; note: string; icon: typeof SparklesIcon }> = [
   { title: "دستیار هوشمند", note: "گزارش فوری و اجرای کارهای روزمره", icon: SparklesIcon },
@@ -43,8 +43,8 @@ export function AuthV20Shell({
   loginHref = "/login",
   signupHref = "/signup",
 }: {
-  /** Which switcher tab is selected; `null` hides the switcher (onboarding). */
-  active?: ShellTab;
+  /** Which auth page is current; `null` hides the page links (onboarding). */
+  active?: ShellPage;
   children: ReactNode;
   /** The footer line under the form; omitted renders the spacing-only foot. */
   footer?: ReactNode;
@@ -97,12 +97,10 @@ export function AuthV20Shell({
           <section className={styles.panel} aria-label="ورود و ساخت حساب کاربری">
             <div className={styles.panelTop}>
               {active ? (
-                <div className={`${styles.chipGroup} ${styles.chipGroupFull}`} role="tablist" aria-label="انتخاب ورود یا ساخت حساب">
+                <nav className={`${styles.chipGroup} ${styles.chipGroupFull}`} aria-label="ورود یا ساخت حساب">
                   <Link
                     className={`${styles.chipTab} ${active === "login" ? styles.chipTabActive : ""}`}
                     href={loginHref}
-                    role="tab"
-                    aria-selected={active === "login"}
                     aria-current={active === "login" ? "page" : undefined}
                   >
                     ورود به حساب
@@ -110,13 +108,11 @@ export function AuthV20Shell({
                   <Link
                     className={`${styles.chipTab} ${active === "signup" ? styles.chipTabActive : ""}`}
                     href={signupHref}
-                    role="tab"
-                    aria-selected={active === "signup"}
                     aria-current={active === "signup" ? "page" : undefined}
                   >
                     ساخت حساب
                   </Link>
-                </div>
+                </nav>
               ) : (
                 <span className={styles.panelTopSpacer} aria-hidden="true" />
               )}

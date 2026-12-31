@@ -46,6 +46,12 @@ export const PUT = async (request: NextRequest) => {
 
   // Accept explicit null as "clear this override"; undefined means "leave unchanged".
   // Validate malformed values instead of silently treating them as omitted.
+  const modelAlias = body?.modelAlias;
+  const isActive = body?.isActive;
+  if ((modelAlias !== undefined && typeof modelAlias !== "string") ||
+      (isActive !== undefined && typeof isActive !== "boolean")) {
+    return NextResponse.json({ error: "mode_update_failed" }, { status: 400 });
+  }
   const temperature = body?.temperature;
   const maxOutputTokens = body?.maxOutputTokens;
   if (temperature !== undefined && temperature !== null && typeof temperature !== "number") {
@@ -57,8 +63,8 @@ export const PUT = async (request: NextRequest) => {
 
   const updated = await updatePlatformAiMode({
     mode,
-    modelAlias: typeof body?.modelAlias === "string" ? body.modelAlias : undefined,
-    isActive: typeof body?.isActive === "boolean" ? body.isActive : undefined,
+    modelAlias,
+    isActive,
     temperature: temperature as number | null | undefined,
     maxOutputTokens: maxOutputTokens as number | null | undefined,
     updatedBy: guard.session.email,
