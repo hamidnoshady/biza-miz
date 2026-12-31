@@ -545,7 +545,7 @@ export function withTenantScope<Args extends unknown[]>(
   };
 }
 
-type GuardResult =
+export type GuardResult =
   | { session: SessionPayload; error: null; membership: import("./authorize").MembershipContext }
   | { session: null; error: NextResponse; membership?: never };
 

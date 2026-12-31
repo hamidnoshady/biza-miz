@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePermissions, withTenantScope } from "./auth";
+import { withTenantScope, type GuardResult } from "./auth";
 import { PERMISSIONS } from "./permissions";
 import { query } from "./db";
 import { authorize, denialResponse } from "./authorize";
@@ -20,16 +20,19 @@ type Context = { params: Promise<{ id: string }> };
  * client never supplies a branch id. Deleting an attachment removes only the
  * link — the canonical Media Library asset is left untouched.
  */
+export interface WarehouseDocumentAttachmentGuards {
+  read: () => Promise<GuardResult>;
+  write: () => Promise<GuardResult>;
+}
+
 export function createWarehouseDocumentAttachmentHandlers(
   family: WarehouseDocumentAttachmentFamily,
+  guards: WarehouseDocumentAttachmentGuards,
 ) {
   const tables = WAREHOUSE_DOCUMENT_ATTACHMENT_TABLES[family];
 
   const GET = withTenantScope(async (_request: NextRequest, context: Context) => {
-    const { session, membership, error } = await requirePermissions(
-      PERMISSIONS.inventoryView,
-      PERMISSIONS.mediaView,
-    );
+    const { session, membership, error } = await guards.read();
     if (error) return error;
     const { id } = await context.params;
     if (!isUuid(id)) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -48,10 +51,7 @@ export function createWarehouseDocumentAttachmentHandlers(
   });
 
   const POST = withTenantScope(async (request: NextRequest, context: Context) => {
-    const { session, error } = await requirePermissions(
-      PERMISSIONS.inventoryAdjust,
-      PERMISSIONS.mediaManage,
-    );
+    const { session, error } = await guards.write();
     if (error) return error;
     const { id } = await context.params;
     if (!isUuid(id)) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -99,10 +99,7 @@ export function createWarehouseDocumentAttachmentHandlers(
   });
 
   const DELETE = withTenantScope(async (request: NextRequest, context: Context) => {
-    const { session, error } = await requirePermissions(
-      PERMISSIONS.inventoryAdjust,
-      PERMISSIONS.mediaManage,
-    );
+    const { session, error } = await guards.write();
     if (error) return error;
     const { id } = await context.params;
     if (!isUuid(id)) return NextResponse.json({ error: "not_found" }, { status: 404 });
