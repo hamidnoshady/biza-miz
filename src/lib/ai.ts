@@ -3662,7 +3662,7 @@ export const ACTION_CATALOG: Record<ActionType, ActionMeta> = {
     method: "POST",
     label: "عملیات ارزی چندارزی",
     payloadHint:
-      '{ action: "post_entry"|"reverse_entry"|"settle"|"revalue", entryId?: string, record?: object } — ثبت سند ارزی/برگشت/تسویه/تجدید ارزیابی؛ همیشه به تأیید انسان نیاز دارد.',
+      '{ action: "post_entry"|"reverse_entry"|"settle", entryId?: string, record?: object } — ثبت سند ارزی/برگشت/تسویه؛ همیشه به تأیید انسان نیاز دارد.',
     executor: "multicurrencyManage",
   },
   "opening_balance.manage": {

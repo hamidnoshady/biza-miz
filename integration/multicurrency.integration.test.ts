@@ -21,7 +21,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../scripts/migrate";
 
 const rootDatabaseUrl = process.env.DATABASE_URL;
@@ -910,6 +910,36 @@ describe("settlement of foreign receivables — realized FX", () => {
   });
 });
 
+async function reviewedRevaluation(asOf: string) {
+  const selection = { businessId: biz.id, currencyCode: "USD", asOf, actorId: user.id };
+  const { reviewVersion, expiresAt } = await svc.previewFxRevaluation(selection);
+  return { ...selection, reviewVersion, expiresAt, idempotencyKey: `reval-${randomUUID()}` };
+}
+
+async function revaluationCounts() {
+  const { rows } = await db.query<{ runs: number; journals: number }>(
+    `SELECT (SELECT count(*) FROM fx_revaluations WHERE business_id = $1)::int AS runs,
+            (SELECT count(*) FROM journal_entries WHERE business_id = $1 AND source_type = 'fx_revaluation')::int AS journals`,
+    [biz.id],
+  );
+  return rows[0];
+}
+
+async function waitForAdvisoryLockWaiter(timeoutMs = 1_500): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const { rows } = await db.query<{ waiting: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM pg_locks
+          WHERE NOT granted AND locktype = 'advisory' AND mode = 'ExclusiveLock'
+       ) AS waiting`,
+    );
+    if (rows[0].waiting) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
+}
+
 describe("unrealized revaluation", () => {
   it("restates a foreign bank and posts the difference through 4935", async () => {
     const rateId = await seedRate("600000", "2026-03-01T09:00:00.000Z");
@@ -929,14 +959,7 @@ describe("unrealized revaluation", () => {
     });
 
     await seedRate("620000", "2026-03-31T09:00:00.000Z");
-    const run = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-03-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: `reval-${randomUUID()}`,
-    });
+    const run = await svc.runFxRevaluation(await reviewedRevaluation("2026-03-31"));
     expect(run.totalGain).toBe("2000000");
     expect(run.totalLoss).toBe("0");
     expect(run.entryId).not.toBeNull();
@@ -952,27 +975,13 @@ describe("unrealized revaluation", () => {
     expect(byCode.get("4935")).toMatchObject({ credit: "2000000" });
 
     // A second run at the SAME rate restates nothing.
-    const again = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-03-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: `reval-${randomUUID()}`,
-    });
+    const again = await svc.runFxRevaluation(await reviewedRevaluation("2026-03-31"));
     expect(again.totalGain).toBe("0");
     expect(again.entryId).toBeNull();
 
     // A rate drop posts the increment as a loss.
     await seedRate("610000", "2026-04-30T09:00:00.000Z");
-    const downward = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-04-30",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: `reval-${randomUUID()}`,
-    });
+    const downward = await svc.runFxRevaluation(await reviewedRevaluation("2026-04-30"));
     expect(downward.totalLoss).toBe("1000000");
     const { rows: lossLines } = await db.query<{ code: string; debit: string }>(
       `SELECT a.code, jl.debit::text AS debit
@@ -981,6 +990,175 @@ describe("unrealized revaluation", () => {
       [downward.entryId!],
     );
     expect(lossLines.find((l) => l.code === "5875")).toBeDefined();
+  });
+
+  it("refuses missing, malformed, pinned, expired and changed reviews before any writes", async () => {
+    const rateId = await seedRate("600000", "2026-03-01T09:00:00.000Z");
+    const reviewed = await reviewedRevaluation("2026-03-31");
+    const stale = "stale_revaluation_preview";
+    const pinned: Record<string, unknown> = { rateId };
+    await expect(svc.previewFxRevaluation({ ...reviewed, ...pinned })).rejects.toThrow(stale);
+    for (const invalid of [
+      { reviewVersion: undefined }, { reviewVersion: "bogus" },
+      { reviewVersion: `${reviewed.reviewVersion}\n` }, { expiresAt: undefined },
+      { expiresAt: reviewed.expiresAt + 1 }, { expiresAt: Number.MAX_SAFE_INTEGER },
+      { rateId }, { rateId: "" }, { idempotencyKey: undefined }, { idempotencyKey: " " },
+      { idempotencyKey: "x".repeat(129) }, { actorId: randomUUID() },
+    ]) {
+      const request = { ...reviewed, ...invalid } as unknown as Parameters<typeof svc.runFxRevaluation>[0];
+      await expect(svc.runFxRevaluation(request)).rejects.toThrow(stale);
+    }
+    // Genuine signature and unchanged balances: only the clock invalidates it.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(reviewed.expiresAt);
+    try {
+      await expect(svc.runFxRevaluation(reviewed)).rejects.toThrow(stale);
+    } finally {
+      clock.mockRestore();
+    }
+    await seedRate("630000", "2026-03-29T09:00:00.000Z");
+    await expect(svc.runFxRevaluation(reviewed)).rejects.toThrow(stale);
+    expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
+  });
+
+  it("requires a fresh review after a posted entry changes a cutoff balance", async () => {
+    const rateId = await seedRate("600000", "2026-03-01T09:00:00.000Z");
+    await seedRate("620000", "2026-03-31T09:00:00.000Z");
+    const reviewed = await reviewedRevaluation("2026-03-31");
+    await svc.postMulticurrencyEntry({
+      businessId: biz.id,
+      locationId: biz.locationId,
+      entryDate: "2026-03-20",
+      memo: "واریز ارزی با تاریخ قبلی",
+      currencyCode: "USD",
+      rateId,
+      lines: [
+        { accountId: acct.bankFx, side: "debit", foreignMinor: 10000n },
+        { accountId: acct.fxRealizedGain, side: "credit", foreignMinor: 10000n },
+      ],
+      createdBy: user.id,
+      idempotencyKey: null,
+    });
+    await expect(svc.runFxRevaluation(reviewed)).rejects.toMatchObject({ status: 409, message: "stale_revaluation_preview" });
+    expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
+    expect((await svc.runFxRevaluation(await reviewedRevaluation("2026-03-31"))).totalGain).toBe("2000000");
+  });
+
+  it("fails closed when a default-isolation writer commits after the run starts", async () => {
+    await seedRate("600000", "2026-03-01T09:00:00.000Z");
+    await svc.postMulticurrencyEntry({
+      businessId: biz.id,
+      locationId: null,
+      entryDate: "2026-03-15",
+      memo: "واریز ارزی",
+      currencyCode: "USD",
+      rateId: (await svc.listRates(biz.id, "USD", 1))[0].id,
+      lines: [
+        { accountId: acct.bankFx, side: "debit", foreignMinor: 10000n },
+        { accountId: acct.fxRealizedGain, side: "credit", foreignMinor: 10000n },
+      ],
+      createdBy: user.id,
+      idempotencyKey: null,
+    });
+    await seedRate("620000", "2026-03-31T09:00:00.000Z");
+    const reviewed = await reviewedRevaluation("2026-03-31");
+
+    // A default-isolation writer holds a later cutoff-day rate uncommitted;
+    // migration 0350 trigger locks keep the business input key shared until
+    // commit. Before those locks the run snapshotted and posted around it.
+    const writer = new Client({ connectionString: urlFor(databaseName) });
+    await writer.connect();
+    try {
+      await writer.query("BEGIN");
+      await writer.query(
+        `INSERT INTO exchange_rates
+           (business_id, currency_code, rate, effective_from, source, created_by)
+         VALUES ($1, 'USD', '700000', '2026-03-31T10:00:00.000Z', 'manual', $2)`,
+        [biz.id, user.id],
+      );
+      let settled = false;
+      const running = svc.runFxRevaluation(reviewed).finally(() => { settled = true; });
+      void running.catch(() => undefined);
+      // The run must wait for the business input lock instead of posting stale state.
+      expect(await waitForAdvisoryLockWaiter()).toBe(true);
+      expect(settled).toBe(false);
+      await writer.query("COMMIT");
+      await expect(running).rejects.toMatchObject({ status: 409, message: "stale_revaluation_preview" });
+      expect(await revaluationCounts()).toEqual({ runs: 0, journals: 0 });
+    } finally {
+      await writer.end().catch(() => undefined);
+    }
+  });
+
+  it("locks only the revalued business, never other tenants or concurrent revaluations", async () => {
+    const holder = new Client({ connectionString: urlFor(databaseName) });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      // Stand in for an in-flight revaluation of `biz`: it holds the
+      // exclusive per-business input key and the shared currency-config key.
+      await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `fx-revaluation:inputs:${biz.id}`,
+      ]);
+      await holder.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", [
+        "fx-revaluation:currency-config",
+      ]);
+
+      // The same business rate writer (trigger-backed shared lock) waits.
+      await db.query("SET statement_timeout = '300ms'");
+      try {
+        await expect(
+          db.query(
+            `INSERT INTO exchange_rates
+               (business_id, currency_code, rate, effective_from, source, created_by)
+             VALUES ($1, 'USD', '640000', '2026-03-20T09:00:00.000Z', 'manual', $2)`,
+            [biz.id, user.id],
+          ),
+        ).rejects.toMatchObject({ code: "57014" });
+      } finally {
+        await db.query("SET statement_timeout = 0");
+      }
+
+      // Another tenant rate writer and its revaluation lock proceed, and the
+      // shared currency-config key does not serialize concurrent revaluations.
+      await db.query("SET statement_timeout = '1000ms'");
+      try {
+        await db.query(
+          `INSERT INTO exchange_rates
+             (business_id, currency_code, rate, effective_from, source, created_by)
+           VALUES ($1, 'USD', '650000', '2026-03-20T09:00:00.000Z', 'manual', $2)`,
+          [otherBiz.id, user.id],
+        );
+        const otherInput = await db.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked",
+          [`fx-revaluation:inputs:${otherBiz.id}`],
+        );
+        expect(otherInput.rows[0].locked).toBe(true);
+        const configShared = await db.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0)) AS locked",
+          ["fx-revaluation:currency-config"],
+        );
+        expect(configShared.rows[0].locked).toBe(true);
+      } finally {
+        await db.query("SET statement_timeout = 0");
+      }
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end().catch(() => undefined);
+    }
+  });
+
+  it("consumes even a no-adjustment review once across simultaneous different keys", async () => {
+    await seedRate("600000", "2026-03-01T09:00:00.000Z");
+    const reviewed = await reviewedRevaluation("2026-03-31");
+    const results = await Promise.allSettled([
+      svc.runFxRevaluation(reviewed),
+      svc.runFxRevaluation({ ...reviewed, idempotencyKey: randomUUID() }),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "stale_revaluation_preview" },
+    });
+    expect(await revaluationCounts()).toEqual({ runs: 1, journals: 0 });
   });
 
   it("is idempotent by key", async () => {
@@ -1001,22 +1179,11 @@ describe("unrealized revaluation", () => {
       idempotencyKey: null,
     });
     await seedRate("610000", "2026-03-31T09:00:00.000Z");
-    const first = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-03-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: key,
-    });
-    const second = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-03-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: key,
-    });
+    const reviewed = { ...await reviewedRevaluation("2026-03-31"), idempotencyKey: key };
+    const [a, b] = await Promise.all([svc.runFxRevaluation(reviewed), svc.runFxRevaluation(reviewed)]);
+    expect([a.duplicate, b.duplicate].sort()).toEqual([false, true]);
+    expect(await revaluationCounts()).toEqual({ runs: 1, journals: 1 });
+    const [first, second] = a.duplicate ? [b, a] : [a, b];
     expect(second.revaluationId).toBe(first.revaluationId);
     expect(second.duplicate).toBe(true);
   });
@@ -1462,7 +1629,7 @@ describe("issue #863 — revaluation determinism", () => {
     await deposit(day2, 5000n, "واریز روز دوم");
     await seedRate("720000", `${day2}T21:00:00.000Z`);
 
-    const preview = await svc.previewFxRevaluation({ businessId: biz.id, currencyCode: "USD", asOf: day2, rateId: null });
+    const preview = await svc.previewFxRevaluation({ businessId: biz.id, actorId: user.id, currencyCode: "USD", asOf: day2, rateId: null });
     expect(preview.rate).toBe("720000"); // end-of-day rate, not the first day-2 rate
     expect(preview.lines).toHaveLength(1);
     // Bank book: 60,000,000 + 35,000,000 = 95,000,000. New: $150 × 720,000 = 108,000,000.
@@ -1473,21 +1640,34 @@ describe("issue #863 — revaluation determinism", () => {
     expect(bankLine.newBaseValue).toBe("108000000");
     expect(bankLine.difference).toBe("13000000");
 
-    // Preview and run agree — one computation, two doors.
-    const run = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: day2,
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: `reval-${randomUUID()}`,
+    const reviewed = { businessId: biz.id, currencyCode: "USD", asOf: day2, rateId: null,
+      actorId: user.id, idempotencyKey: `review-${randomUUID()}`, reviewVersion: preview.reviewVersion, expiresAt: preview.expiresAt };
+    await expect(svc.runFxRevaluation({ ...reviewed, expiresAt: 1 })).rejects.toThrow("stale_revaluation_preview");
+    await expect(svc.runFxRevaluation({ ...reviewed, asOf: day1 })).rejects.toThrow("stale_revaluation_preview");
+    await expect(svc.runFxRevaluation({ ...reviewed, reviewVersion: "0".repeat(64) })).rejects.toThrow("stale_revaluation_preview");
+
+    const otherKey = `other-${randomUUID()}`;
+    const concurrent = await Promise.allSettled([
+      svc.runFxRevaluation(reviewed),
+      svc.runFxRevaluation({ ...reviewed, idempotencyKey: otherKey }),
+    ]);
+    expect(concurrent.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(concurrent.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "stale_revaluation_preview" },
     });
+    expect(await revaluationCounts()).toEqual({ runs: 1, journals: 1 });
+    const posted = concurrent.find((r) => r.status === "fulfilled")!;
+    const run = posted.value;
+    const winningRequest = concurrent[0] === posted ? reviewed : { ...reviewed, idempotencyKey: otherKey };
+    // The booked balance changed. Only a retry of the original key may succeed.
+    await expect(svc.runFxRevaluation({ ...reviewed, idempotencyKey: `other-${randomUUID()}` })).rejects.toThrow("stale_revaluation_preview");
+    expect((await svc.runFxRevaluation(winningRequest)).duplicate).toBe(true);
     expect(run.totalGain).toBe(preview.totalGain);
     expect(run.totalLoss).toBe(preview.totalLoss);
 
     // A preview for day 1 sees only day-1 entries at the day-1 end rate.
     await seedRate("610000", `${day1}T20:00:00.000Z`);
-    const previewDay1 = await svc.previewFxRevaluation({ businessId: biz.id, currencyCode: "USD", asOf: day1, rateId: null });
+    const previewDay1 = await svc.previewFxRevaluation({ businessId: biz.id, actorId: user.id, currencyCode: "USD", asOf: day1, rateId: null });
     expect(previewDay1.rate).toBe("610000");
     expect(previewDay1.lines[0].foreignBalance).toBe("10000");
     expect(previewDay1.lines[0].bookBaseBalance).toBe("60000000");
@@ -1495,11 +1675,11 @@ describe("issue #863 — revaluation determinism", () => {
   });
 
   it("answers a replayed revaluation key with the original run and refuses a different one", async () => {
-    await seedRate("600000");
+    await seedRate("600000", "2026-03-01T09:00:00.000Z");
     await svc.postMulticurrencyEntry({
       businessId: biz.id,
       locationId: biz.locationId,
-      entryDate: null,
+      entryDate: "2026-03-15",
       memo: "واریز ارزی",
       currencyCode: "USD",
       rateId: (await svc.listRates(biz.id, "USD", 1))[0].id,
@@ -1510,28 +1690,23 @@ describe("issue #863 — revaluation determinism", () => {
       createdBy: user.id,
       idempotencyKey: null,
     });
-    await seedRate("620000");
+    await seedRate("620000", "2026-03-31T09:00:00.000Z");
 
     const key = `reval-shared-${randomUUID()}`;
-    const first = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-12-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: key,
+    const reviewed = { ...await reviewedRevaluation("2026-12-31"), idempotencyKey: key };
+    const later = { ...await reviewedRevaluation("2026-12-30"), idempotencyKey: key };
+    const concurrent = await Promise.allSettled([svc.runFxRevaluation(reviewed), svc.runFxRevaluation(later)]);
+    expect(concurrent.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(concurrent.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "idempotency_payload_mismatch" },
     });
+    const first = concurrent.find((r) => r.status === "fulfilled")!.value;
     expect(first.duplicate).toBe(false);
-
-    const replay = await svc.runFxRevaluation({
-      businessId: biz.id,
-      currencyCode: "USD",
-      asOf: "2026-12-31",
-      rateId: null,
-      actorId: user.id,
-      idempotencyKey: key,
-    });
+    expect(await revaluationCounts()).toEqual({ runs: 1, journals: 1 });
+    const winner = first.asOf === reviewed.asOf ? reviewed : later;
+    const replay = await svc.runFxRevaluation(winner);
     expect(replay.duplicate).toBe(true);
+    expect(replay.asOf).toBe(winner.asOf);
     expect(replay.entryId).toBe(first.entryId);
     expect(replay.totalGain).toBe(first.totalGain);
     // The run restated the bank: $100 from 60M to 62M is a 2M unrealized gain.
@@ -1539,14 +1714,7 @@ describe("issue #863 — revaluation determinism", () => {
     expect(first.entryId).not.toBeNull();
 
     await expect(
-      svc.runFxRevaluation({
-        businessId: biz.id,
-        currencyCode: "EUR",
-        asOf: "2026-12-31",
-        rateId: null,
-        actorId: user.id,
-        idempotencyKey: key,
-      }),
+      svc.runFxRevaluation({ ...reviewed, currencyCode: "EUR" }),
     ).rejects.toThrow("idempotency_payload_mismatch");
   });
 
@@ -1570,7 +1738,7 @@ describe("issue #863 — revaluation determinism", () => {
     });
     await seedRate("650000");
 
-    const preview = await svc.previewFxRevaluation({ businessId: biz.id, currencyCode: "USD", asOf: "2026-12-31", rateId: null });
+    const preview = await svc.previewFxRevaluation({ businessId: biz.id, actorId: user.id, currencyCode: "USD", asOf: "2026-12-31", rateId: null });
     const bankLine = preview.lines.find((l) => l.accountId === acct.bankFx);
     expect(bankLine).toBeDefined();
     expect(bankLine!.foreignBalance).toBe("-4000");

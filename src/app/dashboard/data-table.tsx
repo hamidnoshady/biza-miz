@@ -145,6 +145,7 @@ export function DataTable({
   children,
   className,
   tableClassName,
+  tableRole,
   frame = true,
   dedicatedMobileView = false,
 }: {
@@ -153,6 +154,8 @@ export function DataTable({
   children: ReactNode;
   className?: string;
   tableClassName?: string;
+  /** Preserve table semantics when a responsive layout changes its CSS display. */
+  tableRole?: "table";
   /**
    * Set when the caller already ships its own responsive card layout for this
    * table (e.g. a CSS module). Skips automatic `data-label` injection so the
@@ -185,6 +188,7 @@ export function DataTable({
     >
       <div className="overflow-x-auto">
         <table
+          role={tableRole}
           data-mobile-cards={hasLabels ? "true" : undefined}
           className={cn("w-full text-sm", tableClassName)}
         >

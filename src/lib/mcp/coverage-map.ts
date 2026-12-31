@@ -170,7 +170,7 @@ export const TENANT_COVERAGE: CoverageEntity[] = [
       create: ["multicurrency.manage"],
       lifecycle: ["multicurrency.manage"],
     },
-    note: "reads via get_accounting_registers register=multicurrency (lots, revaluation preview, and the six FX reports: trial_balance/statement/party_balances/gain_loss/exposure/foreign_banks); writes via multicurrency.manage (post_entry/reverse_entry/settle/revalue through the route's own payload parsers, ledger.post step-up). The two plain audit listings (foreign entries, revaluation runs) are inline-SQL route reads and stay route-only until extracted",
+    note: "reads via get_accounting_registers register=multicurrency (lots and the six FX reports: trial_balance/statement/party_balances/gain_loss/exposure/foreign_banks); writes via multicurrency.manage (post_entry/reverse_entry/settle, ledger.post step-up). Revaluation preview, posting and run history stay in the app's business-wide review flow; the foreign-entry audit listing remains route-only",
     test: "src/lib/mcp/tenant-parity-tools.test.ts",
   },
   {
