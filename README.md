@@ -15,11 +15,11 @@ Development history and shipped capability are documented in [docs/phases/README
 ## Getting started
 
 ```bash
-# 1. Start Postgres (Docker)
-docker compose up -d
+# 1. Configure environment
+cp .env.example .env    # replace change-me-local-postgres-password with a local password
 
-# 2. Configure environment
-cp .env.example .env    # defaults match docker-compose
+# 2. Start Postgres (Docker) — compose requires POSTGRES_PASSWORD from .env
+docker compose up -d
 
 # 3. Install, migrate
 npm install
