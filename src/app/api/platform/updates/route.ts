@@ -5,6 +5,7 @@ import {
   requirePlatformCapability,
   withPlatformScope,
 } from "@/lib/platform-auth";
+import { requireRecentAuth } from "@/lib/recent-auth";
 import {
   createDesktopRelease,
   desktopFleetCompliance,
@@ -22,6 +23,8 @@ export const GET = withPlatformScope(async () => {
 export const POST = withPlatformScope(async (request: NextRequest) => {
   const { session, error } = await requirePlatformCapability("updates.manage");
   if (error) return error;
+  const recentError = requireRecentAuth(session);
+  if (recentError) return recentError;
   let body: unknown;
   try { body = await request.json(); }
   catch { return NextResponse.json({ error: "bad_request" }, { status: 400 }); }
