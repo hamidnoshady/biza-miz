@@ -175,6 +175,8 @@ describe("runCommercialSimulation", () => {
       remainingUses: 8,
       maxRedemptionsPerBusiness: 1,
       businessRedeemedCount: 0,
+      activeBusinessHold: false,
+      activeBusinessHoldUntil: null,
       businessRemainingUses: 1,
       coupon: { code: "SPRING", kind: "percent" as const, value: 1000 },
     };
@@ -214,57 +216,59 @@ describe("runCommercialSimulation", () => {
     expect(result.quote).toEqual(quote);
   });
 
-  it("does not apply an ineligible live coupon to the simulated quote", async () => {
+  it("does not apply a live coupon blocked by an active same-business hold", async () => {
     const promotionPolicy = {
       termDiscountRates: { 1: 0, 3: 0.1, 12: 0.2 },
       stackingPolicy: "best_single" as const,
     };
     const quote = {
       planKey: "pro",
-      termMonths: 1,
+      termMonths: 3,
       lines: [],
-      totals: { grossRial: 1000, discountRial: 0, couponDiscountRial: 0, taxRial: 90, netRial: 1090 },
-      period: { start: "2026-01-01T00:00:00.000Z", end: "2026-02-01T00:00:00.000Z" },
+      totals: { grossRial: 1000, discountRial: 100, couponDiscountRial: 0, taxRial: 81, netRial: 981 },
+      period: { start: "2026-01-01T00:00:00.000Z", end: "2026-04-01T00:00:00.000Z" },
       issuedAt: "2026-01-01T00:00:00.000Z",
       expiresAt: "2026-01-01T00:15:00.000Z",
       stackingPolicy: "best_single" as const,
     };
     const preview = {
-      code: "YEARLY",
+      code: "SPRING",
       found: true,
       eligible: false,
-      refusal: "coupon_term_not_eligible",
-      termMonths: 1,
-      minTermMonths: 12,
-      termEligible: false,
+      refusal: "coupon_already_used",
+      termMonths: 3,
+      minTermMonths: 3,
+      termEligible: true,
       status: "active" as const,
-      discountKind: "fixed" as const,
-      percentBasisPoints: null,
-      amountRial: 5000,
+      discountKind: "percent" as const,
+      percentBasisPoints: 1000,
+      amountRial: null,
       validFrom: "2026-01-01T00:00:00.000Z",
       validUntil: null,
       expired: false,
       notYetValid: false,
-      maxRedemptions: null,
-      redeemedCount: 0,
-      remainingUses: null,
-      maxRedemptionsPerBusiness: 1,
+      maxRedemptions: 10,
+      redeemedCount: 2,
+      remainingUses: 8,
+      maxRedemptionsPerBusiness: 2,
       businessRedeemedCount: 0,
+      activeBusinessHold: true,
+      activeBusinessHoldUntil: "2026-01-01T00:15:00.000Z",
       businessRemainingUses: 1,
       coupon: null,
     };
     mocks.readPromotionPolicy.mockResolvedValue(promotionPolicy);
     mocks.readCommercialSettings.mockResolvedValue({ tax_rate_bps: 900 });
     mocks.readPlanBenefits.mockResolvedValue(new Map());
-    mocks.termDiscountRateFor.mockReturnValue(0);
+    mocks.termDiscountRateFor.mockReturnValue(0.1);
     mocks.previewCoupon.mockResolvedValue(preview);
     mocks.quotePlanSubscription.mockResolvedValue({ ok: true, quote });
 
     const result = await runCommercialSimulation({
       mode: "plan",
       planKey: "pro",
-      termMonths: 1,
-      couponCode: "YEARLY",
+      termMonths: 3,
+      couponCode: "SPRING",
       businessId: BUSINESS,
       now: new Date("2026-01-01T00:00:00.000Z"),
     });

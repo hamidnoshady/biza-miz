@@ -159,6 +159,8 @@ interface CouponPreview {
   remainingUses: number | null;
   maxRedemptionsPerBusiness: number | null;
   businessRedeemedCount: number | null;
+  activeBusinessHold: boolean;
+  activeBusinessHoldUntil: string | null;
   businessRemainingUses: number | null;
 }
 
@@ -529,6 +531,11 @@ function CouponPreviewCard({
       : preview.notYetValid === true
         ? "هنوز شروع نشده"
         : "در بازهٔ اعتبار";
+  const activeHoldLabel = preview.activeBusinessHold
+    ? preview.activeBusinessHoldUntil
+      ? `بله (تا ${dateLabel(preview.activeBusinessHoldUntil)})`
+      : "بله"
+    : "خیر";
   return (
     <div className="rounded-lg border border-border bg-muted/20 p-3" aria-label="اعتبارسنجی کوپن">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -542,7 +549,9 @@ function CouponPreviewCard({
         >
           {preview.eligible
             ? "مجاز برای این کسب‌وکار و مدت"
-            : COUPON_REFUSAL_LABELS[preview.refusal ?? ""] ?? preview.refusal ?? "نامشخص"}
+            : preview.refusal === "coupon_already_used" && preview.activeBusinessHold
+              ? "رزرو فعال این کسب‌وکار برای همین کوپن مانع رزرو جدید است."
+              : COUPON_REFUSAL_LABELS[preview.refusal ?? ""] ?? preview.refusal ?? "نامشخص"}
         </span>
       </div>
       <div className="grid gap-2 sm:grid-cols-4">
@@ -567,11 +576,12 @@ function CouponPreviewCard({
         />
         <Stat
           label="باقی‌ماندهٔ سهمیهٔ این کسب‌وکار"
-          value={`${businessRemainingLabel} (مصرف‌شده: ${toPersianDigits(preview.businessRedeemedCount ?? 0)})`}
+          value={`${businessRemainingLabel} (مصرف‌شده: ${toPersianDigits(preview.businessRedeemedCount ?? 0)}، رزرو فعال: ${toPersianDigits(preview.activeBusinessHold ? 1 : 0)})`}
         />
+        <Stat label="رزرو فعال این کسب‌وکار" value={activeHoldLabel} />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        این اعتبارسنجی از همان قاعدهٔ #1378 خوانده می‌شود و هیچ رزرو، مصرف یا تغییری در کوپن و پیش‌فاکتور ایجاد نمی‌کند. باقی‌ماندهٔ ظرفیت بر اساس مصرف ثبت‌شده است و رزروهای فعال هم‌زمان ممکن است آن را کاهش دهند؛ ظرفیت نهایی هنگام رزرو/تسویه دوباره بررسی می‌شود.
+        این اعتبارسنجی از همان قاعدهٔ #1378 خوانده می‌شود و هیچ رزرو، مصرف یا تغییری در کوپن و پیش‌فاکتور ایجاد نمی‌کند. باقی‌ماندهٔ ظرفیت بر اساس مصرف ثبت‌شده است و رزروهای فعال هم‌زمان (در سطح کل یا همین کسب‌وکار) ممکن است ظرفیت را کاهش دهند یا تا آزادشدن، رزرو جدید همین کسب‌وکار را مسدود کنند؛ ظرفیت نهایی هنگام رزرو/تسویه دوباره بررسی می‌شود.
       </p>
     </div>
   );

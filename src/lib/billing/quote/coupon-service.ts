@@ -76,6 +76,8 @@ export interface CouponPreview {
   remainingUses: number | null;
   maxRedemptionsPerBusiness: number | null;
   businessRedeemedCount: number | null;
+  activeBusinessHold: boolean;
+  activeBusinessHoldUntil: string | null;
   businessRemainingUses: number | null;
   coupon: QuoteCoupon | null;
 }
@@ -137,13 +139,18 @@ export async function resolveCoupon(input: {
 /**
  * Read-only coupon eligibility preview for the commercial simulator.
  *
- * Uses the same live row, validation rules, global exhaustion check and
- * per-business redemption count as the quote/reservation path, but returns the
- * facts an operator needs to understand the answer (term compatibility, expiry
- * window, remaining uses). Global capacity is read from recorded redemptions
- * because live holds are cross-tenant and only counted under the reservation
- * lock; the reservation step remains the final authority. It never reserves,
- * redeems or mutates anything.
+ * Uses the same live row, validation rules, global exhaustion check, active
+ * same-business hold check and per-business redemption count as the
+ * quote/reservation path, but returns the facts an operator needs to understand
+ * the answer (term compatibility, expiry window, remaining uses). Global
+ * capacity is read from recorded redemptions because live holds are
+ * cross-tenant and only counted under the reservation lock; the reservation
+ * step remains the final authority. A live same-business hold is read with the
+ * same predicate reserveCoupon uses (`status = 'reserved'` and unexpired): it
+ * reduces the per-business remaining count and blocks a new reservation because
+ * the one-open-hold unique index maps to `coupon_already_used`. Expired holds
+ * are ignored because reserveCoupon releases them before inserting. It never
+ * reserves, redeems or mutates anything.
  */
 export async function previewCoupon(input: {
   code: string;
@@ -174,6 +181,8 @@ export async function previewCoupon(input: {
     remainingUses: null,
     maxRedemptionsPerBusiness: null,
     businessRedeemedCount: null,
+    activeBusinessHold: false,
+    activeBusinessHoldUntil: null,
     businessRemainingUses: null,
     coupon: null,
   };
@@ -192,9 +201,19 @@ export async function previewCoupon(input: {
   });
   if (!row) return base;
 
-  const businessRedeemedCount = await withTenant(input.businessId, () =>
-    businessRedeemedCountFor({ query }, row.id, input.businessId),
+  const { businessRedeemedCount, activeBusinessHoldUntil } = await withTenant(
+    input.businessId,
+    async () => ({
+      businessRedeemedCount: await businessRedeemedCountFor({ query }, row.id, input.businessId),
+      activeBusinessHoldUntil: await activeBusinessHoldUntilFor(
+        { query },
+        row.id,
+        input.businessId,
+        now,
+      ),
+    }),
   );
+  const activeBusinessHold = activeBusinessHoldUntil !== null;
   const validUntil = row.valid_until === null ? null : new Date(row.valid_until).toISOString();
   const validFrom = new Date(row.valid_from).toISOString();
   const expired = validUntil !== null && new Date(validUntil).getTime() <= now.getTime();
@@ -205,14 +224,16 @@ export async function previewCoupon(input: {
       : Math.max(0, row.max_redemptions - row.redeemed_count);
   const businessRemainingUses = Math.max(
     0,
-    row.max_redemptions_per_business - businessRedeemedCount,
+    row.max_redemptions_per_business -
+      businessRedeemedCount -
+      (activeBusinessHold ? 1 : 0),
   );
   const termEligible = input.termMonths >= row.min_term_months;
   const refusal =
     validateCoupon(row, input.termMonths, now) ??
     (remainingUses === 0
       ? "coupon_exhausted"
-      : businessRemainingUses === 0
+      : businessRemainingUses === 0 || activeBusinessHold
         ? "coupon_already_used"
         : null);
 
@@ -238,6 +259,8 @@ export async function previewCoupon(input: {
     remainingUses,
     maxRedemptionsPerBusiness: row.max_redemptions_per_business,
     businessRedeemedCount,
+    activeBusinessHold,
+    activeBusinessHoldUntil,
     businessRemainingUses,
     coupon: refusal === null ? toQuoteCoupon(row) : null,
   };
@@ -300,6 +323,31 @@ async function businessRedeemedCountFor(
     [couponId, businessId],
   );
   return Number(rows[0]?.used ?? 0);
+}
+
+/**
+ * Read-only mirror of reserveCoupon's live-hold predicate, scoped to one
+ * business under the caller's tenant context. Expired holds are excluded
+ * because reserveCoupon releases them before inserting its next hold.
+ */
+async function activeBusinessHoldUntilFor(
+  reader: CouponReader,
+  couponId: string,
+  businessId: string,
+  now: Date,
+): Promise<string | null> {
+  const { rows } = await reader.query<{ reserved_until: Date | string }>(
+    `SELECT reserved_until
+       FROM billing_coupon_redemptions
+      WHERE coupon_id = $1
+        AND business_id = $2
+        AND status = 'reserved'
+        AND reserved_until > $3
+      ORDER BY reserved_until DESC
+      LIMIT 1`,
+    [couponId, businessId, now.toISOString()],
+  );
+  return rows[0] ? new Date(rows[0].reserved_until).toISOString() : null;
 }
 
 export type ReserveCouponResult =

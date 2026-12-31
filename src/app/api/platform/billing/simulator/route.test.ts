@@ -72,7 +72,12 @@ describe("POST /api/platform/billing/simulator", () => {
       readOnly: true,
       quote: null,
       refusal: "plan_not_found",
-      couponPreview: { code: "SPRING", eligible: true },
+      couponPreview: {
+        code: "SPRING",
+        eligible: true,
+        activeBusinessHold: false,
+        activeBusinessHoldUntil: null,
+      },
     };
     mocks.simulate.mockResolvedValue(simulation);
     const res = await POST(
