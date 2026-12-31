@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Loader2Icon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toLatinDigits } from "@/lib/digits";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import { formatRial } from "@/lib/platform-money";
 import { api, Button, Card, ErrorBox, Field, InfoBox, inputClass, SkeletonRows, useCan } from "../../ui";
 
@@ -197,6 +198,9 @@ export function ManagedRetailPricingCard() {
   const [note, setNote] = useState("");
   const [slabs, setSlabs] = useState<SlabDraft[]>([]);
   const [overrides, setOverrides] = useState<OverrideDraft[]>([]);
+  const [baseline, setBaseline] = useState(() => JSON.stringify({ markup: "0", surcharge: "0", tax: "0", discount: "0", discountUntil: "", freeAllowance: "0", failedSendPolicy: "refund", effectiveFrom: "", note: "", slabs: [], overrides: [] }));
+  const retailState = JSON.stringify({ markup, surcharge, tax, discount, discountUntil, freeAllowance, failedSendPolicy, effectiveFrom, note, slabs, overrides });
+  useUnsavedForm(canManage && retailState !== baseline);
 
   const load = useCallback(async () => {
     const { ok, data } = await api<Overview & { error?: string }>("/api/platform/billing/retail-pricing");
@@ -233,6 +237,19 @@ export function ManagedRetailPricingCard() {
         surcharge: row.fixedSurchargeRial === null ? "" : String(row.fixedSurchargeRial),
       })),
     );
+    setBaseline(JSON.stringify({
+      markup: bpsToPercent(overview.current.markupBps),
+      surcharge: String(overview.current.fixedSurchargeRial),
+      tax: bpsToPercent(overview.current.taxBps),
+      discount: bpsToPercent(overview.current.discountBps),
+      discountUntil: "",
+      freeAllowance: String(overview.current.freeAllowanceSegments),
+      failedSendPolicy: overview.current.failedSendPolicy,
+      effectiveFrom: "",
+      note: "",
+      slabs: overview.current.slabs.map((slab) => ({ min: String(slab.minMonthlySegments), markup: bpsToPercent(slab.markupBps), surcharge: String(slab.fixedSurchargeRial) })),
+      overrides: overview.current.overrides.map((row) => ({ scope: row.scope, businessId: row.businessId ?? "", businessName: "", channel: row.channel ?? "sms", markup: row.markupBps === null ? "" : bpsToPercent(row.markupBps), surcharge: row.fixedSurchargeRial === null ? "" : String(row.fixedSurchargeRial) })),
+    }));
     setInfo("مقادیر نسخهٔ جاری در فرم بارگذاری شد؛ ویرایش کنید و نسخهٔ جدید را منتشر کنید.");
   }
 

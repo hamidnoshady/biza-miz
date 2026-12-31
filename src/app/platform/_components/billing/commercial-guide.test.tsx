@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+
+/**
+ * #1379 — shared billing explanations and cross-links, explicit-zero vs
+ * unavailable formatting, and the billing-tab unsaved-change guard.
+ */
+import { useState } from "react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import Link from "next/link";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const router = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+};
+
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+import { BillingCommercialGuide } from "./commercial-guide";
+import { UnsavedChangesProvider, useUnsavedForm } from "./unsaved-changes-provider";
+import { limitText, planAiCreditText, planPriceText } from "./plans-tab";
+
+afterEach(() => cleanup());
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.history.pushState({}, "", "/platform/billing?tab=plans");
+});
+
+describe("shared commercial guide", () => {
+  it("explains packaging and links to consumption, setup time, simulator and coupon manager", () => {
+    render(<BillingCommercialGuide active="plans" />);
+    expect(screen.getByText(/بسته‌بندی و سقف‌ها/)).toBeTruthy();
+    const usage = screen.getByRole("link", { name: "تعرفه مصرف و اعتبار" });
+    expect(usage.getAttribute("href")).toBe("/platform/billing?tab=usage");
+    expect(screen.getByRole("link", { name: "سرویس‌ها و نرخ ساعتی" }).getAttribute("href")).toBe(
+      "/platform/billing?tab=services",
+    );
+    expect(screen.getByRole("link", { name: /شبیه‌ساز تجاری/ }).getAttribute("href")).toBe(
+      "/platform/billing?tab=simulator",
+    );
+    expect(screen.getByRole("link", { name: /مدیریت کوپن‌ها/ }).getAttribute("href")).toBe(
+      "/platform/billing/coupons",
+    );
+  });
+
+  it("explains consumption and links back to packaging without linking to itself", () => {
+    render(<BillingCommercialGuide active="usage" />);
+    expect(screen.getByText(/مصرف واقعی/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "پلن‌ها و بسته‌ها" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "تعرفه مصرف و اعتبار" })).toBeNull();
+  });
+});
+
+describe("explicit zero vs unavailable", () => {
+  it("separates a missing plan price from an explicit free zero", () => {
+    expect(planPriceText(null)).toContain("تعیین نشده");
+    expect(planPriceText(0)).toContain("رایگان صریح");
+    expect(planPriceText(1_200_000)).toContain("۱۲۰٬۰۰۰ تومان");
+  });
+
+  it("separates an unset AI credit from an explicit zero allowance", () => {
+    expect(planAiCreditText(null)).toContain("تعیین نشده");
+    expect(planAiCreditText(0)).toContain("۰ صریح");
+    expect(planAiCreditText(500_000)).toContain("اعتبار AI");
+  });
+
+  it("keeps null limits unlimited and renders zero as an explicit zero quota", () => {
+    expect(limitText(null)).toBe("نامحدود");
+    expect(limitText(0)).toBe("۰ (بدون سهمیه)");
+    expect(limitText(12)).toBe("۱۲");
+  });
+});
+
+function DirtyForm() {
+  const [value, setValue] = useState("business");
+  useUnsavedForm(value !== "business");
+  return (
+    <div>
+      <input aria-label="نام پلن" value={value} onChange={(event) => setValue(event.target.value)} />
+      <Link href="/platform/billing?tab=usage">تب مصرف</Link>
+    </div>
+  );
+}
+
+describe("billing tab unsaved-change guard", () => {
+  it("blocks an in-app link and shows one shared dialog only after a form becomes dirty", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppRouterContext.Provider value={router as never}>
+        <UnsavedChangesProvider>
+          <DirtyForm />
+        </UnsavedChangesProvider>
+      </AppRouterContext.Provider>,
+    );
+
+    await user.click(screen.getByRole("link", { name: "تب مصرف" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.clear(screen.getByLabelText("نام پلن"));
+    await user.type(screen.getByLabelText("نام پلن"), "pro");
+    await user.click(screen.getByRole("link", { name: "تب مصرف" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("۱ فرم در این صفحه تغییرات ذخیره‌نشده دارد");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});

@@ -14,6 +14,7 @@ import { toLatinDigits, toPersianDigits } from "@/lib/digits";
 import { tomanLabel } from "@/lib/platform-money";
 import { platformFetch } from "@/lib/platform-client";
 import { PersianNumberInput } from "@/components/ui/persian-number-input";
+import { useUnsavedForm } from "./unsaved-changes-provider";
 import {
   Button,
   Card,
@@ -121,6 +122,17 @@ export function TermDiscountCard({
     setPercent12(percentFromBps(settings.term_discount_bps_12));
     setStacking(settings.coupon_stacking_enabled === true);
   }, [settings]);
+
+  const baseline = settings
+    ? JSON.stringify({
+        percent1: percentFromBps(settings.term_discount_bps_1),
+        percent3: percentFromBps(settings.term_discount_bps_3),
+        percent12: percentFromBps(settings.term_discount_bps_12),
+        stacking: settings.coupon_stacking_enabled === true,
+      })
+    : null;
+  const current = JSON.stringify({ percent1, percent3, percent12, stacking });
+  useUnsavedForm(baseline !== null && current !== baseline);
 
   function save(ev: FormEvent) {
     ev.preventDefault();
