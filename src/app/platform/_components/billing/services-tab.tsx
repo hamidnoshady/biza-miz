@@ -571,6 +571,7 @@ export function BillingRetentionTab() {
   const [lead, setLead] = useState("7");
   const [grace, setGrace] = useState("7");
   const [note, setNote] = useState("");
+  const [baseline, setBaseline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -591,12 +592,23 @@ export function BillingRetentionTab() {
 
   useEffect(() => {
     const policy = current?.retention;
-    setAutoPurge(policy?.autoPurgeEnabled ?? false);
-    setDays(policy?.retentionDays ? String(policy.retentionDays) : "30");
-    setLead(String(policy?.notificationLeadDays ?? 7));
-    setGrace(String(policy?.exportGraceDays ?? 7));
+    const next = {
+      autoPurge: policy?.autoPurgeEnabled ?? false,
+      days: policy?.retentionDays ? String(policy.retentionDays) : "30",
+      lead: String(policy?.notificationLeadDays ?? 7),
+      grace: String(policy?.exportGraceDays ?? 7),
+      note: "",
+    };
+    setAutoPurge(next.autoPurge);
+    setDays(next.days);
+    setLead(next.lead);
+    setGrace(next.grace);
     setNote("");
-  }, [selected, current?.retention]);
+    setBaseline(current ? JSON.stringify(next) : null);
+  }, [selected, current, current?.retention]);
+
+  const retentionState = JSON.stringify({ autoPurge, days, lead, grace, note });
+  useUnsavedForm(canManage && baseline !== null && retentionState !== baseline);
 
   async function save(ev: FormEvent) {
     ev.preventDefault();

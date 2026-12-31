@@ -15,9 +15,17 @@
  * Nothing here writes: no quote is stored, no coupon held, no benefit edited,
  * no service activated and no wallet debited.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { platformFetch } from "@/lib/platform-client";
 import { BillingPriceHistoryCard } from "./price-history-card";
+import {
+  MAX_SIMULATOR_SCENARIO_NAME,
+  readSimulatorScenarios,
+  upsertSimulatorScenario,
+  writeSimulatorScenarios,
+  type SavedSimulatorScenario,
+  type SimulatorScenarioInput,
+} from "./simulator-scenarios";
 import { toPersianDigits } from "@/lib/digits";
 import { formatJalali } from "@/lib/jalali";
 import { parseSafeIntInput, tomanLabel } from "@/lib/platform-money";
@@ -819,6 +827,14 @@ export function BillingSimulatorTab() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<SimulationResult | null>(null);
+  const [scenarios, setScenarios] = useState<SavedSimulatorScenario[]>([]);
+  const [scenarioName, setScenarioName] = useState("");
+  const [scenarioError, setScenarioError] = useState("");
+  const [scenarioMessage, setScenarioMessage] = useState("");
+
+  useEffect(() => {
+    setScenarios(readSimulatorScenarios());
+  }, []);
 
   const planOptions = plansQuery.data?.plans ?? [];
   const meterOptions = metersQuery.data?.meters ?? [];
@@ -937,6 +953,77 @@ export function BillingSimulatorTab() {
       setResult(null);
       setError(API_ERROR_LABELS[code] ?? "شبیه‌سازی انجام نشد.");
     }
+  }
+
+  function currentScenarioInput(): SimulatorScenarioInput {
+    return {
+      mode,
+      planKey,
+      termMonths,
+      policyVersion,
+      couponCode,
+      couponMode,
+      couponKind,
+      couponValue,
+      businessId,
+      meterKey,
+      quantity,
+      serviceIdentity,
+      seconds,
+    };
+  }
+
+  function saveScenario() {
+    setScenarioError("");
+    setScenarioMessage("");
+    const name = scenarioName.trim();
+    if (!name) {
+      setScenarioError("برای ذخیرهٔ سناریو یک نام وارد کنید.");
+      return;
+    }
+    const next = upsertSimulatorScenario(scenarios, name, currentScenarioInput());
+    if (!writeSimulatorScenarios(next)) {
+      setScenarioError("ذخیرهٔ محلی در این مرورگر ممکن نشد؛ حافظهٔ محلی در دسترس نیست.");
+      return;
+    }
+    setScenarios(next);
+    setScenarioName("");
+    setScenarioMessage(
+      `سناریوی «${name}» فقط در همین مرورگر (localStorage) ذخیره شد؛ هیچ داده‌ای به سرور ارسال نشد.`,
+    );
+  }
+
+  function applyScenario(scenario: SavedSimulatorScenario) {
+    const input = scenario.input;
+    setMode(input.mode);
+    setPlanKey(input.planKey);
+    setTermMonths(input.termMonths);
+    setPolicyVersion(input.policyVersion);
+    setCouponCode(input.couponCode);
+    setCouponMode(input.couponMode);
+    setCouponKind(input.couponKind);
+    setCouponValue(input.couponValue);
+    setBusinessId(input.businessId);
+    setMeterKey(input.meterKey);
+    setQuantity(input.quantity);
+    setServiceIdentity(input.serviceIdentity);
+    setSeconds(input.seconds);
+    setError("");
+    setResult(null);
+    setScenarioError("");
+    setScenarioMessage(`سناریوی «${scenario.name}» در فرم بارگذاری شد (فقط محلی).`);
+  }
+
+  function deleteScenario(scenario: SavedSimulatorScenario) {
+    setScenarioError("");
+    setScenarioMessage("");
+    const next = scenarios.filter((item) => item.id !== scenario.id);
+    if (!writeSimulatorScenarios(next)) {
+      setScenarioError("حذف سناریوی محلی ممکن نشد؛ حافظهٔ محلی در دسترس نیست.");
+      return;
+    }
+    setScenarios(next);
+    setScenarioMessage(`سناریوی «${scenario.name}» از حافظهٔ محلی این مرورگر حذف شد.`);
   }
 
   return (
@@ -1175,6 +1262,72 @@ export function BillingSimulatorTab() {
           {result.mode === "hybrid" && <HybridResult simulation={result} />}
         </Card>
       )}
+
+      <Card title="سناریوهای ذخیره‌شده (فقط محلی)">
+        <p className="mb-3 text-xs leading-6 text-muted-foreground">
+          این سناریوها فقط در حافظهٔ محلی همین مرورگر (localStorage) ذخیره می‌شوند؛ هیچ نوشتنی روی
+          سرور یا پایگاه‌داده انجام نمی‌شود و اسکیمای جدیدی لازم نیست. با پاک‌شدن داده‌های مرورگر از
+          بین می‌روند.
+        </p>
+        <ErrorBox>{scenarioError}</ErrorBox>
+        {scenarioMessage && <InfoBox>{scenarioMessage}</InfoBox>}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[220px] flex-1">
+            <Field label="نام سناریو (فقط محلی)">
+              <input
+                className={inputClass}
+                value={scenarioName}
+                maxLength={MAX_SIMULATOR_SCENARIO_NAME}
+                onChange={(event) => setScenarioName(event.target.value)}
+              />
+            </Field>
+          </div>
+          <Button type="button" onClick={saveScenario}>
+            ذخیرهٔ سناریو (فقط مرورگر)
+          </Button>
+        </div>
+        {scenarios.length === 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">هنوز سناریوی محلی ذخیره نشده است.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {scenarios.map((scenario) => (
+              <li
+                key={scenario.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs"
+              >
+                <div>
+                  <p className="font-medium text-foreground">{scenario.name}</p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {MODE_LABELS[scenario.input.mode]}
+                    {scenario.input.mode === "plan"
+                      ? ` · ${scenario.input.planKey || "—"} · ${toPersianDigits(scenario.input.termMonths || "—")} ماهه`
+                      : ` · ${scenario.input.businessId || "—"}`}
+                    {scenario.savedAt ? ` · ${dateLabel(scenario.savedAt)}` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => applyScenario(scenario)}
+                    title={`اعمال سناریو ${scenario.name}`}
+                  >
+                    اعمال
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => deleteScenario(scenario)}
+                    title={`حذف سناریو ${scenario.name}`}
+                  >
+                    حذف
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <BillingPriceHistoryCard
         plans={planOptions}
