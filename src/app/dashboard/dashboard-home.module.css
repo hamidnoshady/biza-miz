@@ -95,10 +95,12 @@
 
 .canvas {
   direction: rtl;
+  /* Full width of the shell column: no centered max-width box. */
   width: 100%;
-  max-width: 1500px;
-  margin: 0 auto;
-  padding: 26px 34px 170px;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 26px clamp(16px, 1.7vw, 40px) 170px;
 }
 
 .pageHeading {

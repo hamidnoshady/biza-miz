@@ -1759,6 +1759,69 @@
   }
 }
 
+/* Wide viewports: the special-order desk fills the shell column; scale hero,
+ * summary strip and split panes so they do not read as narrow laptop cards. */
+@media (min-width: 1500px) {
+  .hero {
+    padding: 24px 32px;
+    margin-bottom: 20px;
+  }
+  .heroGrid {
+    gap: 32px;
+  }
+  .summaryStrip {
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .summaryTile {
+    padding: 16px 20px;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1.7fr) minmax(320px, 0.8fr);
+    gap: 20px;
+  }
+  .panelHeading {
+    padding: 18px 24px;
+  }
+  .panelBody {
+    padding: 20px 24px;
+  }
+  .toolbar {
+    padding-inline: 24px;
+  }
+  .dataTable thead th,
+  .dataTable tbody td {
+    padding: 12px 24px;
+  }
+}
+
+@media (min-width: 2100px) {
+  .hero {
+    padding: 28px 40px;
+  }
+  .summaryTile {
+    padding: 18px 24px;
+  }
+  .summaryTile strong {
+    font-size: 22px;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1.8fr) minmax(360px, 0.8fr);
+    gap: 24px;
+  }
+  .panelHeading,
+  .toolbar {
+    padding-inline: 28px;
+  }
+  .panelBody {
+    padding: 24px 28px;
+  }
+  .dataTable thead th,
+  .dataTable tbody td {
+    padding: 14px 28px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .offcanvasDrawer,
   .drawerBackdrop,

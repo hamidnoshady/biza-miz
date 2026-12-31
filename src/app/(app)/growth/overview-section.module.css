@@ -343,3 +343,20 @@
     width: 100%;
   }
 }
+
+/* Wide viewports: the growth overview fills the shell column; keep its rhythm
+ * open instead of compressing the page stack toward the center. */
+@media (min-width: 1500px) {
+  .pageStack {
+    gap: var(--v18-s6);
+  }
+
+  .kpiGrid,
+  .panelsGrid {
+    gap: var(--v18-s5);
+  }
+
+  .command {
+    margin-bottom: var(--v18-s6);
+  }
+}

@@ -83,12 +83,9 @@ const RULES: readonly Rule[] = [
   },
   {
     id: "hand-rolled page shell",
-    why: "The page canvas is <PageShell>; a second `mx-auto w-full max-w-[…]` spelling drifts the column. docs/design-system.md §Page frame.",
+    why: "The page canvas is <PageShell> (full width of the shell column); a centered `mx-auto w-full max-w-[…]` cap boxes the page. docs/design-system.md §Page frame.",
     pattern: /mx-auto w-full max-w-\[/,
-    allowed: [
-      // Defines PageShell.
-      "page-chrome.tsx",
-    ],
+    allowed: [],
   },
   {
     id: "hand-rolled card chrome",
