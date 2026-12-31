@@ -30,6 +30,7 @@ import {
   PlatformDangerDialog,
 } from "@/components/platform/dialogs";
 import { tomanLabel } from "@/lib/platform-money";
+import { PlanBenefitsCard } from "./plan-benefits-card";
 import {
   api,
   Button,
@@ -261,6 +262,12 @@ export function BillingPlansTab() {
               await load();
             }}
             onError={setError}
+          />
+
+          <PlanBenefitsCard
+            planKey={selected.key}
+            planName={selected.name}
+            retired={selected.status === "retired"}
           />
         </>
       )}
