@@ -24,6 +24,7 @@ import { useCan } from "../../_lib/capability-context";
 import { V18Alert, V18Button, V18Field, V18Panel, V18Pill } from "@/app/dashboard/v18/v18-ui";
 import { formatPersianNumber } from "@/lib/digits";
 import { AiConsoleNav } from "../ai-console-nav";
+import { AI_CHAT_MODES } from "@/lib/ai-runtime-modes-shared";
 
 interface PromptVersion {
   id: string;
@@ -58,6 +59,15 @@ type ChangeAction = "publish" | "rollback";
 type Layer = { scopeKey: string; version: number | null };
 type Preview = { systemPrompt: string; layers: Record<"base" | "mode" | "agent" | "businessType" | "app", Layer | null> };
 type PromptData = { scopes: ScopeDef[]; versions: PromptVersion[] };
+
+// Issue #1365 — the retired Deep Research scope stays in the API history, but
+// it is not an active option in the editor. Only the live chat modes belong in
+// the picker; historical rows remain readable for audit.
+const ACTIVE_MODE_SCOPES = new Set(AI_CHAT_MODES.map((mode) => `mode:${mode}`));
+
+function isActivePromptScope(key: string) {
+  return !key.startsWith("mode:") || ACTIVE_MODE_SCOPES.has(key);
+}
 
 const ERROR_LABELS: Record<string, string> = {
   prompt_text_required: "متن پیش‌نویس را وارد کنید.",
@@ -117,15 +127,20 @@ export default function PlatformAiPromptsPage() {
       setError(errorMessage(data.error));
       return;
     }
-    const registered = new Map(data.scopes.map((entry) => [entry.key, entry]));
+    const registered = new Map<string, ScopeDef>();
+    for (const entry of data.scopes) {
+      if (isActivePromptScope(entry.key)) registered.set(entry.key, entry);
+    }
     for (const version of data.versions) {
+      if (!isActivePromptScope(version.scopeKey)) continue;
       if (!registered.has(version.scopeKey)) {
         registered.set(version.scopeKey, { key: version.scopeKey, label: version.scopeKey, hint: "" });
       }
     }
-    setScopes([...registered.values()]);
+    const activeScopes = [...registered.values()];
+    setScopes(activeScopes);
     setVersions(data.versions);
-    setScope((current) => current || data.scopes[0]?.key || "");
+    setScope((current) => current || activeScopes[0]?.key || "");
   }, []);
 
   useEffect(() => {
