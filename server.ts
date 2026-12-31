@@ -728,6 +728,12 @@ app.prepare().then(async () => {
     runMessagingTick().catch((err) => console.error("messaging tick failed:", err));
   scheduleCentralTick(messagingTick, MESSAGE_TICK_INTERVAL_MS, 35_000);
 
+  // #1088: only the central runtime drains committed CRM appointment events.
+  const { runCrmAppointmentReminderTick, APPOINTMENT_NOTICE_INTERVAL_MS } = await import(
+    "./src/lib/crm-appointment-reminders"
+  );
+  scheduleCentralTick(runCrmAppointmentReminderTick, APPOINTMENT_NOTICE_INTERVAL_MS, 45_000);
+
   // Issue #902: keep each business's managed SMS account in step with its
   // Growth entitlement. The pass re-derives eligibility from the canonical
   // resolver every time, so activating Growth provisions a child, lapsing it

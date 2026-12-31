@@ -58,8 +58,6 @@ import {
   triggerEventKey,
   triggerValues,
   type ManagedLookupTrigger,
-  type OrderReadyFacts,
-  type PaymentReceivedFacts,
   type TriggerFactsByKind,
   type TriggerTemplateProblem,
 } from "./lookup-trigger-facts";
@@ -79,8 +77,8 @@ function declaredVariables(values: readonly string[]): TemplateVariable[] {
   return values.filter(isTemplateVariable);
 }
 
-/** Why nothing was sent to anyone: an address problem, not a provider problem. */
-export type TriggerSkipCode = "no_customer" | "missing_phone" | "no_consent";
+/** Why the event or recipient was no longer eligible, before a provider call. */
+export type TriggerSkipCode = "no_customer" | "missing_phone" | "no_consent" | "appointment_changed" | "appointment_started";
 
 export type TriggerDispatchResult =
   | { status: "sent"; templateId: string; messageId: string | null; chargedRial: number }
@@ -93,8 +91,8 @@ export type TriggerDispatchResult =
   | { status: "failed"; code: string }
   /** The provider may or may not have sent it; the reservation is kept. */
   | { status: "unknown"; templateId: string; reservedRial: number }
-  /** Something in this module's own machinery broke. Logged; never thrown. */
-  | { status: "error" };
+  /** Internal error: a durable attempt exists only if recorded is true. */
+  | { status: "error"; recorded?: true };
 
 /**
  * What this automation actually did over the last week.
@@ -431,10 +429,14 @@ export async function dispatchLookupTrigger<T extends ManagedLookupTrigger>(inpu
   trigger: T;
   /** The identity of the fact (`order:<uuid>`), never of the attempt. */
   eventKey: string;
-  receptor: string;
-  facts: TriggerFactsByKind[T];
   execute?: LookupSendExecutor;
-}): Promise<TriggerDispatchResult> {
+} & (
+  | { receptor: string; facts: TriggerFactsByKind[T] }
+  | { resolveDelivery: () => Promise<
+      | { receptor: string; facts: TriggerFactsByKind[T] }
+      | Extract<TriggerDispatchResult, { status: "skipped" | "blocked" }>
+    > }
+)): Promise<TriggerDispatchResult> {
   let claimId: string;
   try {
     const claimed = await claimSend({
@@ -445,14 +447,20 @@ export async function dispatchLookupTrigger<T extends ManagedLookupTrigger>(inpu
     if (!claimed) return { status: "duplicate" };
     claimId = claimed;
   } catch (error) {
-    console.error("lookup trigger claim failed:", input.trigger, error instanceof Error ? error.message : error);
+    console.error("lookup trigger claim failed:", input.trigger, error instanceof Error ? error.name : "unknown");
     return { status: "error" };
   }
 
+  let sendStarted = false;
+  let finishing = false;
+  const finish = (patch: Parameters<typeof finishSend>[1]) => {
+    finishing = true;
+    return finishSend(claimId, patch);
+  };
   try {
     const setting = await readEnabledTrigger(input.businessId, input.trigger);
     if (!setting) {
-      await finishSend(claimId, { status: "blocked", code: "trigger_disabled" });
+      await finish({ status: "blocked", code: "trigger_disabled" });
       return { status: "blocked", code: "trigger_disabled" };
     }
 
@@ -461,32 +469,47 @@ export async function dispatchLookupTrigger<T extends ManagedLookupTrigger>(inpu
       setting.templateId,
     );
     if (!template) {
-      await finishSend(claimId, { status: "blocked", code: "template_not_found" });
+      await finish({ status: "blocked", code: "template_not_found" });
       return { status: "blocked", code: "template_not_found" };
     }
     const declared = declaredVariables(template.variables);
     const problem = checkTriggerTemplate(input.trigger, declared);
     if (problem) {
-      await finishSend(claimId, { status: "blocked", code: problem, templateId: template.id });
+      await finish({ status: "blocked", code: problem, templateId: template.id });
       return { status: "blocked", code: problem };
     }
 
+    // A scheduled fact can become stale while waiting in the queue. Resolve
+    // current state and recipient only after claiming and validating the template.
+    const delivery = "resolveDelivery" in input ? await input.resolveDelivery() : input;
+    if ("status" in delivery) {
+      await finish({ ...delivery, templateId: template.id });
+      return delivery;
+    }
+    const variables = triggerValues(input.trigger, delivery.facts, declared);
+    sendStarted = true;
     const outcome = await sendManagedLookup({
       businessId: input.businessId,
       templateId: template.id,
-      variables: triggerValues(input.trigger, input.facts, declared),
-      receptor: input.receptor,
+      variables,
+      receptor: delivery.receptor,
       execute: input.execute,
     });
     const { result, patch } = mapOutcome(outcome);
-    await finishSend(claimId, patch);
+    await finish(patch);
     return result;
   } catch (error) {
-    console.error("lookup trigger dispatch failed:", input.trigger, error instanceof Error ? error.message : error);
-    // The claim stays `pending`: something broke between the claim and a known
-    // answer, and a row that says so is honest. It also means the fact cannot be
-    // re-claimed into a duplicate message by a replay.
-    return { status: "error" };
+    console.error("lookup trigger dispatch failed:", input.trigger, error instanceof Error ? error.name : "unknown");
+    if (!finishing) {
+      try {
+        // If a send may have gone out, don't record a definitive failure or retry it.
+        await finish({ status: sendStarted ? "unknown" : "failed", code: "dispatch_error" });
+      } catch {
+        // Leave the original claim pending. Never write over a finish with an
+        // ambiguous commit or let a replay call the provider again.
+      }
+    }
+    return { status: "error", recorded: true };
   }
 }
 

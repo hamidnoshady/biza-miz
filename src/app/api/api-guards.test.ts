@@ -36,6 +36,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   // credential. It resolves ONE tenant-owned table by hash and answers only a
   // display name plus the CMS site id the caller already knows — never a
   // uuid — and middleware rate-limits it per IP.
+  "book/[token]":
+    "public booking without a staff session — the host resolves the tenant, the hashed link selects one active service, " +
+    "and managing an existing appointment also requires its private receipt",
   "public/table-qr/[token]":
     "printed-table QR resolution — the opaque token names the tenant, the answer carries no ids, " +
     "and the path is rate-limited per IP in middleware",

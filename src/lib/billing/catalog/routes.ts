@@ -69,6 +69,8 @@ export const ROUTE_SEGMENT_BILLING: Record<string, RouteClass> = {
   industry: keys("accounting.settings"),
   setup: keys("accounting.settings"),
   crm: keys("crm.workspace"),
+  // Public booking is the customer entrance to the tenant's CRM appointments.
+  book: keys("crm.workspace"),
   // Issue #1590 playbooks: ready-to-run templates; no billing capability of its
   // own (CRM-native tasks + existing canonical Growth services; never charges).
   playbooks: keys("crm.workspace"),

@@ -66,6 +66,9 @@ interface RouteAccess {
  * classified fails the coverage check below.
  */
 const ROUTES: RouteAccess[] = [
+  { route: "appointments/route.ts", method: "GET", section: "appointments", action: "read" },
+  { route: "appointments/route.ts", method: "POST", section: "appointments", action: "write" },
+  { route: "appointments/settings/route.ts", method: "POST", section: "appointments", action: "configure" },
   { route: "activities/route.ts", method: "GET", section: "activities", action: "read" },
   { route: "activities/route.ts", method: "POST", section: "activities", action: "write" },
   { route: "activities/[id]/route.ts", method: "PATCH", section: "activities", action: "write" },
@@ -482,7 +485,7 @@ describe("who the CRM lets in", () => {
     const expected: Record<string, CrmSectionKey[]> = {
       owner: [...CRM_SECTION_KEYS].filter((key) => key !== "persons"),
       manager: [...CRM_SECTION_KEYS].filter((key) => key !== "persons"),
-      cashier: ["directory", "activities", "cases"],
+      cashier: ["directory", "activities", "cases", "appointments"],
       accountant: [],
       waiter: [],
     };

@@ -151,6 +151,12 @@ export const CRM_NAV_ITEMS: readonly CrmNavItem[] = [
     icon: HeadsetIcon,
   },
   {
+    key: "appointments",
+    label: "نوبت خدمات",
+    description: "برنامهٔ شعبه، نوبت‌های مشتریان و خدمات قابل رزرو",
+    icon: ClipboardListIcon,
+  },
+  {
     key: "segments",
     label: "بخش‌بندی و شناخت",
     description: "گروه‌های پویا، ارزش مشتری و ریسک ریزش",
@@ -193,7 +199,7 @@ export const CRM_NAV_GROUPS: ReadonlyArray<AppSectionNavGroup<CrmSectionKey>> = 
   { label: "امروز", keys: ["overview", "inbox"] },
   { label: "مشتریان", keys: ["directory"] },
   { label: "فرصت‌ها", keys: ["deals", "briefs", "proposals", "client-campaigns", "leads"] },
-  { label: "ارتباط و پیگیری", keys: ["activities", "cases"] },
+  { label: "ارتباط و پیگیری", keys: ["activities", "cases", "appointments"] },
   { label: "شناخت مشتری", keys: ["segments", "consent"] },
   { label: "کیفیت داده", keys: ["quality"] },
   { label: "حاکمیت و تنظیمات", keys: ["audit", "settings"] },

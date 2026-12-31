@@ -14,6 +14,7 @@ import {
   type ActionType,
   type AgentMode,
   type AiConfig,
+  type OpenAiTool,
   type ProposedAction,
   type PromptContext,
   BASE_ACTION_TYPES,
@@ -39,6 +40,8 @@ import {
   filterAiToolsByPermissions,
 } from "./ai-capabilities";
 import type { Permission } from "./permissions";
+import { MAX_AI_PLAN_STEPS, type DraftPlan, type DraftPlanStep } from "./ai-plan-shared";
+import { aiPlanStepRisk } from "./ai-plan-policy";
 import type { AppKey } from "./apps";
 import type { SetupFieldSchema, SetupSchemaContext } from "./setup-fields";
 import { selectAiTools, type AiToolSelectionContext } from "./ai-tool-selection";
@@ -77,6 +80,8 @@ export interface AgentReply {
   /** Server-built, validated blocks from a registered report source (issue #1140 §A4). */
   genUi?: GenUiBlock[] | null;
   proposedAction: ProposedAction | null;
+  /** In-app dashboard only; no step has an audit id until the chat route stores the whole plan. */
+  proposedPlan?: DraftPlan | null;
   /**
    * Phase E — a typed input request the model raised this turn (a choice, a
    * multi-choice or a form). Mutually exclusive with `proposedAction`: a turn
@@ -669,6 +674,83 @@ function toProposedAction(args: Record<string, unknown>): ProposedAction | null 
   };
 }
 
+const PROPOSE_PLAN = "propose_plan";
+
+// Derive the plan schema from the exact selected `propose_action` declaration.
+// A plan must not widen the action enum (including feature/agent/project scope).
+function planTool(single: OpenAiTool): OpenAiTool {
+  const step = single.function.parameters;
+  return {
+    type: "function",
+    function: {
+      name: PROPOSE_PLAN,
+      description: "برای چند تغییر مرتبط به جای propose_action یک طرح مرتب دو تا شش‌گامی بساز. هر گام جداگانه بررسی و تأیید می‌شود و هیچ تغییری خودکار نیست. مقادیر نامشخص یا خروجی گام قبلی را حدس نزن.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          summary: { type: "string" },
+          steps: {
+            type: "array", minItems: 2, maxItems: MAX_AI_PLAN_STEPS,
+            items: {
+              ...step,
+              properties: {
+                ...step.properties as Record<string, unknown>,
+                dependsOn: {
+                  type: "array", items: { type: "integer" },
+                  description: "شمارهٔ گام‌های قبلی که باید اجرا شده باشند؛ شماره‌ها از ۱ شروع می‌شوند.",
+                },
+                evidence: {
+                  type: "array", maxItems: 3, items: { type: "string" },
+                  description: "نام کوتاه گزارش یا سندی که این پیشنهاد بر آن تکیه دارد؛ بدون پیوند.",
+                },
+              },
+            },
+          },
+        },
+        required: ["title", "steps"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
+function planText(value: unknown, limit: number): string {
+  if (typeof value !== "string") return "";
+  return Array.from(value.slice(0, limit * 2), (character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)
+      ? " " : character;
+  }).join("").trim().slice(0, limit);
+}
+
+function toDraftPlan(args: Record<string, unknown>, allowed: ReadonlySet<unknown>, projectScoped: boolean): DraftPlan | null {
+  const title = planText(args.title, 120);
+  if (!title || !Array.isArray(args.steps) || args.steps.length < 2 || args.steps.length > MAX_AI_PLAN_STEPS) return null;
+  const steps: DraftPlanStep[] = [];
+  for (const raw of args.steps) {
+    const id = steps.length + 1;
+    if (!isRecord(raw) || !isRecord(raw.payload) || !planText(raw.title, 120) || !planText(raw.summary, 500)) return null;
+    const action = toProposedAction(raw);
+    if (!action || !allowed.has(action.type) || (ACTION_CATALOG[action.type].projectScoped && !projectScoped)) return null;
+    if (raw.dependsOn !== undefined && (!Array.isArray(raw.dependsOn) || raw.dependsOn.length >= id ||
+      raw.dependsOn.some((dependency) => !Number.isInteger(dependency) || dependency < 1 || dependency >= id) ||
+      new Set(raw.dependsOn).size !== raw.dependsOn.length)) return null;
+    const evidence = Array.isArray(raw.evidence)
+      ? raw.evidence.slice(0, 3).map((value) => planText(value, 160)).filter(Boolean).map((label) => ({ label }))
+      : [];
+    steps.push({
+      id,
+      proposedAction: { ...action, title: planText(action.title, 120) || ACTION_CATALOG[action.type].label, summary: planText(action.summary, 500) },
+      ...(raw.dependsOn?.length ? { dependsOn: raw.dependsOn as number[] } : {}),
+      ...(evidence.length ? { evidence } : {}),
+      ...aiPlanStepRisk(action),
+    });
+  }
+  return { title, summary: planText(args.summary, 500), steps };
+}
+
 /**
  * A file attached to one turn only (Wave 5, issue #145, extended to PDFs).
  * Nothing here is ever persisted — not to the conversation transcript, not to
@@ -876,6 +958,8 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
    * The ambient project id is injected by the caller, never by the model.
    */
   projectScoped?: boolean;
+  /** In-app dashboard chat only; background jobs and other clients remain single-action. */
+  allowPlans?: boolean;
   /** Tenant browser only — UI navigation tools never offered to MCP/jobs. */
   browserNavigation?: boolean;
   /** GitHub #1586 — current wizard step's typed field schema for propose_setup_fields. */
@@ -968,7 +1052,15 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
     ? filterAiToolsByPermissions(selection.tools, opts.permissions)
     : selection.tools;
   const allowedActionTypes = permissionActionTypes ? new Set<string>(permissionActionTypes) : null;
-  const canPropose = tools.some((tool) => tool.function.name === "propose_action");
+  const singleProposalTool = tools.find((tool) => tool.function.name === "propose_action");
+  const canPropose = Boolean(singleProposalTool);
+  const actionSchema = singleProposalTool?.function.parameters.properties;
+  const typeSchema = isRecord(actionSchema) ? actionSchema.type : null;
+  const exactEnum = isRecord(typeSchema) && Array.isArray(typeSchema.enum) ? typeSchema.enum : [];
+  const planActionTypes = mode === "dashboard" && opts.allowPlans && singleProposalTool && exactEnum.length
+    ? new Set<string>(exactEnum)
+    : null;
+  if (planActionTypes && singleProposalTool) tools.push(planTool(singleProposalTool));
   const canRequestInput = tools.some((tool) => tool.function.name === "request_input");
   const allowedReadToolNames = new Set(
     tools
@@ -976,6 +1068,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
       .filter(
         (name) =>
           name !== "propose_action" &&
+          name !== PROPOSE_PLAN &&
           name !== "request_input" &&
           name !== PROPOSE_SETUP_FIELDS_TOOL,
       ),
@@ -1019,7 +1112,12 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
     buildSystemPrompt({ ...promptContext, hasAttachment, retrieval: retrievalReady });
 
   const convo: ProviderMessage[] = [
-    { role: "system" as const, content: systemContent },
+    {
+      role: "system",
+      content: planActionTypes
+        ? `${systemContent}\nبرای چند تغییر مرتبط به جای propose_action فقط یک propose_plan (دو تا شش گام، پس از خواندن داده‌های لازم) بفرست. این ابزار فقط طرح بررسی می‌سازد؛ هیچ گامی بدون تأیید جداگانه اجرا نمی‌شود.`
+        : systemContent,
+    },
     ...messages.map((m) => ({ role: m.role, content: m.content })),
   ];
 
@@ -1030,7 +1128,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
   // idempotency keeps the eventual settlement single.
   try {
     const reply = await runToolLoop();
-    turnDiagnostics.outcome = reply.proposedAction
+    turnDiagnostics.outcome = reply.proposedAction || reply.proposedPlan
       ? "proposed"
       : reply.inputRequest
         ? "input_request"
@@ -1106,6 +1204,27 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
         ...(navigation ? { navigation } : {}),
         ...(guidedTour ? { guidedTour } : {}),
         ...(genUi ? { genUi } : {}),
+      };
+    }
+
+    // The in-app plan ends the turn like a single proposal. Reject the whole
+    // plan on invalid steps rather than silently approving a different sequence.
+    const planCalls = toolCalls.filter((call) => call.function.name === PROPOSE_PLAN);
+    if (planActionTypes && planCalls.length > 0) {
+      const proposedPlan = toolCalls.length === 1
+        ? toDraftPlan(parseArgs(planCalls[0].function.arguments), planActionTypes, opts.projectScoped === true)
+        : null;
+      return {
+        content: proposedPlan
+          ? textOf(message.content).trim() || "طرح پیشنهادی برای بررسی آماده است."
+          : "طرح پیشنهادی معتبر نبود؛ هیچ گامی برای اجرا آماده نشد.",
+        proposedAction: null,
+        proposedPlan,
+        inputRequest: null,
+        setupFieldPatch: null,
+        usage,
+        costUsd,
+        toolCalls: toolTrace,
       };
     }
 
@@ -1212,7 +1331,7 @@ function traceOf(name: string, args: Record<string, unknown>): AgentToolCallTrac
       // happening and which approved tool it is. The event carries a label and
       // never an argument, a result or a prompt.
       const reportProgress =
-        call.function.name !== "propose_action" && call.function.name !== "request_input";
+        call.function.name !== "propose_action" && call.function.name !== PROPOSE_PLAN && call.function.name !== "request_input";
       if (reportProgress) {
         opts.stream?.onToolProgress?.(toolProgressEvent(call.function.name, "running", round + 1));
       }

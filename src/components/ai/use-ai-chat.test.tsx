@@ -102,6 +102,26 @@ describe("issue #1546 Phase 2 — the page is a routing hint", () => {
 
 const TASK_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
+describe("ordered plan messages", () => {
+  it("keeps multi-action cards on stream completion and reload without single-proposal consent lookup", async () => {
+    const proposedPlan = { title: "بررسی تغییرات", steps: [1, 2].map((id) => ({
+      id, auditId: `audit-${id}`, payloadHash: String(id).repeat(64),
+      proposedAction: { type: "task.status", title: "تغییر وضعیت", summary: "بستن کار", payload: { taskId: `task-${id}`, status: "done" } },
+    })) };
+    const request = vi.fn().mockResolvedValueOnce(chatResponse([{ ...DONE, data: { ...DONE.data, proposedAction: null, proposedPlan } }]))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ messages: [{ id: "turn", role: "assistant", content: "طرح", proposedPlan }] }) });
+    vi.stubGlobal("fetch", request);
+    const { result } = setup();
+    await act(async () => { await result.current.sendMessage("بررسی کن"); });
+    expect(result.current.messages.at(-1)?.proposedPlan).toEqual(proposedPlan);
+    expect(result.current.messages.at(-1)?.proposal).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.loadConversation("conv-1"); });
+    expect(result.current.messages[0]?.proposedPlan).toEqual(proposedPlan);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("standing consent from the proposal card", () => {
   it("grants standing only through the server and applies using that approval", async () => {
     const calls: { url: string; method: string; body?: unknown }[] = [];

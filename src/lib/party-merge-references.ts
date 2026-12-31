@@ -572,6 +572,15 @@ export const PARTY_REFERENCES: readonly PartyReference[] = [
     previewLabel: "یادداشت",
   },
   {
+    table: "crm_appointments",
+    column: "customer_id",
+    scope: "business",
+    disposition: "move",
+    reason: "Booking history follows the surviving customer file.",
+    preview: true,
+    previewLabel: "نوبت خدمات",
+  },
+  {
     table: "crm_activities",
     column: "customer_id",
     scope: "business",

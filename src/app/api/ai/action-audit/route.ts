@@ -32,9 +32,9 @@ export const GET = withTenantScope(async () => {
 });
 
 /**
- * The browser calls this only after the already-role-guarded destination action
- * responds. It cannot create an audit row or forge another tenant's row: rows
- * originate in the server-side chat route and remain protected by RLS.
+ * Retains legacy terminal updates. An ordered plan row is different: only its
+ * originating actor may dismiss it here; canonical apply owns execution and
+ * finalization. The audit update enforces both rules in the same SQL write.
  */
 export const PATCH = withTenantScope(async (request: NextRequest) => {
   const guard = await requirePermission(PERMISSIONS.aiUse);
@@ -58,7 +58,7 @@ export const PATCH = withTenantScope(async (request: NextRequest) => {
   }
   const result =
     body.result && typeof body.result === "object" && !Array.isArray(body.result)
-      ? (body.result as Record<string, unknown>)
+      ? Object.fromEntries(Object.entries(body.result).filter(([key]) => key !== "planStep"))
       : undefined;
 
   const updated = await finishAiActionAudit({
@@ -66,6 +66,7 @@ export const PATCH = withTenantScope(async (request: NextRequest) => {
     id,
     status,
     result,
+    clientActorUserId: guard.session.sub,
     actorUserId: guard.membership.permissions.has(PERMISSIONS.aiManage) ? undefined : guard.session.sub,
   });
   if (!updated) return NextResponse.json({ error: "not_found" }, { status: 404 });

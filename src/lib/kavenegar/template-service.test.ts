@@ -185,8 +185,9 @@ describe("tenant-facing template status", () => {
     const [approved] = toTenantLookupTemplates([
       { ...base, state: "approved", variables: ["customer_name", "store_name"] },
     ]);
-    // An order-ready event has a customer name and a store name — and no amount.
-    expect(approved!.triggers).toEqual(["order_ready"]);
+    // Orders and both appointment events supply the customer and store names.
+    // A booking date is available but not required by this two-token template.
+    expect(approved!.triggers).toEqual(["order_ready", "appointment_confirmed", "appointment_reminder"]);
 
     const [inReview] = toTenantLookupTemplates([
       { ...base, state: "submitted", variables: ["customer_name", "store_name"] },
