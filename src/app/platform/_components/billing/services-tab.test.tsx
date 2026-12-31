@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * #1379 Services pricing workflow: an operator can publish a staged monthly
- * app offer through the design-system confirmation dialog, and revise a
+ * #1379 Services pricing workflow: an operator can publish staged 1/3/12-month
+ * prepaid offers through the design-system confirmation dialog, and revise a
  * published offer by publishing a new version without mutating history.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -29,29 +29,46 @@ const SERVICE = {
   eligible: false,
 };
 
+type Price = { version: number; priceRial: number; published: boolean };
+type Term = 1 | 3 | 12;
+
 function response(data: unknown, status = 200) {
   return { ok: status < 400, status, data, code: undefined };
 }
 
-function setup(price: { version: number; priceRial: number; published: boolean }) {
+function setupByTerm(prices: Partial<Record<Term, Price | null>>) {
   mocks.platformFetch.mockImplementation(async (url: string, init?: { method?: string; body?: unknown }) => {
     if (url === "/api/platform/services") return response({ services: [SERVICE], priceVersions: [] });
     if (url.startsWith("/api/platform/services/monthly-pricing")) {
+      const parsed = new URL(url, "https://example.test");
+      const queryTerm = Number(parsed.searchParams.get("termMonths") ?? 1) as Term;
+      const price = prices[queryTerm] ?? null;
       if (init?.method === "POST") {
-        const body = (init.body ?? {}) as { priceRial?: number; published?: boolean };
+        const body = (init.body ?? {}) as {
+          priceRial?: number;
+          published?: boolean;
+          termMonths?: number;
+        };
+        const term = (body.termMonths ?? queryTerm) as Term;
+        const base = prices[term] ?? { version: 0, priceRial: 0, published: false };
         return response({
           price: {
-            ...price,
-            version: price.version + 1,
-            priceRial: body.priceRial ?? 6_000_000,
+            ...base,
+            termMonths: term,
+            version: base.version + 1,
+            priceRial: body.priceRial ?? base.priceRial,
             published: body.published ?? true,
           },
         }, 201);
       }
-      return response({ price });
+      return response({ price: price ? { ...price, termMonths: queryTerm } : null });
     }
     return response({});
   });
+}
+
+function setup(price: Price) {
+  setupByTerm({ 1: price });
 }
 
 function renderTab() {
@@ -71,7 +88,7 @@ async function chooseAccounting() {
 afterEach(() => cleanup());
 beforeEach(() => vi.clearAllMocks());
 
-describe("Services monthly offer publishing", () => {
+describe("Services prepaid offer publishing", () => {
   it("publishes a draft only after explicit confirmation and sends the versioned publish payload", async () => {
     setup({ version: 1, priceRial: 6_000_000, published: false });
     renderTab();
@@ -87,7 +104,10 @@ describe("Services monthly offer publishing", () => {
         "/api/platform/services/monthly-pricing",
         expect.objectContaining({
           method: "POST",
-          body: { kind: "app", key: "accounting", priceRial: 6_000_000, expectedVersion: 1, published: true },
+          body: {
+            kind: "app", key: "accounting", termMonths: 1,
+            priceRial: 6_000_000, expectedVersion: 1, published: true,
+          },
         }),
       ),
     );
@@ -138,7 +158,10 @@ describe("Services monthly offer publishing", () => {
         "/api/platform/services/monthly-pricing",
         expect.objectContaining({
           method: "POST",
-          body: { kind: "app", key: "accounting", priceRial: 7_000_000, expectedVersion: 2, published: true },
+          body: {
+            kind: "app", key: "accounting", termMonths: 1,
+            priceRial: 7_000_000, expectedVersion: 2, published: true,
+          },
         }),
       ),
     );
@@ -148,5 +171,91 @@ describe("Services monthly offer publishing", () => {
     expect(updated.disabled).toBe(true);
     expect(updated.value).toBe("۷٬۰۰۰٬۰۰۰");
     expect(screen.getByRole("button", { name: "انتشار قیمت ماهانهٔ جدید" })).toBeTruthy();
+  });
+
+  it("publishes a three-month prepaid package for the selected term", async () => {
+    setupByTerm({
+      1: { version: 1, priceRial: 6_000_000, published: true },
+      3: null,
+    });
+    renderTab();
+    await chooseAccounting();
+    await screen.findByText("این قیمت منتشر شده است.");
+
+    fireEvent.change(screen.getByLabelText("مدت بستهٔ پیش‌پرداخت"), { target: { value: "3" } });
+    const amount = await screen.findByLabelText("مبلغ بستهٔ ۳ ماهه (ریال)") as HTMLInputElement;
+    await waitFor(() => expect(amount.disabled).toBe(false));
+    expect(
+      mocks.platformFetch.mock.calls.some(
+        ([url]) => typeof url === "string" && url.includes("monthly-pricing?") && url.includes("termMonths=3"),
+      ),
+    ).toBe(true);
+
+    fireEvent.change(amount, { target: { value: "15000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "انتشار بستهٔ ۳ ماهه" }));
+    expect(screen.getByText(/بستهٔ ۳ ماهه حسابداری به مبلغ/)).toBeTruthy();
+    expect(mocks.platformFetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "انتشار" }));
+
+    await waitFor(() =>
+      expect(mocks.platformFetch).toHaveBeenCalledWith(
+        "/api/platform/services/monthly-pricing",
+        expect.objectContaining({
+          method: "POST",
+          body: {
+            kind: "app", key: "accounting", termMonths: 3,
+            priceRial: 15_000_000, expectedVersion: 0, published: true,
+          },
+        }),
+      ),
+    );
+    expect(await screen.findByText("بستهٔ ۳ ماهه منتشر شد.")).toBeTruthy();
+    expect(screen.getByText("این بستهٔ ۳ ماهه منتشر شده است.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "انتشار نسخهٔ جدید بستهٔ ۳ ماهه" })).toBeTruthy();
+    const publishedAmount = screen.getByLabelText("مبلغ بستهٔ ۳ ماهه (ریال)") as HTMLInputElement;
+    expect(publishedAmount.disabled).toBe(true);
+    expect(publishedAmount.value).toBe("۱۵٬۰۰۰٬۰۰۰");
+  });
+
+  it("revisions a published twelve-month package after explicit confirmation", async () => {
+    setupByTerm({
+      1: { version: 2, priceRial: 6_000_000, published: true },
+      12: { version: 2, priceRial: 200_000_000, published: true },
+    });
+    renderTab();
+    await chooseAccounting();
+    await screen.findByText("این قیمت منتشر شده است.");
+
+    fireEvent.change(screen.getByLabelText("مدت بستهٔ پیش‌پرداخت"), { target: { value: "12" } });
+    expect(await screen.findByText("این بستهٔ ۱۲ ماهه منتشر شده است.")).toBeTruthy();
+    const input = screen.getByLabelText("مبلغ بستهٔ ۱۲ ماهه (ریال)") as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(input.value).toBe("۲۰۰٬۰۰۰٬۰۰۰");
+
+    fireEvent.click(screen.getByRole("button", { name: "انتشار نسخهٔ جدید بستهٔ ۱۲ ماهه" }));
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "240000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "ثبت و انتشار نسخهٔ جدید" }));
+    expect(screen.getByText(/قیمت فعلی بستهٔ ۱۲ ماهه حسابداری/)).toBeTruthy();
+    expect(mocks.platformFetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "انتشار" }));
+
+    await waitFor(() =>
+      expect(mocks.platformFetch).toHaveBeenCalledWith(
+        "/api/platform/services/monthly-pricing",
+        expect.objectContaining({
+          method: "POST",
+          body: {
+            kind: "app", key: "accounting", termMonths: 12,
+            priceRial: 240_000_000, expectedVersion: 2, published: true,
+          },
+        }),
+      ),
+    );
+    expect(await screen.findByText("نسخهٔ جدید بستهٔ ۱۲ ماهه منتشر شد.")).toBeTruthy();
+    expect(screen.getByText("این بستهٔ ۱۲ ماهه منتشر شده است.")).toBeTruthy();
+    const updated = screen.getByLabelText("مبلغ بستهٔ ۱۲ ماهه (ریال)") as HTMLInputElement;
+    expect(updated.disabled).toBe(true);
+    expect(updated.value).toBe("۲۴۰٬۰۰۰٬۰۰۰");
   });
 });
