@@ -984,22 +984,22 @@ function ConfigCard({
           hint="همان فایل رمزشده در هر فضای سازگار با S3: آروان، Backblaze، MinIO روی NAS"
         />
         <div className="mt-3 grid gap-x-4 md:grid-cols-2">
-          <Field label="Endpoint">
+          <Field label="آدرس سرویس (Endpoint)">
             <input className={inputClass} dir="ltr" placeholder="https://s3.ir-thr-at1.arvanstorage.ir" value={form.cloud.endpoint} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, endpoint: e.target.value } })} />
           </Field>
-          <Field label="Bucket">
+          <Field label="باکت (Bucket)">
             <input className={inputClass} dir="ltr" value={form.cloud.bucket} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, bucket: e.target.value } })} />
           </Field>
-          <Field label="Region">
+          <Field label="ناحیه (Region)">
             <input className={inputClass} dir="ltr" value={form.cloud.region} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, region: e.target.value } })} />
           </Field>
           <Field label="پیشوند کلیدها">
             <input className={inputClass} dir="ltr" value={form.cloud.prefix} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, prefix: e.target.value } })} />
           </Field>
-          <Field label="Access key id">
+          <Field label="کلید دسترسی (Access Key)">
             <input className={inputClass} dir="ltr" value={form.cloud.accessKeyId} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, accessKeyId: e.target.value } })} />
           </Field>
-          <Field label={form.cloud.hasSecretAccessKey ? "Secret key (برای تغییر، نو را بنویسید)" : "Secret key"}>
+          <Field label={form.cloud.hasSecretAccessKey ? "کلید محرمانه (برای تغییر، نو را بنویسید)" : "کلید محرمانه (Secret Key)"}>
             <input type="password" className={inputClass} dir="ltr" autoComplete="new-password" placeholder={form.cloud.hasSecretAccessKey ? "••••••••  (ذخیره شده)" : ""} value={form.cloud.secretAccessKey} onChange={(e) => setForm({ ...form, cloud: { ...form.cloud, secretAccessKey: e.target.value } })} />
           </Field>
         </div>
