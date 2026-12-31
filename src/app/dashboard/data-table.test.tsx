@@ -186,4 +186,24 @@ describe("DataTable automatic mobile data-label injection", () => {
     expect(cells[0]?.getAttribute("data-label")).toBe("عنوان");
     expect(cells[1]?.getAttribute("data-label")).toBe("مبلغ");
   });
+
+  it("keeps caller labels and skips automatic mobile cards with dedicatedMobileView", () => {
+    render(
+      <DataTable caption="لیست هزینه‌ها" dedicatedMobileView>
+        <DataTableHead>
+          <Th>عنوان</Th>
+          <Th>مبلغ</Th>
+        </DataTableHead>
+        <DataTableBody>
+          <DataTableRow>
+            <Td>اجاره</Td>
+            <Td data-label="مبلغ سفارشی">۵٬۰۰۰٬۰۰۰</Td>
+          </DataTableRow>
+        </DataTableBody>
+      </DataTable>,
+    );
+    expect(screen.getByRole("table", { name: "لیست هزینه‌ها" }).hasAttribute("data-mobile-cards")).toBe(false);
+    expect(screen.getByRole("cell", { name: "اجاره" }).hasAttribute("data-label")).toBe(false);
+    expect(screen.getByRole("cell", { name: "۵٬۰۰۰٬۰۰۰" }).getAttribute("data-label")).toBe("مبلغ سفارشی");
+  });
 });

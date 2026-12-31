@@ -7,7 +7,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -65,6 +64,10 @@
             android:name="asset_statements"
             android:value="[{&quot;relation&quot;: [&quot;delegate_permission/common.handle_all_urls&quot;, &quot;delegate_permission/common.use_as_origin&quot;], &quot;target&quot;: {&quot;namespace&quot;: &quot;web&quot;, &quot;site&quot;: &quot;https://${appLinkHost}&quot;}}]" />
 
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".TwaLauncherActivity"
             android:exported="true"
@@ -99,6 +102,16 @@
         <activity
             android:name=".OfflineActivity"
             android:exported="false" />
+
+        <provider
+            android:name=".media.CameraCaptureFileProvider"
+            android:authorities="${applicationId}.camera-files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/camera_capture_paths" />
+        </provider>
 
         <!--
             The browser binds here when requestPostMessageChannel is called so the page and this app

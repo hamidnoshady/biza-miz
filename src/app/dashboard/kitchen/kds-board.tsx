@@ -37,6 +37,7 @@ import {
 } from "@/lib/kitchen-alert-events";
 import { type KitchenQueueStatus } from "@/lib/kitchen-priority";
 import { apiOrQueue, enqueueAction, useOfflineQueue } from "../offline-queue";
+import { queueOwner } from "@/lib/native/queue-owner";
 import { useRealtime, type RealtimeLifecycle } from "../use-realtime";
 import { KnowledgeHelpButton } from "../knowledge-help";
 import { api, errorMessage } from "../ui";
@@ -1197,6 +1198,7 @@ export function KdsBoard() {
     if (!dialog || itemIds.length === 0) return;
     setBatchSubmitting(true);
     setBatchError(null);
+    const owner = queueOwner();
 
     try {
       const result = await api<BatchApiResponse>(
@@ -1215,6 +1217,7 @@ export function KdsBoard() {
         const failed: string[] = [];
         for (const itemId of itemIds) {
           try {
+            if (owner !== queueOwner()) throw new Error("offline_queue_owner_changed");
             await enqueueAction({
               type: "order_item.status",
               payload: { itemId, status: dialog.status },

@@ -96,12 +96,43 @@ describe("createNativeBridgeClient", () => {
     await expect(pending).rejects.toMatchObject({ code: "invalid_payload" });
   });
 
+  it("rejects one character over the Android print frame limit before dispatch", async () => {
+    const { client, sent } = setup();
+    const first = client.request("printer.print", { dataBase64: "" }).catch(() => undefined);
+    const capacity = 65_536 - JSON.stringify(sent[0]).length;
+    const limit = client.request("printer.print", { dataBase64: "A".repeat(capacity) }).catch(() => undefined);
+    expect(JSON.stringify(sent[1])).toHaveLength(65_536);
+    await expect(client.request("printer.print", { dataBase64: "A".repeat(capacity + 1) })).rejects.toMatchObject({ code: "invalid_payload" });
+    expect(sent).toHaveLength(2);
+    client.close();
+    await Promise.all([first, limit]);
+  });
+
   it("times out a request the app never answers", async () => {
     const { client } = setup();
     const pending = client.request("app.info");
     const assertion = expect(pending).rejects.toMatchObject({ code: "timeout" });
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
+  });
+
+  it.each([
+    ["notifications.register", 20_000],
+    ["printer.discover", 15_000],
+    ["printer.print", 9_000],
+    ["scanner.scan", 30_000],
+    ["biometric.authenticate", 45_000],
+    ["media.pick", 60_000],
+  ] as const)("keeps %s pending through the native prompt window, without extending ordinary requests", async (command, nativeDeadline) => {
+    const { client, deliver } = setup({ timeoutMs: undefined });
+    const ordinary = expect(client.request("app.info")).rejects.toMatchObject({ code: "timeout" });
+    const prompt = expect(client.request(command)).rejects.toMatchObject({ code: "user_cancelled" });
+
+    await vi.advanceTimersByTimeAsync(8000);
+    await ordinary;
+    await vi.advanceTimersByTimeAsync(nativeDeadline - 8000);
+    deliver({ v: NATIVE_BRIDGE_VERSION, kind: "response", id: "req-2", ok: false, error: { code: "user_cancelled" } });
+    await prompt;
   });
 
   it("ignores a response whose id matches no pending request", async () => {

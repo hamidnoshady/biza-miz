@@ -13,6 +13,7 @@ import {
 } from "@/components/native/native-provider";
 import { AppSheet } from "./app-sheet";
 import { PostCallActivitySheet } from "./post-call-activity-sheet";
+import { setQueueOwner } from "@/lib/native/queue-owner";
 import { QuickCreateSheet, resolveAuthorizedQuickActions } from "./quick-create-sheet";
 
 const pushMock = vi.fn();
@@ -28,6 +29,7 @@ vi.mock("next/navigation", () => ({
 
 afterEach(() => {
   cleanup();
+  setQueueOwner();
   pushMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -226,7 +228,12 @@ describe("QuickCreateSheet API contract", () => {
 describe("PostCallActivitySheet API contract", () => {
   it("opens on crm.callEnded and submits valid subject/body/customerId payload to POST /api/crm/activities", async () => {
     const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
-      async () => new Response(JSON.stringify({ id: "call-1" }), { status: 201 }),
+      async (input) => input === "/api/auth/me"
+        ? Response.json({
+          session: { employeeSessionId: "session-1", nativeDeviceId: "dev-1", nativeDeviceGeneration: 1 },
+          user: { id: "user-1", businessId: "biz-1" },
+        })
+        : new Response(JSON.stringify({ id: "call-1" }), { status: 201 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -237,7 +244,10 @@ describe("PostCallActivitySheet API contract", () => {
       }
       return () => {};
     };
-    const request = vi.fn() as unknown as NativeRequest;
+    const owner = { businessId: "biz-1", userId: "user-1", sessionId: "session-1", locationId: "loc-1",
+      deviceId: "dev-1", generation: 1, installationId: "inst-1" };
+    setQueueOwner(owner);
+    const request = vi.fn(async () => ({})) as unknown as NativeRequest;
     const ctxValue = {
       ...buildNativeContextValue(CONNECTED_TWA_SNAPSHOT, NO_BROWSER_FEATURES, request),
       onEvent,
@@ -250,31 +260,83 @@ describe("PostCallActivitySheet API contract", () => {
     );
 
     expect(callEndedListener).not.toBeNull();
-    act(() => {
-      callEndedListener!({
-        phoneNormalized: "+989121112233",
-        direction: "incoming",
-        durationSeconds: 95,
-        customerId: "11111111-2222-4333-8444-555555555555",
-        customerName: "رضا محمدی",
-        endedAt: "2026-10-15T12:00:00.000Z",
-      });
-    });
-
+    const call: NativeEventPayloads["crm.callEnded"] = {
+      businessId: owner.businessId,
+      phoneNormalized: "+989121112233",
+      direction: "incoming",
+      durationSeconds: 95,
+      customerId: "11111111-2222-4333-8444-555555555555",
+      customerName: "رضا محمدی",
+      endedAt: "2026-10-15T12:00:00.000Z",
+    };
+    act(() => { callEndedListener!({ ...call, businessId: "another-business" }); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(Response.json({
+      session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+      user: { id: owner.userId, businessId: "another-business" },
+    }));
+    await act(async () => { callEndedListener!(call); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    await act(async () => { callEndedListener!(call); });
     expect(screen.getByText("رضا محمدی")).toBeTruthy();
+    act(() => {
+      setQueueOwner({ ...owner, businessId: "another-business" });
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      callEndedListener!(call);
+    });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every(([url, init]) => url === "/api/auth/me" && !init?.body)).toBe(true);
+    // A reply from the old cookie can arrive after logout. Even the same
+    // membership signing in again must not inherit that event.
+    let release!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+    await act(async () => {
+      setQueueOwner(owner);
+      callEndedListener!(call);
+      setQueueOwner(null);
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      setQueueOwner({ ...owner, sessionId: "new-login" });
+      release(Response.json({
+        session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+        user: { id: owner.userId, businessId: owner.businessId },
+      }));
+    });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    fetchMock.mockClear();
+    await act(async () => {
+      setQueueOwner(owner);
+      window.dispatchEvent(new Event("biza:queue-owner-changed"));
+      callEndedListener!(call);
+    });
     fireEvent.change(screen.getByLabelText("یادداشت تماس"), {
       target: { value: "هماهنگی ارسال سفارش فردا صبح" },
     });
     fireEvent.change(screen.getByLabelText("مسئول پیگیری (اختیاری)"), {
       target: { value: "واحد فروش" },
     });
+    let resolveIdentity!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveIdentity = resolve; }));
+    act(() => { callEndedListener!({ ...call, customerName: "Second caller", phoneNormalized: "+989123456789", customerId: "22222222-2222-4333-8444-555555555555" }); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    expect(screen.queryByDisplayValue("واحد فروش")).toBeNull();
+    await act(async () => {
+      resolveIdentity(Response.json({
+        session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+        user: { id: owner.userId, businessId: owner.businessId },
+      }));
+    });
+    expect(screen.queryByText("Second caller")).toBeNull();
+    expect(screen.getByText("رضا محمدی")).toBeTruthy();
     fireEvent.click(screen.getByText("ثبت در فعالیت‌های CRM"));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchMock.mock.calls[2]!;
     expect(url).toBe("/api/crm/activities");
     const parsed = JSON.parse(init?.body as string);
     expect(parsed).toEqual({
+      androidCall: { businessId: "biz-1", userId: "user-1", sessionId: "session-1", deviceId: "dev-1", generation: 1 },
       kind: "call",
       subject: "تماس ورودی — رضا محمدی (پاسخ داده شد)",
       body: "نتیجه تماس: پاسخ داده شد\nشماره: +989121112233\nمدت مکالمه: 1 دقیقه و 35 ثانیه\nیادداشت: هماهنگی ارسال سفارش فردا صبح",
@@ -282,6 +344,87 @@ describe("PostCallActivitySheet API contract", () => {
       completed: true,
       assignedTo: "واحد فروش",
     });
+  });
+
+  it("rejects replacement sessions and prevents pending native calls from overwriting manual entry", async () => {
+    const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    let callEndedListener: ((payload: NativeEventPayloads["crm.callEnded"]) => void) | null = null;
+    const onEvent: NativeOnEvent = (name: NativeEventName, listener: (payload: never) => void) => {
+      if (name === "crm.callEnded") {
+        callEndedListener = listener as unknown as (payload: NativeEventPayloads["crm.callEnded"]) => void;
+      }
+      return () => {};
+    };
+    const owner = { businessId: "biz-1", userId: "user-1", sessionId: "session-1", locationId: "loc-1",
+      deviceId: "dev-1", generation: 1, installationId: "inst-1" };
+    setQueueOwner(owner);
+    const request = vi.fn(async () => ({})) as unknown as NativeRequest;
+    const value = { ...buildNativeContextValue(CONNECTED_TWA_SNAPSHOT, NO_BROWSER_FEATURES, request), onEvent };
+    const sheet = (manualCall?: NativeEventPayloads["crm.callEnded"]) => (
+      <NativeValueProvider value={value}><PostCallActivitySheet manualCall={manualCall} /></NativeValueProvider>
+    );
+    const { rerender } = render(sheet());
+    const call: NativeEventPayloads["crm.callEnded"] = {
+      businessId: owner.businessId,
+      phoneNormalized: "+989121112233",
+      direction: "incoming",
+      durationSeconds: 95,
+      customerId: "11111111-2222-4333-8444-555555555555",
+      customerName: "رضا محمدی",
+      endedAt: "2026-10-15T12:00:00.000Z",
+    };
+    const user = { id: owner.userId, businessId: owner.businessId };
+
+    fetchMock.mockResolvedValueOnce(Response.json({
+      session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+      user,
+    }));
+    await act(async () => { callEndedListener!(call); });
+    expect(screen.getByText("رضا محمدی")).toBeTruthy();
+
+    const replacements = [
+      // Another tab logs in again as the same member of the same business.
+      { session: { employeeSessionId: "session-2", nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation }, user },
+      // The device was revoked/reactivated and registered a newer generation.
+      { session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation + 1 }, user },
+      // Replacement cookie has no registered native device at all.
+      { session: { employeeSessionId: owner.sessionId, nativeDeviceId: null, nativeDeviceGeneration: null }, user },
+      // Older response without the live session fields must also fail closed.
+      { user },
+    ];
+    for (const replacement of replacements) {
+      fetchMock.mockResolvedValueOnce(Response.json(replacement));
+      await act(async () => { callEndedListener!(call); });
+      expect(screen.queryByText("رضا محمدی")).toBeNull();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(replacements.length + 1);
+    expect(fetchMock.mock.calls.every(([url, init]) => url === "/api/auth/me" && init?.method === undefined && !init?.body)).toBe(true);
+
+    const liveIdentity = () => Response.json({
+      session: { employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation },
+      user,
+    });
+    fetchMock.mockResolvedValueOnce(liveIdentity());
+    await act(async () => { callEndedListener!(call); });
+    fireEvent.change(screen.getByLabelText("یادداشت تماس"), { target: { value: "Original caller note" } });
+
+    let resolveIdentity!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveIdentity = resolve; }));
+    const secondCall = { ...call, customerName: "Second caller", phoneNormalized: "+989123456789" };
+    act(() => { callEndedListener!(secondCall); });
+    expect(screen.queryByText("رضا محمدی")).toBeNull();
+    rerender(sheet({ ...call, customerName: "Manual caller", phoneNormalized: "+989124567890" }));
+    expect(screen.getByText("Manual caller")).toBeTruthy();
+    expect((screen.getByLabelText("یادداشت تماس") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("یادداشت تماس"), { target: { value: "Manual caller note" } });
+
+    await act(async () => { resolveIdentity(liveIdentity()); });
+    act(() => { callEndedListener!(secondCall); });
+    expect(screen.getByText("Manual caller")).toBeTruthy();
+    expect(screen.queryByText("Second caller")).toBeNull();
+    expect(screen.getByDisplayValue("Manual caller note")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(replacements.length + 3);
   });
 });
 

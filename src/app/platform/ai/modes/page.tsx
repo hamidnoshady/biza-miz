@@ -194,8 +194,8 @@ export default function PlatformAiModesPage() {
             const busy = saving !== null;
             const dirty = isDirty(row);
             const alias = row.modelAlias.trim();
-            const unknownAlias = availableAliases.length > 0 && alias !== "" && !availableAliases.includes(alias);
-            const effectiveAlias = alias || defaultChatModel;
+            const effectiveAlias = alias || defaultChatModel.trim();
+            const unknownAlias = availableAliases.length > 0 && effectiveAlias !== "" && !availableAliases.includes(effectiveAlias);
             return (
               <Card key={key} title={AI_MODE_LABELS[key]}>
                 <div className="flex flex-wrap items-center justify-between gap-2">

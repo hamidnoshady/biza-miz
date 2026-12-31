@@ -11,7 +11,7 @@
 > API exposes has an MCP path; **partial** means some do; **MCP gap** means
 > none do; **backend gap** means neither side supports it.
 
-Route files scanned: **1387**. Rows: tenant **133**, platform **27**.
+Route files scanned: **1389**. Rows: tenant **133**, platform **27**.
 
 ## Summary of remaining gaps
 
@@ -25,7 +25,7 @@ _none_
 
 Full CRUD + lifecycle verbs where the domain supports them. The permission column is read from the route files themselves.
 
-Counts — covered: 67 · partial: 0 · MCP gap: 0 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 51
+Counts — covered: 67 · partial: 0 · MCP gap: 0 · backend gap: 0 · n/a (infra): 14 · duplicate surface: 1 · route-only (by design): 52
 
 | module | entity | list/search/detail | create | update | delete/lifecycle | bulk/import/export | permission | approval | MCP tool | test | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|

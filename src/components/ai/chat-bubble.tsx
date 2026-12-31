@@ -91,6 +91,7 @@ interface ChatBubbleProps {
   formatCost?: (rial: number) => string;
   applyProposal: (message: AiChatMessage) => void;
   allowSessionProposal?: (message: AiChatMessage) => void;
+  allowStandingProposal?: (message: AiChatMessage) => void;
   revokeSessionProposal?: (message: AiChatMessage) => void;
   dismissProposal: (message: AiChatMessage) => void;
   /** Phase E — the structured input protocol's answer + dismiss handlers. */
@@ -106,6 +107,7 @@ export function ChatBubble({
   formatCost,
   applyProposal,
   allowSessionProposal,
+  allowStandingProposal,
   revokeSessionProposal,
   dismissProposal,
   submitInputRequest,
@@ -313,6 +315,8 @@ export function ChatBubble({
             applying={applyingId === message.id}
             onApply={() => void applyProposal(message)}
             onAllowSession={allowSessionProposal ? () => allowSessionProposal(message) : undefined}
+            standingScope={message.standingScope}
+            onAllowStanding={message.auditId && allowStandingProposal ? () => allowStandingProposal(message) : undefined}
             onRevokeSession={revokeSessionProposal ? () => revokeSessionProposal(message) : undefined}
             onDismiss={() => dismissProposal(message)}
           />

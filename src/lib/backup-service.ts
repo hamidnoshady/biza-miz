@@ -999,7 +999,6 @@ async function maybeCatchUpCloud(businessId: string, config: BackupConfig): Prom
       if (result.status === "disabled") return { ok: false, error: "storage_unavailable" };
       return { ok: false, error: result.error };
     },
-    new Date(),
     // Issue #903 §3: the fleet's own concurrency bound, not one-at-a-time by
     // accident. Default 2 matches the migration; a fleet that wants strict
     // ordering sets it to 1.
