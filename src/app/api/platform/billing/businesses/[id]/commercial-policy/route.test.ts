@@ -92,37 +92,100 @@ describe("PUT commercial policy enrolment", () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
-  it("validates UUID, version, expected version, note and independentApps", async () => {
+  it("validates UUID, version, expected version, enrolled-at token, note and independentApps", async () => {
     expect((await PUT(putRequest({ policyVersion: 2, expectedPolicyVersion: 0 }), context("bad"))).status).toBe(400);
     for (const body of [
-      { policyVersion: 0, expectedPolicyVersion: 0 },
+      { policyVersion: 0, expectedPolicyVersion: 0, expectedEnrolledAt: null },
       { policyVersion: 2 },
-      { policyVersion: 2, expectedPolicyVersion: 0, note: 1 },
-      { policyVersion: 2, expectedPolicyVersion: 0, independentApps: "yes" },
+      { policyVersion: 2, expectedPolicyVersion: 0 },
+      { policyVersion: 2, expectedPolicyVersion: 0, expectedEnrolledAt: "not-a-date" },
+      { policyVersion: 2, expectedPolicyVersion: 0, expectedEnrolledAt: 0 },
+      { policyVersion: 2, expectedPolicyVersion: 0, expectedEnrolledAt: null, note: 1 },
+      { policyVersion: 2, expectedPolicyVersion: 0, expectedEnrolledAt: null, independentApps: "yes" },
     ]) {
       expect((await PUT(putRequest(body), context())).status).toBe(400);
     }
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
-  it("refuses non-active versions and stale expected versions without writing or auditing", async () => {
+  it("serializes against retirement with the policy-version lock and refuses non-active versions", async () => {
     mocks.query
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ id: BUSINESS }] })
       .mockResolvedValueOnce({ rows: [{ status: "draft" }] });
-    const draft = await PUT(putRequest({ policyVersion: 2, expectedPolicyVersion: 0 }), context());
+    const draft = await PUT(
+      putRequest({ policyVersion: 2, expectedPolicyVersion: 0, expectedEnrolledAt: null }),
+      context(),
+    );
     expect(draft.status).toBe(409);
     expect((await draft.json()).error).toBe("policy_version_not_active");
+    expect(mocks.query.mock.calls[0]).toEqual([
+      "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+      ["billing_policy_version:2"],
+    ]);
+    expect(mocks.query.mock.calls[1]).toEqual([
+      "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+      [`business_commercial_policy:${BUSINESS}`],
+    ]);
+    expect(String(mocks.query.mock.calls[3][0])).toContain("FOR SHARE");
+    expect(
+      mocks.query.mock.calls.some((call: unknown[]) =>
+        String(call[0]).includes("INSERT INTO business_commercial_policies"),
+      ),
+    ).toBe(false);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
 
+  it("rejects stale expected versions and same-version concurrent edits without writing or auditing", async () => {
     mocks.query.mockReset();
     mocks.query
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ id: BUSINESS }] })
       .mockResolvedValueOnce({ rows: [{ status: "active" }] })
       .mockResolvedValueOnce({ rows: [enrollmentRow({ policy_version: 2 })] });
-    const stale = await PUT(putRequest({ policyVersion: 3, expectedPolicyVersion: 0 }), context());
+    const stale = await PUT(
+      putRequest({ policyVersion: 3, expectedPolicyVersion: 0, expectedEnrolledAt: null }),
+      context(),
+    );
     expect(stale.status).toBe(409);
     expect((await stale.json()).error).toBe("policy_enrollment_conflict");
+    expect(mocks.audit).not.toHaveBeenCalled();
+
+    mocks.query.mockReset();
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: BUSINESS }] })
+      .mockResolvedValueOnce({ rows: [{ status: "active" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          enrollmentRow({
+            policy_version: 2,
+            enrolled_at: "2026-12-31T12:05:00.000Z",
+            note: "ویرایش هم‌زمان",
+          }),
+        ],
+      });
+    const sameVersion = await PUT(
+      putRequest({
+        policyVersion: 2,
+        expectedPolicyVersion: 2,
+        expectedEnrolledAt: "2026-12-31T12:00:00.000Z",
+        note: "بازنویسی",
+      }),
+      context(),
+    );
+    expect(sameVersion.status).toBe(409);
+    const body = await sameVersion.json();
+    expect(body.error).toBe("policy_enrollment_conflict");
+    expect(body.current.note).toBe("ویرایش هم‌زمان");
+    expect(
+      mocks.query.mock.calls.some((call: unknown[]) =>
+        String(call[0]).includes("INSERT INTO business_commercial_policies"),
+      ),
+    ).toBe(false);
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
@@ -131,13 +194,19 @@ describe("PUT commercial policy enrolment", () => {
     const after = enrollmentRow({ policy_version: 2, independent_apps: true });
     mocks.query
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ id: BUSINESS }] })
       .mockResolvedValueOnce({ rows: [{ status: "active" }] })
       .mockResolvedValueOnce({ rows: [before] })
       .mockResolvedValueOnce({ rows: [after] });
 
     const response = await PUT(
-      putRequest({ policyVersion: 2, expectedPolicyVersion: 1, note: "ثبت‌نام آزمایشی" }),
+      putRequest({
+        policyVersion: 2,
+        expectedPolicyVersion: 1,
+        expectedEnrolledAt: "2026-12-31T12:00:00.000Z",
+        note: "ثبت‌نام آزمایشی",
+      }),
       context(),
     );
     expect(response.status).toBe(200);

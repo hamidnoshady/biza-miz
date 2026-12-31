@@ -11,7 +11,12 @@ import { parseSafeIntInput } from "@/lib/platform-money";
  * Absence of a row is legacy/grandfathered pricing (version 0). GET reads the
  * current enrolment with `billing.view`; PUT is a deliberate audited write
  * behind `billing.manage` + recent auth. Only an *active* policy version may be
- * enrolled, the expected current version is checked optimistically, and no
+ * enrolled. Enrolment takes the same per-policy-version advisory lock as
+ * activation/retirement before locking the version row (`FOR SHARE`), so a
+ * concurrent retirement serializes and yields a controlled conflict rather
+ * than persisting a retired version. The optimistic token covers both the
+ * current policy version and its `enrolled_at` revision timestamp so a
+ * concurrent same-version note/independent-apps edit is also rejected. No
  * other business or historic commercial record is mutated. The writable actor
  * is `platform_admins`, while the legacy `enrolled_by` FK points at
  * `platform_users`; this route therefore stores NULL there and records the real
@@ -113,6 +118,19 @@ export const PUT = withPlatformScope(
       max: 1_000_000,
     });
     if (expectedPolicyVersion === null) return bad("invalid_expected_version");
+    const rawExpectedEnrolledAt = body.expectedEnrolledAt;
+    if (rawExpectedEnrolledAt !== null && typeof rawExpectedEnrolledAt !== "string") {
+      return bad("invalid_expected_enrolled_at");
+    }
+    let expectedEnrolledAt: string | null = null;
+    if (typeof rawExpectedEnrolledAt === "string") {
+      const trimmed = rawExpectedEnrolledAt.trim();
+      const parsed = new Date(trimmed);
+      if (!trimmed || Number.isNaN(parsed.getTime())) {
+        return bad("invalid_expected_enrolled_at");
+      }
+      expectedEnrolledAt = parsed.toISOString();
+    }
     if (body.note !== undefined && typeof body.note !== "string") return bad("invalid_note");
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (note.length > 500) return bad("invalid_note");
@@ -123,6 +141,11 @@ export const PUT = withPlatformScope(
       typeof body.independentApps === "boolean" ? body.independentApps : null;
 
     const result = await withoutTenantScopeTransaction("platform", async (client) => {
+      // Same lock key as policy-version activate/retire: serializes enrolment
+      // against retirement before we read the status or write the tenant row.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
+        `billing_policy_version:${policyVersion}`,
+      ]);
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
         `business_commercial_policy:${id}`,
       ]);
@@ -133,7 +156,7 @@ export const PUT = withPlatformScope(
       if (!businesses[0]) return { notFound: true as const };
 
       const { rows: [version] } = await client.query<{ status: string }>(
-        `SELECT status FROM billing_policy_versions WHERE version = $1`,
+        `SELECT status FROM billing_policy_versions WHERE version = $1 FOR SHARE`,
         [policyVersion],
       );
       if (!version) return { error: "policy_version_not_found", status: 400 } as const;
@@ -149,7 +172,10 @@ export const PUT = withPlatformScope(
         [id],
       );
       const before = serializeEnrollment(id, current);
-      if (before.policyVersion !== expectedPolicyVersion) {
+      if (
+        before.policyVersion !== expectedPolicyVersion ||
+        before.enrolledAt !== expectedEnrolledAt
+      ) {
         return { conflict: true as const, current: before };
       }
 

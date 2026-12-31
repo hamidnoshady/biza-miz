@@ -100,11 +100,31 @@ export const GET = withPlatformScope(async (req: Request) => {
   const { error } = await requirePlatformCapability("billing.view");
   if (error) return error;
 
-  const businessId = new URL(req.url).searchParams.get("businessId");
+  const searchParams = new URL(req.url).searchParams;
+  const businessId = searchParams.get("businessId");
   if (businessId !== null && !UUID_RE.test(businessId.trim())) {
     return bad("invalid_business_id");
   }
   const filterBusinessId = businessId?.trim() || null;
+  const rawQuery = searchParams.get("q");
+  if (rawQuery !== null && rawQuery.length > 100) return bad("invalid_business_query");
+  const businessQuery = rawQuery?.trim() ?? "";
+  if (businessQuery.length > 100) return bad("invalid_business_query");
+  const rawLimit = searchParams.get("limit");
+  const businessLimit =
+    rawLimit === null ? 50 : parseSafeIntInput(rawLimit, { min: 1, max: 100 });
+  if (businessLimit === null) return bad("invalid_business_limit");
+  const rawOffset = searchParams.get("offset");
+  const businessOffset =
+    rawOffset === null ? 0 : parseSafeIntInput(rawOffset, { min: 0, max: 1_000_000 });
+  if (businessOffset === null) return bad("invalid_business_offset");
+  const likeQuery = businessQuery ? `%${businessQuery}%` : null;
+  const queryParam = businessQuery || null;
+  const businessWhere = `WHERE ($1::uuid IS NULL OR b.id = $1::uuid)
+          AND ($2::text IS NULL
+               OR b.name ILIKE $2
+               OR b.plan ILIKE $2
+               OR b.id::text = $3)`;
 
   const result = await withoutTenantScopeTransaction("platform", async (client) => {
     const { rows: versionRows } = await client.query<PolicyVersionRow>(
@@ -113,16 +133,22 @@ export const GET = withPlatformScope(async (req: Request) => {
         ORDER BY version DESC
         LIMIT 500`,
     );
+    const { rows: countRows } = await client.query<{ total: number | string }>(
+      `SELECT count(*)::int AS total
+         FROM businesses b
+        ${businessWhere}`,
+      [filterBusinessId, likeQuery, queryParam],
+    );
     const { rows: businessRows } = await client.query<BusinessEnrollmentRow>(
       `SELECT b.id, b.name, b.plan,
               p.policy_version, p.enrolled_at,
               p.note AS enrollment_note, p.independent_apps
          FROM businesses b
          LEFT JOIN business_commercial_policies p ON p.business_id = b.id
-        WHERE ($1::uuid IS NULL OR b.id = $1::uuid)
-        ORDER BY b.name
-        LIMIT 200`,
-      [filterBusinessId],
+        ${businessWhere}
+        ORDER BY b.name, b.id
+        LIMIT $4 OFFSET $5`,
+      [filterBusinessId, likeQuery, queryParam, businessLimit, businessOffset],
     );
     return {
       versions: versionRows.map(serializeVersion),
@@ -132,6 +158,10 @@ export const GET = withPlatformScope(async (req: Request) => {
         planKey: row.plan,
         enrollment: serializeEnrollment(row),
       })),
+      businessTotal: Number(countRows[0]?.total ?? 0),
+      businessLimit,
+      businessOffset,
+      businessQuery,
     };
   });
 

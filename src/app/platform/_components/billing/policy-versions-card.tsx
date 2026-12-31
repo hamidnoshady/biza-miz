@@ -4,9 +4,11 @@
  * #1379 — commercial policy versions and explicit tenant enrolment
  * (migration 0309 + 0337). Versions are append-only: note/snapshot are fixed
  * at creation, and only draft → active → retired transitions are allowed with
- * a stale-state conflict reload. Enrolment writes are optimistic on the
- * business's current policy version and never touch legacy tenants until the
- * operator submits the form. Both drafts ride the shared unsaved guard.
+ * a stale-state conflict reload. Enrolment writes are optimistic on both the
+ * business's current policy version and its enrolled-at revision token and
+ * never touch legacy tenants until the operator submits the form. Business
+ * search and server paging cover every tenant beyond the first page. Both
+ * drafts ride the shared unsaved guard and list refreshes never reset them.
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CheckCircle2Icon, Loader2Icon, PlusIcon, ShieldCheckIcon } from "lucide-react";
@@ -57,8 +59,13 @@ interface BusinessRow {
 interface PolicyVersionsPayload {
   versions: PolicyVersion[];
   businesses: BusinessRow[];
+  businessTotal?: number;
+  businessLimit?: number;
+  businessOffset?: number;
   error?: string;
 }
+
+const BUSINESS_PAGE_SIZE = 25;
 
 const STATUS_LABELS: Record<PolicyStatus, string> = {
   draft: "پیش‌نویس",
@@ -134,10 +141,17 @@ export function PolicyVersionsCard() {
   const canManage = can("billing.manage");
   const [versions, setVersions] = useState<PolicyVersion[] | null>(null);
   const [businesses, setBusinesses] = useState<BusinessRow[]>([]);
+  const [businessTotal, setBusinessTotal] = useState(0);
+  const [businessPageLimit, setBusinessPageLimit] = useState(BUSINESS_PAGE_SIZE);
+  const [businessQueryInput, setBusinessQueryInput] = useState("");
+  const [businessQuery, setBusinessQuery] = useState("");
+  const [businessOffset, setBusinessOffset] = useState(0);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [selectedBusiness, setSelectedBusiness] = useState<BusinessRow | null>(null);
 
   const [createVersion, setCreateVersion] = useState(EMPTY_CREATE.version);
   const [createStatus, setCreateStatus] = useState<"draft" | "active">(EMPTY_CREATE.status);
@@ -152,36 +166,55 @@ export function PolicyVersionsCard() {
   });
   useUnsavedForm(canManage && createState !== createBaseline);
 
-  const [selectedBusinessId, setSelectedBusinessId] = useState("");
   const [enrollVersion, setEnrollVersion] = useState("");
   const [enrollNote, setEnrollNote] = useState("");
   const [enrollIndependent, setEnrollIndependent] = useState(false);
   const [enrollBaseline, setEnrollBaseline] = useState(
     () => JSON.stringify({ policyVersion: "", note: "", independentApps: false }),
   );
+  const [enrollExpected, setEnrollExpected] = useState<{
+    policyVersion: number;
+    enrolledAt: string | null;
+  }>({ policyVersion: 0, enrolledAt: null });
   const enrollState = JSON.stringify({
     policyVersion: enrollVersion,
     note: enrollNote,
     independentApps: enrollIndependent,
   });
-  useUnsavedForm(canManage && selectedBusinessId !== "" && enrollState !== enrollBaseline);
+  useUnsavedForm(canManage && selectedBusiness !== null && enrollState !== enrollBaseline);
 
-  const load = useCallback(async () => {
-    setLoadError("");
-    const result = await api<PolicyVersionsPayload>("/api/platform/billing/policy-versions");
-    if (result.ok) {
-      setVersions(result.data.versions ?? []);
-      setBusinesses(result.data.businesses ?? []);
-    } else {
-      setVersions([]);
-      setBusinesses([]);
-      setLoadError("بارگذاری سیاست‌های تجاری ممکن نشد.");
-    }
-  }, []);
+  const refresh = useCallback(() => setReloadNonce((nonce) => nonce + 1), []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    setLoadError("");
+    const params = new URLSearchParams();
+    params.set("limit", String(BUSINESS_PAGE_SIZE));
+    params.set("offset", String(businessOffset));
+    if (businessQuery) params.set("q", businessQuery);
+    void (async () => {
+      const result = await api<PolicyVersionsPayload>(
+        `/api/platform/billing/policy-versions?${params.toString()}`,
+      );
+      if (cancelled) return;
+      if (result.ok) {
+        const rows = result.data.businesses ?? [];
+        setVersions(result.data.versions ?? []);
+        setBusinesses(rows);
+        setBusinessTotal(result.data.businessTotal ?? rows.length);
+        setBusinessPageLimit(result.data.businessLimit ?? BUSINESS_PAGE_SIZE);
+        setSelectedBusiness((current) =>
+          current ? (rows.find((business) => business.id === current.id) ?? current) : current,
+        );
+      } else {
+        setVersions((current) => current ?? []);
+        setLoadError("بارگذاری سیاست‌های تجاری ممکن نشد.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [businessOffset, businessQuery, reloadNonce]);
 
   const resetCreate = useCallback(() => {
     setCreateVersion(EMPTY_CREATE.version);
@@ -200,35 +233,67 @@ export function PolicyVersionsCard() {
     return max + 1;
   }, [versions]);
 
-  const selectedBusiness = useMemo(
-    () => businesses.find((business) => business.id === selectedBusinessId) ?? null,
-    [businesses, selectedBusinessId],
+  const businessOptions = useMemo(() => {
+    if (!selectedBusiness || businesses.some((business) => business.id === selectedBusiness.id)) {
+      return businesses;
+    }
+    return [selectedBusiness, ...businesses];
+  }, [businesses, selectedBusiness]);
+
+  const seedEnrollment = useCallback(
+    (business: BusinessRow) => {
+      const current = business.enrollment;
+      const currentIsActive =
+        current !== null &&
+        activeVersions.some((version) => version.version === current.policyVersion);
+      const next = {
+        policyVersion: currentIsActive
+          ? String(current?.policyVersion ?? "")
+          : String(activeVersions[0]?.version ?? ""),
+        note: current?.note ?? "",
+        independentApps: current?.independentApps ?? false,
+      };
+      setSelectedBusiness(business);
+      setEnrollVersion(next.policyVersion);
+      setEnrollNote(next.note);
+      setEnrollIndependent(next.independentApps);
+      setEnrollBaseline(JSON.stringify(next));
+      setEnrollExpected({
+        policyVersion: current?.policyVersion ?? 0,
+        enrolledAt: current?.enrolledAt ?? null,
+      });
+    },
+    [activeVersions],
   );
 
-  useEffect(() => {
-    if (!selectedBusinessId) return;
-    const current = selectedBusiness?.enrollment ?? null;
-    const currentIsActive =
-      current !== null &&
-      activeVersions.some((version) => version.version === current.policyVersion);
-    const next = {
-      policyVersion: currentIsActive
-        ? String(current?.policyVersion ?? "")
-        : String(activeVersions[0]?.version ?? ""),
-      note: current?.note ?? "",
-      independentApps: current?.independentApps ?? false,
-    };
-    setEnrollVersion(next.policyVersion);
-    setEnrollNote(next.note);
-    setEnrollIndependent(next.independentApps);
-    setEnrollBaseline(JSON.stringify(next));
-  }, [selectedBusinessId, selectedBusiness, activeVersions]);
-
   function chooseBusiness(nextId: string) {
-    if (nextId === selectedBusinessId) return;
+    if (nextId === (selectedBusiness?.id ?? "")) return;
+    const target = businesses.find((business) => business.id === nextId) ?? null;
+    if (!target) return;
     guardedNavigate(`/platform/billing?tab=policies`, () => {
-      setSelectedBusinessId(nextId);
+      seedEnrollment(target);
     });
+  }
+
+  function submitBusinessSearch(ev: FormEvent) {
+    ev.preventDefault();
+    const nextQuery = businessQueryInput.trim();
+    if (nextQuery === businessQuery && businessOffset === 0) {
+      refresh();
+      return;
+    }
+    setBusinessQuery(nextQuery);
+    setBusinessOffset(0);
+  }
+
+  function clearBusinessSearch() {
+    setBusinessQueryInput("");
+    if (businessQuery === "" && businessOffset === 0) {
+      refresh();
+      return;
+    }
+    setBusinessQuery("");
+    setBusinessOffset(0);
   }
 
   async function createPolicyVersion(ev: FormEvent) {
@@ -272,11 +337,11 @@ export function PolicyVersionsCard() {
     if (result.ok) {
       setInfo(`نسخهٔ سیاست ${toPersianDigits(version)} ثبت شد.`);
       resetCreate();
-      await load();
+      refresh();
       return;
     }
     setError(versionErrorText(result.data.error ?? "", result.status));
-    if (result.data.error === "policy_version_conflict") await load();
+    if (result.data.error === "policy_version_conflict") refresh();
   }
 
   async function transitionPolicyVersion(version: number, action: "activate" | "retire") {
@@ -301,11 +366,11 @@ export function PolicyVersionsCard() {
           ? `نسخهٔ سیاست ${toPersianDigits(version)} فعال شد.`
           : `نسخهٔ سیاست ${toPersianDigits(version)} بازنشسته شد.`,
       );
-      await load();
+      refresh();
       return;
     }
     setError(versionErrorText(result.data.error ?? "", result.status));
-    await load();
+    refresh();
   }
 
   async function saveEnrollment(ev: FormEvent) {
@@ -319,28 +384,66 @@ export function PolicyVersionsCard() {
       return;
     }
     setBusy("enroll");
-    const result = await api<{ policy?: unknown; error?: string }>(
+    const result = await api<{
+      policy?: Enrollment;
+      current?: Enrollment;
+      error?: string;
+    }>(
       `/api/platform/billing/businesses/${encodeURIComponent(selectedBusiness.id)}/commercial-policy`,
       {
         method: "PUT",
         body: JSON.stringify({
           policyVersion: version,
-          expectedPolicyVersion: selectedBusiness.enrollment?.policyVersion ?? 0,
+          expectedPolicyVersion: enrollExpected.policyVersion,
+          expectedEnrolledAt: enrollExpected.enrolledAt,
           note: enrollNote.trim(),
           independentApps: enrollIndependent,
         }),
       },
     );
     setBusy(null);
-    if (result.ok) {
+    if (result.ok && result.data.policy) {
+      const saved = result.data.policy;
+      const savedEnrollment: Enrollment = {
+        policyVersion: saved.policyVersion,
+        enrolledAt: saved.enrolledAt,
+        note: saved.note,
+        independentApps: saved.independentApps,
+      };
+      const next = {
+        policyVersion: String(saved.policyVersion),
+        note: saved.note,
+        independentApps: saved.independentApps,
+      };
+      setSelectedBusiness((current) =>
+        current ? { ...current, enrollment: savedEnrollment } : current,
+      );
+      setEnrollVersion(next.policyVersion);
+      setEnrollNote(next.note);
+      setEnrollIndependent(next.independentApps);
+      setEnrollBaseline(JSON.stringify(next));
+      setEnrollExpected({
+        policyVersion: saved.policyVersion,
+        enrolledAt: saved.enrolledAt,
+      });
       setInfo(
         `ثبت‌نام «${selectedBusiness.name}» در نسخهٔ سیاست ${toPersianDigits(version)} ذخیره شد.`,
       );
-      await load();
+      refresh();
       return;
     }
     setError(enrollmentErrorText(result.data.error ?? "", result.status));
-    await load();
+    if (result.data.error === "policy_enrollment_conflict" && result.data.current) {
+      const current = result.data.current;
+      setSelectedBusiness((business) =>
+        business ? { ...business, enrollment: current } : business,
+      );
+      setEnrollExpected({
+        policyVersion: current.policyVersion,
+        enrolledAt: current.enrolledAt,
+      });
+    }
+    refresh();
   }
 
   return (
@@ -488,15 +591,52 @@ export function PolicyVersionsCard() {
       </Card>
 
       <Card title="ثبت‌نام کسب‌وکار در نسخهٔ سیاست">
+        <form onSubmit={submitBusinessSearch} className="mb-3 flex flex-wrap items-end gap-2">
+          <div className="min-w-56 flex-1">
+            <Field label="جستجوی کسب‌وکار" hint="نام، پلن یا شناسهٔ کامل؛ حداکثر ۱۰۰ نویسه">
+              <input
+                className={inputClass}
+                value={businessQueryInput}
+                onChange={(event) => setBusinessQueryInput(event.target.value)}
+                disabled={busy !== null}
+                placeholder="مثلاً نام کسب‌وکار یا شناسه"
+              />
+            </Field>
+          </div>
+          <Button type="submit" variant="ghost" disabled={busy !== null}>
+            جستجو
+          </Button>
+          {businessQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={clearBusinessSearch}
+              disabled={busy !== null}
+            >
+              پاک‌کردن جستجو
+            </Button>
+          )}
+        </form>
+
+        <p className="mb-2 text-xs text-muted-foreground">
+          {businessTotal === 0
+            ? "کسب‌وکاری با این جستجو پیدا نشد."
+            : `نمایش ${toPersianDigits(businessOffset + 1)} تا ${toPersianDigits(
+                Math.min(businessOffset + businesses.length, businessTotal),
+              )} از ${toPersianDigits(businessTotal)} کسب‌وکار${
+                businessQuery ? ` برای «${businessQuery}»` : ""
+              }.`}
+        </p>
+
         <Field label="کسب‌وکار">
           <select
             className={selectClass}
-            value={selectedBusinessId}
+            value={selectedBusiness?.id ?? ""}
             onChange={(event) => chooseBusiness(event.target.value)}
-            disabled={busy !== null || businesses.length === 0}
+            disabled={busy !== null || businessOptions.length === 0}
           >
             <option value="">— انتخاب کسب‌وکار —</option>
-            {businesses.map((business) => (
+            {businessOptions.map((business) => (
               <option key={business.id} value={business.id}>
                 {business.name} ({business.planKey}) —{" "}
                 {business.enrollment
@@ -506,6 +646,28 @@ export function PolicyVersionsCard() {
             ))}
           </select>
         </Field>
+
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy !== null || businessOffset === 0}
+            onClick={() => setBusinessOffset(Math.max(0, businessOffset - businessPageLimit))}
+          >
+            صفحهٔ قبل
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy !== null || businessOffset + businessPageLimit >= businessTotal}
+            onClick={() => setBusinessOffset(businessOffset + businessPageLimit)}
+          >
+            صفحهٔ بعد
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            اندازهٔ صفحه: {toPersianDigits(businessPageLimit)} کسب‌وکار
+          </span>
+        </div>
 
         {selectedBusiness && (
           <div className="mt-4 space-y-3">

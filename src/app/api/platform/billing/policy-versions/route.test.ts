@@ -57,9 +57,10 @@ beforeEach(() => {
 });
 
 describe("GET /api/platform/billing/policy-versions", () => {
-  it("requires billing.view and returns versions plus businesses with legacy state", async () => {
+  it("requires billing.view and returns versions plus paged businesses with legacy state", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [versionRow()] })
+      .mockResolvedValueOnce({ rows: [{ total: 1 }] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -80,12 +81,53 @@ describe("GET /api/platform/billing/policy-versions", () => {
     const data = await response.json();
     expect(data.versions[0]).toMatchObject({ version: 2, status: "draft" });
     expect(data.businesses[0].enrollment).toBeNull();
+    expect(data).toMatchObject({
+      businessTotal: 1,
+      businessLimit: 50,
+      businessOffset: 0,
+      businessQuery: "",
+    });
   });
 
-  it("rejects a malformed business filter", async () => {
-    const response = await GET(new NextRequest(`${URL}?businessId=bad`));
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "invalid_business_id" });
+  it("supports explicit business search and page limits/offsets", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ total: 60 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const response = await GET(new NextRequest(`${URL}?q=نام&limit=25&offset=25`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      businessTotal: 60,
+      businessLimit: 25,
+      businessOffset: 25,
+      businessQuery: "نام",
+    });
+    expect(mocks.query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("count(*)::int"),
+      [null, "%نام%", "نام"],
+    );
+    expect(mocks.query).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining("LIMIT $4 OFFSET $5"),
+      [null, "%نام%", "نام", 25, 25],
+    );
+  });
+
+  it("rejects malformed business filter, query, limit and offset before querying", async () => {
+    for (const [query, error] of [
+      ["businessId=bad", "invalid_business_id"],
+      [`q=${"x".repeat(101)}`, "invalid_business_query"],
+      ["limit=0", "invalid_business_limit"],
+      ["limit=101", "invalid_business_limit"],
+      ["offset=-1", "invalid_business_offset"],
+      ["offset=abc", "invalid_business_offset"],
+    ]) {
+      const response = await GET(new NextRequest(`${URL}?${query}`));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error });
+    }
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 });
