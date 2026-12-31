@@ -9,6 +9,21 @@ const proposal = { type: "ar.receipt.record", title: "دریافت", summary: "�
 afterEach(() => vi.unstubAllGlobals());
 
 describe("applyProposalRequest (GH #1567 F7)", () => {
+  it("sends standing approval explicitly and explains a revoked grant", async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ error: "standing_consent_required", message: "server copy" }), { status: 403 },
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    const outcome = await applyProposalRequest(proposal, "audit-1", "standing", "a".repeat(64));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/ai/proposals/apply");
+    expect(JSON.parse(String(init.body))).toEqual({
+      auditId: "audit-1", approval: "standing", payloadHash: "a".repeat(64),
+    });
+    expect(outcome).toMatchObject({ ok: false, error: "request_failed" });
+    if (!outcome.ok) expect(outcome.detail).toContain("فقط این بار");
+  });
+
   it("refuses a proposal without an audit link and never calls any endpoint", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

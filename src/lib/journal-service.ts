@@ -13,6 +13,9 @@
  * through `integration/manual-journal.integration.test.ts`.
  */
 import { query } from "./db";
+import { resolveBusinessBranding } from "./business-branding";
+import { fiscalYearLabelForIsoDate } from "./voucher-numbering-service";
+import { documentTypeForSourceType, parseVoucherNumber } from "./voucher-numbering";
 import {
   encodeJournalCursor,
   JOURNAL_EXPORT_ROW_CAP,
@@ -62,6 +65,8 @@ export interface JournalLineRecord {
  * simply never returned them.
  */
 export interface JournalEntryRecord {
+  voucherNumber?: string | null;
+  voucherReference?: string | null;
   id: string;
   entryDate: string;
   postedAt: string;
@@ -113,6 +118,8 @@ export interface JournalPage {
 
 interface EntryRow extends Record<string, unknown> {
   id: string;
+  voucher_number: string | null;
+  voucher_reference: string | null;
   entry_date: string;
   posted_at: string;
   memo: string | null;
@@ -282,7 +289,7 @@ function journalScope(businessId: string, filters: JournalFilters): { sql: strin
   return { sql, args };
 }
 
-const ENTRY_COLUMNS = `je.id, je.entry_date::text AS entry_date, je.posted_at::text AS posted_at, je.memo,
+const ENTRY_COLUMNS = `je.id, je.voucher_number, je.voucher_reference, je.entry_date::text AS entry_date, je.posted_at::text AS posted_at, je.memo,
           je.source_type, je.source_id::text AS source_id,
           je.location_id, loc.name AS location_name,
           je.project_id, proj.name AS project_name,
@@ -354,6 +361,8 @@ async function attachLines(entries: EntryRow[]): Promise<JournalEntryRecord[]> {
     const entryLines = byEntry.get(row.id) ?? [];
     return {
       id: row.id,
+      voucherNumber: row.voucher_number,
+      voucherReference: row.voucher_reference,
       entryDate: row.entry_date,
       postedAt: row.posted_at,
       memo: row.memo,
@@ -383,6 +392,63 @@ async function attachLines(entries: EntryRow[]): Promise<JournalEntryRecord[]> {
     };
   });
 }
+
+interface VoucherAudit extends EntryRow {
+  proposedByName: string | null;
+  proposedAt: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  originalEntryId: string | null;
+  originalNumber: string | null;
+  reversalNumber: string | null;
+}
+
+/** A single scoped read, independent of register dates, paging and journal filters.
+ * Do not join evidence here: its metadata and bytes require separate media rights. */
+export async function readPostedVoucher(businessId: string, id: string, locations: readonly string[]) {
+  const { rows } = await query<VoucherAudit>(
+    `SELECT ${ENTRY_COLUMNS}, proposer.full_name AS "proposedByName", je.proposed_at::text AS "proposedAt",
+            approver.full_name AS "approvedByName", je.approved_at::text AS "approvedAt",
+            original.id AS "originalEntryId", original.voucher_number AS "originalNumber", rev.voucher_number AS "reversalNumber"
+       FROM journal_entries je
+       LEFT JOIN users u ON u.id = je.created_by
+       LEFT JOIN users proposer ON proposer.id = je.proposed_by
+       LEFT JOIN users approver ON approver.id = je.approved_by
+       LEFT JOIN users ru ON ru.id = je.reversed_by
+       LEFT JOIN locations loc ON loc.id = je.location_id AND loc.business_id = je.business_id
+       LEFT JOIN ai_projects proj ON proj.id = je.project_id AND proj.business_id = je.business_id
+       LEFT JOIN journal_entries original ON original.id = je.reverses_entry_id AND original.business_id = je.business_id
+          AND (original.location_id IS NULL OR original.location_id = ANY($3::uuid[]))
+       LEFT JOIN journal_entries rev ON rev.reverses_entry_id = je.id AND rev.business_id = je.business_id
+          AND (rev.location_id IS NULL OR rev.location_id = ANY($3::uuid[]))
+       LEFT JOIN LATERAL (SELECT sum(debit) AS total_debit FROM journal_lines WHERE entry_id = je.id) totals ON true
+      WHERE je.business_id = $1 AND je.id = $2 AND (je.location_id IS NULL OR je.location_id = ANY($3::uuid[]))`,
+    [businessId, id, locations],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const [entry] = await attachLines([row]);
+  const branding = await resolveBusinessBranding(businessId, entry.locationId);
+  const parsed = parseVoucherNumber(entry.voucherNumber);
+  const parties = [...new Set(entry.lines.flatMap(line => line.partyId ? [line.partyId] : []))];
+  const names = parties.length ? (await query<{ id: string; name: string }>(
+    "SELECT id, name FROM parties WHERE business_id = $1 AND id = ANY($2::uuid[])", [businessId, parties],
+  )).rows : [];
+  const partyNames = new Map(names.map(p => [p.id, p.name]));
+  return {
+    ...entry,
+    businessName: branding.businessName, logo: branding.logoDataUrl ?? null,
+    documentType: parsed?.documentType ?? documentTypeForSourceType(entry.sourceType),
+    fiscalYearLabel: parsed?.fiscalYearLabel ?? fiscalYearLabelForIsoDate(entry.entryDate),
+    proposedByName: row.proposedByName, proposedAt: row.proposedAt,
+    approvedByName: row.approvedByName, approvedAt: row.approvedAt,
+    isReversal: entry.reversesEntryId !== null,
+    reversesEntryId: row.originalEntryId, originalNumber: row.originalNumber, reversalNumber: row.reversalNumber,
+    lines: entry.lines.map(line => ({ ...line, partyName: line.partyId ? partyNames.get(line.partyId) ?? null : null })),
+  };
+}
+
+export type PostedVoucher = NonNullable<Awaited<ReturnType<typeof readPostedVoucher>>>;
 
 /** One keyset page of the journal, plus the filter's true total on the first page. */
 export async function listJournalEntries(

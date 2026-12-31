@@ -31,7 +31,8 @@ const createCrmActivityMock = vi.fn(async (businessId: string, input: Record<str
 vi.mock("@/lib/auth", () => ({
   withTenantScope: (fn: (req: Request) => Promise<Response>) => fn,
   requirePermission: vi.fn(async () => ({
-    session: { id: "user-1", businessId: "biz-1", role: "Owner", fullName: "مدیر" },
+    session: { sub: "user-1", businessId: "biz-1", role: "Owner", fullName: "مدیر",
+      employeeSessionId: "login-a", nativeDeviceId: "device-1", nativeDeviceGeneration: 1 },
     error: null,
   })),
 }));
@@ -337,6 +338,18 @@ describe("CRM caller ID sync and post-call activity payload", () => {
     expect(parsedByServer.input.roles).toEqual(["Customer"]);
   });
 
+  it("rejects an Android call saved after a business switch, even with no customer ID", async () => {
+    createCrmActivityMock.mockClear();
+    const response = await postCrmActivity(new NextRequest("https://biza-miz.test/api/crm/activities", {
+      method: "POST",
+      body: JSON.stringify({ kind: "call", subject: "Call", androidCall: {
+        businessId: "previous", userId: "user-1", deviceId: "device-1", generation: 1, sessionId: "login-a",
+      } }),
+    }));
+    expect(response.status).toBe(403);
+    expect(createCrmActivityMock).not.toHaveBeenCalled();
+  });
+
   it("submits post-call and quick-create payloads directly to the POST /api/crm/activities route handler with 201 Created", async () => {
     createCrmActivityMock.mockClear();
     const customerUuid = "11111111-2222-4333-8444-555555555555";
@@ -355,7 +368,9 @@ describe("CRM caller ID sync and post-call activity payload", () => {
       new NextRequest("https://biza-miz.test/api/crm/activities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(postCallPayload),
+        body: JSON.stringify({ ...postCallPayload, androidCall: {
+          businessId: "biz-1", userId: "user-1", deviceId: "device-1", generation: 1, sessionId: "login-a",
+        } }),
       }),
     );
     expect(postCallRes.status).toBe(201);

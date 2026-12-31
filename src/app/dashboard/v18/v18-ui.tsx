@@ -42,6 +42,7 @@ export function V18Button({
   children,
   className = "",
   disabled,
+  buttonRef,
   ...rest
 }: {
   variant?: "default" | "primary" | "soft" | "danger" | "ghost";
@@ -49,6 +50,7 @@ export function V18Button({
   busy?: boolean;
   busyLabel?: string;
   icon?: LucideIcon;
+  buttonRef?: Ref<HTMLButtonElement>;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const variantClass =
     variant === "primary"
@@ -62,6 +64,7 @@ export function V18Button({
             : "";
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...rest}
       disabled={disabled || busy}
@@ -141,7 +144,7 @@ export function V18Kpi({
   className = "",
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   unit?: string;
   hint?: ReactNode;
   icon?: LucideIcon;
@@ -364,6 +367,8 @@ export function V18SlideOver({
     document.body.style.overflow = "hidden";
     closeRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
+      // A nested Jalali picker consumes Escape at document level first.
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -389,10 +394,10 @@ export function V18SlideOver({
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = overflow;
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey);
       if (previous.current instanceof HTMLElement) previous.current.focus({ preventScroll: true });
     };
   }, [open]);

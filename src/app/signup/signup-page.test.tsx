@@ -7,7 +7,7 @@
  * onboarding, or go to sign-in when the proved number already belongs to an
  * account — without ever exposing an OTP or a full number in a failure message.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.hoisted(() => vi.fn());
@@ -64,6 +64,22 @@ async function requestCode() {
 }
 
 describe("the signup form", () => {
+  it("explains personal signup before business setup and links staff back to login", () => {
+    renderSignup();
+
+    expect(screen.getByRole("heading", { name: "ساخت حساب شخصی" })).toBeTruthy();
+    expect(screen.getByText(/صاحب کسب‌وکار جدید.*ابتدا.*حساب شخصی/)).toBeTruthy();
+    expect(screen.getByText(/پس از تأیید پیامک، می‌توانید راه‌اندازی کسب‌وکار/)).toBeTruthy();
+    const nav = within(screen.getByRole("navigation", { name: "ورود یا ساخت حساب" }));
+    const signup = nav.getByRole("link", { name: "ساخت حساب" });
+    expect(signup.getAttribute("aria-current")).toBe("page");
+    expect(signup.getAttribute("href")).toBe("/signup");
+    expect(nav.getByRole("link", { name: "ورود به حساب" }).hasAttribute("aria-current")).toBe(false);
+    expect(screen.getAllByRole("link", { name: "ورود به حساب" }).map((link) => link.getAttribute("href")))
+      .toEqual(["/login", "/login"]);
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
+
   it("asks for exactly first name, last name and mobile", () => {
     renderSignup();
 

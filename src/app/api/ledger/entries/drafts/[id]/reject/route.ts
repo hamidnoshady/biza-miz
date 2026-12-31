@@ -1,3 +1,5 @@
+import { evidenceScope } from "@/lib/journal-evidence-access";
+import { EvidenceError } from "@/lib/journal-evidence";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenantScope, requirePermission } from "@/lib/auth";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -28,7 +30,7 @@ interface Ctx {
  * reason documented on that route.
  */
 export const POST = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
-  const { session, error } = await requirePermission(PERMISSIONS.ledgerView);
+  const { session, membership, error } = await requirePermission(PERMISSIONS.ledgerView);
   if (error) return error;
 
   const { id } = await ctx.params;
@@ -54,13 +56,14 @@ export const POST = withTenantScope(async (request: NextRequest, ctx: Ctx) => {
       businessId: session.businessId,
       draftId: id,
       actorId: session.sub,
+      evidenceAccess: () => evidenceScope(session, membership.permissions),
       reason: typeof body.reason === "string" ? body.reason : null,
       // A reviewer owes the drafter an explanation; the drafter owes nobody one.
       requireReason: !isAuthor,
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    if (err instanceof ManualJournalError) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (err instanceof ManualJournalError || err instanceof EvidenceError) return NextResponse.json({ error: err.message }, { status: err.status });
     throw err;
   }
 });

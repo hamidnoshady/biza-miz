@@ -18,7 +18,7 @@
  *  - The account picker derived "leaf" from the active accounts only, so a
  *    parent whose only child was archived was offered and then refused.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toPersianDigits } from "@/lib/digits";
@@ -27,6 +27,23 @@ import { ManualEntrySection } from "./manual-entry-section";
 import type { AccountRow, Runner } from "./accounting-manager";
 
 afterEach(cleanup);
+
+const receipt = { id: "f1000000-0000-4000-8000-000000000001", fileName: "رسید.pdf" };
+const scan = { id: "f1000000-0000-4000-8000-000000000002", fileName: "تصویر.png" };
+const linkId = "f1000000-0000-4000-8000-000000000003";
+const chooser = "انتخاب آزمایشی";
+
+vi.mock("@/app/dashboard/media/media-picker", () => ({
+  MediaPickerDialog: ({ multiple, canUpload, onPickMultiple }: {
+    multiple: boolean;
+    canUpload: boolean;
+    onPickMultiple: (files: (typeof receipt)[]) => void;
+  }) => (
+    <div role="dialog" data-upload={String(canUpload)} data-multiple={String(multiple)}>
+      <button type="button" onClick={() => onPickMultiple([receipt, scan, receipt])}>{chooser}</button>
+    </div>
+  ),
+}));
 
 const CASH = "11111111-1111-4111-8111-111111111111";
 const EXPENSE = "22222222-2222-4222-8222-222222222222";
@@ -147,6 +164,74 @@ async function fillBalancedDocument(
     }
   }
 }
+
+describe("ManualEntrySection — voucher evidence", () => {
+  const evidenceUrl = `/api/ledger/evidence/draft/${DRAFT_ID}`;
+  const item = { id: linkId, assetId: receipt.id, title: receipt.fileName, mimeType: "application/pdf" };
+  const reply = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
+
+  it("selects multiple library files, removes a selection, and includes only retained links in draft creation", async () => {
+    const user = userEvent.setup();
+    renderSection({ canViewEvidence: true, canUploadEvidence: true });
+    await fillBalancedDocument(user);
+    const form = screen.getByRole("region", { name: "پیوست‌های سند جدید" });
+    expect(form.getAttribute("dir")).toBe("rtl");
+    expect(form.querySelector(".v18-panel")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "افزودن فایل" }));
+    const picker = screen.getByRole("dialog");
+    expect(picker.getAttribute("data-multiple")).toBe("true");
+    expect(picker.getAttribute("data-upload")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: chooser }));
+    expect(screen.getAllByRole("link", { name: receipt.fileName })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: scan.fileName })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `حذف پیوند ${scan.fileName}` }));
+    fireEvent.click(screen.getByRole("button", { name: "ثبت پیش‌نویس" }));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url, init]) => url === "/api/ledger/entries/drafts" && init?.method === "POST");
+      expect(JSON.parse(call?.[1].body).evidence).toEqual([{ assetId: receipt.id }]);
+    });
+  });
+
+  it("previews and downloads through the authorized draft link and retains evidence on failed posting", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === evidenceUrl) return reply({ items: [item] });
+      if (url.endsWith("/approve")) return reply({ error: "posting_failed" }, 409);
+      return reply(draftPage());
+    });
+    renderSection({ canViewEvidence: true, canPropose: false });
+    fireEvent.click(await screen.findByRole("button", { name: "مشاهده پیوست‌ها" }));
+    const preview = await screen.findByRole("link", { name: `نمایش ${receipt.fileName}` });
+    expect(preview.getAttribute("href")).toBe(`${evidenceUrl}?file=${linkId}`);
+    expect(screen.getByRole("link", { name: `دریافت ${receipt.fileName}` }).getAttribute("href"))
+      .toBe(`${evidenceUrl}?file=${linkId}&download=1`);
+    expect(screen.queryByRole("button", { name: /افزودن فایل|حذف پیوند/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ثبت" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      `/api/ledger/entries/drafts/${DRAFT_ID}/approve`, expect.objectContaining({ method: "POST" }),
+    ));
+    expect(await screen.findByRole("link", { name: `نمایش ${receipt.fileName}` })).toBeTruthy();
+    expect(screen.getByText("اجاره اسفند")).toBeTruthy();
+  });
+
+  it("allows the owner to unlink and select existing assets without upload permission", async () => {
+    let removed = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === `${evidenceUrl}?link=${linkId}` && init?.method === "DELETE") {
+        removed = true;
+        return reply({ removed });
+      }
+      if (url === evidenceUrl) return reply({ items: removed ? [] : [item] });
+      return reply(draftPage());
+    });
+    renderSection({ canViewEvidence: true, canApprove: false, currentUserId: "user-2" });
+    const region = await screen.findByRole("region", { name: "پیوست‌های پیش‌نویس" });
+    fireEvent.click(await screen.findByRole("button", { name: "مشاهده پیوست‌ها" }));
+    fireEvent.click(await screen.findByRole("button", { name: `حذف پیوند ${receipt.fileName}` }));
+    expect(await screen.findByText("پیوستی ثبت نشده است.")).toBeTruthy();
+    fireEvent.click(within(region).getByRole("button", { name: "افزودن فایل" }));
+    expect(screen.getByRole("dialog").getAttribute("data-upload")).toBe("false");
+  });
+});
 
 describe("ManualEntrySection — the create form", () => {
   it("adds a row without submitting the document underneath", async () => {

@@ -1,0 +1,69 @@
+/* The individual voucher uses the shared #815 body print portal. */
+.sheet {
+  display: none;
+}
+
+@page individual-voucher {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  .sheet {
+    page: individual-voucher;
+    display: block;
+    background: white;
+    color: #111;
+    direction: rtl;
+    font-size: 10pt;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .sheet header {
+    position: relative;
+    border-block-end: 1px solid #444;
+    margin-block-end: 4mm;
+    padding-block-end: 2mm;
+    break-inside: avoid;
+  }
+
+  .sheet header img {
+    float: left;
+    max-width: 28mm;
+    max-height: 15mm;
+  }
+
+  .sheet h1 { font-size: 17pt; }
+  .sheet h2 { font-size: 12pt; margin-top: 4mm; break-after: avoid; }
+
+  .sheet dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2mm 3mm;
+    font-size: 9pt;
+  }
+
+  .sheet dt { font-weight: 600; }
+  .sheet dt, .sheet li span { color: #333; }
+  .sheet dl > div, .sheet li { break-inside: avoid; }
+
+  .sheet table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-block: 4mm 2mm;
+    font-size: 9pt;
+  }
+
+  .sheet th, .sheet td {
+    padding: 1.6mm;
+    border-bottom: 1px solid #aaa;
+    color: #111;
+    vertical-align: top;
+  }
+
+  .sheet thead, .sheet tfoot { background: white; }
+  .sheet thead { display: table-header-group; }
+  .sheet tfoot { display: table-row-group; }
+  .sheet tr { break-inside: avoid; }
+}

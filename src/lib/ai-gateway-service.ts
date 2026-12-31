@@ -65,6 +65,7 @@ import {
 import { chatCompletionsUrl } from "./ai";
 import { normalizeProviderError, providerErrorReason } from "./ai-provider-errors";
 import { encryptSecret, readStoredSecret, resolveEncryptionKey } from "./integrations/secrets";
+import { isUuid } from "./uuid";
 
 /** Management calls are operator-facing: fail them fast rather than hang a page. */
 const MANAGEMENT_TIMEOUT_MS = 10_000;
@@ -606,6 +607,10 @@ function rowToBusinessGateway(row: BusinessGatewayRow): BusinessGateway {
   };
 }
 
+function isGatewayScope(businessId: string, locationId: string | null): boolean {
+  return isUuid(businessId) && (locationId === null || isUuid(locationId));
+}
+
 /**
  * Get gateway row for a business or a specific branch.
  * If locationId is provided, queries for that branch.
@@ -615,7 +620,10 @@ export async function getBusinessGateway(
   businessId: string,
   locationId?: string | null,
 ): Promise<BusinessGateway | null> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
+  // A malformed branch is not a missing row: callers may inherit the
+  // business credential for a missing row, but must not do so on bad input.
+  if (!isGatewayScope(businessId, loc)) throw new BusinessLocationMismatchError();
   const { rows } = await query<BusinessGatewayRow>(
     `SELECT ${BUSINESS_GATEWAY_COLUMNS}
        FROM ai_business_gateway
@@ -640,6 +648,7 @@ export async function getBranchGateway(
 
 /** List all branch gateways for a business. */
 export async function listBranchGateways(businessId: string): Promise<BusinessGateway[]> {
+  if (!isUuid(businessId)) return [];
   const { rows } = await query<BusinessGatewayRow>(
     `SELECT ${BUSINESS_GATEWAY_COLUMNS}
        FROM ai_business_gateway
@@ -655,6 +664,8 @@ export async function listBusinessGateways(
   businessId?: string,
   locationId?: string | null,
 ): Promise<BusinessGateway[]> {
+  if (businessId !== undefined && !isUuid(businessId)) return [];
+  if (locationId != null && !isUuid(locationId)) return [];
   return withoutTenantScope("platform", async () => {
     let sql = `SELECT ${BUSINESS_GATEWAY_COLUMNS} FROM ai_business_gateway`;
     const params: unknown[] = [];
@@ -695,6 +706,7 @@ export async function listBusinessGatewaysForConsole(
 ): Promise<BusinessGateway[]> {
   const uniqueBusinessIds = [...new Set(businessIds)];
   if (uniqueBusinessIds.length === 0 && !focusedBranch) return [];
+  if (uniqueBusinessIds.some((id) => !isUuid(id))) return [];
   return withoutTenantScope("platform", async () => {
     const { rows } = await query<BusinessGatewayRow>(
       `SELECT ${BUSINESS_GATEWAY_COLUMNS}
@@ -735,7 +747,8 @@ export async function saveBusinessGateway(
   businessId: string,
   locationId?: string | null,
 ): Promise<BusinessGateway> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
+  if (!isGatewayScope(businessId, loc)) throw new BusinessLocationMismatchError();
   await query(
     `INSERT INTO ai_business_gateway (business_id, location_id, updated_at)
      VALUES ($1, $2, now())
@@ -873,7 +886,8 @@ export async function locationBelongsToBusiness(
   businessId: string,
   locationId: string | null,
 ): Promise<boolean> {
-  if (!locationId) return true;
+  if (!isGatewayScope(businessId, locationId)) return false;
+  if (locationId === null) return true;
   return withoutTenantScope("platform", async () => {
     const { rows } = await query<{ ok: boolean }>(
       `SELECT EXISTS (
@@ -894,7 +908,8 @@ async function assertLocationBelongsToBusiness(businessId: string, locationId: s
 
 /** Forget the virtual key and the row that held it. Platform scope. */
 export async function clearVirtualKey(businessId: string, locationId?: string | null): Promise<void> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
+  if (!isGatewayScope(businessId, loc)) throw new BusinessLocationMismatchError();
   await withoutTenantScope("platform", async () => {
     await query(
       `DELETE FROM ai_business_gateway
@@ -1213,7 +1228,7 @@ export async function provisionVirtualKey(
   config: AiGatewayConfig,
   input: VirtualKeyInput,
 ): Promise<BusinessGateway> {
-  const loc = input.locationId?.trim() || null;
+  const loc = input.locationId ?? null;
   await assertLocationBelongsToBusiness(input.businessId, loc);
   const alias = virtualKeyAlias(input.businessId, loc);
   const existing = await getBusinessGatewayOrEmpty(input.businessId, loc);
@@ -1304,6 +1319,7 @@ export async function provisionVirtualKey(
  * request returns — there is no second manual "generate key" step.
  */
 export async function autoProvisionBusinessVirtualKey(businessId: string): Promise<BusinessGateway | null> {
+  if (!isUuid(businessId)) return null;
   try {
     const [gateway] = await Promise.all([getAiGatewayConfig(), getPlatformAiConfig()]);
     if (!gateway.virtualKeysEnabled || !gateway.masterKey || !gateway.enabled) return null;
@@ -1358,8 +1374,10 @@ export async function ensureTenantVirtualKey(
   businessId: string,
   locationId?: string | null,
 ): Promise<BusinessGateway | null> {
-  const scope = locationId ? `${businessId}:${locationId}` : businessId;
-  const existing = await getBusinessGateway(businessId, locationId ?? null);
+  const loc = locationId ?? null;
+  if (!isGatewayScope(businessId, loc)) return null;
+  const scope = loc ? `${businessId}:${loc}` : businessId;
+  const existing = await getBusinessGateway(businessId, loc);
   if (existing?.virtualKey) return existing;
 
   const lastFailure = ensureKeyFailures.get(scope);
@@ -1369,14 +1387,14 @@ export async function ensureTenantVirtualKey(
   if (!gateway.enabled || !gateway.virtualKeysEnabled || !gateway.masterKey) return existing;
 
   try {
-    const row = await provisionVirtualKey(gateway, { businessId, locationId: locationId ?? null });
+    const row = await provisionVirtualKey(gateway, { businessId, locationId: loc });
     ensureKeyFailures.delete(scope);
     return row;
   } catch (error) {
     ensureKeyFailures.set(scope, Date.now());
     console.error("lazy tenant virtual key provisioning failed", {
       businessId,
-      locationId: locationId ?? null,
+      locationId: loc,
       error: error instanceof Error ? error.message : error,
     });
     return existing;
@@ -1450,7 +1468,7 @@ export async function revokeVirtualKey(
   businessId: string,
   locationId?: string | null,
 ): Promise<RevokeKeyResult> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
   await assertLocationBelongsToBusiness(businessId, loc);
   const existing = await getBusinessGatewayOrEmpty(businessId, loc);
 
@@ -1597,7 +1615,7 @@ export async function rotateVirtualKey(
   businessId: string,
   locationId?: string | null,
 ): Promise<BusinessGateway> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
   await assertLocationBelongsToBusiness(businessId, loc);
   const existing = await getBusinessGatewayOrEmpty(businessId, loc);
 
@@ -1651,7 +1669,7 @@ export async function verifyVirtualKey(
   locationId?: string | null,
   platformModel?: string,
 ): Promise<{ gateway: BusinessGateway | null; probe: GatewayProbe }> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
   await assertLocationBelongsToBusiness(businessId, loc);
   const existing = await getBusinessGatewayOrEmpty(businessId, loc);
   const model = resolveChatModel({
@@ -1749,7 +1767,7 @@ export async function refreshKeySpend(
   businessId: string,
   locationId?: string | null,
 ): Promise<BusinessGateway | null> {
-  const loc = locationId?.trim() || null;
+  const loc = locationId ?? null;
   await assertLocationBelongsToBusiness(businessId, loc);
   const existing = await getBusinessGatewayOrEmpty(businessId, loc);
   if (!existing?.virtualKey) return existing ?? null;

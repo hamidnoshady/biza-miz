@@ -15,7 +15,10 @@ import { NextResponse } from "next/server";
 import * as auth from "@/lib/auth";
 import * as setupState from "@/lib/setup-state";
 import * as syncEvents from "@/lib/sync-events";
+import { matchesQueueInstallation } from "@/lib/native-device-service";
 import { POST } from "./route";
+
+vi.mock("@/lib/native-device-service", () => ({ matchesQueueInstallation: vi.fn() }));
 
 vi.mock("@/lib/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth")>();
@@ -49,6 +52,58 @@ beforeEach(() => {
 function postRequest(body: unknown) {
   return { json: async () => body } as unknown as NextRequest;
 }
+
+describe("Android replay binding", () => {
+  const owner = { businessId: SESSION.businessId, userId: SESSION.sub, sessionId: "login-a", locationId: LOCATION_ID, deviceId: "device-a", installationId: "install-a", generation: 3 };
+  const events = [{ clientEventId: "evt-a", type: "order.create", occurredAt: "2026-12-30T00:00:00.000Z", payload: {}, androidOwner: owner }];
+
+  beforeEach(() => {
+    vi.mocked(auth.requireMember).mockResolvedValue({ session: {
+      ...SESSION, employeeSessionId: owner.sessionId, nativeDeviceId: owner.deviceId, nativeDeviceGeneration: owner.generation,
+    }, error: null } as never);
+  });
+
+  it.each([
+    { businessId: "biz-2" }, { userId: "user-2" }, { deviceId: "device-b" }, { generation: 2 },
+    { sessionId: "previous-login" }, { locationId: "other-store" }, { installationId: "" },
+    { sessionId: undefined, locationId: undefined },
+  ])(
+    "refuses a stale or mismatched Android batch (%j)", async (change) => {
+      expect((await POST(postRequest({ events, androidOwner: { ...owner, ...change } }))).status).toBe(403);
+      expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, { ...owner, businessId: "biz-2" }, { ...owner, sessionId: "old-login" }])(
+    "refuses an ambiguous or mixed batch before applying its first valid event (%j)", async (androidOwner) => {
+      vi.mocked(matchesQueueInstallation).mockResolvedValueOnce(true);
+      const mixed = [...events, { ...events[0], clientEventId: "evt-b", androidOwner }];
+      expect((await POST(postRequest({ events: mixed, androidOwner: owner }))).status).toBe(403);
+      expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a stale installation even when the device ID and generation match", async () => {
+    vi.mocked(matchesQueueInstallation).mockResolvedValueOnce(false);
+    expect((await POST(postRequest({ events, androidOwner: { ...owner, installationId: "install-b" } }))).status).toBe(403);
+    expect(matchesQueueInstallation).toHaveBeenCalledWith({ ...owner, installationId: "install-b" });
+    expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses an Android batch after logout into an unbound browser session", async () => {
+    vi.mocked(auth.requireMember).mockResolvedValue({ session: SESSION, error: null } as never);
+    expect((await POST(postRequest({ events, androidOwner: owner }))).status).toBe(403);
+    expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+  });
+
+  it("requires ownership on bound sessions and applies a matching batch", async () => {
+    vi.mocked(matchesQueueInstallation).mockResolvedValueOnce(true);
+    expect((await POST(postRequest({ events }))).status).toBe(403);
+    expect(syncEvents.applySyncEvent).not.toHaveBeenCalled();
+    expect((await POST(postRequest({ events, androidOwner: owner }))).status).toBe(200);
+    expect(syncEvents.applySyncEvent).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("POST /api/sync/events", () => {
   it("applies a legacy order action", async () => {

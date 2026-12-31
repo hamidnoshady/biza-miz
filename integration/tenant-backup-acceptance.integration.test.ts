@@ -36,7 +36,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../scripts/migrate";
 import { createAppRole, dropAppRole } from "../scripts/create-app-role";
 
@@ -572,6 +572,36 @@ describe("an interrupted upload is not a backup", () => {
 });
 
 describe("S3 outage: the failure is recorded, the artifact is queued, and reconnect drains it", () => {
+  it("uses database time for a due upload and the operator's retry backoff despite device clock skew", async () => {
+    const artifactName = "clock-probe.dump.enc";
+    await asTenant(bizA.id, () => hybrid.enqueueUpload({ businessId: bizA.id, artifactName, generation: 0 }));
+    const [queued] = await asTenant(bizA.id, () => hybrid.pendingUploads(bizA.id));
+    const due = Date.parse(queued.nextAttemptAt);
+    const upload = vi.fn().mockResolvedValue({ ok: false, error: "storage_unavailable" });
+    try {
+      vi.setSystemTime(due - 1);
+      await asTenant(bizA.id, () => hybrid.drainUploadQueue(bizA.id, upload));
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(upload).toHaveBeenCalledWith(artifactName, 0);
+      const { rows } = await seed.query<{ delay_ms: number; scheduled_after_enqueue: boolean }>(
+        `SELECT (extract(epoch FROM next_attempt_at - updated_at) * 1000)::int AS delay_ms,
+                updated_at >= enqueued_at AS scheduled_after_enqueue
+           FROM tenant_backup_upload_queue WHERE business_id = $1 AND artifact_name = $2`,
+        [bizA.id, artifactName],
+      );
+      expect(rows).toEqual([{ delay_ms: hybrid.queueBackoffMs(0), scheduled_after_enqueue: true }]);
+
+      // A fast device must not turn a future database deadline into an immediate retry.
+      vi.setSystemTime(due + 3_600_000);
+      const before = s3Requests;
+      const caughtUp = await asTenant(bizA.id, () => ops.catchUpBusinessUploads(bizA.id));
+      expect(caughtUp).toEqual({ attempted: 0, uploaded: 0, failed: 0, remaining: 1 });
+      expect(s3Requests).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers a queued upload without a second backup being taken", async () => {
     const artifact = await takeLocalBackup(bizA.id);
     s3Mode = "down";
