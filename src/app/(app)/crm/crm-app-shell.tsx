@@ -49,9 +49,10 @@ export function CrmAppShell({
 }) {
   const pathname = usePathname();
   const isOverview = pathname === "/crm/overview";
-  // The overview owns the page heading in both modes. Only the new global
-  // shell may omit the legacy app controls: it supplies its own search/AI.
-  if (isOverview && v18Enabled) {
+  // The overview owns the page heading in both modes. The appointments screen
+  // under V18 likewise supplies its own shell. Only the new global shell may
+  // omit the legacy app controls: it supplies its own search/AI.
+  if (v18Enabled && (isOverview || pathname === "/crm/appointments")) {
     return <div className="min-w-0">{children}</div>;
   }
   const heading = pathname === CRM_SETTINGS_HREF ? SETTINGS_HEADING : APP_HEADING;

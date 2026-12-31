@@ -102,6 +102,7 @@ describe("crmNavItemsForPermissions", () => {
       "directory",
       "activities",
       "cases",
+      "appointments",
     ]);
   });
 

@@ -1,0 +1,24 @@
+/* V18's unlayered 40px defaults otherwise win over the min-h-11 utility. */
+.target:global(.v18-input),
+.target:global(.v18-select),
+.target:global(.v18-btn) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.choice:global(.v18-btn) {
+  padding-inline: var(--v18-s2);
+}
+
+.choice:global(.v18-btn)[aria-pressed="true"] {
+  border-color: var(--v18-primary);
+  background: var(--v18-primary-soft);
+  color: var(--v18-text);
+}
+
+.wrap:global(.v18-btn) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

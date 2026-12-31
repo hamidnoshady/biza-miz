@@ -175,6 +175,7 @@ export const KNOWLEDGE_PAGES: readonly KnowledgePage[] = [
     ["/crm/client-campaigns", "کمپین کارفرما و بازده رسانه"],
     ["/crm/leads", "سرنخ‌ها"],
     ["/crm/activities", "کارها و پیگیری‌ها"],
+    ["/crm/appointments", "نوبت خدمات"],
     ["/crm/cases", "تیکت‌های خدمات"],
     ["/crm/segments", "بخش‌بندی مشتری"],
     ["/crm/consent", "رضایت ارتباط"],

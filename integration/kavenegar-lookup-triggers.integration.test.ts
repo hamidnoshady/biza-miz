@@ -280,7 +280,7 @@ describe("configuring an automation", () => {
     await triggers.saveTriggerSetting({ businessId: alpha.businessId, trigger: "order_ready", templateId });
 
     const settings = await triggers.listTriggerSettings(alpha.businessId);
-    expect(settings.map((setting) => setting.trigger)).toEqual(["order_ready", "payment_received"]);
+    expect(settings.map((setting) => setting.trigger)).toEqual(["order_ready", "payment_received", "appointment_confirmed", "appointment_reminder"]);
     const ready = settings.find((setting) => setting.trigger === "order_ready")!;
     expect(ready.enabled).toBe(true);
     expect(ready.templateId).toBe(templateId);

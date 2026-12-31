@@ -20,11 +20,11 @@ describe("libraryEntryView — what a business owner reads", () => {
   });
 
   it("says which automations the message can serve, using the send path's own check", () => {
-    // An order-ready message fills a name and a store, so it serves that event
+    // A customer name and store can serve orders or appointments,
     // and not a payment receipt — computed by `checkTriggerTemplate`, which is
     // what `sendManagedLookup` refuses with, so the screen cannot offer a
     // pairing the server would reject.
-    expect(libraryEntryView(entry).triggers.map((trigger) => trigger.key)).toEqual(["order_ready"]);
+    expect(libraryEntryView(entry).triggers.map((trigger) => trigger.key)).toEqual(["order_ready", "appointment_confirmed", "appointment_reminder"]);
     expect(
       libraryEntryView({ ...entry, variables: ["amount", "store_name"] }).triggers.map((t) => t.key),
     ).toEqual(["payment_received"]);

@@ -12,8 +12,10 @@ import {
 } from "./lookup-trigger-facts";
 
 describe("the trigger vocabulary is closed", () => {
-  it("has exactly the two business events the issue names", () => {
-    expect([...MANAGED_LOOKUP_TRIGGERS]).toEqual(["order_ready", "payment_received"]);
+  it("has exactly the four managed business events", () => {
+    expect([...MANAGED_LOOKUP_TRIGGERS]).toEqual([
+      "order_ready", "payment_received", "appointment_confirmed", "appointment_reminder",
+    ]);
   });
 
   it("refuses the login code, because auth must not ride on a tenant wallet", () => {
@@ -25,6 +27,8 @@ describe("the trigger vocabulary is closed", () => {
     expect(isManagedLookupTrigger("login_code")).toBe(false);
     expect(isManagedLookupTrigger("order_ready")).toBe(true);
     expect(isManagedLookupTrigger("payment_received")).toBe(true);
+    expect(isManagedLookupTrigger("appointment_confirmed")).toBe(true);
+    expect(isManagedLookupTrigger("appointment_reminder")).toBe(true);
     expect(isManagedLookupTrigger(undefined)).toBe(false);
     expect(isManagedLookupTrigger("")).toBe(false);
   });
@@ -81,6 +85,8 @@ describe("checkTriggerTemplate — a mapping that cannot be filled never reaches
   it("accepts a template whose variables the event supplies", () => {
     expect(checkTriggerTemplate("order_ready", ["customer_name", "store_name"])).toBeNull();
     expect(checkTriggerTemplate("payment_received", ["amount", "store_name"])).toBeNull();
+    expect(checkTriggerTemplate("appointment_confirmed", ["customer_name", "store_name", "date"])).toBeNull();
+    expect(checkTriggerTemplate("appointment_reminder", ["amount"])).toBe("trigger_variable_unsupported");
   });
 
   it("refuses a template with no declared variables", () => {
@@ -108,6 +114,20 @@ describe("triggerEventKey — the identity of the fact, not of the attempt", () 
     expect(triggerEventKey("order_ready", "22222222-2222-4222-8222-222222222222")).not.toBe(
       triggerEventKey("order_ready", orderId),
     );
+  });
+});
+
+describe("appointment facts", () => {
+  it("use the branch's local day and render it as Jalali, even across UTC midnight", () => {
+    const values = triggerValues("appointment_reminder", {
+      customerName: "سارا", storeName: "مرکز نمونه",
+      startsAt: new Date("2026-03-20T20:45:00Z"), timeZone: "Asia/Tehran",
+    }, ["date"]);
+    expect(values).toEqual({ date: "2026-03-21" });
+    for (const trigger of ["appointment_confirmed", "appointment_reminder"] as const) {
+      expect(previewTriggerMessage({ trigger, body: "نوبت %token در %token2", declared: ["store_name", "date"] }))
+        .toMatch(/^نوبت مرکز خدمات نمونه در ۱۴۰۵\/[۰-۹]{2}\/[۰-۹]{2}$/);
+    }
   });
 });
 
