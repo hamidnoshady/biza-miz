@@ -169,7 +169,7 @@ export function BillingUsageTab() {
 
 // ---------------------------------------------------------------------------
 
-function AiRatesCard({
+export function AiRatesCard({
   rates,
   canManage,
   busy,
@@ -229,7 +229,6 @@ function AiRatesCard({
     const parsedOutput = parseSafeIntInput(outputRate, { min: 0 });
     const parsedMargin = parseSafeIntInput(marginPct, { min: 0, max: 1000 });
     if (
-      parsedUsd === null ||
       parsedMaxTurn === null ||
       parsedInput === null ||
       parsedOutput === null ||

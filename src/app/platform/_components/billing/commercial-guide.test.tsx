@@ -26,7 +26,13 @@ import { BillingCommercialGuide } from "./commercial-guide";
 import { BillingTabBar } from "./tab-bar";
 import { UnsavedChangesProvider, useUnsavedForm } from "./unsaved-changes-provider";
 import { limitText, planAiCreditText, planPriceText } from "./plans-tab";
-import { parseUsdRialRateInput, usdRialRateStatusText } from "./usage-tab";
+import { AiRatesCard, parseUsdRialRateInput, usdRialRateStatusText } from "./usage-tab";
+
+const mocks = vi.hoisted(() => ({ platformFetch: vi.fn() }));
+vi.mock("@/lib/platform-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/platform-client")>();
+  return { ...actual, platformFetch: mocks.platformFetch };
+});
 
 afterEach(() => cleanup());
 beforeEach(() => {
@@ -96,6 +102,82 @@ describe("FX conversion rate schema semantics", () => {
     expect(usdRialRateStatusText(0)).toContain("تعیین نشده");
     expect(usdRialRateStatusText(0)).not.toContain("رایگان");
     expect(usdRialRateStatusText(700_000)).toContain("۷۰۰٬۰۰۰");
+  });
+
+  it("submits blank FX as usdRialRate: null alongside valid other AI fields", async () => {
+    const user = userEvent.setup();
+    mocks.platformFetch.mockResolvedValue({ ok: true, status: 200, data: { ai: {} } });
+    const rates = {
+      messaging: { rate: { smsRialPerSegment: 1000, emailRialPerSend: 500 } },
+      media: { billingEnabled: false, dailyFlatRial: 0, dailyPerGbRial: 0, freeQuotaMb: 0, enhancePriceRial: 0 },
+      ai: {
+        usdRialRate: null,
+        gatewayCostingEnabled: false,
+        inputCostRialPerMillion: 100,
+        outputCostRialPerMillion: 200,
+        revenueMarginPercent: 10,
+        maxTurnRial: 50_000,
+      },
+    };
+    render(
+      <AiRatesCard
+        rates={rates}
+        canManage
+        busy={false}
+        onBusy={vi.fn()}
+        onSaved={vi.fn()}
+        onError={vi.fn()}
+      />,
+    );
+
+    expect((screen.getByLabelText(/نرخ تبدیل دلار به ریال/) as HTMLInputElement).value).toBe("");
+    await user.click(screen.getByRole("button", { name: /ذخیرهٔ تعرفهٔ هوش مصنوعی/ }));
+
+    await vi.waitFor(() =>
+      expect(mocks.platformFetch).toHaveBeenCalledWith(
+        "/api/platform/billing/rates",
+        expect.objectContaining({
+          method: "PUT",
+          body: expect.objectContaining({
+            ai: expect.objectContaining({ usdRialRate: null }),
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("still rejects zero FX without submitting", async () => {
+    const user = userEvent.setup();
+    mocks.platformFetch.mockClear();
+    const onError = vi.fn();
+    const rates = {
+      messaging: { rate: { smsRialPerSegment: 1000, emailRialPerSend: 500 } },
+      media: { billingEnabled: false, dailyFlatRial: 0, dailyPerGbRial: 0, freeQuotaMb: 0, enhancePriceRial: 0 },
+      ai: {
+        usdRialRate: null,
+        gatewayCostingEnabled: false,
+        inputCostRialPerMillion: 100,
+        outputCostRialPerMillion: 200,
+        revenueMarginPercent: 10,
+        maxTurnRial: 50_000,
+      },
+    };
+    render(
+      <AiRatesCard
+        rates={rates}
+        canManage
+        busy={false}
+        onBusy={vi.fn()}
+        onSaved={vi.fn()}
+        onError={onError}
+      />,
+    );
+
+    await user.type(screen.getByLabelText(/نرخ تبدیل دلار به ریال/), "0");
+    await user.click(screen.getByRole("button", { name: /ذخیرهٔ تعرفهٔ هوش مصنوعی/ }));
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining("بزرگ‌تر از صفر")));
+    expect(mocks.platformFetch).not.toHaveBeenCalled();
   });
 });
 
