@@ -36,18 +36,26 @@ import { loadPrintIdentity } from "./printing/identity";
 import { formatJalali } from "./jalali";
 import { businessDateSql, type WarehouseRegisterFamily } from "./warehouse-document-register";
 
-const TABLES: Record<WarehouseRegisterFamily, { header: string; lines: string; itemJoin: string; name: string }> = {
+const TABLES: Record<WarehouseRegisterFamily, {
+  header: string;
+  lines: string;
+  itemJoin: string;
+  name: string;
+  attachments: string;
+}> = {
   fnb: {
     header: "warehouse_documents",
     lines: "warehouse_document_lines",
     itemJoin: "inventory_items",
     name: "item_name",
+    attachments: "warehouse_document_attachments",
   },
   retail: {
     header: "retail_warehouse_documents",
     lines: "retail_warehouse_document_lines",
     itemJoin: "items",
     name: "item_name",
+    attachments: "retail_warehouse_document_attachments",
   },
 };
 
@@ -70,6 +78,7 @@ export interface PrintableWarehouseDocument {
   isReversal: boolean;
   reversedOfVoucher: string | null;
   totalValueRial: string;
+  attachmentNames: string[];
   lines: Array<{
     name: string;
     unit: string | null;
@@ -176,6 +185,15 @@ export async function loadPrintableWarehouseDocument(input: {
     [doc.id],
   );
 
+  const { rows: attachmentRows } = await query<{ file_name: string }>(
+    `SELECT m.file_name
+       FROM ${tables.attachments} a
+       JOIN media_assets m ON m.id = a.media_asset_id AND m.business_id = a.business_id
+      WHERE a.business_id = $1 AND a.document_id = $2
+      ORDER BY a.created_at, a.media_asset_id`,
+    [input.businessId, doc.id],
+  );
+
   return {
     id: doc.id,
     kind: doc.kind,
@@ -195,6 +213,7 @@ export async function loadPrintableWarehouseDocument(input: {
     isReversal: doc.is_reversal,
     reversedOfVoucher: doc.reversed_of_voucher,
     totalValueRial: doc.total_value_rial,
+    attachmentNames: attachmentRows.map((row) => row.file_name),
     lines: lineRows.map((line) => ({
       name: line.name,
       unit: line.unit,
@@ -229,6 +248,10 @@ export function buildWarehousePrintData(input: {
       doc.reversedOfVoucher ? `برگشتِ سند ${doc.reversedOfVoucher}` : "سند برگشتی",
     );
   }
+  const attachmentNames = doc.attachmentNames ?? [];
+  const attachmentNote = attachmentNames.length
+    ? `پیوست‌ها: ${attachmentNames.join("، ")}`
+    : null;
   return {
     business: input.business,
     title: doc.isReversal ? `${title} (برگشت)` : title,
@@ -249,7 +272,7 @@ export function buildWarehousePrintData(input: {
     discount: 0,
     tax: 0,
     total,
-    note: [doc.note, doc.reversalReason].filter(Boolean).join(" — ") || null,
+    note: [doc.note, doc.reversalReason, attachmentNote].filter(Boolean).join(" — ") || null,
     unit: input.unit,
   };
 }

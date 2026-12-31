@@ -267,6 +267,7 @@ export const MEMBER_HISTORY_RECORD_ATTRIBUTIONS: readonly MemberAttribution[] = 
   { table: 'production_runs', columns: ["produced_by"] },
   { table: 'purchases', columns: ["created_by"], scope: { kind: 'location' } },
   { table: 'repair_tickets', columns: ["created_by"], scope: { kind: 'location' } },
+  { table: 'retail_warehouse_document_attachments', columns: ["created_by"] },
   { table: 'retail_warehouse_documents', columns: ["created_by"] },
   { table: 'serial_preowned_intakes', columns: ["created_by"] },
   { table: 'serial_reservations', columns: ["created_by"] },
@@ -293,6 +294,7 @@ export const MEMBER_HISTORY_RECORD_ATTRIBUTIONS: readonly MemberAttribution[] = 
   // member's upload sessions are re-attributed like every other attribution.
   { table: 'tenant_backup_upload_sessions', columns: ["created_by"] },
   { table: 'voucher_renumber_log', columns: ["performed_by"] },
+  { table: 'warehouse_document_attachments', columns: ["created_by"] },
   { table: 'warehouse_documents', columns: ["created_by"] },
   { table: 'weight_counts', columns: ["created_by"], scope: { kind: 'location' } },
 ];
