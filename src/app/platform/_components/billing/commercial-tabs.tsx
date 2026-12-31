@@ -19,6 +19,8 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { platformFetch } from "@/lib/platform-client";
 import { platformErrorText } from "@/lib/platform-errors";
 import { TermDiscountCard } from "./term-discount-card";
+import { useUnsavedForm } from "./unsaved-changes-provider";
+import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 
 interface MeterRow {
   key: string;
@@ -114,22 +116,58 @@ export function BillingRulesTab() {
   const [defaultSpendAction, setDefaultSpendAction] = useState("warn_only");
   const [taxRateBps, setTaxRateBps] = useState("");
   const [footer, setFooter] = useState("");
+  const [baseline, setBaseline] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const settings = query.data?.settings;
   useEffect(() => {
     if (!settings) return;
-    setInvoicePrefix(String(settings.invoice_prefix ?? "INV"));
-    setDueDays(String(settings.default_due_days ?? 7));
-    setGraceDays(String(settings.default_grace_days ?? 3));
-    setRounding(settings.rounding === "floor" ? "floor" : "ceil");
-    setMinTopUp(String(settings.minimum_top_up_rial ?? 100000));
-    setOveragePolicy(settings.overage_policy === "block" ? "block" : "charge");
-    setDefaultSpendAction(String(settings.default_spend_action ?? "warn_only"));
-    setTaxRateBps(String(settings.tax_rate_bps ?? 0));
-    setFooter(String(settings.invoice_footer ?? ""));
+    const next: {
+      invoicePrefix: string;
+      dueDays: string;
+      graceDays: string;
+      rounding: "ceil" | "floor";
+      minTopUp: string;
+      overagePolicy: "charge" | "block";
+      defaultSpendAction: string;
+      taxRateBps: string;
+      footer: string;
+    } = {
+      invoicePrefix: String(settings.invoice_prefix ?? "INV"),
+      dueDays: String(settings.default_due_days ?? 7),
+      graceDays: String(settings.default_grace_days ?? 3),
+      rounding: settings.rounding === "floor" ? "floor" : "ceil",
+      minTopUp: String(settings.minimum_top_up_rial ?? 100000),
+      overagePolicy: settings.overage_policy === "block" ? "block" : "charge",
+      defaultSpendAction: String(settings.default_spend_action ?? "warn_only"),
+      taxRateBps: String(settings.tax_rate_bps ?? 0),
+      footer: String(settings.invoice_footer ?? ""),
+    };
+    setInvoicePrefix(next.invoicePrefix);
+    setDueDays(next.dueDays);
+    setGraceDays(next.graceDays);
+    setRounding(next.rounding);
+    setMinTopUp(next.minTopUp);
+    setOveragePolicy(next.overagePolicy);
+    setDefaultSpendAction(next.defaultSpendAction);
+    setTaxRateBps(next.taxRateBps);
+    setFooter(next.footer);
+    setBaseline(JSON.stringify(next));
   }, [settings]);
+
+  const current = JSON.stringify({
+    invoicePrefix,
+    dueDays,
+    graceDays,
+    rounding,
+    minTopUp,
+    overagePolicy,
+    defaultSpendAction,
+    taxRateBps,
+    footer,
+  });
+  useUnsavedForm(baseline !== null && current !== baseline);
 
   if (query.loading) return <SkeletonRows rows={4} />;
   if (query.errorText) return <ErrorBox>{query.errorText}</ErrorBox>;
@@ -475,6 +513,7 @@ export function BillingSpendTab() {
   const [thresholds, setThresholds] = useState("50, 75, 90, 100");
   const [action, setAction] = useState("warn_only");
   const [currentSpend, setCurrentSpend] = useState<SingleSpendPayload["spend"] | null>(null);
+  const [baseline, setBaseline] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   // Busy state blocks duplicate submits while a policy write is in flight.
@@ -483,32 +522,64 @@ export function BillingSpendTab() {
   useEffect(() => {
     if (!businessId.trim()) {
       setCurrentSpend(null);
+      setBaseline(null);
       return;
     }
+    let cancelled = false;
     void platformFetch<SingleSpendPayload>(
       `/api/platform/billing/spend?businessId=${encodeURIComponent(businessId.trim())}`,
     ).then((res) => {
+      if (cancelled) return;
       if (res.ok && res.data) {
+        let nextBudget: string;
+        let nextAction: string;
+        let nextThresholds: string;
         if (res.data.policy) {
-          setBudget(
+          nextBudget =
             res.data.policy.monthlyBudgetRial == null
               ? ""
-              : String(res.data.policy.monthlyBudgetRial),
-          );
-          setAction(res.data.policy.actionAtLimit);
-          setThresholds((res.data.policy.thresholds ?? [50, 75, 90, 100]).join(", "));
+              : String(res.data.policy.monthlyBudgetRial);
+          nextAction = res.data.policy.actionAtLimit;
+          nextThresholds = (res.data.policy.thresholds ?? [50, 75, 90, 100]).join(", ");
         } else {
-          setBudget("");
-          setAction("warn_only");
-          setThresholds("50, 75, 90, 100");
+          nextBudget = "";
+          nextAction = "warn_only";
+          nextThresholds = "50, 75, 90, 100";
         }
+        setBudget(nextBudget);
+        setAction(nextAction);
+        setThresholds(nextThresholds);
         setCurrentSpend(res.data.spend ?? null);
+        setBaseline(
+          JSON.stringify({ budget: nextBudget, thresholds: nextThresholds, action: nextAction }),
+        );
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [businessId]);
+
+  const current = JSON.stringify({ budget, thresholds, action });
+  useUnsavedForm(baseline !== null && current !== baseline);
 
   const businesses = listQuery.data?.businesses ?? [];
   const policies = listQuery.data?.policies ?? [];
+
+  // Changing the business replaces the form with another policy's values.
+  // Route that context switch through the shared guard so a dirty draft is
+  // confirmed before it can be overwritten.
+  function switchBusiness(next: string) {
+    if (next === businessId) return;
+    guardedNavigate(
+      `/platform/billing?tab=spend&businessId=${encodeURIComponent(next)}`,
+      () => {
+        setBaseline(null);
+        setCurrentSpend(null);
+        setBusinessId(next);
+      },
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -540,6 +611,7 @@ export function BillingSpendTab() {
               setError("آستانه‌های هشدار باید اعداد بین ۱ تا ۱۰۰ (جداشده با ویرگول) باشند.");
               return;
             }
+            const submittedState = JSON.stringify({ budget, thresholds, action });
             setSaving(true);
             void platformFetch<SingleSpendPayload>("/api/platform/billing/spend", {
               method: "PUT",
@@ -552,6 +624,7 @@ export function BillingSpendTab() {
             }).then((result) => {
               setSaving(false);
               if (result.ok) {
+                setBaseline(submittedState);
                 setMessage("سیاست سقف هزینه ذخیره شد.");
                 if (result.data?.spend) setCurrentSpend(result.data.spend);
                 listQuery.refetch();
@@ -567,7 +640,7 @@ export function BillingSpendTab() {
               <select
                 className={inputClass}
                 value={businessId}
-                onChange={(e) => setBusinessId(e.target.value)}
+                onChange={(e) => switchBusiness(e.target.value)}
               >
                 <option value="">— انتخاب از فهرست کسب‌وکارها —</option>
                 {businesses.map((b) => (
@@ -582,7 +655,7 @@ export function BillingSpendTab() {
                 className={`${inputClass} font-mono text-xs`}
                 dir="ltr"
                 value={businessId}
-                onChange={(event) => setBusinessId(event.target.value)}
+                onChange={(event) => switchBusiness(event.target.value)}
                 required
               />
             </Field>
@@ -676,7 +749,7 @@ export function BillingSpendTab() {
                   <tr
                     key={p.businessId}
                     className="cursor-pointer border-t border-border hover:bg-muted/40"
-                    onClick={() => setBusinessId(p.businessId)}
+                    onClick={() => switchBusiness(p.businessId)}
                   >
                     <td className="py-2 font-medium text-foreground">
                       {p.businessName ?? p.businessId}

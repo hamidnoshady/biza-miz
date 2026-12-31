@@ -31,6 +31,7 @@ import { PersianNumberInput } from "@/components/ui/persian-number-input";
 import { PlatformConfirmDialog } from "@/components/platform/dialogs";
 import { BillingCommercialGuide } from "./commercial-guide";
 import { useUnsavedForm } from "./unsaved-changes-provider";
+import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 import {
   Button,
   Card,
@@ -354,6 +355,15 @@ export function BillingServicesTab() {
     await load();
   }
 
+  // Selecting another service reseeds the tariff form. Confirm before a dirty
+  // draft is replaced, using the shared unsaved-changes guard.
+  function switchService(next: string) {
+    if (next === selected) return;
+    guardedNavigate(`/platform/billing?tab=services&service=${encodeURIComponent(next)}`, () => {
+      setSelected(next);
+    });
+  }
+
   if (!data) {
     return (
       <>
@@ -397,7 +407,7 @@ export function BillingServicesTab() {
                   <tr
                     key={identityOf(service)}
                     className="cursor-pointer border-t border-border hover:bg-muted/40"
-                    onClick={() => setSelected(identityOf(service))}
+                    onClick={() => switchService(identityOf(service))}
                   >
                     <td className="py-2">
                       <p className="text-foreground">{service.label}</p>
@@ -443,7 +453,7 @@ export function BillingServicesTab() {
             <select
               className={selectClass}
               value={selected}
-              onChange={(ev) => setSelected(ev.target.value)}
+              onChange={(ev) => switchService(ev.target.value)}
               disabled={!canManage}
             >
               <option value="">— انتخاب سرویس —</option>
@@ -571,6 +581,7 @@ export function BillingRetentionTab() {
   const [lead, setLead] = useState("7");
   const [grace, setGrace] = useState("7");
   const [note, setNote] = useState("");
+  const [baseline, setBaseline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -591,12 +602,23 @@ export function BillingRetentionTab() {
 
   useEffect(() => {
     const policy = current?.retention;
-    setAutoPurge(policy?.autoPurgeEnabled ?? false);
-    setDays(policy?.retentionDays ? String(policy.retentionDays) : "30");
-    setLead(String(policy?.notificationLeadDays ?? 7));
-    setGrace(String(policy?.exportGraceDays ?? 7));
+    const next = {
+      autoPurge: policy?.autoPurgeEnabled ?? false,
+      days: policy?.retentionDays ? String(policy.retentionDays) : "30",
+      lead: String(policy?.notificationLeadDays ?? 7),
+      grace: String(policy?.exportGraceDays ?? 7),
+      note: "",
+    };
+    setAutoPurge(next.autoPurge);
+    setDays(next.days);
+    setLead(next.lead);
+    setGrace(next.grace);
     setNote("");
-  }, [selected, current?.retention]);
+    setBaseline(current ? JSON.stringify(next) : null);
+  }, [selected, current, current?.retention]);
+
+  const retentionState = JSON.stringify({ autoPurge, days, lead, grace, note });
+  useUnsavedForm(canManage && baseline !== null && retentionState !== baseline);
 
   async function save(ev: FormEvent) {
     ev.preventDefault();
@@ -638,6 +660,16 @@ export function BillingRetentionTab() {
     await load();
   }
 
+  // Selecting another service reseeds the retention form. Confirm before a
+  // dirty draft is replaced, using the shared unsaved-changes guard.
+  function switchService(next: string) {
+    if (next === selected) return;
+    guardedNavigate(`/platform/billing?tab=retention&service=${encodeURIComponent(next)}`, () => {
+      setBaseline(null);
+      setSelected(next);
+    });
+  }
+
   return (
     <div className="space-y-4">
       <ErrorBox>{error}</ErrorBox>
@@ -668,7 +700,7 @@ export function BillingRetentionTab() {
                   <tr
                     key={identityOf(service)}
                     className="cursor-pointer border-t border-border hover:bg-muted/40"
-                    onClick={() => setSelected(identityOf(service))}
+                    onClick={() => switchService(identityOf(service))}
                   >
                     <td className="py-2">
                       <p className="text-foreground">{service.label}</p>
@@ -710,7 +742,7 @@ export function BillingRetentionTab() {
             <select
               className={selectClass}
               value={selected}
-              onChange={(ev) => setSelected(ev.target.value)}
+              onChange={(ev) => switchService(ev.target.value)}
               disabled={!canManage}
             >
               <option value="">— انتخاب سرویس —</option>
