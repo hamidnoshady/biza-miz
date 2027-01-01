@@ -142,6 +142,11 @@ export function TorobWorkspace({
   }, []);
 
   useEffect(() => {
+    const activeTab = document.getElementById(`torob-tab-${tab}`);
+    activeTab?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [tab]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (period === 7) params.delete("period");
     else params.set("period", String(period));
@@ -365,8 +370,9 @@ export function TorobWorkspace({
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex = -1;
-    if (event.key === "ArrowRight") nextIndex = (index + 1) % TOROB_WORKSPACE_TABS.length;
-    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + TOROB_WORKSPACE_TABS.length) % TOROB_WORKSPACE_TABS.length;
+    // RTL tablist: Left moves to the next DOM tab (visually left), Right to the previous one.
+    if (event.key === "ArrowLeft") nextIndex = (index + 1) % TOROB_WORKSPACE_TABS.length;
+    else if (event.key === "ArrowRight") nextIndex = (index - 1 + TOROB_WORKSPACE_TABS.length) % TOROB_WORKSPACE_TABS.length;
     else if (event.key === "Home") nextIndex = 0;
     else if (event.key === "End") nextIndex = TOROB_WORKSPACE_TABS.length - 1;
     if (nextIndex < 0) return;
@@ -458,23 +464,25 @@ export function TorobWorkspace({
         </div>
       </header>
 
-      <div className={styles.tabs} role="tablist" aria-label="بخش‌های کارگاه فروشگاه ترب">
-        {TOROB_WORKSPACE_TABS.map((item, index) => (
-          <button
-            key={item.key}
-            id={`torob-tab-${item.key}`}
-            type="button"
-            role="tab"
-            className={styles.tab}
-            aria-selected={tab === item.key}
-            aria-controls={`torob-panel-${item.key}`}
-            tabIndex={tab === item.key ? 0 : -1}
-            onClick={() => chooseTab(item.key)}
-            onKeyDown={(event) => handleTabKeyDown(event, index)}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className={styles.tabsBar}>
+        <div className={styles.tabs} role="tablist" aria-label="بخش‌های کارگاه فروشگاه ترب">
+          {TOROB_WORKSPACE_TABS.map((item, index) => (
+            <button
+              key={item.key}
+              id={`torob-tab-${item.key}`}
+              type="button"
+              role="tab"
+              className={styles.tab}
+              aria-selected={tab === item.key}
+              aria-controls={`torob-panel-${item.key}`}
+              tabIndex={tab === item.key ? 0 : -1}
+              onClick={() => chooseTab(item.key)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         <Link href="/growth/torob" className={`${styles.tab} ${styles.tabLink}`}>
           وب‌سایت‌ها و اتصال
         </Link>

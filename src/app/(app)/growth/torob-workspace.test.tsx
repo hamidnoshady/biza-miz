@@ -365,6 +365,46 @@ describe("TorobWorkspace products", () => {
   });
 });
 
+describe("TorobWorkspace keyboard navigation", () => {
+  it("moves tab selection with RTL arrow keys and keeps the websites link outside the tablist", async () => {
+    const user = userEvent.setup();
+    render(<TorobWorkspace shopId="shop-1" canConfigure={false} />);
+    await screen.findByText("روند کلیک‌ها");
+
+    const tablist = screen.getByRole("tablist", { name: "بخش‌های کارگاه فروشگاه ترب" });
+    expect(within(tablist).queryByRole("link")).toBeNull();
+    expect(screen.getByRole("link", { name: "وب‌سایت‌ها و اتصال" })).toBeTruthy();
+
+    screen.getByRole("tab", { name: "نمای کلی" }).focus();
+    await user.keyboard("{ArrowLeft}");
+    const productsTab = screen.getByRole("tab", { name: "محصولات ترب" });
+    await waitFor(() => expect(productsTab.getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(productsTab));
+
+    await user.keyboard("{ArrowRight}");
+    const overviewTab = screen.getByRole("tab", { name: "نمای کلی" });
+    await waitFor(() => expect(overviewTab.getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(overviewTab));
+  });
+
+  it("scrolls a deep-linked active tab into view on a narrow strip", async () => {
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView as typeof HTMLElement.prototype.scrollIntoView;
+    window.history.replaceState(null, "", "/growth/torob/shop-1?tab=capabilities");
+    try {
+      render(<TorobWorkspace shopId="shop-1" canConfigure={false} />);
+      const active = document.getElementById("torob-tab-capabilities");
+      await waitFor(() => expect(active?.getAttribute("aria-selected")).toBe("true"));
+      await waitFor(() => expect(scrollIntoView.mock.instances).toContain(active));
+      expect(scrollIntoView).toHaveBeenCalledWith({ inline: "nearest", block: "nearest" });
+    } finally {
+      if (original) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+});
+
 describe("TorobWorkspace product evidence detail", () => {
   it("opens from overview, states unavailable offer position, shows price reports and returns focus after switching tabs", async () => {
     const user = userEvent.setup();
@@ -372,6 +412,9 @@ describe("TorobWorkspace product evidence detail", () => {
     await screen.findByText("روند کلیک‌ها");
     await user.click(screen.getByRole("button", { name: "Alpha" }));
     const dialog = await screen.findByRole("dialog");
+    const body = dialog.querySelector(".v18-slideover-body");
+    expect(body?.getAttribute("tabindex")).toBe("0");
+    expect(document.activeElement).toBe(body);
     expect(within(dialog).getByText("شواهد محصول")).toBeTruthy();
     expect(within(dialog).getByText("جایگاه مشاهده‌شده: نامشخص")).toBeTruthy();
     expect(within(dialog).getAllByText(/پیشنهادهای رقیب/).length).toBeGreaterThan(0);

@@ -502,6 +502,7 @@ export function TorobSection({ canManage, canConfigure }: { canManage: boolean; 
             : undefined
         }
         returnFocusRef={detailHeadingRef}
+        initialFocus="body"
       >
         {detailRow ? (
           <ConnectionDetail

@@ -83,6 +83,7 @@ export function TorobProductDetail({
       title={product?.name ?? `محصول ${id}`}
       description="هرچه از APIهای تأییدشده دربارهٔ این محصول می‌دانیم؛ جایگاه مشاهده‌شده و پیشنهادهای رقیب در دسترس نیست."
       returnFocusRef={returnFocusRef}
+      initialFocus="body"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
