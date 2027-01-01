@@ -269,5 +269,8 @@ describe("/setup/users phone-first invitations", () => {
     for (const button of [...resendButtons, ...revokeButtons]) {
       expect(button.className).toContain("min-h-11");
     }
+    for (const button of revokeButtons) {
+      expect(button.className).toContain("min-w-11");
+    }
   });
 });

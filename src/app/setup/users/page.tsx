@@ -485,7 +485,7 @@ export default function UsersStep() {
                               type="button"
                               disabled={busy}
                               onClick={() => revoke(inv.id)}
-                              className="inline-flex min-h-11 items-center rounded-md px-2 text-destructive underline-offset-4 hover:bg-destructive/5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-muted-foreground disabled:opacity-100"
+                              className="inline-flex min-h-11 min-w-11 items-center rounded-md px-2 text-destructive underline-offset-4 hover:bg-destructive/5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-muted-foreground disabled:opacity-100"
                             >
                               لغو
                             </button>
