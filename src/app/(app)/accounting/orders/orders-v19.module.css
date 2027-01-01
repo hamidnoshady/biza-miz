@@ -1381,54 +1381,6 @@ button.serviceMetric:hover {
   .footStrip { padding-inline: var(--v18-s4); }
 }
 
-/* Wide viewports: let the queue table and service summary use the full shell
- * column with roomier cells instead of a narrow centered slab. */
-@media (min-width: 1500px) {
-  .commandTitle h1 {
-    font-size: 24px;
-  }
-
-  .panelHead,
-  .tableToolbar,
-  .footStrip {
-    padding-inline: var(--v18-s5);
-  }
-
-  .table th,
-  .table td {
-    padding: 12px var(--v18-s5);
-  }
-
-  .serviceGrid {
-    gap: var(--v18-s5);
-  }
-
-  .serviceBar {
-    padding: var(--v18-s5) var(--v18-s6);
-  }
-
-  .serviceMetric {
-    padding: var(--v18-s4) var(--v18-s5);
-  }
-}
-
-@media (min-width: 2100px) {
-  .panelHead,
-  .tableToolbar,
-  .footStrip {
-    padding-inline: var(--v18-s6);
-  }
-
-  .table th,
-  .table td {
-    padding: 14px var(--v18-s6);
-  }
-
-  .serviceMetric {
-    padding: var(--v18-s5) var(--v18-s6);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .inspectHint,
   .table tbody tr {

@@ -698,12 +698,13 @@
 }
 
 .pageContent {
-  /* Full width of the shell column: no centered max-width box. */
+  /* Match the shared centered frame used by all V18/V19/V20 pages. */
   width: 100%;
   min-width: 0;
-  max-width: none;
-  margin: 0;
-  padding: 20px clamp(16px, 1.7vw, 40px) 144px;
+  max-width: var(--app-page-content-max, 1280px);
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 20px clamp(16px, 2.8vw, 36px) 144px;
 }
 
 /* Sibling V19 catalogue views (/accounting/products) still wrap their body in
@@ -712,7 +713,9 @@
  * horizontal padding and 144px AI-dock bottom clearance, so strip the nested
  * frame padding to avoid double chrome. */
 .pageContent :global(.v18-page-content) {
+  width: 100%;
   max-width: none;
+  margin: 0;
   padding: 0;
 }
 

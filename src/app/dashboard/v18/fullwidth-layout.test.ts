@@ -4,77 +4,73 @@ import { describe, expect, it } from "vitest";
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
+const GLOBALS = read("../../globals.css");
 const TOKENS = read("./tokens.css");
 const PAGE_CHROME = read("../page-chrome.tsx");
+const DASHBOARD_HOME = read("../dashboard-home.module.css");
 const SHELLS = {
   products: read("../products/v20/products-shell.module.css"),
   special: read("../special-v20/special-shell.module.css"),
   inventory: read("../inventory/v20/inventory-shell.module.css"),
 };
 const POS = read("../../../app/(app)/accounting/pos/pos-v19.module.css");
-const DASHBOARD_HOME = read("../dashboard-home.module.css");
 
-function ruleBlock(css: string, selectorPattern: string): string {
-  const escaped = selectorPattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function ruleBlock(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
-  expect(match, `missing rule ${selectorPattern}`).not.toBeNull();
+  expect(match, `missing rule ${selector}`).not.toBeNull();
   return match![1];
 }
 
-function expectFullWidthColumn(block: string, label: string) {
-  expect(block, `${label} must fill the shell column`).toMatch(/width:\s*100%/);
-  expect(block, `${label} must not cap its width`).not.toMatch(/max-width:\s*\d/);
-  expect(block, `${label} must not center a capped column`).not.toMatch(/margin:\s*0\s+auto/);
-  expect(block, `${label} must keep AI dock clearance`).toMatch(/144px/);
+function expectSharedCenteredFrame(block: string, label: string) {
+  expect(block, `${label} must fill narrow shell columns`).toMatch(/width:\s*100%/);
+  expect(block, `${label} must center at wide widths`).toMatch(/margin(?:-inline)?:\s*0\s+auto/);
+  expect(block, `${label} must use the shared 1280px token`).toMatch(/max-width:\s*var\(--app-page-content-max(?:,\s*1280px)?\)/);
+  expect(block, `${label} must not carry a competing numeric cap`).not.toMatch(/max-width:\s*\d/);
 }
 
-describe("full-width shell column regression guard", () => {
-  it("keeps .v18-page-content full width with AI dock clearance and mobile clearance", () => {
+describe("shared centered page-frame regression guard", () => {
+  it("defines one 1280px content-width token globally", () => {
+    expect(GLOBALS).toMatch(/--app-page-content-max:\s*1280px/);
+  });
+
+  it("keeps the V18/V19 shared frame centered at 1280px and fluid on narrow screens", () => {
     const block = ruleBlock(TOKENS, ".v18-page-content");
-    expectFullWidthColumn(block, ".v18-page-content");
-    expect(block).toMatch(/max-width:\s*none/);
+    expectSharedCenteredFrame(block, ".v18-page-content");
+    expect(block).toMatch(/box-sizing:\s*border-box/);
+    expect(block).toMatch(/144px/);
 
     const mobileBlocks = [...TOKENS.matchAll(/@media \(max-width: 600px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]);
     expect(
-      mobileBlocks.some((block) => /\.v18-page-content\s*\{[^}]*128px/.test(block)),
-      "mobile .v18-page-content keeps the 128px dock clearance",
+      mobileBlocks.some((mobile) => /\.v18-page-content\s*\{[^}]*128px/.test(mobile)),
+      "mobile .v18-page-content keeps 128px dock clearance and its narrow gutters",
     ).toBe(true);
   });
 
-  it("keeps every V20 shell .pageContent full width with no nested double padding", () => {
+  it("keeps all V20 shells on the same centered frame with nested-frame resets", () => {
     for (const [name, css] of Object.entries(SHELLS)) {
       const block = ruleBlock(css, ".pageContent");
-      expectFullWidthColumn(block, `${name} .pageContent`);
-      expect(block).toMatch(/max-width:\s*none/);
+      expectSharedCenteredFrame(block, `${name} .pageContent`);
+      expect(block).toMatch(/144px/);
 
       const nested = ruleBlock(css, ".pageContent :global(.v18-page-content)");
-      expect(nested, `${name} nested .v18-page-content reset`).toMatch(/padding:\s*0/);
+      expect(nested).toMatch(/width:\s*100%/);
       expect(nested).toMatch(/max-width:\s*none/);
+      expect(nested).toMatch(/margin:\s*0/);
+      expect(nested).toMatch(/padding:\s*0/);
     }
   });
 
-  it("keeps the POS page full width while preserving fullscreen rules", () => {
-    const block = ruleBlock(POS, ".page:global(.v18-page-content)");
-    expectFullWidthColumn(block, "POS page");
-    expect(block).toMatch(/max-width:\s*none/);
-    expect(block).toMatch(/padding-bottom:\s*144px/);
+  it("keeps PageShell, dashboard home, and POS on the shared 1280px frame", () => {
+    const pageShell = PAGE_CHROME.match(/export function PageShell[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(pageShell).toContain("mx-auto");
+    expect(pageShell).toContain("max-w-[var(--app-page-content-max)]");
 
-    const fullscreen = ruleBlock(POS, ".page.pageFullscreen");
-    expect(fullscreen).toMatch(/max-width:\s*none/);
-  });
+    expectSharedCenteredFrame(ruleBlock(DASHBOARD_HOME, ".canvas"), "dashboard home canvas");
 
-  it("keeps the dashboard home canvas full width", () => {
-    const block = ruleBlock(DASHBOARD_HOME, ".canvas");
-    expect(block).toMatch(/width:\s*100%/);
-    expect(block).toMatch(/max-width:\s*none/);
-    expect(block).not.toMatch(/margin:\s*0\s+auto/);
-    expect(block).toMatch(/170px/);
-  });
-
-  it("keeps PageShell full width without a centered max-width cap", () => {
-    const shell = PAGE_CHROME.match(/export function PageShell[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(shell).toContain("w-full");
-    expect(shell).not.toMatch(/max-w-\[/);
-    expect(shell).not.toContain("mx-auto");
+    const pos = ruleBlock(POS, ".page:global(.v18-page-content)");
+    expect(pos).toMatch(/max-width:\s*var\(--app-page-content-max,\s*1280px\)/);
+    expect(pos).toMatch(/margin-inline:\s*auto/);
+    expect(pos).toMatch(/padding-bottom:\s*144px/);
   });
 });

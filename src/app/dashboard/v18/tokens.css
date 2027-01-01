@@ -1333,13 +1333,14 @@
 }
 
 .v18-page-content {
-  /* Full width of the shell column: no centered max-width box. */
+  /* The shared centered page frame matches every V18/V19/V20 shell. */
   width: 100%;
   min-width: 0;
-  max-width: none;
-  margin: 0;
+  max-width: var(--app-page-content-max, 1280px);
+  margin: 0 auto;
+  box-sizing: border-box;
   /* Clearance for the floating AI dock: no CTA or table row may sit under it. */
-  padding: var(--v18-s6) clamp(16px, 1.7vw, 40px) 144px;
+  padding: var(--v18-s6) var(--v18-s6) 144px;
 }
 
 .v18-setup-loading {
@@ -4518,115 +4519,6 @@ html[data-pos-fullscreen="1"] .v18-mobile-shade {
   padding-top: var(--v18-s2);
   padding-bottom: var(--v18-s2);
   line-height: 1.8;
-}
-
-/* Wide-viewport polish: the column is full width, so dense V18/V19 surfaces
- * gain breathing room and larger figures at 1500px and 2100px instead of
- * looking like small cards stretched across a very wide monitor. */
-@media (min-width: 1500px) {
-  .v18-panel-head {
-    padding-inline: var(--v18-s6);
-  }
-
-  .v18-panel-body {
-    padding: var(--v18-s6);
-  }
-
-  .v18-panel-foot {
-    padding-inline: var(--v18-s6);
-  }
-
-  .v19-health {
-    padding: var(--v18-s5) var(--v18-s6);
-  }
-
-  .v19-action-card,
-  .v19-income-card,
-  .v19-cogs-bar {
-    padding: var(--v18-s5);
-  }
-
-  .v19-balance-grid .v18-kpi {
-    min-height: 140px;
-  }
-
-  .v19-section-head h2 {
-    font-size: 16px;
-  }
-
-  .v19-entry-grid {
-    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 0.85fr);
-  }
-
-  .v19-table th,
-  .v19-table td {
-    padding: 12px var(--v18-s4);
-  }
-
-  .v19-quick-link {
-    min-height: 64px;
-    padding: var(--v18-s3) var(--v18-s4);
-  }
-}
-
-@media (min-width: 2100px) {
-  .v18-kpis {
-    gap: var(--v18-s5);
-  }
-
-  .v18-kpi {
-    padding: var(--v18-s6);
-  }
-
-  .v18-hero h2 {
-    font-size: 26px;
-  }
-
-  .v18-hero p {
-    font-size: 14px;
-  }
-
-  .v18-panel-head,
-  .v18-panel-foot {
-    padding-inline: var(--v18-s8);
-  }
-
-  .v18-panel-body {
-    padding: var(--v18-s8);
-  }
-
-  .v19-command-title h1 {
-    font-size: 28px;
-  }
-
-  .v19-cockpit-sales strong {
-    font-size: 56px;
-  }
-
-  .v19-health-head strong {
-    font-size: 15px;
-  }
-
-  .v19-health-grid b {
-    font-size: 14px;
-  }
-
-  .v19-action-value {
-    font-size: 22px;
-  }
-
-  .v19-balance-grid .v18-kpi-value,
-  .v19-income-card strong {
-    font-size: 24px;
-  }
-
-  .v19-section-head h2 {
-    font-size: 17px;
-  }
-
-  .v19-table table {
-    font-size: 13px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

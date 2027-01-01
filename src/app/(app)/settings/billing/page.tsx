@@ -23,7 +23,7 @@ export default async function PlatformBillingPage() {
   if (!member?.isActive || !member.permissions.has("billing.view")) redirect("/dashboard");
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       <PageHeader
         title="صورت‌حساب پلتفرم"
         description="اعتبار کسب‌وکار، شارژ حساب و تاریخچهٔ پرداخت‌ها. این صفحه متعلق به پلتفرم است، نه به یک برنامهٔ خاص."

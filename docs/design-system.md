@@ -299,7 +299,7 @@ point for every workspace and app; do not add it to an app's menu as a section.
 | Page canvas | `--background: oklch(0.975 0.002 90)` — warm off-white, a touch darker than cards |
 | Card surface | pure white, `bg-card` |
 | Card skin (`cardClass`) | `rounded-2xl border border-stone-200/80 bg-card shadow-[0_1px_2px_rgb(41_37_36/0.035)]` |
-| Page column | `PageShell` = `w-full min-w-0` (full width of the shell column) |
+| Page column | `PageShell` = `mx-auto w-full max-w-[var(--app-page-content-max)]` (shared 1280px frame) |
 | Inner washes | `bg-stone-50` (table headers), `bg-stone-50/60` (card footers) |
 
 The canvas/card contrast is the entire elevation system: a card is *lighter* than its
@@ -400,7 +400,7 @@ for what it renders and for the few places a bespoke layout is warranted.
 ### Page frame
 
 ```tsx
-<PageShell>                      // w-full min-w-0 — full width of the shell column
+<PageShell>                      // centered shared 1280px frame (`--app-page-content-max`)
   <PageHeader title description actions />
   // header: text-2xl font-bold tracking-tight text-stone-950, description
   // mt-2 max-w-3xl text-sm leading-6 text-muted-foreground,
@@ -923,7 +923,7 @@ grep -rnE 'text-(gray|slate|zinc|neutral)-|bg-(gray|slate|zinc|neutral)-' src/ap
 grep -rnE -- '-\[#[0-9a-fA-F]{3,8}\]' src/app/dashboard/ && echo "raw hex drifted"
 grep -rn 'animate-spin' src/app/dashboard/ src/app/login src/app/welcome src/app/components && echo "spinner drifted"
 grep -rnE '(bg|text|border)-stone-[0-9]|(?<!/)bg-white\b' src/app/dashboard/ src/app/login src/app/welcome src/app/setup src/app/components | grep -v 'dark:' && echo "light-only colour drifted (dark mode)"
-grep -rn 'mx-auto w-full max-w-\[' src/app/dashboard/ --include='*.tsx' && echo "centered max-width cap drifted"
+grep -rn 'mx-auto w-full max-w-\[' src/app/dashboard/ --include='*.tsx' | grep -v page-chrome && echo "PageShell bypassed"
 # `platform/` is a separate identity and the POS-family paths are approved operational
 # surfaces, so both are excluded here exactly as primitive-lint.test.ts excludes them.
 grep -rn '<thead' src/app --include='*.tsx' \

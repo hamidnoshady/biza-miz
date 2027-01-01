@@ -1214,62 +1214,6 @@ button.metric:focus-visible {
   }
 }
 
-/* Wide viewports: the menu workspace fills the shell column, so the KPI strip,
- * table and panel chrome grow with it instead of hugging a capped center. */
-@media (min-width: 1500px) {
-  .kpis {
-    padding: 24px 28px;
-    gap: var(--v18-s4);
-  }
-
-  .metric {
-    padding: 16px 18px;
-    min-height: 108px;
-  }
-
-  .panelHead {
-    padding: 16px 20px;
-  }
-
-  .toolbar {
-    padding-inline: 20px;
-  }
-
-  .panelFoot {
-    padding: 14px 20px;
-  }
-
-  .table th,
-  .table td {
-    padding: 12px 20px;
-  }
-}
-
-@media (min-width: 2100px) {
-  .kpis {
-    padding: 28px 32px;
-  }
-
-  .metric {
-    padding: 18px 22px;
-  }
-
-  .metric strong {
-    font-size: 26px;
-  }
-
-  .panelHead,
-  .toolbar,
-  .panelFoot {
-    padding-inline: 24px;
-  }
-
-  .table th,
-  .table td {
-    padding: 14px 24px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .metric,
   .tab,

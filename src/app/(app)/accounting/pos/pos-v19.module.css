@@ -15,10 +15,9 @@
 }
 
 .page:global(.v18-page-content) {
-  /* Full width of the shell column: no centered max-width box. */
-  width: 100%;
-  max-width: none;
-  margin: 0;
+  /* Keep POS on the shared 1280px frame rather than its former 1440px cap. */
+  max-width: var(--app-page-content-max, 1280px);
+  margin-inline: auto;
   /* The global dock floats over the page; keep its 144px clearance. */
   padding-bottom: 144px;
 }
@@ -2225,31 +2224,6 @@ body:has(.productPickerPopover[data-state="open"][data-side="bottom"]) .formGrid
 
   .tableGrid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Wide viewports: the POS page fills the shell column; widen the receipt panel
- * and product cards slightly so the sell grid stays balanced at 1920/2560. */
-@media (min-width: 1500px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr) 400px;
-    gap: 20px;
-  }
-
-  .productGrid {
-    gap: 14px;
-  }
-}
-
-@media (min-width: 2100px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr) 440px;
-    gap: 24px;
-  }
-
-  .productGrid {
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 16px;
   }
 }
 

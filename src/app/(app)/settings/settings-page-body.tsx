@@ -78,7 +78,7 @@ export async function SettingsPageBody({ section }: { section?: SettingsTabKey |
   const activeTab = tabs.find((tab) => tab.key === section) ?? null;
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       <PageHeader
         title="تنظیمات"
         description={

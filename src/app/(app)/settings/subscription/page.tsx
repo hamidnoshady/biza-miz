@@ -19,7 +19,7 @@ export default async function PlatformSubscriptionPage() {
   if (!member?.isActive || !member.permissions.has("billing.view")) redirect("/dashboard");
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       <PageHeader
         title="اشتراک پلتفرم"
         description="طرح فعلی کسب‌وکار و ارتقای آن. این صفحه متعلق به پلتفرم است و روی همهٔ برنامه‌ها اثر دارد."

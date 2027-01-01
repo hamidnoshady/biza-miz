@@ -19,7 +19,7 @@ piece exists and how to reach for it.
 ## Where the language came from
 
 The look was set by the newest screens — Phase 25/27/29's `inventory`, `jewelry`, `watch`,
-`accessories`, `cosmetics`: a warm stone canvas, one full-width column, an underlined page
+`accessories`, `cosmetics`: a warm stone canvas, one centered 1280px column, an underlined page
 header, amber-accented tab pills tall enough to hit on a tablet, and `rounded-2xl` section
 cards on a one-pixel warm shadow.
 
@@ -32,7 +32,7 @@ moving between two screens of the same product looked like moving between two pr
 
 | Use | Instead of |
 | --- | --- |
-| `<PageShell>` | `<div className="w-full min-w-0">` |
+| `<PageShell>` | `<div className="mx-auto w-full max-w-[var(--app-page-content-max)]">` |
 | `<PageHeader title description actions>` | a hand-rolled `<header>` with an `<h1>` |
 | `<SectionCard title description actions footer flush>` | `<section className="rounded-2xl …">` |
 | `cardClass` | restating the card's border/shadow on a bespoke layout |
@@ -67,8 +67,8 @@ Notes that are easy to get wrong:
 - **`cardClass` is for bespoke *layout*, not bespoke *skin*.** A chat panel that fills a fixed
   height or a canvas that scrolls composes `cn("flex h-… flex-col", cardClass)`. If all you
   need is padding and a title, that's `SectionCard`.
-- **`PageShell` is full width by default.** A `className` override (e.g. `max-w-[1100px]`) is
-  reserved for a genuine narrow single-column form exception, never to box a standard page.
+- **`PageShell` accepts a `className` width override** — `max-w-[1100px]` for a narrow
+  single-column form page. Use it for a real content-width decision, not to avoid the shell.
 - **`TabBar`'s pills are `aria-pressed`, not `role="tab"`**, because the panel below is a plain
   region rather than a tabpanel widget. `TabPanel` is separate so a manager can put an error
   box between the strip and the panel.
@@ -201,7 +201,7 @@ grep -rn 'shadow-sm\|shadow-md' src/app/dashboard/ && echo "card shadow drifted"
 ```
 
 ```bash
-grep -rn 'mx-auto w-full max-w-\[' src/app/dashboard/ --include='*.tsx' && echo "centered max-width cap drifted (PageShell is full width)"
+grep -rn 'mx-auto w-full max-w-\[' src/app/dashboard/ --include='*.tsx' | grep -v page-chrome && echo "page shell hand-rolled instead of PageShell"
 ```
 
 ```bash
