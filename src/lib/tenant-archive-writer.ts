@@ -9,7 +9,7 @@
  * snapshot), normalizes each row and streams it to disk, yielding to the
  * event loop between batches. Only one batch of rows is ever live in memory.
  */
-import { createWriteStream, promises as fs } from "node:fs";
+import { createTenantArchiveOutput } from "./tenant-archive-output";
 import { query, withTenantTransaction } from "./db";
 import { getBusinessDek } from "./business-keys";
 import {
@@ -87,7 +87,8 @@ export async function writeTenantArchiveFile(input: {
   ]);
   const selfRefs = selfReferencingColumns(edges);
 
-  const out = createWriteStream(input.outPath, { flags: "wx", mode: 0o600 });
+  const output = createTenantArchiveOutput(input.outPath);
+  const out = output.stream;
   const streamState: { error: Error | null } = { error: null };
   out.on("error", (error) => {
     streamState.error = error;
@@ -221,7 +222,7 @@ export async function writeTenantArchiveFile(input: {
     };
   } catch (error) {
     out.destroy();
-    await fs.rm(input.outPath, { force: true }).catch(() => {});
+    await output.removeIfCreated();
     throw error;
   }
 }
