@@ -16,16 +16,17 @@ import {
   torobPeriodDayCopy,
   torobPeriodStateCopy,
   type TorobClickPageData,
-  type TorobClickResponse,
+  type TorobPeriodDay,
+  type TorobPeriodDayState,
   type TorobPriceReportResponse,
   type TorobProductEvidence,
 } from "./workspace";
 
 function day(
   date: string,
-  state: TorobClickResponse["state"],
+  state: TorobPeriodDayState,
   input?: { clicks?: number; sessions?: number; cost?: number; buybox?: number; hasNext?: boolean; rows?: TorobClickPageData["results"] },
-): { date: string; state: TorobClickResponse["state"]; response: TorobClickResponse | null; errorCode?: string } {
+): TorobPeriodDay {
   if (state === "error" || state === "unavailable" || state === "unknown") {
     return {
       date,
