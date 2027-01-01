@@ -10,6 +10,7 @@ import {
   retirePromptVersion,
   rollbackPromptVersion,
   savePromptDraft,
+  getPromptVersion,
   type PromptVersionRow,
 } from "@/lib/ai-prompt-store";
 import { agentPromptScope, previewSystemPrompt } from "@/lib/ai-prompt-resolver";
@@ -38,7 +39,23 @@ export const GET = async (request: NextRequest) => {
     if (!(AI_CHAT_MODES as readonly string[]).includes(mode)) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
-    const resolved = await previewSystemPrompt(previewScope, mode as AiRuntimeMode);
+    const previewDraft = params.get("previewDraft");
+    if (previewDraft === null) {
+      const resolved = await previewSystemPrompt(previewScope, mode as AiRuntimeMode);
+      return NextResponse.json(resolved, { headers: { "Cache-Control": "no-store" } });
+    }
+    // Substituting a saved draft in memory is a management-preview action:
+    // same guard as the Playground draft test, and read-only (no writes).
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(previewDraft)) {
+      return NextResponse.json({ error: "invalid_draft_preview" }, { status: 400 });
+    }
+    const manage = await requirePlatformCapability("ai.config.manage");
+    if (manage.error) return manage.error;
+    const draft = await getPromptVersion(previewDraft);
+    if (!draft || draft.state !== "draft" || draft.scopeKey !== previewScope) {
+      return NextResponse.json({ error: "invalid_draft_preview" }, { status: 409 });
+    }
+    const resolved = await previewSystemPrompt(previewScope, mode as AiRuntimeMode, draft);
     return NextResponse.json(resolved, { headers: { "Cache-Control": "no-store" } });
   }
   const [versions, agents] = await Promise.all([listPromptVersions(), listSystemAgents()]);

@@ -51,6 +51,7 @@ import {
 import { query } from "./db";
 import type { AppKey } from "./apps";
 import type { AiRuntimeMode } from "./ai-runtime-modes";
+import type { Industry } from "./industries";
 
 export const BASE_PROMPT_SCOPE = "base";
 
@@ -200,6 +201,27 @@ export interface ResolvedSystemPrompt {
   layers: ResolvedPromptLayers;
 }
 
+/**
+ * The effective text of the ONE scope being previewed: a published override,
+ * a saved draft substituted in memory, or the resolver's own built-in default.
+ * Used by the editor's diff/confirmation so a first publish is never compared
+ * against a fabricated empty string.
+ */
+export interface PreviewLayer {
+  scopeKey: string;
+  text: string;
+  source: "published" | "built_in" | "draft";
+}
+
+export interface PreviewSystemPromptResult extends ResolvedSystemPrompt {
+  previewLayer: PreviewLayer;
+}
+
+interface ComposeFocus {
+  scopeKey: string;
+  draftApplied: boolean;
+}
+
 /** Carry only scope and version, never prompt text, into turn settlement. */
 export function promptAttribution(layers?: ResolvedPromptLayers) {
   return {
@@ -225,28 +247,35 @@ export async function previewSystemPrompt(
   scopeKey: string,
   runtimeMode: AiRuntimeMode,
   draft?: Pick<PublishedPromptRow, "scopeKey" | "version" | "text">,
-): Promise<ResolvedSystemPrompt> {
+): Promise<PreviewSystemPromptResult> {
   const [kind, key] = scopeKey.split(":");
   const published = await listPublishedPrompts();
-  if (draft?.scopeKey === scopeKey) {
+  const draftApplied = draft?.scopeKey === scopeKey;
+  if (draft && draftApplied) {
     const previous = published.get(scopeKey);
     published.set(scopeKey, { id: previous?.id ?? "", notes: "", publishedAt: null, ...draft });
   }
-  return composeSystemPrompt({
+  const resolved = await composeSystemPrompt({
     mode: "dashboard",
     businessId: "",
     runtimeMode,
     loadMemory: false,
     appKey: kind === "app" ? key as AppKey : null,
     businessType: kind === "business_type" ? key : null,
+    industry: kind === "business_type" ? key as Industry : null,
     agentKey: kind === "agent" ? key : null,
-  }, published);
+    agent: kind === "agent" ? { name: key, instructions: "", actionTypes: [] } : undefined,
+  }, published, { scopeKey, draftApplied });
+  const previewLayer = resolved.previewLayer;
+  if (!previewLayer) throw new Error(`No preview layer resolved for scope ${scopeKey}`);
+  return { ...resolved, previewLayer };
 }
 
 async function composeSystemPrompt(
   input: ResolveSystemPromptInput,
   published: ReadonlyMap<string, PublishedPromptRow>,
-): Promise<ResolvedSystemPrompt> {
+  focus?: ComposeFocus,
+): Promise<ResolvedSystemPrompt & { previewLayer?: PreviewLayer }> {
   const ctx: PromptContext = input;
   const mode = input.runtimeMode ?? "auto";
 
@@ -284,11 +313,22 @@ async function composeSystemPrompt(
     if (trimmed) sections.push(trimmed);
   };
 
+  const baseDefault = platformBaseLines(ctx).join("\n");
+  const modeDefault = runtimeModeLines(ctx).join("\n");
+  const agentDefault = input.agentKey ? systemAgentLines(ctx).join("\n") : "";
+  const businessTypeDefault = input.businessType ? businessTypeLines(ctx).join("\n") : "";
+  const appDefault = appContextLines(ctx).join("\n");
+  const baseText = baseOverride?.text ?? baseDefault;
+  const modeText = modeOverride?.text ?? modeDefault;
+  const agentText = agentOverride?.text ?? agentDefault;
+  const businessTypeText = businessTypeOverride?.text ?? businessTypeDefault;
+  const appText = appOverride?.text ?? appDefault;
+
   // 1. platform base policy. A published row may reword it, but the identity
   //    lines it emits are re-appended: the model must always know which
   //    business and which member it is speaking for.
   const baseLines = platformBaseLines(ctx);
-  push(baseOverride?.text ?? baseLines.join("\n"));
+  push(baseText);
   if (baseOverride) {
     for (const line of baseLines) {
       if (line.startsWith("نام کسب‌وکار:") || line.startsWith("کاربر:")) push(line);
@@ -296,16 +336,16 @@ async function composeSystemPrompt(
   }
 
   // 2. runtime mode
-  push(modeOverride?.text ?? runtimeModeLines(ctx).join("\n"));
+  push(modeText);
 
   // 3. system agent
-  if (input.agentKey) push(agentOverride?.text ?? systemAgentLines(ctx).join("\n"));
+  if (input.agentKey) push(agentText);
 
   // 4. business type
-  if (input.businessType) push(businessTypeOverride?.text ?? businessTypeLines(ctx).join("\n"));
+  if (input.businessType) push(businessTypeText);
 
   // 5. app context (mode behaviour, grounding rules, retrieval pointer)
-  push(appOverride?.text ?? appContextLines(ctx).join("\n"));
+  push(appText);
 
   // 6/7. durable memory
   push(memoryBlock);
@@ -318,6 +358,23 @@ async function composeSystemPrompt(
 
   // 10. runtime tool/action catalogue
   push(toolCatalogueLines(ctx).join("\n"));
+
+  const layerSource = (override: PublishedPromptRow | undefined): PreviewLayer["source"] =>
+    focus?.draftApplied ? "draft" : override ? "published" : "built_in";
+  let previewLayer: PreviewLayer | undefined;
+  if (focus) {
+    if (focus.scopeKey === baseKey) {
+      previewLayer = { scopeKey: baseKey, text: baseText, source: layerSource(baseOverride) };
+    } else if (focus.scopeKey === modeKey) {
+      previewLayer = { scopeKey: modeKey, text: modeText, source: layerSource(modeOverride) };
+    } else if (input.agentKey && focus.scopeKey === agentKey) {
+      previewLayer = { scopeKey: agentKey, text: agentText, source: layerSource(agentOverride) };
+    } else if (input.businessType && focus.scopeKey === businessTypeKey) {
+      previewLayer = { scopeKey: businessTypeKey, text: businessTypeText, source: layerSource(businessTypeOverride) };
+    } else if (input.appKey && focus.scopeKey === appKey) {
+      previewLayer = { scopeKey: appKey, text: appText, source: layerSource(appOverride) };
+    }
+  }
 
   return {
     systemPrompt: sections.join("\n"),
@@ -332,6 +389,7 @@ async function composeSystemPrompt(
       memoryScopes,
       toolCatalogue: toolCatalogueLines(ctx).length > 0,
     },
+    ...(previewLayer ? { previewLayer } : {}),
   };
 }
 
