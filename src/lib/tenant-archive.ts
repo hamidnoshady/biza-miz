@@ -79,18 +79,24 @@ export function buildTenantArchive(input: BuildArchiveInput): TenantArchive {
       .map((table) => ({
         name: table.name,
         columns: [...table.columns],
-        rows: table.rows.map((row) => {
-          const normalized: Record<string, TenantArchiveCell> = {};
-          for (const column of table.columns) {
-            normalized[column] = normalizeCell(row[column]);
-          }
-          return normalized;
-        }),
+        rows: table.rows.map((row) => normalizeTenantArchiveRow(row, table.columns)),
       })),
   };
 }
 
-function normalizeCell(value: unknown): TenantArchiveCell {
+/** Normalize one row to exactly the archive's columns, JSON-safe. */
+export function normalizeTenantArchiveRow(
+  row: Record<string, unknown>,
+  columns: readonly string[],
+): Record<string, TenantArchiveCell> {
+  const normalized: Record<string, TenantArchiveCell> = {};
+  for (const column of columns) {
+    normalized[column] = normalizeCell(row[column]);
+  }
+  return normalized;
+}
+
+export function normalizeCell(value: unknown): TenantArchiveCell {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "bigint") {

@@ -17,6 +17,7 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { guardPgClient } from "./pg-client-guard";
 
 export type PgToolKind = "pg_dump" | "pg_restore";
 
@@ -216,7 +217,7 @@ export async function assertPgToolServerCompatibility(
   databaseUrl: string,
   expectedServerMajor = Number(process.env.PG_SERVER_MAJOR || "0"),
 ): Promise<number> {
-  const client = new Client({ connectionString: databaseUrl });
+  const client = guardPgClient(new Client({ connectionString: databaseUrl }), "pg tools compatibility client");
   try {
     await client.connect();
     const { rows } = await client.query<{ version_num: string }>("SELECT current_setting('server_version_num') AS version_num");

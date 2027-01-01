@@ -19,7 +19,8 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { parseTenantArchive, tenantTableSet } from "./tenant-archive";
+import { tenantTableSet } from "./tenant-archive";
+import { validateTenantArchiveFile } from "./tenant-archive-file-validator";
 import { installedSchemaVersion, resolveOwnedArtifact, tenantBackupInventory } from "./tenant-backup-artifacts-service";
 import { currentArtifactCustodyKey } from "./tenant-backup-artifacts-service";
 import { exportRecoveryEnvelope, openRecoveryEnvelope } from "./tenant-backup-custody-ops";
@@ -180,21 +181,22 @@ export async function runDrill(input: RunDrillInput): Promise<DrillReport> {
     }
     steps.push({ step: "payload_decrypted", status: "ok", detail: "custody opened the artifact" });
 
-    // 3. Parse it as this build's archive, for this business.
-    const raw = await fs.readFile(decrypted.path, "utf8");
-    const parsed = parseTenantArchive(raw, {
+    // 3. Parse it as this build's archive, for this business. Validated as a
+    //    stream so a large tenant archive never has to be parsed into the
+    //    serving process's heap just to prove it is readable.
+    const validated = await validateTenantArchiveFile(decrypted.path, {
       allowedTables: await tenantTableSet(),
       businessId: input.businessId,
       maxSchemaVersion: await installedSchemaVersion(),
     });
-    if (!parsed.ok) {
-      steps.push({ step: "archive_parsed", status: "failed", detail: parsed.error });
+    if (!validated.ok) {
+      steps.push({ step: "archive_parsed", status: "failed", detail: validated.error });
       return finish(input, ref, startedAt, steps);
     }
     steps.push({
       step: "archive_parsed",
       status: "ok",
-      detail: `${parsed.archive.tables.length} tables, schema ${parsed.archive.schemaVersion}`,
+      detail: `${validated.tables} tables, schema ${validated.schemaVersion}`,
     });
 
     // 4. Would a restore be allowed to start? The preview is the same one an

@@ -1,4 +1,5 @@
 import { Client } from "pg";
+import { guardPgClient } from "./pg-client-guard";
 
 export const DEFAULT_APP_ROLE = "pos_app";
 
@@ -76,7 +77,7 @@ export async function dropAppRole(client: SqlRunner, roleName: string): Promise<
 export async function createAppRole(options: AppRoleOptions): Promise<AppRoleResult> {
   const role = assertSafeIdentifier(options.roleName ?? DEFAULT_APP_ROLE);
   if (!options.password) throw new Error("APP_DB_PASSWORD is required");
-  const client = new Client({ connectionString: options.databaseUrl });
+  const client = guardPgClient(new Client({ connectionString: options.databaseUrl }), "create-app-role client");
   await client.connect();
   try {
     const { rows } = await client.query<{ exists: boolean; is_current: boolean; is_superuser: boolean }>(

@@ -53,8 +53,7 @@ import {
   type TenantArchive,
 } from "./tenant-archive";
 import { tenantTablesInDependencyOrder } from "./tenant-tables";
-import { buildTenantArchive, serializeTenantArchive } from "./tenant-archive";
-import { exportTenantData } from "./tenant-export";
+import { writeTenantArchiveFile } from "./tenant-archive-writer";
 import { installedSchemaVersion, markArtifactStateByRef, resolveOwnedArtifact } from "./tenant-backup-artifacts-service";
 import { decryptionSecretFor } from "./tenant-backup-runner";
 import { restoreMediaSidecars, stageMediaForRestore } from "./tenant-backup-media";
@@ -204,21 +203,22 @@ export function checkRestorableTables(
  * same format the restore consumes, so re-applying it is the inverse operation
  * rather than a different, less-tested path.
  */
-async function writeCheckpoint(businessId: string, journalId: string): Promise<{ path: string; archive: TenantArchive }> {
+async function writeCheckpoint(businessId: string, journalId: string): Promise<{ path: string }> {
   const dir = await ensureStagingDir(businessId, `checkpoint-${journalId.slice(0, 8)}`);
   const file = path.join(dir, "checkpoint.archive.json");
-  const [tables, schemaVersion] = await Promise.all([exportTenantData(businessId), installedSchemaVersion()]);
+  const schemaVersion = await installedSchemaVersion();
   // Never the identity row: the checkpoint is replayed through the same engine,
   // which refuses to write `businesses`. One set decides what an archive may
-  // carry, so the writer and the validator cannot disagree.
-  const archive = buildTenantArchive({
+  // carry, so the writer and the validator cannot disagree. Streamed in bounded
+  // batches so checkpointing a large tenant does not OOM the serving process.
+  await writeTenantArchiveFile({
     businessId,
+    outPath: file,
     capturedAt: new Date(),
     schemaVersion,
-    tables: tables.filter((table) => !ARCHIVE_EXCLUDED_TABLES.has(table.name)),
+    excludeTables: ARCHIVE_EXCLUDED_TABLES,
   });
-  await fs.writeFile(file, serializeTenantArchive(archive), { mode: 0o600 });
-  return { path: file, archive };
+  return { path: file };
 }
 
 /** Read the encrypted artifact into a parsed archive — never into SQL. */

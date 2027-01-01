@@ -19,6 +19,7 @@
  * at warn/error, and only once per streak.
  */
 import { Client } from "pg";
+import { guardPgClient } from "./pg-client-guard";
 import { query, withTenant, withoutTenantScope } from "./db";
 import { getSetting, SETTING_KEYS } from "./settings";
 import type { ServerSyncConfig } from "./server-sync-config";
@@ -50,19 +51,30 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 async function listenLoop(onWake: (delayMs?: number) => void, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
-    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    const client = guardPgClient(new Client({ connectionString: process.env.DATABASE_URL }), "sync wake LISTEN client");
+    // Attach lifecycle listeners before connect so a socket error during the
+    // handshake also ends the wait instead of escaping as an uncaught error.
+    let stop: (() => void) | null = null;
+    const stopped = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
+    const onStop = () => stop?.();
+    const onAbort = () => stop?.();
+    client.on("error", onStop);
+    client.on("end", onStop);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     try {
       await client.connect();
       await client.query(`LISTEN ${SYNC_OUTBOX_CHANNEL}`);
-      client.on("notification", () => onWake());
-      await new Promise<void>((resolve) => {
-        client.on("error", () => resolve());
-        client.on("end", () => resolve());
-        signal.addEventListener("abort", () => resolve(), { once: true });
-      });
+      if (!signal.aborted) {
+        client.on("notification", () => onWake());
+        await stopped;
+      }
     } catch (error) {
       if (!signal.aborted) console.error("sync wake: LISTEN failed:", error instanceof Error ? error.message : error);
     } finally {
+      signal.removeEventListener("abort", onAbort);
       await client.end().catch(() => {});
     }
     await sleep(LISTEN_RETRY_MS, signal);

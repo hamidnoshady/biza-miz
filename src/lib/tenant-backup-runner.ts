@@ -27,12 +27,10 @@ import path from "node:path";
 import { getMasterKey } from "./master-key";
 import { logicalSnapshotScopeTag } from "./backup-policy";
 import { decryptFileToFile, encryptFileToFile, sha256File } from "./backup-streams";
-import { exportTenantData, type TenantExportTable } from "./tenant-export";
+import { writeTenantArchiveFile } from "./tenant-archive-writer";
+import { validateTenantArchiveFile } from "./tenant-archive-file-validator";
 import {
   ARCHIVE_EXCLUDED_TABLES,
-  buildTenantArchive,
-  parseTenantArchive,
-  serializeTenantArchive,
   tenantTableSet,
 } from "./tenant-archive";
 import {
@@ -265,24 +263,25 @@ export async function writeTenantArchive(
   outPath: string,
   capturedAt: Date,
 ): Promise<LogicalArtifactResult> {
-  const [tables, schemaVersion] = await Promise.all([exportTenantData(businessId), installedSchemaVersion()]);
-  const archive = buildTenantArchive({
+  const schemaVersion = await installedSchemaVersion();
+  // Streamed in bounded batches: the nightly snapshot must never hold a whole
+  // tenant table (integration_wp_content is large) in the serving process's heap.
+  // The tenant's identity row is not part of its data: an archive that named
+  // `businesses` could never be applied, because the restore engine refuses to
+  // delete or replace it. See ARCHIVE_EXCLUDED_TABLES.
+  const written = await writeTenantArchiveFile({
     businessId,
+    outPath,
     capturedAt,
     schemaVersion,
-    // The tenant's identity row is not part of its data: an archive that named
-    // `businesses` could never be applied, because the restore engine refuses to
-    // delete or replace it. See ARCHIVE_EXCLUDED_TABLES.
-    tables: (tables as TenantExportTable[]).filter((table) => !ARCHIVE_EXCLUDED_TABLES.has(table.name)),
+    excludeTables: ARCHIVE_EXCLUDED_TABLES,
   });
-  const serialized = serializeTenantArchive(archive);
-  await fs.writeFile(outPath, serialized, { mode: 0o600 });
   return {
     ok: true,
-    payloadBytes: Buffer.byteLength(serialized),
-    payloadFormat: "tenant_archive_v1",
-    tables: archive.tables.map((table) => ({ name: table.name, rows: table.rows.length })),
-    schemaVersion,
+    payloadBytes: written.payloadBytes,
+    payloadFormat: written.payloadFormat,
+    tables: written.tables,
+    schemaVersion: written.schemaVersion,
   };
 }
 
@@ -459,15 +458,14 @@ export async function verifyStoredArtifact(
       );
       if (!secret.ok) return { ok: false, error: secret.error };
       await decryptFileToFile(options.stagedPath, decryptedPath, secret.secret);
-      const raw = await fs.readFile(decryptedPath, "utf8");
       const allowed = await tenantTableSet();
-      const parsed = parseTenantArchive(raw, {
+      const parsed = await validateTenantArchiveFile(decryptedPath, {
         allowedTables: allowed,
         businessId,
         maxSchemaVersion: options.schemaVersion,
       });
       if (!parsed.ok) return { ok: false, error: parsed.error };
-      return { ok: true, tables: parsed.archive.tables.length };
+      return { ok: true, tables: parsed.tables };
     } catch {
       // Wrong key, truncated file or a corrupt archive — indistinguishable to a
       // caller on purpose, and all of them mean "not restorable".

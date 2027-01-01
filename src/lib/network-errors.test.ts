@@ -26,6 +26,14 @@ describe("isBenignNetworkError", () => {
     expect(isBenignNetworkError(new AggregateError([inner, new TypeError("boom")]))).toBe(false);
   });
 
+  it("recognises PostgreSQL connection loss as benign", () => {
+    expect(isBenignNetworkError(new Error("Connection terminated unexpectedly"))).toBe(true);
+    expect(isBenignNetworkError(new Error("Connection terminated due to connection timeout"))).toBe(true);
+    expect(isBenignNetworkError(Object.assign(new Error("terminating connection due to administrator command"), { code: "57P01" }))).toBe(true);
+    expect(isBenignNetworkError(Object.assign(new Error("the database system is starting up"), { code: "57P03" }))).toBe(true);
+    expect(isBenignNetworkError(new Error("password authentication failed"))).toBe(false);
+  });
+
   it("keeps real bugs fatal", () => {
     expect(isBenignNetworkError(new TypeError("x is not a function"))).toBe(false);
     expect(isBenignNetworkError(Object.assign(new Error("db"), { code: "42P01" }))).toBe(false);
