@@ -16,12 +16,23 @@ const legacyKey = "mode:deep_research";
 const agentKey = "agent:custom-reviewer";
 const date = "2026-01-02T00:00:00Z";
 
-const draft = {
+interface FixtureVersion {
+  id: string;
+  scopeKey: string;
+  version: number;
+  state: "draft" | "published" | "retired";
+  text: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+}
+
+const draft: Omit<FixtureVersion, "scopeKey"> = {
   id: "fixture-draft", version: 2, state: "draft", text: "Synthetic draft", notes: "",
   createdBy: "fixture@example.test", createdAt: date, publishedBy: null, publishedAt: null,
 };
-
-type FixtureVersion = typeof draft & { scopeKey: string; publishedBy: string | null; publishedAt: string | null };
 
 const baseDraft: FixtureVersion = {
   ...draft, id: "base-draft", scopeKey: "base", version: 2, text: "متن پیش‌نویس پایه",
