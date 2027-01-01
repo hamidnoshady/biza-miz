@@ -10,18 +10,17 @@
  * into a logged transport failure; the caller's pending query still rejects and
  * the pool discards the dead client on release.
  */
-type ErrorEmitter = {
-  on(event: "error", listener: (err: Error) => void): unknown;
-};
-
 const guarded = new WeakSet<object>();
 
-export function guardPgClient<T extends ErrorEmitter>(client: T, label = "postgres client"): T {
+export function guardPgClient<T extends object>(client: T, label = "postgres client"): T {
   const target = client as unknown as object;
   if (guarded.has(target)) return client;
   guarded.add(target);
-  client.on("error", (error) => {
-    console.error(`${label} error:`, error instanceof Error ? error.message : String(error));
-  });
+  const on = (client as { on?: unknown }).on;
+  if (typeof on === "function") {
+    on.call(client, "error", (error: unknown) => {
+      console.error(`${label} error:`, error instanceof Error ? error.message : String(error));
+    });
+  }
   return client;
 }

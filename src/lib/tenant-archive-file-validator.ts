@@ -65,6 +65,7 @@ export async function validateTenantArchiveFile(
   let tableCount = 0;
   let currentTable: CurrentTable | null = null;
   let rowKeys: Set<string> | null = null;
+  let pendingRowKeys: string[][] = [];
   let archiveSchemaVersion = 0;
 
   let started = false;
@@ -182,14 +183,22 @@ export async function validateTenantArchiveFile(
       if (seenTables.has(table.name)) return fail("archive_table_duplicate");
       if (!table.columnsSeen || table.columns.length === 0) return fail("archive_columns_invalid");
       if (!table.rowsSeen) return fail("archive_rows_invalid");
+      if (pendingRowKeys.some((keys) => keys.length !== table.columns.length || keys.some((key) => !table.columns.includes(key)))) {
+        return fail("archive_row_columns_mismatch");
+      }
       seenTables.add(table.name);
       tableCount += 1;
       currentTable = null;
+      pendingRowKeys = [];
       return;
     }
     if (frame.semantic === "row") {
       const columns = currentTable?.columns ?? [];
-      if (!rowKeys || rowKeys.size !== columns.length) return fail("archive_row_columns_mismatch");
+      if (!rowKeys) return fail("archive_row_columns_mismatch");
+      if (currentTable?.columnsSeen && (rowKeys.size !== columns.length || [...rowKeys].some((key) => !columns.includes(key)))) {
+        return fail("archive_row_columns_mismatch");
+      }
+      if (!currentTable?.columnsSeen) pendingRowKeys.push([...rowKeys]);
       rowKeys = null;
     }
   };
@@ -223,7 +232,6 @@ export async function validateTenantArchiveFile(
     }
     if (frame.semantic === "rows") {
       if (ch !== "{") return fail("archive_row_invalid");
-      if (!currentTable?.columnsSeen) return fail("archive_rows_invalid");
       rowKeys = new Set();
       pushObject("row");
       return;
@@ -342,14 +350,20 @@ export async function validateTenantArchiveFile(
             }
             if (stringState.capture) stringState.value += ch;
             stringState.unicodeRemaining -= 1;
+            if (stringState.unicodeRemaining === 0 && stringState.capture) {
+              const hex = stringState.value.slice(-4);
+              stringState.value = stringState.value.slice(0, -4) + String.fromCharCode(parseInt(hex, 16));
+            }
             continue;
           }
           if (stringState.escape) {
             if (ch === "u") {
               stringState.unicodeRemaining = 4;
-              if (stringState.capture) stringState.value += ch;
             } else if ('"\\/bfnrt'.includes(ch)) {
-              if (stringState.capture) stringState.value += ch;
+              if (stringState.capture) {
+                const decoded: Record<string, string> = { "\"": "\"", "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+                stringState.value += decoded[ch];
+              }
             } else {
               fail("archive_not_json");
               break;

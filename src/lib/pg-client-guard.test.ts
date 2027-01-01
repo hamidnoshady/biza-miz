@@ -16,6 +16,11 @@ describe("guardPgClient", () => {
     expect(logged).toHaveBeenCalledWith("test client error:", "Connection terminated unexpectedly");
   });
 
+  it("leaves plain test doubles alone when they have no event emitter", () => {
+    const client = { query: vi.fn() };
+    expect(guardPgClient(client)).toBe(client);
+  });
+
   it("is idempotent and returns the same client", () => {
     const client = new FakeClient();
     const first = guardPgClient(client);

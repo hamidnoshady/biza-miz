@@ -381,7 +381,7 @@ describe("streaming tenant archive writer", () => {
         businessId: bizX.id,
         maxSchemaVersion: 268,
       });
-      expect(validation).toEqual({ ok: true, tables: parsed.archive.tables.length });
+      expect(validation).toEqual({ ok: true, tables: parsed.archive.tables.length, schemaVersion: 268 });
       expect(serializeTenantArchive(parsed.archive).length).toBe(raw.length);
     } finally {
       await fs.rm(dir, { recursive: true, force: true });

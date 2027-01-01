@@ -56,6 +56,24 @@ describe("validateTenantArchiveFile", () => {
     ).resolves.toEqual({ ok: true, tables: 1, schemaVersion: 268 });
   });
 
+  it("matches JSON escape decoding, decoded duplicate keys, and property order", async () => {
+    const prefix = `{"magic":"${TENANT_ARCHIVE_MAGIC}","version":1,"businessId":"${BUSINESS}","capturedAt":"2026-10-01T00:00:00.000Z","schemaVersion":268,"tables":[{"name":"accounts","rows":[{"id":"a1"}],"columns":["id"]}]}`;
+    const valid = await writeTemp(prefix);
+    expect(await validateTenantArchiveFile(valid, { allowedTables: ALLOWED, businessId: BUSINESS })).toEqual({
+      ok: true, tables: 1, schemaVersion: 268,
+    });
+
+    const duplicateDecodedKey = await writeTemp(prefix.replace('{\"id\":\"a1\"}', '{\"id\":\"a1\",\"i\\u0064\":\"a2\"}'));
+    expect(await validateTenantArchiveFile(duplicateDecodedKey, { allowedTables: ALLOWED })).toEqual({
+      ok: false, error: "archive_row_columns_mismatch",
+    });
+
+    const escapedKey = await writeTemp(prefix.replace('{\"id\":\"a1\"}', '{\"i\\u0064\":\"a1\"}'));
+    expect(await validateTenantArchiveFile(escapedKey, { allowedTables: ALLOWED })).toEqual({
+      ok: true, tables: 1, schemaVersion: 268,
+    });
+  });
+
   it("preserves parseTenantArchive's structural rejections", async () => {
     const file = await writeTemp(validArchive());
     expect(

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   applyTenantArchive: vi.fn(),
   loadArchive: vi.fn(),
   rlsEffective: vi.fn(),
+  writeTenantArchiveFile: vi.fn(async () => ({ payloadBytes: 10, tables: [] })),
 }));
 
 vi.mock("./db", () => ({
@@ -47,6 +48,7 @@ vi.mock("./tenant-archive", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./tenant-archive")>();
   return { ...actual, applyTenantArchive: mocks.applyTenantArchive };
 });
+vi.mock("./tenant-archive-writer", () => ({ writeTenantArchiveFile: mocks.writeTenantArchiveFile }));
 vi.mock("./tenant-backup-runner", () => ({ decryptionSecretFor: vi.fn(async () => ({ ok: true, secret: "k" })) }));
 vi.mock("./tenant-backup-storage", () => ({
   ensureStagingDir: vi.fn(async () => "/tmp/staging"),
@@ -161,6 +163,7 @@ beforeEach(() => {
     { name: "accounts", columns: ["id"], rows: [{ id: "a1" }] },
   ]);
   mocks.installedSchemaVersion.mockResolvedValue(268);
+  mocks.writeTenantArchiveFile.mockClear();
   mocks.applyTenantArchive.mockResolvedValue({ deleted: 1, inserted: 1, tables: 1 });
   mocks.resolveOwnedArtifact.mockResolvedValue(readyArtifact());
   mocks.rlsEffective.mockResolvedValue(true);
@@ -280,6 +283,9 @@ describe("applyTenantRestore", () => {
     }
     expect(mocks.withTenantTransaction).toHaveBeenCalledWith(BUSINESS, expect.any(Function));
     expect(mocks.applyTenantArchive).toHaveBeenCalledTimes(1);
+    expect(mocks.writeTenantArchiveFile).toHaveBeenCalledWith(expect.objectContaining({
+      businessId: BUSINESS, schemaVersion: 268, excludeTables: expect.any(Set),
+    }));
     const phases = mocks.tryAppendRestoreJournal.mock.calls.map(
       (call) => (call[0] as { phase: string }).phase,
     );
