@@ -20,6 +20,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import { AlertTriangleIcon, CheckCircle2Icon, InfoIcon, XIcon, type LucideIcon } from "lucide-react";
 
@@ -350,6 +351,7 @@ export function V18SlideOver({
   children,
   footer,
   width = "md",
+  returnFocusRef,
 }: {
   open: boolean;
   onClose: () => void;
@@ -363,6 +365,8 @@ export function V18SlideOver({
   footer?: ReactNode;
   /** `sm` is the inventory V20 500px drawer; the V19 operators use `md`/`lg`. */
   width?: "sm" | "md" | "lg";
+  /** Fallback when the opener unmounted (e.g. opening a product from another tab). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -374,6 +378,8 @@ export function V18SlideOver({
   useEffect(() => {
     if (!open) return;
     previous.current = document.activeElement;
+    const aside = asideRef.current;
+    const fallbackFocus = returnFocusRef?.current ?? null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     closeRef.current?.focus({ preventScroll: true });
@@ -422,9 +428,19 @@ export function V18SlideOver({
     return () => {
       document.body.style.overflow = overflow;
       window.removeEventListener("keydown", onKey);
-      if (previous.current instanceof HTMLElement) previous.current.focus({ preventScroll: true });
+      const opener = previous.current;
+      if (
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected &&
+        !aside?.contains(opener)
+      ) {
+        opener.focus({ preventScroll: true });
+      } else if (fallbackFocus?.isConnected) {
+        fallbackFocus.focus({ preventScroll: true });
+      }
     };
-  }, [open]);
+  }, [open, returnFocusRef]);
 
   // Kept mounted so the closed drawer can carry `inert` and `aria-hidden`
   // itself — an absent node is inert by accident, a closed one has to say so.
