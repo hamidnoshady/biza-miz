@@ -376,7 +376,7 @@ describe("catalogue read cost policy and scope on the real application stack", (
     }
   });
 
-  it("shows file and website provenance once per branch item and drops cross-branch links", async () => {
+  it("shows store, file and website provenance once per branch item and drops cross-branch links", async () => {
     const { rows: seeded } = await owner.query<{ id: string; sku: string }>(
       `INSERT INTO items (location_id, name, sku, publish_status)
        VALUES ($1, 'File provenance A', 'FILE-1753-A', 'draft'),
@@ -386,6 +386,7 @@ describe("catalogue read cost policy and scope on the real application stack", (
     );
     const itemA = seeded.find((row) => row.sku === "FILE-1753-A")!.id;
     const itemB = seeded.find((row) => row.sku === "FILE-1753-B")!.id;
+    let storeConnectionId: string | undefined;
     try {
       const { rows: runs } = await owner.query<{ id: string; location_id: string }>(
         `INSERT INTO import_reconciliation_runs
@@ -439,6 +440,26 @@ describe("catalogue read cost policy and scope on the real application stack", (
         [alpha.businessId, connectionA, connectionB, itemA, itemB],
       );
 
+      const { rows: [storeConnection] } = await owner.query<{ id: string }>(
+        `INSERT INTO integration_connections
+           (business_id, location_id, name, provider, base_url,
+            consumer_key_ciphertext, consumer_secret_ciphertext, webhook_secret_ciphertext)
+         VALUES ($1, $2, 'Ordering store', 'woocommerce', 'https://ordering.example.test', 'test', 'test', 'test')
+         RETURNING id`,
+        [alpha.businessId, alpha.branch1],
+      );
+      storeConnectionId = storeConnection.id;
+      // Store mappings are newer than the file/website rows so the store
+      // representative proves priority (0) beats created_at, and the two
+      // mappings prove deterministic created_at tie-breaking inside priority 0.
+      await owner.query(
+        `INSERT INTO integration_mappings
+           (business_id, connection_id, entity_type, remote_id, local_id, created_at)
+         VALUES ($1, $2, 'product', '700-LATE', $3, now() + interval '2 hours'),
+                ($1, $2, 'product', '700-EARLY', $3, now() + interval '1 hour')`,
+        [alpha.businessId, storeConnectionId, itemA],
+      );
+
       await signInAs(alpha, alpha.cashierId, "cashier", alpha.branch1);
       const board = await fetchBoard();
       const rowA = board.items.filter((row) => row.id === itemA);
@@ -447,8 +468,13 @@ describe("catalogue read cost policy and scope on the real application stack", (
         quantity: "0",
         unitCost: null,
         publishStatus: "draft",
-        source: { provider: "file", remoteId: "", providers: ["file", "website"] },
+        source: {
+          provider: "woocommerce",
+          remoteId: "700-EARLY",
+          providers: ["file", "website", "woocommerce"],
+        },
       });
+      expect(rowA.filter((row) => matchesSourceFilter(row.source, "woocommerce"))).toHaveLength(1);
       expect(rowA.filter((row) => matchesSourceFilter(row.source, "file"))).toHaveLength(1);
       expect(rowA.filter((row) => matchesSourceFilter(row.source, "website"))).toHaveLength(1);
       expect(rowA.filter((row) => matchesSourceFilter(row.source, "local"))).toHaveLength(0);
@@ -460,6 +486,10 @@ describe("catalogue read cost policy and scope on the real application stack", (
       expect(matchesSourceFilter(rowB?.source, "website")).toBe(false);
       expect(matchesSourceFilter(rowB?.source, "local")).toBe(true);
     } finally {
+      await owner.query("DELETE FROM integration_mappings WHERE local_id = ANY($1::uuid[])", [[itemA, itemB]]);
+      if (storeConnectionId) {
+        await owner.query("DELETE FROM integration_connections WHERE id = $1", [storeConnectionId]);
+      }
       await owner.query("DELETE FROM website_product_map WHERE local_id = ANY($1::uuid[])", [[itemA, itemB]]);
       await owner.query(
         "DELETE FROM eshobe_cms_connections WHERE business_id = $1 AND site_id LIKE 'site-1753-%'",
@@ -474,6 +504,74 @@ describe("catalogue read cost policy and scope on the real application stack", (
         [alpha.businessId],
       );
       await owner.query("DELETE FROM items WHERE id = ANY($1::uuid[])", [[itemA, itemB]]);
+    }
+  });
+
+  it("excludes another tenant's file and website provenance even when its rows reference the item", async () => {
+    const { rows: [foreignItem] } = await owner.query<{ id: string }>(
+      `INSERT INTO items (location_id, name, sku, publish_status)
+       VALUES ($1, 'Tenant provenance target', 'TENANT-1753-A', 'draft') RETURNING id`,
+      [alpha.branch1],
+    );
+    const itemId = foreignItem.id;
+    const foreignSourceKey = `xlsx:catalogue:${beta.branch1}:source-1753-foreign`;
+    try {
+      const { rows: [foreignRun] } = await owner.query<{ id: string }>(
+        `INSERT INTO import_reconciliation_runs
+           (business_id, location_id, domain, source_kind, provider, source_key,
+            import_mode, status, source_fingerprint, profile_key, profile_version)
+         VALUES ($1, $2, 'product', 'file', 'xlsx', $3, 'one_time', 'staged', 'fp-1753-foreign', 'xlsx_catalogue', 2)
+         RETURNING id`,
+        [beta.businessId, beta.branch1, foreignSourceKey],
+      );
+      await owner.query(
+        `INSERT INTO source_identities
+           (business_id, domain, source_key, provider, external_type, external_id,
+            canonical_type, canonical_id, verified, created_by_run_id)
+         VALUES ($1, 'product', $2, 'xlsx', 'product', 'sku:TENANT-1753-A', 'items', $3, true, $4)`,
+        [beta.businessId, foreignSourceKey, itemId, foreignRun.id],
+      );
+
+      const { rows: [foreignConnection] } = await owner.query<{ id: string }>(
+        `INSERT INTO eshobe_cms_connections
+           (business_id, site_id, site_domain, base_url, api_key_ciphertext, sync_location_id)
+         VALUES ($1, 'site-1753-foreign', 'cms-foreign.example.test', 'https://cms-foreign.example.test', 'test', $2)
+         RETURNING id`,
+        [beta.businessId, beta.branch1],
+      );
+      await owner.query(
+        `INSERT INTO website_product_map
+           (business_id, connection_id, local_kind, local_id, remote_id, sync_enabled)
+         VALUES ($1, $2, 'item', $3, 'CMS-FOREIGN-1753', true)`,
+        [beta.businessId, foreignConnection.id, itemId],
+      );
+
+      await signInAs(alpha, alpha.cashierId, "cashier", alpha.branch1);
+      const board = await fetchBoard();
+      const rows = board.items.filter((row) => row.id === itemId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].source).toBeNull();
+      expect(matchesSourceFilter(rows[0].source, "file")).toBe(false);
+      expect(matchesSourceFilter(rows[0].source, "website")).toBe(false);
+      expect(matchesSourceFilter(rows[0].source, "local")).toBe(true);
+    } finally {
+      await owner.query(
+        "DELETE FROM website_product_map WHERE business_id = $1 AND local_id = $2",
+        [beta.businessId, itemId],
+      );
+      await owner.query(
+        "DELETE FROM eshobe_cms_connections WHERE business_id = $1 AND site_id = 'site-1753-foreign'",
+        [beta.businessId],
+      );
+      await owner.query(
+        "DELETE FROM source_identities WHERE business_id = $1 AND canonical_id = $2",
+        [beta.businessId, itemId],
+      );
+      await owner.query(
+        "DELETE FROM import_reconciliation_runs WHERE business_id = $1 AND source_key = $2",
+        [beta.businessId, foreignSourceKey],
+      );
+      await owner.query("DELETE FROM items WHERE id = $1", [itemId]);
     }
   });
 });
