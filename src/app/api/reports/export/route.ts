@@ -29,6 +29,24 @@ import { renderReportLedgerHtml, renderReportTableHtml, type ReportPdfBusinessIn
 import { renderHtmlToPdf } from "@/lib/pdf-render";
 import { getTrialBalance } from "@/lib/ledger-reports-service";
 import { getFinancialRatios } from "@/lib/financial-ratios-service";
+import {
+  accountStatement,
+  currencyExposure,
+  currencyPrecisions,
+  foreignBankBalances,
+  foreignPartyBalances,
+  foreignTrialBalance,
+  gainLossReport,
+} from "@/lib/multicurrency-reports-service";
+import { MulticurrencyError } from "@/lib/multicurrency-service";
+import {
+  applyMulticurrencyFilterSupport,
+  describeMulticurrencyReportFilters,
+  isMulticurrencyReportKind,
+  multicurrencyExportTable,
+  multicurrencyReportMeta,
+  shapeMulticurrencyReport,
+} from "@/lib/multicurrency-report-view";
 import { parseDimensionFilter } from "@/lib/accounting-dimensions";
 import { parseLedgerBalanceScope, type LedgerBalanceScope } from "@/lib/ledger-hierarchy";
 import { accessibleLocationIdsForUserIncludingInactive } from "@/lib/setup-state";
@@ -87,7 +105,8 @@ interface ExportBody {
     | "trial_balance"
     | "account_statement"
     | "shift_orders"
-    | "financial_ratios";
+    | "financial_ratios"
+    | "multicurrency_report";
   config?: ReportConfig;
   dateFrom?: string;
   dateTo?: string;
@@ -95,6 +114,10 @@ interface ExportBody {
   trialBalanceOptions?: TrialBalanceExportOptions;
   /** Issue #1319: the account statement export's account and filters. */
   accountId?: string;
+  /** Issue #1507: which multicurrency report the export covers, and its API-backed filters. */
+  reportKind?: "trial_balance" | "statement" | "party_balances" | "gain_loss" | "exposure" | "foreign_banks";
+  currency?: string;
+  direction?: "both" | "receivable" | "payable";
   balanceScope?: LedgerBalanceScope;
   locationId?: string;
   projectId?: string;
@@ -199,7 +222,7 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   const kind = body.kind ?? "chart";
   const validKinds = new Set<NonNullable<ExportBody["kind"]>>([
     "chart", "pnl", "balance_sheet", "cash_flow", "business_overview", "trial_balance",
-    "account_statement", "shift_orders", "financial_ratios",
+    "account_statement", "shift_orders", "financial_ratios", "multicurrency_report",
   ]);
   if (!validKinds.has(kind)) return NextResponse.json({ error: "invalid_kind" }, { status: 400 });
   if (body.title !== undefined && typeof body.title !== "string") {
@@ -460,6 +483,111 @@ export const POST = withTenantScope(async (request: NextRequest) => {
       rows: [...metadataRows, ...reportRows, totalRow, ...statusRows],
     };
     return respondWithTable(table, title, format, session.businessId);
+  }
+
+  if (kind === "multicurrency_report") {
+    // Issue #1507: the six «ارز و تسعیر» reports export through the same
+    // platform file path as every other report — same `reports.export` grant
+    // already checked above, plus the ledger-view grant their screen route
+    // enforces, and the same displayed rows/columns/formatting as the screen.
+    const { error: ledgerViewError } = await requirePermission(PERMISSIONS.ledgerView);
+    if (ledgerViewError) return ledgerViewError;
+
+    if (!isMulticurrencyReportKind(body.reportKind)) {
+      return NextResponse.json({ error: "invalid_report_kind" }, { status: 400 });
+    }
+    const reportKind = body.reportKind;
+    if (body.currency !== undefined && body.currency !== "") {
+      if (typeof body.currency !== "string" || !/^[A-Za-z]{3}$/.test(body.currency)) {
+        return NextResponse.json({ error: "invalid_currency" }, { status: 400 });
+      }
+    }
+    if (
+      body.direction !== undefined &&
+      body.direction !== "both" &&
+      body.direction !== "receivable" &&
+      body.direction !== "payable"
+    ) {
+      return NextResponse.json({ error: "invalid_direction" }, { status: 400 });
+    }
+    if (
+      body.accountId !== undefined &&
+      body.accountId !== "" &&
+      (typeof body.accountId !== "string" || !isUuid(body.accountId))
+    ) {
+      return NextResponse.json({ error: "invalid_account_id" }, { status: 400 });
+    }
+    const supported = applyMulticurrencyFilterSupport(reportKind, {
+      dateFrom: body.dateFrom ?? "",
+      dateTo: body.dateTo ?? "",
+      currency: typeof body.currency === "string" ? body.currency.toUpperCase() : "",
+      direction: body.direction ?? "both",
+      accountId: typeof body.accountId === "string" ? body.accountId : "",
+    });
+    if (reportKind === "statement" && !supported.accountId) {
+      return NextResponse.json({ error: "invalid_account_id" }, { status: 400 });
+    }
+
+    let payload: unknown;
+    try {
+      switch (reportKind) {
+        case "trial_balance":
+          payload = await foreignTrialBalance(session.businessId, {
+            dateFrom: supported.dateFrom || null,
+            dateTo: supported.dateTo || null,
+          });
+          break;
+        case "statement":
+          payload = await accountStatement(session.businessId, supported.accountId, {
+            currencyCode: supported.currency || null,
+            dateFrom: supported.dateFrom || null,
+            dateTo: supported.dateTo || null,
+          });
+          break;
+        case "party_balances":
+          payload = await foreignPartyBalances(session.businessId, {
+            direction: supported.direction,
+            currencyCode: supported.currency || null,
+          });
+          break;
+        case "gain_loss":
+          payload = await gainLossReport(session.businessId, {
+            dateFrom: supported.dateFrom || null,
+            dateTo: supported.dateTo || null,
+          });
+          break;
+        case "exposure":
+          payload = await currencyExposure(session.businessId);
+          break;
+        case "foreign_banks":
+          payload = await foreignBankBalances(session.businessId);
+          break;
+      }
+    } catch (cause) {
+      if (cause instanceof MulticurrencyError) {
+        return NextResponse.json({ error: cause.message }, { status: cause.status });
+      }
+      throw cause;
+    }
+
+    const meta = multicurrencyReportMeta(reportKind);
+    const report = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+    const view = shapeMulticurrencyReport(reportKind, report);
+    const precisionMap = await currencyPrecisions();
+    const table = multicurrencyExportTable(view, {
+      unit,
+      format,
+      precisionFor: (code) => precisionMap.get(code) ?? 2,
+    });
+    const title = body.title?.trim() || meta.title;
+    const accountLabel = reportKind === "statement"
+      ? `${typeof report.accountCode === "string" ? report.accountCode : ""} ${typeof report.accountName === "string" ? report.accountName : ""}`.trim()
+      : undefined;
+    return respondWithTable(table, title, format, session.businessId, {
+      dateFrom: supported.dateFrom || undefined,
+      dateTo: supported.dateTo || undefined,
+      filterSummary: describeMulticurrencyReportFilters(reportKind, supported, { accountLabel }),
+    });
   }
 
   if (kind === "account_statement") {
@@ -1038,7 +1166,7 @@ async function respondWithTable(
   title: string,
   format: ExportFormat,
   businessId: string,
-  filters?: { dateFrom?: string; dateTo?: string },
+  filters?: { dateFrom?: string; dateTo?: string; filterSummary?: string },
 ): Promise<NextResponse> {
   if (format === "csv") {
     return fileResponse(rowsToCsv(table), "text/csv; charset=utf-8", `${title}.csv`);
@@ -1061,7 +1189,7 @@ async function respondWithTable(
     business: await getBusinessInfo(businessId),
     title,
     generatedAt: new Date(),
-    filterSummary: periodLabel(filters?.dateFrom, filters?.dateTo),
+    filterSummary: filters?.filterSummary ?? periodLabel(filters?.dateFrom, filters?.dateTo),
     columns: table.columns,
     rows: table.rows,
   });

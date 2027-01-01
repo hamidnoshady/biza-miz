@@ -20,6 +20,7 @@ import * as settings from "@/lib/settings";
 import * as ledgerReports from "@/lib/ledger-reports-service";
 import * as pdfRender from "@/lib/pdf-render";
 import * as reportsService from "@/lib/reports-service";
+import * as multicurrencyReports from "@/lib/multicurrency-reports-service";
 import * as setupState from "@/lib/setup-state";
 import * as shiftOrdersService from "@/lib/shift-orders-service";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -87,6 +88,20 @@ vi.mock("@/lib/reports-service", async (importOriginal) => {
     getBalanceSheet: vi.fn(),
     getCashFlow: vi.fn(),
     getAccountStatement: vi.fn(),
+  };
+});
+
+vi.mock("@/lib/multicurrency-reports-service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/multicurrency-reports-service")>();
+  return {
+    ...actual,
+    foreignTrialBalance: vi.fn(),
+    accountStatement: vi.fn(),
+    foreignPartyBalances: vi.fn(),
+    gainLossReport: vi.fn(),
+    currencyExposure: vi.fn(),
+    foreignBankBalances: vi.fn(),
+    currencyPrecisions: vi.fn(async () => new Map([["USD", 2], ["JPY", 0]])),
   };
 });
 
@@ -160,6 +175,63 @@ beforeEach(() => {
   vi.mocked(reportsService.runCustomReportQuery).mockResolvedValue([
     { dim: "2026-01-01", value: 1_250_000 },
   ] as never);
+  vi.mocked(multicurrencyReports.foreignTrialBalance).mockResolvedValue({
+    baseCurrencyCode: "IRR",
+    dateFrom: "2026-03-01",
+    dateTo: "2026-03-31",
+    rows: [
+      {
+        accountId: "11111111-1111-4111-8111-111111111111",
+        code: "1101",
+        name: "صندوق دلار",
+        type: "asset",
+        currencyCode: "USD",
+        foreignDebit: "1250",
+        foreignCredit: "0",
+        foreignBalance: "1250",
+        baseDebit: "7500000",
+        baseCredit: "0",
+        baseBalance: "7500000",
+      },
+    ],
+    totals: [
+      { currencyCode: "USD", foreignDebit: "1250", foreignCredit: "0", baseDebit: "7500000", baseCredit: "0" },
+    ],
+    baseTotals: { baseDebit: "7500000", baseCredit: "0" },
+  } as never);
+  vi.mocked(multicurrencyReports.gainLossReport).mockResolvedValue({
+    baseCurrencyCode: "IRR",
+    dateFrom: null,
+    dateTo: null,
+    realized: [
+      {
+        settlementEntryId: "22222222-2222-4222-8222-222222222222",
+        entryDate: "2026-03-05",
+        direction: "receivable",
+        currencyCode: "USD",
+        partyId: "33333333-3333-4333-8333-333333333333",
+        partyName: "مشتری نمونه",
+        foreignApplied: "5000",
+        baseAtBooking: "30000000",
+        settlementRate: "650000",
+        baseAtSettlement: "32500000",
+        difference: "2500000",
+      },
+    ],
+    realizedTotals: [{ currencyCode: "USD", gain: "2500000", loss: "0", net: "2500000" }],
+    revaluations: [
+      {
+        revaluationId: "44444444-4444-4444-8444-444444444444",
+        entryId: "55555555-5555-4555-8555-555555555555",
+        entryDate: "2026-03-31",
+        currencyCode: "USD",
+        rate: "650000",
+        totalGain: "100000",
+        totalLoss: "40000",
+      },
+    ],
+    revaluationTotals: [{ currencyCode: "USD", gain: "100000", loss: "40000" }],
+  } as never);
 });
 
 const MONEY_CONFIG = {
@@ -824,5 +896,176 @@ describe("POST /api/reports/export — hierarchical ledger scopes (issue #1319)"
       format: "csv", kind: "account_statement", accountId: STATEMENT.accountId,
     }));
     expect(denied.status).toBe(403);
+  });
+});
+
+describe("POST /api/reports/export (kind=multicurrency_report)", () => {
+  const STATEMENT_ACCOUNT = "66666666-6666-4666-8666-666666666666";
+
+  it("requires reports.export and ledger.view, and asks for no bespoke permission", async () => {
+    const denied = NextResponse.json({ error: "forbidden" }, { status: 403 });
+    vi.mocked(auth.requirePermission).mockImplementation(async (permission) =>
+      permission === PERMISSIONS.reportsExport
+        ? ({ session: SESSION, error: null } as never)
+        : ({ session: null, error: denied } as never),
+    );
+
+    const response = await POST(postRequest({
+      format: "csv", kind: "multicurrency_report", reportKind: "trial_balance",
+    }));
+
+    expect(response).toBe(denied);
+    expect(vi.mocked(auth.requirePermission).mock.calls.map(([permission]) => permission)).toEqual([
+      PERMISSIONS.reportsExport,
+      PERMISSIONS.ledgerView,
+    ]);
+    expect(multicurrencyReports.foreignTrialBalance).not.toHaveBeenCalled();
+  });
+
+  it("validates the report kind and per-kind filters before reading any report", async () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ reportKind: "unknown_report" }, "invalid_report_kind"],
+      [{ reportKind: "trial_balance", currency: "US" }, "invalid_currency"],
+      [{ reportKind: "party_balances", direction: "sideways" }, "invalid_direction"],
+      [{ reportKind: "statement", accountId: "not-a-uuid" }, "invalid_account_id"],
+      [{ reportKind: "statement" }, "invalid_account_id"],
+    ];
+    for (const [body, error] of cases) {
+      const response = await POST(postRequest({ format: "csv", kind: "multicurrency_report", ...body }));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error });
+    }
+    expect(multicurrencyReports.foreignTrialBalance).not.toHaveBeenCalled();
+    expect(multicurrencyReports.gainLossReport).not.toHaveBeenCalled();
+  });
+
+  it("exports the displayed trial balance rows with unit-labelled headers and API filters only", async () => {
+    useTomanDisplayUnit();
+    const response = await POST(postRequest({
+      format: "csv",
+      kind: "multicurrency_report",
+      reportKind: "trial_balance",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      currency: "USD",
+      direction: "payable",
+      accountId: STATEMENT_ACCOUNT,
+    }));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/csv");
+    expect(multicurrencyReports.foreignTrialBalance).toHaveBeenCalledWith(SESSION.businessId, {
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+    });
+    const csv = await csvOf(response);
+    expect(csv).toContain("بدهکار ارزی (واحد ارز هر ردیف)");
+    expect(csv).toContain("بدهکار پایه (تومان)");
+    expect(csv).toContain("مانده پایه (تومان)");
+    expect(csv).toContain("1101");
+    expect(csv).toContain("صندوق دلار");
+    expect(csv).toContain("12.50 USD");
+    expect(csv).toContain("750000");
+    expect(csv).toContain("جمع پایه (همهٔ ارزها)");
+  });
+
+  it("exports both realized and unrealized gain/loss sections with per-currency totals", async () => {
+    useTomanDisplayUnit();
+    const response = await POST(postRequest({
+      format: "csv",
+      kind: "multicurrency_report",
+      reportKind: "gain_loss",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+    }));
+
+    expect(response.status).toBe(200);
+    expect(multicurrencyReports.gainLossReport).toHaveBeenCalledWith(SESSION.businessId, {
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+    });
+    const csv = await csvOf(response);
+    expect(csv).toContain("بخش");
+    expect(csv).toContain("سود و زیان تحقق‌یافته (تسویه‌ها)");
+    expect(csv).toContain("سود و زیان تحقق‌نیافته (تجدید ارزیابی‌ها)");
+    expect(csv).toContain("مشتری نمونه");
+    expect(csv).toContain("50.00 USD");
+    expect(csv).toContain("250000");
+    expect(csv).toContain("10000");
+    expect(csv).toContain("4000");
+    expect(csv).toContain("جمع");
+  });
+
+  it("passes the selected currency filter and requires a real account for an account statement", async () => {
+    vi.mocked(multicurrencyReports.accountStatement).mockResolvedValue({
+      baseCurrencyCode: "IRR",
+      accountId: STATEMENT_ACCOUNT,
+      accountCode: "1101",
+      accountName: "صندوق دلار",
+      currencyFilter: "USD",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+      lines: [
+        {
+          entryId: "77777777-7777-4777-8777-777777777777",
+          entryDate: "2026-03-05",
+          memo: "دریافت ارز",
+          sourceType: "multicurrency",
+          currencyCode: "USD",
+          foreignAmount: "1250",
+          exchangeRate: "600000",
+          baseAmount: "7500000",
+          baseRunning: "7500000",
+          foreignRunning: "1250",
+        },
+      ],
+      totals: { baseDebit: "7500000", baseCredit: "0", baseClosing: "7500000" },
+    } as never);
+
+    const response = await POST(postRequest({
+      format: "csv",
+      kind: "multicurrency_report",
+      reportKind: "statement",
+      accountId: STATEMENT_ACCOUNT,
+      currency: "usd",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+    }));
+
+    expect(response.status).toBe(200);
+    expect(multicurrencyReports.accountStatement).toHaveBeenCalledWith(SESSION.businessId, STATEMENT_ACCOUNT, {
+      currencyCode: "USD",
+      dateFrom: "2026-03-01",
+      dateTo: "2026-03-31",
+    });
+    const csv = await csvOf(response);
+    expect(csv).toContain("تاریخ");
+    expect(csv).toContain("دریافت ارز");
+    expect(csv).toContain("12.50 USD");
+    expect(csv).toContain("جمع بدهکار دوره");
+    expect(csv).toContain("مانده پایانی");
+  });
+
+  it("maps party balance direction and currency filters to the service", async () => {
+    vi.mocked(multicurrencyReports.foreignPartyBalances).mockResolvedValue({
+      baseCurrencyCode: "IRR",
+      direction: "payable",
+      balances: [],
+      totals: [],
+    } as never);
+
+    const response = await POST(postRequest({
+      format: "csv",
+      kind: "multicurrency_report",
+      reportKind: "party_balances",
+      direction: "payable",
+      currency: "USD",
+    }));
+
+    expect(response.status).toBe(200);
+    expect(multicurrencyReports.foreignPartyBalances).toHaveBeenCalledWith(SESSION.businessId, {
+      direction: "payable",
+      currencyCode: "USD",
+    });
   });
 });

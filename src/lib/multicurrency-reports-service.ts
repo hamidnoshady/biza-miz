@@ -93,7 +93,7 @@ interface CurrencyPrecisionRow extends Record<string, unknown> {
   precision: number;
 }
 
-async function currencyPrecisions(): Promise<Map<string, number>> {
+export async function currencyPrecisions(): Promise<Map<string, number>> {
   const { rows } = await query<CurrencyPrecisionRow>(`SELECT code, precision FROM currencies`);
   return new Map(rows.map((r) => [r.code, r.precision]));
 }
