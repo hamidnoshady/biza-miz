@@ -104,6 +104,16 @@ async function waitUntilBlocked(observer: PoolClient, blockedPid: number): Promi
   throw new Error(`client ${blockedPid} did not block on the competing trade-in`);
 }
 
+/** The branch's own business day — the value `executeTradeIn` stamps on the sale. */
+async function businessDay(locationId = biz.locationId): Promise<string> {
+  const { rows } = await db.query<{ today: string }>(
+    `SELECT app_business_date(now(), coalesce(timezone, 'Asia/Tehran'), business_day_start_minutes)::text AS today
+       FROM locations WHERE id = $1`,
+    [locationId],
+  );
+  return rows[0].today;
+}
+
 /** Debit − credit for one account code in one business. */
 async function accountBalance(code: string, businessId = biz.id): Promise<number> {
   const { rows } = await db.query<{ debit: string; credit: string }>(
@@ -791,14 +801,18 @@ describe("tenant isolation", () => {
 
 describe("reports", () => {
   it("shows the allowance in profitability and acquisitions without double counting", async () => {
+    const soldOn = await businessDay();
     const carA = await makeCarA();
     const deal = await withTransaction((client) => tradeIns.executeTradeIn(client, dealInput(carA.serialId)));
 
-    const sales = await reports.vehicleSalesReport(biz.id, { dateFrom: "2026-01-01", dateTo: "2026-12-31" });
+    // The sale stamps the branch's business day, so the report window must
+    // end there rather than at a hard-coded calendar year that rolls over.
+    const sales = await reports.vehicleSalesReport(biz.id, { dateFrom: "2026-01-01", dateTo: soldOn });
     expect(sales.rows).toHaveLength(1);
     const row = sales.rows[0];
     // A's economics are untouched by how the customer paid: full price in,
     // A's own frozen cost out.
+    expect(row.soldOn).toBe(soldOn);
     expect(row.revenueRial).toBe(1_000_000_000);
     expect(row.grossProfitRial).toBe(300_000_000);
     expect(row.tradeInId).toBe(deal.tradeIn.id);

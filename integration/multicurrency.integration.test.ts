@@ -1721,11 +1721,13 @@ describe("issue #863 — revaluation determinism", () => {
   it("restates a negative (credit) foreign bank position through the signed path", async () => {
     // The FX bank OVERDRAFT: the account's foreign balance goes negative.
     // The restatement must follow the sign, not blind-debit 4935.
-    await seedRate("600000");
+    // Pin the rate instants and entry date before the asOf cutoff, rather
+    // than relying on wall-clock "now".
+    await seedRate("600000", "2026-03-01T09:00:00.000Z");
     await svc.postMulticurrencyEntry({
       businessId: biz.id,
       locationId: biz.locationId,
-      entryDate: null,
+      entryDate: "2026-03-15",
       memo: "برداشت ارزی — مانده منفی",
       currencyCode: "USD",
       rateId: (await svc.listRates(biz.id, "USD", 1))[0].id,
@@ -1736,9 +1738,9 @@ describe("issue #863 — revaluation determinism", () => {
       createdBy: user.id,
       idempotencyKey: null,
     });
-    await seedRate("650000");
+    await seedRate("650000", "2026-03-31T09:00:00.000Z");
 
-    const preview = await svc.previewFxRevaluation({ businessId: biz.id, actorId: user.id, currencyCode: "USD", asOf: "2026-12-31", rateId: null });
+    const preview = await svc.previewFxRevaluation({ businessId: biz.id, actorId: user.id, currencyCode: "USD", asOf: "2026-03-31", rateId: null });
     const bankLine = preview.lines.find((l) => l.accountId === acct.bankFx);
     expect(bankLine).toBeDefined();
     expect(bankLine!.foreignBalance).toBe("-4000");
