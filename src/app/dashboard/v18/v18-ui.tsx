@@ -20,6 +20,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import { AlertTriangleIcon, CheckCircle2Icon, InfoIcon, XIcon, type LucideIcon } from "lucide-react";
 
@@ -350,6 +351,8 @@ export function V18SlideOver({
   children,
   footer,
   width = "md",
+  returnFocusRef,
+  initialFocus = "close",
 }: {
   open: boolean;
   onClose: () => void;
@@ -363,9 +366,17 @@ export function V18SlideOver({
   footer?: ReactNode;
   /** `sm` is the inventory V20 500px drawer; the V19 operators use `md`/`lg`. */
   width?: "sm" | "md" | "lg";
+  /** Fallback when the opener unmounted (e.g. opening a product from another tab). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  /**
+   * Where focus lands when the drawer opens. `body` lets a long drawer scroll
+   * with PageDown/Arrow keys from the keyboard; `close` keeps the shared default.
+   */
+  initialFocus?: "close" | "body";
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const previous = useRef<Element | null>(null);
   const close = useRef(onClose);
@@ -374,9 +385,13 @@ export function V18SlideOver({
   useEffect(() => {
     if (!open) return;
     previous.current = document.activeElement;
+    const aside = asideRef.current;
+    const fallbackFocus = returnFocusRef?.current ?? null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus({ preventScroll: true });
+    const initialTarget =
+      initialFocus === "body" ? bodyRef.current ?? closeRef.current : closeRef.current;
+    initialTarget?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       // A nested Jalali picker consumes Escape at document level first.
       if (event.defaultPrevented) return;
@@ -422,9 +437,19 @@ export function V18SlideOver({
     return () => {
       document.body.style.overflow = overflow;
       window.removeEventListener("keydown", onKey);
-      if (previous.current instanceof HTMLElement) previous.current.focus({ preventScroll: true });
+      const opener = previous.current;
+      if (
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected &&
+        !aside?.contains(opener)
+      ) {
+        opener.focus({ preventScroll: true });
+      } else if (fallbackFocus?.isConnected) {
+        fallbackFocus.focus({ preventScroll: true });
+      }
     };
-  }, [open]);
+  }, [open, returnFocusRef, initialFocus]);
 
   // Kept mounted so the closed drawer can carry `inert` and `aria-hidden`
   // itself — an absent node is inert by accident, a closed one has to say so.
@@ -454,7 +479,14 @@ export function V18SlideOver({
           <V18IconButton buttonRef={closeRef} label="بستن" icon={XIcon} className="is-ghost platform-touch" onClick={onClose} />
         </header>
         {tabs ? <div className="v18-slideover-tabs">{tabs}</div> : null}
-        <div className="v18-slideover-body">{children}</div>
+        <div
+          ref={bodyRef}
+          className="v18-slideover-body"
+          tabIndex={0}
+          aria-label={`${title} — محتوای جزئیات`}
+        >
+          {children}
+        </div>
         {footer ? <footer className="v18-slideover-foot">{footer}</footer> : null}
       </aside>
     </div>
