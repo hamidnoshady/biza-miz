@@ -11,7 +11,7 @@
 > API exposes has an MCP path; **partial** means some do; **MCP gap** means
 > none do; **backend gap** means neither side supports it.
 
-Route files scanned: **1411**. Rows: tenant **137**, platform **33**.
+Route files scanned: **1416**. Rows: tenant **137**, platform **33**.
 
 ## Summary of remaining gaps
 

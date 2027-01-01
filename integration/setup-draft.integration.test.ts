@@ -213,17 +213,30 @@ describe("setup form drafts", () => {
   });
 
   it("never persists credentials and rejects credential AI fills", async () => {
+    // Issue #1581 — the users draft is phone-first: role, name and mobile are
+    // the only persisted fields; member credentials never reach the owner's
+    // draft and the invitee sets their own PIN/password after verified login.
     const users = await applySetupDraftPatch({
       businessId: alphaId,
       step: "users",
       expectedRevision: 0,
-      patch: { role: "manager", fullName: "سارا", password: "super-secret", pin: "1234" },
+      patch: {
+        role: "manager",
+        fullName: "سارا",
+        phone: "09121234567",
+        password: "super-secret",
+        pin: "1234",
+      },
       source: "manual",
       actorUserId: "user-1",
     });
     expect(users.ok).toBe(true);
     if (!users.ok) return;
-    expect(users.draft.values).toEqual({ role: "manager", fullName: "سارا" });
+    expect(users.draft.values).toEqual({
+      role: "manager",
+      fullName: "سارا",
+      phone: "09121234567",
+    });
     expect(users.draft.values).not.toHaveProperty("password");
     expect(users.draft.values).not.toHaveProperty("pin");
 
@@ -231,18 +244,27 @@ describe("setup form drafts", () => {
       businessId: alphaId,
       step: "users",
       expectedRevision: users.draft.revision,
-      patch: { email: "sara@example.ir", password: "leak", pin: "9999" },
+      patch: {
+        email: "sara@example.ir",
+        phone: "09129876543",
+        password: "leak",
+        pin: "9999",
+      },
       source: "ai",
       actorUserId: "user-1",
     });
     expect(ai.ok).toBe(true);
     if (!ai.ok) return;
     expect(ai.rejected).toEqual([
-      { field: "password", code: "ai_not_allowed" },
-      { field: "pin", code: "ai_not_allowed" },
+      { field: "email", code: "unknown_field" },
+      { field: "password", code: "unknown_field" },
+      { field: "pin", code: "unknown_field" },
     ]);
-    expect(ai.draft.values).toMatchObject({ email: "sara@example.ir" });
+    expect(ai.draft.values).toMatchObject({ phone: "09129876543" });
+    expect(ai.draft.values).not.toHaveProperty("email");
     expect(ai.draft.values).not.toHaveProperty("password");
+    expect(ai.draft.values).not.toHaveProperty("pin");
+    expect(ai.needsReview).toContain("phone");
   });
 
   it("isolates one tenant's draft from another under RLS", async () => {
