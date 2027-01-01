@@ -111,16 +111,19 @@ export function matchesWooFilter(linkState: ProductLinkState, duplicate: boolean
 /**
  * §B's remaining two filters — «Source and per-store filters when appropriate».
  *
- * A row can match more than one integration provider; `local` means no
- * in-scope integration mapping. A store filter is only meaningful when more
- * than one store is connected, so the screen renders it conditionally.
+ * A row can match more than one source provider (store, file or website);
+ * `local` means no in-scope source owns it. A store filter is only meaningful
+ * when more than one store is connected, so the screen renders it
+ * conditionally.
  */
-export type ProductSourceFilter = "all" | "woocommerce" | "holoo" | "local";
+export type ProductSourceFilter = "all" | "woocommerce" | "holoo" | "file" | "website" | "local";
 
 export const PRODUCT_SOURCE_FILTERS: readonly { value: ProductSourceFilter; label: string }[] = [
   { value: "all", label: "همهٔ منابع" },
   { value: "woocommerce", label: "ووکامرس" },
   { value: "holoo", label: "هلو" },
+  { value: "file", label: "فایل / اکسل" },
+  { value: "website", label: "وب‌سایت (CMS)" },
   { value: "local", label: "محلی (بدون منبع)" },
 ];
 

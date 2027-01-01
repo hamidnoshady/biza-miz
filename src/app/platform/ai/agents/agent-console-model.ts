@@ -1,5 +1,6 @@
 import { AI_CHAT_MODES, AI_MODE_HINTS, AI_MODE_LABELS, isAiChatMode, isAiRuntimeMode } from "@/lib/ai-runtime-modes-shared";
 import { platformErrorText } from "@/lib/platform-errors";
+import { isBusinessId } from "./agent-business-options";
 // Type-only: the registry and persistence modules themselves stay on the server.
 import type { AgentRegistryOption as RegistryOption, agentAdminRegistry } from "@/lib/ai-agent-admin-registry";
 import type { AgentAssignment as Assignment, SystemAgent } from "@/lib/ai-system-agents";
@@ -119,8 +120,8 @@ export function validateAssignment(draft: AssignmentDraft): FieldErrors<Assignme
   const errors: FieldErrors<AssignmentDraft> = {};
   if (!draft.agentId) errors.agentId = "یک ایجنت انتخاب کنید.";
   if (draft.audience === "industry" && !draft.businessType) errors.businessType = "نوع کسب‌وکار را انتخاب کنید.";
-  if (draft.audience === "business" && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.businessId.trim())) {
-    errors.businessId = "شناسهٔ معتبر کسب‌وکار را وارد کنید.";
+  if (draft.audience === "business" && !isBusinessId(draft.businessId.trim())) {
+    errors.businessId = "یک کسب‌وکار از فهرست انتخاب کنید.";
   }
   if (!draft.prompt.trim()) errors.prompt = "متن پرسش پیشنهادی را وارد کنید.";
   return errors;

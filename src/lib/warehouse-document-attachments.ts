@@ -13,14 +13,16 @@ export const WAREHOUSE_DOCUMENT_ATTACHMENT_TABLES = {
   },
 } as const;
 
-export interface WarehouseDocumentAttachmentTarget extends Record<string, unknown> {
+export interface WarehouseDocumentAttachmentTarget {
+  [key: string]: unknown;
   id: string;
   location_id: string;
   is_reversal: boolean;
   has_reversal: boolean;
 }
 
-export interface WarehouseDocumentAttachmentRow extends Record<string, unknown> {
+export interface WarehouseDocumentAttachmentRow {
+  [key: string]: unknown;
   media_asset_id: string;
   file_name: string;
   mime_type: string;
