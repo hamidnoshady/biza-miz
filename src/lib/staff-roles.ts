@@ -129,18 +129,22 @@ export function staffRoleCatalog(input: StaffRoleCatalogInput = {}): StaffRoleCa
 
   const presets: StaffRolePreset[] = [];
   if (industry === "food_service") {
-    const floor = (["waiter", "kitchen"] as Role[]).filter((role) => allowedRoles.includes(role));
-    if (floor.length > 0) {
-      presets.push({ id: "restaurant_floor", label: "سالن و آشپزخانه", roles: floor });
+    // A preset is a single-select shortcut, so each chip names exactly the one
+    // role it selects (the old «سالن و آشپزخانه» chip only ever picked waiter).
+    if (allowedRoles.includes("waiter")) {
+      presets.push({ id: "restaurant_waiter", label: roleLabel("waiter"), roles: ["waiter"] });
+    }
+    if (allowedRoles.includes("kitchen")) {
+      presets.push({ id: "restaurant_kitchen", label: roleLabel("kitchen"), roles: ["kitchen"] });
     }
     if (allowedRoles.includes("cashier")) {
-      presets.push({ id: "restaurant_counter", label: "صندوق", roles: ["cashier"] });
+      presets.push({ id: "restaurant_counter", label: roleLabel("cashier"), roles: ["cashier"] });
     }
   } else if (industry && allowedRoles.includes("cashier")) {
-    presets.push({ id: "sales_counter", label: "فروش و صندوق", roles: ["cashier"] });
+    presets.push({ id: "sales_counter", label: roleLabel("cashier"), roles: ["cashier"] });
   }
   if (allowedRoles.includes("accountant")) {
-    presets.push({ id: "finance", label: "مالی و حسابداری", roles: ["accountant"] });
+    presets.push({ id: "finance", label: roleLabel("accountant"), roles: ["accountant"] });
   }
 
   return {

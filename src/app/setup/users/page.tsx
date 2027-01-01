@@ -4,8 +4,21 @@ import { SetupDataSkeleton } from "../ui";
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BanIcon,
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  Clock3Icon,
+  SendIcon,
+  TimerOffIcon,
+  UserCheckIcon,
+} from "lucide-react";
 import { toPersianDigits } from "@/lib/digits";
 import { roleLabel } from "@/lib/role-labels";
+import {
+  PlatformStatusBadge,
+  type StatusTone,
+} from "@/components/platform/status-badge";
 import type { StaffRoleCatalog } from "@/lib/staff-roles";
 import type { Role } from "@/lib/auth-edge";
 import {
@@ -59,15 +72,25 @@ interface InviteResponse {
   delivery?: { outcome: string; error?: string };
 }
 
-const STATUS_LABELS: Record<InvitationRow["status"], string> = {
-  pending: "در انتظار ارسال",
-  sent: "ارسال‌شده",
-  delivery_failed: "ارسال‌ناموفق",
-  accepted: "پذیرفته‌شده",
-  active: "فعال",
-  expired: "منقضی‌شده",
-  revoked: "لغوشده",
+const INVITATION_STATUS: Record<
+  InvitationRow["status"],
+  { label: string; tone: StatusTone; icon: typeof Clock3Icon }
+> = {
+  pending: { label: "در انتظار ارسال", tone: "neutral", icon: Clock3Icon },
+  sent: { label: "ارسال‌شده", tone: "success", icon: SendIcon },
+  delivery_failed: {
+    label: "ارسال‌ناموفق",
+    tone: "warning",
+    icon: CircleAlertIcon,
+  },
+  accepted: { label: "پذیرفته‌شده", tone: "success", icon: CheckCircle2Icon },
+  active: { label: "فعال", tone: "success", icon: UserCheckIcon },
+  expired: { label: "منقضی‌شده", tone: "warning", icon: TimerOffIcon },
+  revoked: { label: "لغوشده", tone: "danger", icon: BanIcon },
 };
+
+const SMS_NOT_CONFIGURED_NOTICE =
+  "سامانهٔ پیامک هنوز تنظیم نشده است. می‌توانید دعوت‌ها را ذخیره کنید؛ وضعیت آن‌ها «در انتظار ارسال» می‌ماند و پس از تنظیم پیامک قابل ارسال دوباره هستند.";
 
 function deliveryNotice(res: InviteResponse): string {
   if (res.delivery?.outcome === "sent") {
@@ -76,7 +99,7 @@ function deliveryNotice(res: InviteResponse): string {
     )} دقیقه معتبر است.`;
   }
   if (res.delivery?.outcome === "sms_not_configured") {
-    return "سامانهٔ پیامک هنوز تنظیم نشده است؛ دعوت به‌صورت «در انتظار ارسال» ذخیره شد. پس از تنظیم پیامک، از فهرست پایین «ارسال دوباره» را بزنید.";
+    return SMS_NOT_CONFIGURED_NOTICE;
   }
   if (res.delivery?.outcome === "delivery_failed") {
     return "ارسال پیامک ناموفق بود؛ دعوت در انتظار باقی ماند و می‌توانید دوباره ارسال کنید.";
@@ -97,6 +120,7 @@ export default function UsersStep() {
   const [phone, setPhone] = useState("");
   const [locationId, setLocationId] = useState("");
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -133,6 +157,7 @@ export default function UsersStep() {
   async function addInvitation(): Promise<boolean> {
     setBusy(true);
     setError("");
+    setErrorCode("");
     setNotice("");
     try {
       const { ok, data, status } = await api<InviteResponse>("/api/setup/users", {
@@ -153,6 +178,7 @@ export default function UsersStep() {
               : data.error === "role_not_available_for_industry"
                 ? "این نقش برای نوع کسب‌وکار شما در دسترس نیست."
                 : errorMessage(data.error, undefined, status);
+        setErrorCode(data.error ?? "");
         setError(message);
         return false;
       }
@@ -183,6 +209,7 @@ export default function UsersStep() {
   async function resend(id: string) {
     setBusy(true);
     setError("");
+    setErrorCode("");
     setNotice("");
     try {
       const { ok, data, status } = await api<InviteResponse>(
@@ -190,6 +217,7 @@ export default function UsersStep() {
         { method: "POST" },
       );
       if (!ok) {
+        setErrorCode(data.error ?? "");
         setError(errorMessage(data.error, undefined, status));
         return;
       }
@@ -203,6 +231,7 @@ export default function UsersStep() {
   async function revoke(id: string) {
     setBusy(true);
     setError("");
+    setErrorCode("");
     setNotice("");
     try {
       const { ok, data, status } = await api<{ error?: string }>(
@@ -210,6 +239,7 @@ export default function UsersStep() {
         { method: "DELETE" },
       );
       if (!ok) {
+        setErrorCode(data.error ?? "");
         setError(errorMessage(data.error, undefined, status));
         return;
       }
@@ -237,6 +267,8 @@ export default function UsersStep() {
 
   if (!loaded) return <SetupDataSkeleton rows={4} />;
 
+  const phoneInvalid = errorCode === "invalid_phone";
+
   return (
     <StepShell
       step="users"
@@ -248,12 +280,8 @@ export default function UsersStep() {
         <form onSubmit={submit}>
           <ErrorBox>{error}</ErrorBox>
           {notice ? <InfoBox>{notice}</InfoBox> : null}
-          {!smsReady ? (
-            <InfoBox>
-              سامانهٔ پیامک هنوز تنظیم نشده است. می‌توانید دعوت‌ها را ذخیره کنید؛
-              وضعیت آن‌ها «در انتظار ارسال» می‌ماند و پس از تنظیم پیامک قابل ارسال
-              دوباره هستند.
-            </InfoBox>
+          {!smsReady && notice !== SMS_NOT_CONFIGURED_NOTICE ? (
+            <InfoBox>{SMS_NOT_CONFIGURED_NOTICE}</InfoBox>
           ) : null}
           {catalog?.unknownIndustry ? (
             <InfoBox>
@@ -281,16 +309,26 @@ export default function UsersStep() {
             </div>
             {catalog?.presets?.length ? (
               <span className="mt-2 flex flex-wrap gap-2">
-                {catalog.presets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
-                    onClick={() => setRole(preset.roles[0] as Role)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                {catalog.presets.map((preset) => {
+                  const presetRole = preset.roles[0];
+                  if (!presetRole || !allowedRoles.includes(presetRole)) return null;
+                  const active = role === presetRole;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      className={`inline-flex min-h-11 items-center rounded-full border px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${
+                        active
+                          ? "border-primary/40 bg-primary/10 font-medium text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      }`}
+                      onClick={() => setRole(presetRole)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </span>
             ) : null}
           </Field>
@@ -306,7 +344,12 @@ export default function UsersStep() {
           </Field>
           <Field
             label="شمارهٔ موبایل *"
-            hint="دعوت با پیامک به همین شماره ارسال می‌شود و عضو با کد تأیید مالکیت آن را اثبات می‌کند."
+            hintId="setup-user-phone-hint"
+            hint={
+              phoneInvalid
+                ? "شماره باید با ۰۹ شروع شود؛ نمونه: ۰۹۱۲۱۲۳۴۵۶۷ (بدون فاصله یا کد کشور)."
+                : "دعوت با پیامک به همین شماره ارسال می‌شود و عضو با کد تأیید مالکیت آن را اثبات می‌کند."
+            }
           >
             <input
               className={inputClass}
@@ -314,8 +357,17 @@ export default function UsersStep() {
               data-provenance={fieldMeta.phone?.source}
               dir="ltr"
               inputMode="tel"
+              autoComplete="tel"
+              aria-invalid={phoneInvalid || undefined}
+              aria-describedby="setup-user-phone-hint"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                if (phoneInvalid) {
+                  setErrorCode("");
+                  setError("");
+                }
+              }}
               placeholder="09121234567"
               required
             />
@@ -395,21 +447,37 @@ export default function UsersStep() {
                             {roleLabel(inv.role as Role)}
                           </span>
                         </span>
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-                          {STATUS_LABELS[inv.status]}
-                        </span>
+                        {(() => {
+                          const meta = INVITATION_STATUS[inv.status] ?? {
+                            label: inv.status,
+                            tone: "neutral" as StatusTone,
+                            icon: Clock3Icon,
+                          };
+                          const StatusIcon = meta.icon;
+                          return (
+                            <PlatformStatusBadge
+                              tone={meta.tone}
+                              label={
+                                <>
+                                  <StatusIcon size={12} aria-hidden="true" />
+                                  <span>{meta.label}</span>
+                                </>
+                              }
+                            />
+                          );
+                        })()}
                       </div>
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground" dir="ltr">
                           {inv.maskedPhone}
                         </span>
                         {canAct ? (
-                          <span className="flex gap-2 text-xs">
+                          <span className="flex items-center gap-1 text-xs">
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => resend(inv.id)}
-                              className="text-primary underline-offset-4 hover:underline disabled:opacity-50"
+                              className="inline-flex min-h-11 items-center rounded-md px-2 text-primary underline-offset-4 hover:bg-primary/5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-muted-foreground disabled:opacity-100"
                             >
                               ارسال دوباره
                             </button>
@@ -417,7 +485,7 @@ export default function UsersStep() {
                               type="button"
                               disabled={busy}
                               onClick={() => revoke(inv.id)}
-                              className="text-destructive underline-offset-4 hover:underline disabled:opacity-50"
+                              className="inline-flex min-h-11 items-center rounded-md px-2 text-destructive underline-offset-4 hover:bg-destructive/5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-muted-foreground disabled:opacity-100"
                             >
                               لغو
                             </button>

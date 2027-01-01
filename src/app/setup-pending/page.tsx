@@ -1,8 +1,10 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Building2Icon, LogOutIcon } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { memberAccessFor } from "@/lib/member-access";
 import { isSetupComplete } from "@/lib/setup-state";
+import { SetupPublicShell } from "@/app/setup/public-shell";
+import { LinkButton } from "@/app/setup/ui";
 
 export const metadata = {
   title: "در انتظار تکمیل راه‌اندازی",
@@ -14,8 +16,8 @@ export const metadata = {
  * new business has not finished the first-run wizard yet. `/setup` is
  * owner/manager-only, so sending staff there would be a redirect loop; the
  * dashboard and other operational screens are off-limits until the owner
- * finishes setup. This page grants no workspace data and lets the member wait
- * or return to sign-in.
+ * finishes setup. The one action explicitly switches accounts: `/login` alone
+ * would bounce a live session straight back to `/dashboard` and loop here.
  */
 export default async function SetupPendingPage() {
   const session = await getSession();
@@ -26,8 +28,14 @@ export default async function SetupPendingPage() {
   if (access.permissions.has("settings.manage")) redirect("/setup");
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
+    <SetupPublicShell badge="راه‌اندازی فضای کار">
+      <div className="space-y-4 text-center">
+        <span
+          className="mx-auto flex size-12 items-center justify-center rounded-lg border border-border bg-muted text-primary"
+          aria-hidden="true"
+        >
+          <Building2Icon size={22} />
+        </span>
         <h1 className="text-xl font-bold text-foreground">
           فضای کار در حال راه‌اندازی است
         </h1>
@@ -35,16 +43,14 @@ export default async function SetupPendingPage() {
           عضویت شما ثبت شده است، اما مدیر کسب‌وکار هنوز راه‌اندازی اولیه را کامل
           نکرده است. پس از تکمیل راه‌اندازی می‌توانید وارد میز کار شوید.
         </p>
-        <p className="text-xs text-muted-foreground">
-          این صفحه هیچ اطلاعاتی از کسب‌وکار نمایش نمی‌دهد.
+        <p className="text-xs leading-5 text-muted-foreground">
+          پس از تکمیل راه‌اندازی، از همین حساب وارد می‌شوید.
         </p>
-        <Link
-          href="/login"
-          className="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-foreground hover:bg-muted"
-        >
-          بازگشت به صفحهٔ ورود
-        </Link>
+        <LinkButton href="/login?changeAccount=1" className="w-full gap-2">
+          <LogOutIcon size={16} aria-hidden="true" />
+          خروج و ورود با حساب دیگر
+        </LinkButton>
       </div>
-    </main>
+    </SetupPublicShell>
   );
 }

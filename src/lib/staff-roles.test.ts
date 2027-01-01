@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { roleLabel } from "./role-labels";
 import { isStaffRoleEligible, staffRoleCatalog } from "./staff-roles";
 
 describe("staffRoleCatalog — issue #1581", () => {
@@ -20,9 +21,19 @@ describe("staffRoleCatalog — issue #1581", () => {
       "kitchen",
     ]);
     expect(catalog.allowedRoles).not.toContain("owner");
+    // Each preset is a single-select shortcut whose label names exactly the
+    // role it picks (the old «سالن و آشپزخانه» chip only selected waiter).
     expect(catalog.presets).toContainEqual(
-      expect.objectContaining({ id: "restaurant_floor", roles: ["waiter", "kitchen"] }),
+      expect.objectContaining({ id: "restaurant_waiter", label: "گارسون", roles: ["waiter"] }),
     );
+    expect(catalog.presets).toContainEqual(
+      expect.objectContaining({ id: "restaurant_kitchen", label: "آشپزخانه", roles: ["kitchen"] }),
+    );
+    expect(catalog.presets.map((preset) => preset.label)).not.toContain("سالن و آشپزخانه");
+    for (const preset of catalog.presets) {
+      expect(preset.roles).toHaveLength(1);
+      expect(preset.label).toBe(roleLabel(preset.roles[0]));
+    }
   });
 
   it("keeps waiter/kitchen out of a retail trade but allows cashier", () => {

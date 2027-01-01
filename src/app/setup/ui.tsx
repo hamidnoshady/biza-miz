@@ -1,6 +1,7 @@
 "use client";
 
 /** Small shared UI pieces for the wizard steps. */
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CircleAlertIcon, InfoIcon } from "lucide-react";
@@ -13,6 +14,7 @@ import type { WizardStep } from "@/lib/wizard-steps";
 import { useSetupIndustry } from "./industry-context";
 import { SetupStepHelp } from "./step-help";
 import { isNotableApiFailure, recordApiFailure } from "@/lib/error-report";
+import { cn } from "@/lib/utils";
 
 export interface ApiResult<T> {
   ok: boolean;
@@ -111,6 +113,7 @@ export function errorMessage(
     bad_request: "درخواست نامعتبر بود.",
     missing_fields: "فیلدهای الزامی را پر کنید.",
     invalid_email: "ایمیل معتبر نیست.",
+    invalid_phone: "شمارهٔ موبایل معتبر نیست؛ نمونه: ۰۹۱۲۱۲۳۴۵۶۷.",
     field_too_long: "طول یکی از فیلدها بیش از حد مجاز است.",
     invalid_app: "یکی از برنامه‌های انتخاب‌شده قابل انتخاب نیست.",
     wizard_incomplete: "پاسخ‌های الزامی این برنامه کامل نیست.",
@@ -177,10 +180,16 @@ export function Field({
   label,
   children,
   hint,
+  hintId,
+  error,
+  errorId,
 }: {
   label: string;
   children: React.ReactNode;
-  hint?: string;
+  hint?: React.ReactNode;
+  hintId?: string;
+  error?: React.ReactNode;
+  errorId?: string;
 }) {
   return (
     <label className="mb-4 block">
@@ -188,8 +197,22 @@ export function Field({
         {label}
       </span>
       {children}
+      {error ? (
+        <span
+          id={errorId}
+          role="alert"
+          className="mt-1 block text-xs leading-5 text-destructive"
+        >
+          {error}
+        </span>
+      ) : null}
       {hint ? (
-        <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>
+        <span
+          id={hintId}
+          className="mt-1 block text-xs leading-5 text-muted-foreground"
+        >
+          {hint}
+        </span>
       ) : null}
     </label>
   );
@@ -197,7 +220,7 @@ export function Field({
 
 /** shadcn <Input>-equivalent classes for raw <input>/<select>/<textarea> elements. */
 export const inputClass =
-  "h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 py-1 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50";
+  "h-11 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 py-1 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring aria-invalid:ring-destructive/20";
 
 export function PrimaryButton({
   children,
@@ -205,6 +228,7 @@ export function PrimaryButton({
   onClick,
   type = "submit",
   ariaPressed,
+  className,
 }: {
   children: React.ReactNode;
   disabled?: boolean;
@@ -212,6 +236,7 @@ export function PrimaryButton({
   type?: "submit" | "button";
   /** For toggle-style actions (select/deselect an app), so state is announced. */
   ariaPressed?: boolean;
+  className?: string;
 }) {
   return (
     <Button
@@ -219,7 +244,10 @@ export function PrimaryButton({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={ariaPressed}
-      className="px-5 font-semibold"
+      className={cn(
+        "h-11 px-5 font-semibold disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+        className,
+      )}
     >
       {children}
     </Button>
@@ -230,10 +258,12 @@ export function SecondaryButton({
   children,
   onClick,
   disabled,
+  className,
 }: {
   children: React.ReactNode;
   onClick?: () => void;
   disabled?: boolean;
+  className?: string;
 }) {
   return (
     <Button
@@ -241,9 +271,39 @@ export function SecondaryButton({
       variant="outline"
       onClick={onClick}
       disabled={disabled}
-      className="px-4"
+      className={cn(
+        "h-11 px-4 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:opacity-100",
+        className,
+      )}
     >
       {children}
+    </Button>
+  );
+}
+
+/** A link that looks and sizes like the wizard's primary/outline buttons. */
+export function LinkButton({
+  href,
+  children,
+  variant = "primary",
+  className,
+}: {
+  href: string;
+  children: React.ReactNode;
+  variant?: "primary" | "outline";
+  className?: string;
+}) {
+  return (
+    <Button
+      asChild
+      variant={variant === "primary" ? "default" : "outline"}
+      className={cn(
+        "h-11 px-5 font-semibold",
+        variant === "outline" && "bg-background",
+        className,
+      )}
+    >
+      <Link href={href}>{children}</Link>
     </Button>
   );
 }
@@ -410,7 +470,7 @@ export function StepShell({
               type="button"
               onClick={skip}
               disabled={skipping}
-              className="rounded-lg px-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:text-muted-foreground disabled:opacity-100"
             >
               فعلاً رد شدن از این مرحله
             </button>
