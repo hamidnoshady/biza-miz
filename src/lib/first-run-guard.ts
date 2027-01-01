@@ -12,13 +12,15 @@
  * `root-landing.ts` does: the tests pin the policy without standing up Next,
  * and the one caller (the workspace shell) cannot drift from it.
  *
- * ## Who is sent back
+ * ## Who is sent where
  *
- * Only a member who can actually *finish* the wizard — `settings.manage`, which
- * is what `/setup` itself demands. A cashier, a waiter or a CRM agent is never
- * redirected into a screen they are forbidden to use (that was the "trapped in
- * an owner-only wizard" failure the epic names); they keep the dashboard they
- * have always had.
+ * A member who can actually *finish* the wizard — `settings.manage`, which is
+ * what `/setup` itself demands — is sent to `/setup`.
+ *
+ * Issue #1580 / #1581: a non-manager member (cashier, waiter, invited staff)
+ * must not browse unfinished operational screens either. They are sent to the
+ * narrow `/setup-pending` waiting page, which holds no business data and is not
+ * the owner-only wizard, so the redirect can never loop.
  *
  * ## What stays reachable
  *
@@ -88,11 +90,12 @@ export interface FirstRunGateInput {
  */
 export function firstRunRedirect(input: FirstRunGateInput): string | null {
   if (input.setupComplete) return null;
-  if (!input.canManageSettings) return null;
 
   const pathname = input.pathname.trim();
   if (!pathname) return null;
   if (EXEMPT_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) return null;
   if (!GUARDED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) return null;
-  return "/setup";
+  // #1580 / #1581 — non-managers cannot use `/setup`; the narrow waiting page
+  // keeps them out of unfinished operational screens without a redirect loop.
+  return input.canManageSettings ? "/setup" : "/setup-pending";
 }

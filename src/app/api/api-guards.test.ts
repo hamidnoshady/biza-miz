@@ -195,6 +195,28 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "auth/accept-invite":
     "invitation exchange — the invitee has no session and no membership of the inviting " +
     "business yet; the single-use token is the credential",
+  // Issue #1581 / ESH-228 — phone-first staff invitations. The invitee has no
+  // session in the inviting business; the short-lived single-use link token is
+  // a lookup handle only, and the phone-possession OTP (purpose
+  // `staff_invitation`, per-number rate limited) is the identity proof. The
+  // verify step mints no tenant session, only an encrypted 15-minute
+  // continuation cookie bound to the accepted membership for credential
+  // enrollment. The token is never accepted as identity proof by itself.
+  "auth/staff-invite":
+    "staff invitation preview — the invitee has no session; the hashed single-use token is the " +
+    "credential and only business name, invited name/role and masked phone are returned",
+  "auth/staff-invite/request-otp":
+    "staff invitation phone-possession OTP request — pre-session by necessity, verifies the " +
+    "salted token hash and spends SMS credit only for the invited number under the " +
+    "staff_invitation rate-limit realm",
+  "auth/staff-invite/verify":
+    "staff invitation token + OTP exchange — the invitation link alone is not identity proof; " +
+    "redeems a purpose-bound staff_invitation OTP challenge and accepts the membership atomically, " +
+    "minting only a short-lived encrypted continuation cookie and never a tenant session",
+  "auth/staff-invite/complete":
+    "staff invitation credential enrollment — authenticates with the encrypted HttpOnly " +
+    "continuation cookie bound to the accepted membership, has the member set their own PIN or " +
+    "strong password, then runs the existing MFA/session ceremony",
   // Issue #755 §14 — the activation counterpart of accept-invite, and public
   // for the same reason: a business provisioned from the console is created
   // with a password nobody knows, so the owner following the link has no

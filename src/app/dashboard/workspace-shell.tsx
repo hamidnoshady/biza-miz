@@ -250,12 +250,13 @@ export async function WorkspaceShell({
     ),
   ]);
   if (!member?.isActive) redirect("/login");
-  // Issue #1239 / ESH-90 — the first-run gate. One decision for every workspace
-  // page: a new business whose owner has not pressed Finish is sent to the
-  // wizard, whether they arrived by a bookmark, browser Back, `?next=/dashboard`
-  // after login, a native deep link or a business switch. Members who cannot
-  // finish the wizard (no `settings.manage`) are never redirected, and the
-  // billing/security/help surfaces stay reachable — see src/lib/first-run-guard.ts.
+  // Issue #1239 / ESH-90 / #1580 / #1581 — the first-run gate. One decision for
+  // every workspace page: a new business whose owner has not pressed Finish is
+  // sent to the wizard, whether they arrived by a bookmark, browser Back,
+  // `?next=/dashboard` after login, a native deep link or a business switch.
+  // Invited staff without `settings.manage` are sent to the narrow waiting page
+  // (`/setup-pending`) instead, and the billing/security/help surfaces stay
+  // reachable — see src/lib/first-run-guard.ts.
   const [requestPathname, setupComplete] = await Promise.all([
     headers().then((h) => h.get("x-pathname") ?? ""),
     // Self-scoped: `isSetupComplete` runs under its own `withTenant`, for the

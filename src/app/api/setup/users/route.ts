@@ -1,50 +1,85 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { markStepDone } from "@/lib/settings";
-import { resolveActiveLocation, requireManager } from "@/lib/setup-state";
-import { toLatinDigits } from "@/lib/digits";
-import { isPasswordRole, isPinRole, isValidPin } from "@/lib/team";
-import { SETUP_CREATABLE_ROLES } from "@/lib/roles";
-import { TeamError, createMembership, isPhoneTaken } from "@/lib/team-service";
-import { canonicalMemberPhone } from "@/lib/phone-otp";
-import type { Role } from "@/lib/auth";
+import { requireManager } from "@/lib/setup-state";
 import { withTenantScope } from "@/lib/auth";
+import { TeamError } from "@/lib/team-service";
+import { sanitizeOverrides } from "@/lib/team";
+import {
+  grantRefusalMessage,
+  loadCustomRole,
+  membershipGrantRefusal,
+  projectGrantedPermissions,
+  resolveMembershipAuthority,
+} from "@/lib/membership-authority";
+import { maskStaffPhone } from "@/lib/staff-invitation";
+import {
+  createStaffInvitation,
+  getStaffSmsStatus,
+  listStaffInvitations,
+  staffRoleCatalogForBusiness,
+} from "@/lib/staff-invitation-service";
+import type { Role } from "@/lib/auth";
 
 /** Roles & initial users (owner already exists from bootstrap/seed). Optional step. */
 export const GET = withTenantScope(async () => {
   const { session, error } = await requireManager();
   if (error) return error;
 
-  const { rows: users } = await query(
-    `SELECT id, role, full_name, email, is_active,
-            (pin_hash IS NOT NULL OR EXISTS (
-              SELECT 1 FROM employee_credentials ec
-               WHERE ec.employee_id = users.id AND ec.business_id = users.business_id
-                 AND ec.credential_type = 'pin' AND ec.status = 'active'
-            )) AS has_pin
-       FROM users WHERE business_id = $1
-      ORDER BY created_at`,
-    [session.businessId],
-  );
-  return NextResponse.json({ users });
+  const [{ rows: users }, { rows: locations }, invitations, catalog, sms] =
+    await Promise.all([
+      query<{
+        id: string;
+        role: Role;
+        full_name: string;
+        phone_e164: string | null;
+        is_active: boolean;
+        has_pin: boolean;
+      }>(
+        `SELECT u.id, u.role, u.full_name, u.phone_e164, u.is_active,
+                (u.pin_hash IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM employee_credentials ec
+                   WHERE ec.employee_id = u.id AND ec.business_id = u.business_id AND ec.credential_type = 'pin'
+                     AND ec.status = 'active'
+                )) AS has_pin
+           FROM users u WHERE u.business_id = $1
+          ORDER BY u.created_at`,
+        [session.businessId],
+      ),
+      query<{ id: string; name: string }>(
+        `SELECT id, name FROM locations
+          WHERE business_id = $1 AND is_active
+          ORDER BY created_at`,
+        [session.businessId],
+      ),
+      listStaffInvitations(session.businessId),
+      staffRoleCatalogForBusiness(session.businessId),
+      getStaffSmsStatus().catch(() => ({ ready: false, configured: false })),
+    ]);
+
+  return NextResponse.json({
+    users: users.map((u) => ({
+      id: u.id,
+      role: u.role,
+      full_name: u.full_name,
+      phone: u.phone_e164 ? maskStaffPhone(u.phone_e164) : null,
+      is_active: u.is_active,
+      has_pin: u.has_pin,
+      status: u.is_active ? "active" : "inactive",
+    })),
+    invitations,
+    locations,
+    catalog,
+    sms,
+  });
 });
 
 /**
- * The roles the wizard may create. The owner exists from bootstrap; the two
- * password roles (manager, accountant) and the three PIN roles are creatable
- * here. The accountant was missing for no recorded reason while the team
- * screen offered it — a business setting up its books in the wizard had to
- * stop halfway and finish in Settings.
- */
-
-/**
- * Creates a member during the setup wizard.
+ * Saves a phone-first staff invitation during setup (issue #1581).
  *
- * Delegates to `createMembership` rather than inserting directly. That is not
- * tidiness: since Phase 12 the login identity lives in `platform_users`, and
- * this route's own INSERT created a `users` row without one — leaving every
- * manager added through the wizard unable to sign in, because login resolves
- * by identity. One creation path is what keeps that fixed.
+ * Nothing owner-typed becomes a credential: the person receives a short-lived
+ * single-use SMS link, proves the number, then sets their own PIN or password.
+ * The token is only ever inside the SMS, never in this response.
  */
 export const POST = withTenantScope(async (request: NextRequest) => {
   const { session, error } = await requireManager();
@@ -53,10 +88,11 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   let body: {
     role?: Role;
     fullName?: string;
-    email?: string;
-    password?: string;
-    pin?: string;
     phone?: string;
+    locationId?: string | null;
+    permissions?: unknown;
+    customRoleId?: string | null;
+    reason?: string;
   };
   try {
     body = await request.json();
@@ -65,85 +101,87 @@ export const POST = withTenantScope(async (request: NextRequest) => {
   }
 
   const role = body.role;
-  const fullName = body.fullName?.trim();
-  if (!fullName || !role || !SETUP_CREATABLE_ROLES.includes(role)) {
+  if (!role) return NextResponse.json({ error: "missing_fields" }, { status: 400 });
+  if (!body.fullName?.trim()) {
     return NextResponse.json({ error: "missing_fields" }, { status: 400 });
   }
-
-  let pin: string | null = null;
-  let locationId: string | null = null;
-
-  if (isPasswordRole(role)) {
-    const email = body.email?.trim().toLowerCase();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: "invalid_email" }, { status: 400 });
-    }
-    if ((body.password ?? "").length < 8) {
-      return NextResponse.json({ error: "weak_password" }, { status: 400 });
-    }
-    const { rows: dup } = await query(
-      "SELECT 1 FROM users WHERE business_id = $1 AND email = $2",
-      [session.businessId, email],
-    );
-    if (dup.length > 0) {
-      return NextResponse.json({ error: "email_taken" }, { status: 409 });
-    }
-  } else if (isPinRole(role)) {
-    // Fold Persian digits before the shape check — the numeric pad emits
-    // Persian glyphs, and the same rule the team route applies keeps a
-    // «۱۲۳۴» typed in the wizard from becoming an invalid pin.
-    pin = toLatinDigits(body.pin ?? "");
-    if (!isValidPin(pin)) {
-      return NextResponse.json({ error: "invalid_pin" }, { status: 400 });
-    }
-    const location = await resolveActiveLocation(session);
-    if (!location) {
-      return NextResponse.json({ error: "no_location" }, { status: 409 });
-    }
-    locationId = location.id;
+  if (!body.phone?.trim()) {
+    return NextResponse.json({ error: "invalid_phone" }, { status: 400 });
   }
 
-  // Phase 42 — the login phone, optional: stored unverified, proven by the
-  // member with an OTP at their first door login.
-  let phone: string | null = null;
-  if (body.phone && String(body.phone).trim()) {
-    phone = canonicalMemberPhone(body.phone);
-    if (!phone) return NextResponse.json({ error: "invalid_phone" }, { status: 400 });
-    if (await isPhoneTaken(session.businessId, phone)) {
-      return NextResponse.json({ error: "phone_taken" }, { status: 409 });
+  if (body.customRoleId !== undefined && body.customRoleId !== null) {
+    if (body.customRoleId === "") body.customRoleId = null;
+    else if (
+      typeof body.customRoleId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        body.customRoleId,
+      )
+    ) {
+      return NextResponse.json({ error: "invalid_custom_role" }, { status: 400 });
     }
+  }
+
+  const actor = await resolveMembershipAuthority(session.businessId, session.sub);
+  if (!actor) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const overrides = sanitizeOverrides(body.permissions);
+  const customRole = body.customRoleId
+    ? await loadCustomRole(session.businessId, body.customRoleId)
+    : null;
+  if (body.customRoleId && !customRole) {
+    return NextResponse.json({ error: "custom_role_not_found" }, { status: 400 });
+  }
+  const refusal = membershipGrantRefusal({
+    actor,
+    nextRole: role,
+    nextPermissions: projectGrantedPermissions({
+      role,
+      overrides,
+      customRolePermissions: customRole?.permissions ?? null,
+    }),
+    customRole,
+    isSelf: false,
+    isCreation: true,
+    roleChanges: true,
+    changesAccess: true,
+  });
+  if (refusal) {
+    return NextResponse.json(
+      { error: refusal, message: grantRefusalMessage(refusal) },
+      { status: 403 },
+    );
   }
 
   try {
-    await createMembership({
+    const created = await createStaffInvitation({
       businessId: session.businessId,
       role,
-      fullName,
-      email: isPasswordRole(role) ? (body.email ?? null) : null,
-      password: isPasswordRole(role) ? (body.password ?? null) : null,
-      pin,
-      phoneE164: phone,
-      defaultLocationId: locationId,
-      locationIds: locationId ? [locationId] : [],
-      /**
-       * Issue #947 (TEAM-F03) — the setup wizard's own branch is named explicitly.
-       *
-       * This route already sent the branch id, so it never fell into the unnamed
-       * case; but it named the *assignment* without naming the *policy*, and the
-       * policy was then inferred by whichever column happened to be set. The first
-       * member of a new business is created here, and «home» is what this route
-       * means: the branch the wizard just created.
-       */
-      locationScope: locationId ? "home" : "none",
+      fullName: body.fullName,
+      phone: body.phone,
+      locationId: body.locationId || null,
+      origin: request.nextUrl.origin,
       actorId: session.sub,
+      overrides,
+      customRoleId: body.customRoleId ?? null,
+      reason: body.reason,
     });
+    const progress = await markStepDone(session.businessId, "users");
+    return NextResponse.json(
+      {
+        ok: true,
+        invitationId: created.invitationId,
+        status: created.status,
+        maskedPhone: created.maskedPhone,
+        ttlMinutes: created.ttlMinutes,
+        delivery: created.delivery,
+        progress,
+      },
+      { status: 201 },
+    );
   } catch (err) {
     if (err instanceof TeamError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     throw err;
   }
-
-  const progress = await markStepDone(session.businessId, "users");
-  return NextResponse.json({ ok: true, progress });
 });

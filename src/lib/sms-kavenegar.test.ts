@@ -22,6 +22,16 @@ describe("sms-kavenegar", () => {
     const redacted = redactKavenegarUrl(raw);
     expect(redacted).not.toContain("482913");
   });
+
+  it("redacts plain-text message bodies so a failed staff invitation never logs its capability link", () => {
+    const raw =
+      "https://api.kavenegar.com/v1/apikey/sms/send.json?receptor=0912&sender=1000&message=" +
+      encodeURIComponent("cafe: invite https://cafe.example.ir/staff-invite/sinv_abc_secret");
+    const redacted = redactKavenegarUrl(raw);
+    expect(redacted).not.toContain("sinv_abc_secret");
+    expect(redacted).not.toContain("invite");
+    expect(redacted).toContain("message=REDACTED");
+  });
 });
 
 describe("Kavenegar status codes", () => {

@@ -70,6 +70,12 @@ export const OTP_PURPOSES = [
    * match this list.
    */
   "signup",
+  /**
+   * Issue #1581 / ESH-228 — proving the mobile number on a phone-first staff
+   * invitation. Keyed on the invitation row in the `staff_invitation` realm, so
+   * this code can never be spent as a login/signup/recovery and vice versa.
+   */
+  "staff_invitation",
 ] as const;
 
 export type OtpPurpose = (typeof OTP_PURPOSES)[number];

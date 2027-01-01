@@ -401,7 +401,7 @@ export async function checkPhoneOtpRateLimit(
    * for one number cannot consume the login budget for the same number, and
    * neither door can raise the other's ceiling.
    */
-  realm: "phone_otp" | "signup" = "phone_otp",
+  realm: "phone_otp" | "signup" | "staff_invitation" = "phone_otp",
 ): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
   const now = new Date();
   const { rows } = await withoutTenantScope("platform", () =>
