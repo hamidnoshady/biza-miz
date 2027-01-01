@@ -27,6 +27,7 @@ import { guardedNavigate } from "@/components/navigation/unsaved-changes-guard";
 import { useNavigationPending } from "@/components/navigation/navigation-pending";
 import { errorMessage } from "./accounting-errors";
 import { taxInvoiceCapabilitiesFor } from "./tax-invoice-capabilities";
+import { multicurrencyCapabilitiesFor } from "./multicurrency-capabilities";
 import styles from "./ledger-workspace.module.css";
 import { PspSettlementsSection } from "./psp-settlements-section";
 import { OrderPaymentRoutingSection } from "./order-payment-routing-section";
@@ -725,7 +726,12 @@ export function AccountingManager({
           {section === "tax-invoices" ? <TaxInvoicesSection refreshKey={refreshKey} capabilities={taxInvoiceCapabilitiesFor(permissions)} /> : null}
           {section === "financial-reports" ? <AccountingReportsSection /> : null}
           {section === "multicurrency" ? (
-            <MulticurrencySection accounts={accounts ?? []} busy={busy} run={run} />
+            <MulticurrencySection
+              accounts={accounts ?? []}
+              busy={busy}
+              run={run}
+              capabilities={multicurrencyCapabilitiesFor(permissions)}
+            />
           ) : null}
           {section === "settings" ? <AccountingSettingsSection /> : null}
           {section === "growth" ? <GrowthAccountingView /> : null}

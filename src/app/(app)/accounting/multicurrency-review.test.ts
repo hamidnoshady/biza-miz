@@ -25,7 +25,8 @@ describe("buildSettlementReviewCopy", () => {
     });
 
     expect(copy.heading).toContain("۲ قلم");
-    expect(copy.heading).toContain("همهٔ اقلام باز، از قدیمی‌ترین");
+    expect(copy.heading).toContain("از قدیمی‌ترین، تا سقف مبلغ");
+    expect(copy.heading).not.toContain("همهٔ اقلام باز");
     expect(copy.heading).toContain("۵۰٫۰۰ USD");
     expect(copy.allocations).toEqual([
       { key: "line-1:0", amount: "۳۰٫۰۰ USD", entryId: "540694fa" },

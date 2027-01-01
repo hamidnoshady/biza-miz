@@ -30,7 +30,7 @@ export function buildSettlementReviewCopy(input: {
     `${formatPersianNumericText(minorToMajorText(BigInt(minor), input.precision))} ${input.currencyCode}`;
   const heading =
     `تسویه ${input.currencyCode} برای ${toPersianDigits(input.applications.length)} قلم` +
-    `${input.amountMode ? " (همهٔ اقلام باز، از قدیمی‌ترین)" : ""} — جمع ${foreign(input.foreignApplied)}`;
+    `${input.amountMode ? " (از قدیمی‌ترین، تا سقف مبلغ)" : ""} — جمع ${foreign(input.foreignApplied)}`;
   const allocations = input.applications.map((application, index) => ({
     key: `${application.lineId}:${index}`,
     amount: foreign(application.foreignApplied),

@@ -38,7 +38,8 @@ export interface ExportRequest {
     | "trial_balance"
     | "account_statement"
     | "shift_orders"
-    | "financial_ratios";
+    | "financial_ratios"
+    | "multicurrency_report";
   /**
    * The config the screen is showing, sent verbatim — a structured type like
    * the builder's `BuilderConfig` is fine here; the route validates it again.
@@ -60,6 +61,10 @@ export interface ExportRequest {
   };
   /** Issue #1319: the account statement export's account and filters. */
   accountId?: string;
+  /** Issue #1507: which multicurrency report the export covers, and its API-backed filters. */
+  reportKind?: "trial_balance" | "statement" | "party_balances" | "gain_loss" | "exposure" | "foreign_banks";
+  currency?: string;
+  direction?: "both" | "receivable" | "payable";
   balanceScope?: "direct" | "consolidated";
   locationId?: string;
   projectId?: string;
