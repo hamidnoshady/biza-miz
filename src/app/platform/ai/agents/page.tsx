@@ -11,6 +11,9 @@ import { useCan } from "../../_lib/capability-context";
 import { AiConsoleNav } from "../ai-console-nav";
 import { AgentEditor, AssignmentEditor } from "./agent-console-forms";
 import {
+  BUSINESS_CATALOGUE_ENDPOINT, businessStatusLabel, normalizeBusinessOptions, type BusinessOption,
+} from "./agent-business-options";
+import {
   agentDraft, EMPTY_ASSIGNMENT, ENDPOINT, expectation, failureText, historicalModeLabel, LIFECYCLE_LABELS, optionLabel,
   sameDraft, stableId, STATE_LABELS, validateAgent, validateAssignment,
   type AgentDraft, type AgentRegistry, type ApiFailure, type Assignment, type AssignmentDraft,
@@ -45,8 +48,19 @@ function agentLabels(keys: string[], options: AgentRegistry[keyof AgentRegistry]
   return keys.map((key) => optionLabel(options, key)).join("، ");
 }
 
-function AssignmentAudience({ assignment, registry }: { assignment: Assignment; registry: AgentRegistry }) {
-  if (assignment.businessId) return <>کسب‌وکار <bdi dir="ltr">{assignment.businessId}</bdi></>;
+function AssignmentAudience({ assignment, registry, businessesById }: {
+  assignment: Assignment;
+  registry: AgentRegistry;
+  businessesById: Record<string, BusinessOption>;
+}) {
+  if (assignment.businessId) {
+    const business = businessesById[assignment.businessId.toLowerCase()];
+    if (business) return <>
+      کسب‌وکار <bdi>{business.name}</bdi>
+      <span className="platform-muted"> (<bdi dir="ltr">{business.subdomain || business.id}</bdi> · {businessStatusLabel(business.status)})</span>
+    </>;
+    return <>کسب‌وکار <bdi dir="ltr">{assignment.businessId}</bdi></>;
+  }
   if (assignment.businessType) return <>{optionLabel(registry.industries, assignment.businessType)}</>;
   return <>مخاطب مشخص نشده</>;
 }
@@ -79,6 +93,7 @@ export default function PlatformAiAgentsPage() {
   const [assignmentError, setAssignmentError] = useState("");
   const [dialog, setDialog] = useState<PendingDialog | null>(null);
   const [dialogError, setDialogError] = useState("");
+  const [businessesById, setBusinessesById] = useState<Record<string, BusinessOption>>({});
   const afterDiscard = useRef<(() => void) | null>(null);
 
   const agentDirty = Boolean(editor && !sameDraft(editor.draft, editor.baseline));
@@ -102,6 +117,24 @@ export default function PlatformAiAgentsPage() {
     void load(controller.signal).finally(() => { if (!controller.signal.aborted) setBusy(null); });
     return () => controller.abort();
   }, [load]);
+
+  // Seed names for existing business-targeted assignments from the same
+  // admin-readable business directory the assignment picker searches. A
+  // failure here leaves the rest of the agent console usable.
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ businesses?: unknown }>(BUSINESS_CATALOGUE_ENDPOINT, { signal: controller.signal }).then((result) => {
+      if (result.aborted || controller.signal.aborted || !result.ok) return;
+      const options = normalizeBusinessOptions(result.data.businesses);
+      if (!options.length) return;
+      setBusinessesById((current) => {
+        const next = { ...current };
+        for (const business of options) next[business.id] = business;
+        return next;
+      });
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (editorIdentity) document.getElementById("agent-editor-heading")?.focus();
@@ -198,6 +231,11 @@ export default function PlatformAiAgentsPage() {
     setAssignmentDraft(EMPTY_ASSIGNMENT);
     setAssignmentErrors({});
     setAssignmentError("");
+  }
+
+  function pickAssignmentBusiness(business: BusinessOption | null) {
+    if (business) setBusinessesById((current) => ({ ...current, [business.id]: business }));
+    changeAssignment("businessId", business?.id ?? "");
   }
 
   async function mutate(
@@ -302,6 +340,7 @@ export default function PlatformAiAgentsPage() {
   const disabled = Boolean(busy || loadError);
   const lifecycle = dialog?.kind === "lifecycle" ? dialog : null;
   const currentLive = lifecycle && agents.find((row) => row.agentKey === lifecycle.row.agentKey && row.state === "published");
+  const selectedBusiness = assignmentDraft.businessId ? businessesById[assignmentDraft.businessId.toLowerCase()] ?? null : null;
 
   return <div dir="rtl" className="min-w-0 space-y-4">
     <div className="v19-command">
@@ -392,7 +431,7 @@ export default function PlatformAiAgentsPage() {
                 <p>{formatPersianNumber(rowAssignments.length)} تخصیص برای این ایجنت · {formatPersianNumber(enabledAssignments.length)} فعال</p>
                 {row.state === "published" && enabledAssignments.length > 0 && <p className="wrap-anywhere">
                   مخاطبان تخصیص فعال: {enabledAssignments.slice(0, 3).map((assignment, index) => <span key={assignment.id}>
-                    {index > 0 && "، "}<AssignmentAudience assignment={assignment} registry={registry} />
+                    {index > 0 && "، "}<AssignmentAudience assignment={assignment} registry={registry} businessesById={businessesById} />
                   </span>)}{enabledAssignments.length > 3 && ` و ${formatPersianNumber(enabledAssignments.length - 3)} تخصیص دیگر`}
                 </p>}
                 {row.state !== "published" && <p>این نسخه تا زمان انتشار برای کسب‌وکارها نمایش داده نمی‌شود.</p>}
@@ -415,7 +454,8 @@ export default function PlatformAiAgentsPage() {
         </ul>
       </V18Panel>
 
-      {canManage && <AssignmentEditor agents={[...byStableId.values()]} draft={assignmentDraft} registry={registry}
+      {canManage && <AssignmentEditor agents={[...byStableId.values()]} selectedBusiness={selectedBusiness} onPickBusiness={pickAssignmentBusiness}
+        draft={assignmentDraft} registry={registry}
         errors={assignmentErrors} error={assignmentError} saving={busy === "save-assignment"} dirty={assignmentDirty} disabled={disabled}
         onChange={changeAssignment} onSubmit={saveAssignment} onCancel={() => showDialog({ kind: "discard", proceed: () => {
           resetAssignment();
@@ -431,7 +471,7 @@ export default function PlatformAiAgentsPage() {
             const progress = `assignment:${assignment.id}`;
             return <li key={assignment.id} className="platform-row-card flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1 text-sm wrap-anywhere">
-                <p><b>{row?.name ?? "ایجنت در دسترس نیست"}</b> · <AssignmentAudience assignment={assignment} registry={registry} /></p>
+                <p><b>{row?.name ?? "ایجنت در دسترس نیست"}</b> · <AssignmentAudience assignment={assignment} registry={registry} businessesById={businessesById} /></p>
                 <p dir="auto">{assignment.prompt}</p>
                 <p className="platform-muted text-xs">
                   {assignment.enabled ? "فعال" : "غیرفعال"} · {assignment.appFocus === "all" ? "بدون برنامهٔ مقصد" :

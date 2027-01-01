@@ -1,8 +1,13 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { formatPersianNumber } from "@/lib/digits";
 import { V18Alert, V18Button, V18Field, V18Panel } from "@/app/dashboard/v18/v18-ui";
+import { api } from "../../ui";
 import {
-  historicalModeLabel, MODE_OPTIONS, STATE_LABELS,
+  BUSINESS_OPTIONS_LIMIT, businessIndustryLabel, businessResultCount, businessSearchEndpoint, businessStatusLabel,
+  businessSummary, normalizeBusinessOptions, type BusinessOption,
+} from "./agent-business-options";
+import {
+  failureText, historicalModeLabel, MODE_OPTIONS, STATE_LABELS,
   type AgentDraft, type AgentRegistry, type AssignmentDraft, type FieldErrors, type RegistryOption, type SystemAgent,
 } from "./agent-console-model";
 
@@ -221,8 +226,111 @@ export function AgentEditor({ source, draft, registry, errors, error, disabled, 
   </V18Panel>;
 }
 
-export function AssignmentEditor({ agents, draft, registry, errors, error, disabled, saving, dirty, onChange, onSubmit, onCancel }:
-  FormProps<AssignmentDraft> & { agents: SystemAgent[] }) {
+function AssignmentBusinessPicker({
+  id, label, value, selected, industries, error, onPick,
+}: {
+  id: string; label: string; value: string; selected: BusinessOption | null;
+  industries: RegistryOption[]; error?: string; onPick: (business: BusinessOption | null) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<BusinessOption[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError("");
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api<{ businesses?: unknown; meta?: { total?: unknown }; error?: string; message?: string }>(
+          businessSearchEndpoint(query), { signal: controller.signal },
+        );
+        if (cancelled || result.aborted || controller.signal.aborted) return;
+        setLoading(false);
+        if (!result.ok) {
+          setResults([]);
+          setTotal(0);
+          setLoadError(failureText(result.data));
+          return;
+        }
+        const options = normalizeBusinessOptions(result.data.businesses);
+        setResults(options);
+        const reportedTotal = Number(result.data.meta?.total);
+        setTotal(Number.isFinite(reportedTotal) && reportedTotal >= options.length ? reportedTotal : options.length);
+      } catch {
+        if (cancelled) return;
+        setLoading(false);
+        setResults([]);
+        setTotal(0);
+        setLoadError("جست‌وجوی کسب‌وکارها ممکن نشد. دوباره تلاش کنید.");
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, reload]);
+
+  const industryLabel = selected ? businessIndustryLabel(selected.industry, industries) : "";
+  return <fieldset className="min-w-0 p-3" style={{ border: "1px solid var(--v18-border)", borderRadius: "var(--v18-radius-lg)", background: "var(--v18-elevated)" }}>
+    <legend className="px-1 text-sm font-medium">{label}</legend>
+    <p id={`${id}-hint`} className="platform-muted mb-2 text-xs">نام کسب‌وکار را جست‌وجو و از فهرست انتخاب کنید؛ شناسه به‌صورت دستی پذیرفته نمی‌شود.</p>
+    <label htmlFor={id} className="platform-muted mb-1 block text-xs">جست‌وجوی کسب‌وکار</label>
+    <input {...invalidField(id, error, true)} className={`${v18InputClass} mb-2`} type="search" value={query}
+      placeholder="نام یا زیردامنهٔ کسب‌وکار" autoComplete="off"
+      onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+      onChange={(event) => setQuery(event.target.value)} />
+    {error && <FieldError id={id} error={error} />}
+    {selected && <div className="platform-box mb-2 flex flex-wrap items-start justify-between gap-2 text-xs">
+      <div className="min-w-0">
+        <p className="text-sm font-medium wrap-anywhere">انتخاب‌شده: <bdi>{selected.name}</bdi></p>
+        <p className="platform-muted wrap-anywhere">
+          <bdi dir="ltr">{selected.subdomain || selected.id}</bdi>
+          {industryLabel ? ` · ${industryLabel}` : ""} · {businessStatusLabel(selected.status)}
+        </p>
+      </div>
+      <V18Button variant="ghost" className="platform-touch" onClick={() => onPick(null)}>حذف انتخاب</V18Button>
+    </div>}
+    <div className="platform-muted mb-1 text-xs" role="status" aria-live="polite">
+      {loading ? "در حال جست‌وجوی کسب‌وکارها…" : loadError ? "" : businessResultCount(results.length, total)}
+    </div>
+    {loadError && <div className="mb-2 flex flex-wrap items-center gap-2">
+      <span className="platform-danger-text text-sm" role="alert">{loadError}</span>
+      <V18Button variant="ghost" className="platform-touch" disabled={loading} onClick={() => setReload((value) => value + 1)}>تلاش دوباره</V18Button>
+    </div>}
+    {!loading && !loadError && <div className="max-h-56 space-y-1 overflow-y-auto pe-1">
+      {results.length === 0
+        ? <p className="platform-muted py-2 text-sm">{query.trim() ? "کسب‌وکاری با این جست‌وجو پیدا نشد." : "هنوز کسب‌وکاری ثبت نشده است."}</p>
+        : <ul className="divide-y" style={{ borderColor: "var(--v18-border)" }}>
+          {results.slice(0, BUSINESS_OPTIONS_LIMIT).map((business) => {
+            const optionId = `${id}-${business.id}`;
+            return <li key={business.id}>
+              <label className="platform-option-row">
+                <input type="radio" name={`${id}-options`} className={`${checkboxClass} mt-0.5`} checked={value === business.id}
+                  onChange={() => onPick(business)} aria-labelledby={`${optionId}-label`} aria-describedby={`${optionId}-details`} />
+                <span className="min-w-0 flex-1 text-xs leading-relaxed wrap-anywhere">
+                  <bdi id={`${optionId}-label`} className="block text-sm font-medium">{business.name}</bdi>
+                  <span id={`${optionId}-details`} className="platform-muted block">{businessSummary(business, industries)}</span>
+                </span>
+              </label>
+            </li>;
+          })}
+        </ul>}
+    </div>}
+  </fieldset>;
+}
+
+export function AssignmentEditor({ agents, selectedBusiness, onPickBusiness, draft, registry, errors, error, disabled, saving, dirty, onChange, onSubmit, onCancel }:
+  FormProps<AssignmentDraft> & {
+    agents: SystemAgent[];
+    selectedBusiness: BusinessOption | null;
+    onPickBusiness: (business: BusinessOption | null) => void;
+  }) {
   const focusOptions = [{ key: "workspace", label: "فضای کار", group: "عمومی", description: "" }, ...registry.apps];
   return <V18Panel title="تخصیص پرسش پیشنهادی">
     <p className="platform-muted mb-3 text-sm">پرسش فقط پس از انتشار ایجنت، فعال بودن تخصیص و برآورده شدن پیش‌نیازهای مخاطب نمایش داده می‌شود.</p>
@@ -245,10 +353,8 @@ export function AssignmentEditor({ agents, draft, registry, errors, error, disab
           </V18Field>
           {draft.audience === "industry" ? <RegistrySelect id="assignment-businessType" label="نوع کسب‌وکار" error={errors.businessType}
             options={registry.industries} value={draft.businessType} onChange={(value) => onChange("businessType", value)} emptyLabel="نوع کسب‌وکار را انتخاب کنید" /> :
-            <FormField id="assignment-businessId" label="شناسهٔ کسب‌وکار" error={errors.businessId}>
-              <input {...invalidField("assignment-businessId", errors.businessId)} className={v18InputClass} dir="ltr" value={draft.businessId} required
-                onChange={(event) => onChange("businessId", event.target.value)} />
-            </FormField>}
+            <AssignmentBusinessPicker id="assignment-businessId" label="کسب‌وکار" value={draft.businessId}
+              selected={selectedBusiness} industries={registry.industries} error={errors.businessId} onPick={onPickBusiness} />}
           <RegistrySelect id="assignment-appFocus" label="برنامهٔ مقصد" options={focusOptions} value={draft.appFocus === "all" ? "" : draft.appFocus} error={errors.appFocus}
             onChange={(value) => onChange("appFocus", value || "all")} emptyLabel="بدون تمرکز روی برنامه‌ای خاص" />
           <RegistrySelect id="assignment-preferredMode" label="حالت ترجیحی" options={MODE_OPTIONS} value={draft.preferredMode} error={errors.preferredMode}
