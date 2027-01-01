@@ -56,6 +56,14 @@ describe("validateTenantArchiveFile", () => {
     ).resolves.toEqual({ ok: true, tables: 1, schemaVersion: 268 });
   });
 
+  it("accepts row fields before the table columns declaration", async () => {
+    const archive = `{"magic":"${TENANT_ARCHIVE_MAGIC}","version":1,"businessId":"${BUSINESS}","capturedAt":"2026-10-01T00:00:00.000Z","schemaVersion":268,"tables":[{"name":"accounts","rows":[{"id":"a1"}],"columns":["id"]}]}`;
+    const file = await writeTemp(archive);
+    await expect(validateTenantArchiveFile(file, { allowedTables: ALLOWED, businessId: BUSINESS })).resolves.toEqual({
+      ok: true, tables: 1, schemaVersion: 268,
+    });
+  });
+
   it("matches JSON escape decoding, decoded duplicate keys, and property order", async () => {
     const prefix = `{"magic":"${TENANT_ARCHIVE_MAGIC}","version":1,"businessId":"${BUSINESS}","capturedAt":"2026-10-01T00:00:00.000Z","schemaVersion":268,"tables":[{"name":"accounts","rows":[{"id":"a1"}],"columns":["id"]}]}`;
     const valid = await writeTemp(prefix);

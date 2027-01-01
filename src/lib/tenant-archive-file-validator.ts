@@ -309,7 +309,7 @@ export async function validateTenantArchiveFile(
       if (frame.semantic === "row") {
         const columns = currentTable?.columns ?? [];
         const key = frame.currentKey;
-        if (!columns.includes(key) || !rowKeys || rowKeys.has(key)) {
+        if ((currentTable?.columnsSeen && !columns.includes(key)) || !rowKeys || rowKeys.has(key)) {
           fail("archive_row_columns_mismatch");
         } else {
           rowKeys.add(key);
