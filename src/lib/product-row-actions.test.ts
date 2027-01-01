@@ -125,24 +125,34 @@ describe("the row's primary action", () => {
 
 describe("the source filter", () => {
   it("offers every source the catalogue can have", () => {
-    expect(PRODUCT_SOURCE_FILTERS.map((option) => option.value)).toEqual(["all", "woocommerce", "holoo", "local"]);
+    expect(PRODUCT_SOURCE_FILTERS.map((option) => option.value)).toEqual([
+      "all", "woocommerce", "holoo", "file", "website", "local",
+    ]);
   });
 
-  it("matches the row's owning integration, and `local` means no integration at all", () => {
+  it("matches the row's owning source, and `local` means no source owns it", () => {
     expect(matchesSourceFilter({ provider: "woocommerce" }, "all")).toBe(true);
     expect(matchesSourceFilter({ provider: "woocommerce" }, "woocommerce")).toBe(true);
     expect(matchesSourceFilter({ provider: "woocommerce" }, "holoo")).toBe(false);
     expect(matchesSourceFilter({ provider: "holoo" }, "holoo")).toBe(true);
+    expect(matchesSourceFilter({ provider: "file" }, "file")).toBe(true);
+    expect(matchesSourceFilter({ provider: "file" }, "website")).toBe(false);
+    expect(matchesSourceFilter({ provider: "website" }, "website")).toBe(true);
+    expect(matchesSourceFilter({ provider: "website" }, "local")).toBe(false);
     // A row nothing owns is not a store row — and is not matched by `all`-or-store either.
     expect(matchesSourceFilter(null, "local")).toBe(true);
     expect(matchesSourceFilter(null, "woocommerce")).toBe(false);
+    expect(matchesSourceFilter(null, "file")).toBe(false);
     expect(matchesSourceFilter(undefined, "holoo")).toBe(false);
+    expect(matchesSourceFilter(undefined, "website")).toBe(false);
   });
 
-  it("matches both providers for one mixed-source product, without treating it as local", () => {
-    const source = { provider: "holoo", providers: ["holoo", "woocommerce"] };
+  it("matches every provider for one mixed-source product, without treating it as local", () => {
+    const source = { provider: "holoo", providers: ["holoo", "woocommerce", "file", "website"] };
     expect(matchesSourceFilter(source, "holoo")).toBe(true);
     expect(matchesSourceFilter(source, "woocommerce")).toBe(true);
+    expect(matchesSourceFilter(source, "file")).toBe(true);
+    expect(matchesSourceFilter(source, "website")).toBe(true);
     expect(matchesSourceFilter(source, "local")).toBe(false);
   });
 });

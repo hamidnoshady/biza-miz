@@ -375,4 +375,105 @@ describe("catalogue read cost policy and scope on the real application stack", (
       await owner.query("DELETE FROM items WHERE id = $1", [item.id]);
     }
   });
+
+  it("shows file and website provenance once per branch item and drops cross-branch links", async () => {
+    const { rows: seeded } = await owner.query<{ id: string; sku: string }>(
+      `INSERT INTO items (location_id, name, sku, publish_status)
+       VALUES ($1, 'File provenance A', 'FILE-1753-A', 'draft'),
+              ($1, 'Cross-branch provenance B', 'FILE-1753-B', 'draft')
+       RETURNING id, sku`,
+      [alpha.branch1],
+    );
+    const itemA = seeded.find((row) => row.sku === "FILE-1753-A")!.id;
+    const itemB = seeded.find((row) => row.sku === "FILE-1753-B")!.id;
+    try {
+      const { rows: runs } = await owner.query<{ id: string; location_id: string }>(
+        `INSERT INTO import_reconciliation_runs
+           (business_id, location_id, domain, source_kind, provider, source_key,
+            import_mode, status, source_fingerprint, profile_key, profile_version)
+         VALUES
+           ($1, $2, 'product', 'file', 'xlsx', $4, 'one_time', 'staged', 'fp-1753-a', 'xlsx_catalogue', 2),
+           ($1, $3, 'product', 'file', 'xlsx', $5, 'one_time', 'staged', 'fp-1753-b', 'xlsx_catalogue', 2)
+         RETURNING id, location_id`,
+        [
+          alpha.businessId, alpha.branch1, alpha.branch2,
+          `xlsx:catalogue:${alpha.branch1}:source-1753-a`,
+          `xlsx:catalogue:${alpha.branch2}:source-1753-b`,
+        ],
+      );
+      const runA = runs.find((run) => run.location_id === alpha.branch1)!.id;
+      const runB = runs.find((run) => run.location_id === alpha.branch2)!.id;
+
+      await owner.query(
+        `INSERT INTO source_identities
+           (business_id, domain, source_key, provider, external_type, external_id,
+            canonical_type, canonical_id, verified, created_by_run_id)
+         VALUES
+           ($1, 'product', $2, 'xlsx', 'product', 'sku:FILE-1753-A', 'items', $4, true, $5),
+           ($1, 'product', $3, 'xlsx', 'product', 'sku:FILE-1753-B', 'items', $6, true, $7)`,
+        [
+          alpha.businessId,
+          `xlsx:catalogue:${alpha.branch1}:source-1753-a`,
+          `xlsx:catalogue:${alpha.branch2}:source-1753-b`,
+          itemA, runA, itemB, runB,
+        ],
+      );
+
+      const { rows: connections } = await owner.query<{ id: string; sync_location_id: string }>(
+        `INSERT INTO eshobe_cms_connections
+           (business_id, site_id, site_domain, base_url, api_key_ciphertext, sync_location_id)
+         VALUES
+           ($1, 'site-1753-a', 'cms-a.example.test', 'https://cms-1753.example.test', 'test', $2),
+           ($1, 'site-1753-b', 'cms-b.example.test', 'https://cms-1753.example.test', 'test', $3)
+         RETURNING id, sync_location_id`,
+        [alpha.businessId, alpha.branch1, alpha.branch2],
+      );
+      const connectionA = connections.find((connection) => connection.sync_location_id === alpha.branch1)!.id;
+      const connectionB = connections.find((connection) => connection.sync_location_id === alpha.branch2)!.id;
+
+      await owner.query(
+        `INSERT INTO website_product_map
+           (business_id, connection_id, local_kind, local_id, remote_id, sync_enabled)
+         VALUES ($1, $2, 'item', $4, 'CMS-1753-A', true),
+                ($1, $3, 'item', $5, 'CMS-1753-B', true)`,
+        [alpha.businessId, connectionA, connectionB, itemA, itemB],
+      );
+
+      await signInAs(alpha, alpha.cashierId, "cashier", alpha.branch1);
+      const board = await fetchBoard();
+      const rowA = board.items.filter((row) => row.id === itemA);
+      expect(rowA).toHaveLength(1);
+      expect(rowA[0]).toMatchObject({
+        quantity: "0",
+        unitCost: null,
+        publishStatus: "draft",
+        source: { provider: "file", remoteId: "", providers: ["file", "website"] },
+      });
+      expect(rowA.filter((row) => matchesSourceFilter(row.source, "file"))).toHaveLength(1);
+      expect(rowA.filter((row) => matchesSourceFilter(row.source, "website"))).toHaveLength(1);
+      expect(rowA.filter((row) => matchesSourceFilter(row.source, "local"))).toHaveLength(0);
+
+      const rowB = board.items.find((row) => row.id === itemB);
+      expect(rowB).toBeTruthy();
+      expect(rowB?.source).toBeNull();
+      expect(matchesSourceFilter(rowB?.source, "file")).toBe(false);
+      expect(matchesSourceFilter(rowB?.source, "website")).toBe(false);
+      expect(matchesSourceFilter(rowB?.source, "local")).toBe(true);
+    } finally {
+      await owner.query("DELETE FROM website_product_map WHERE local_id = ANY($1::uuid[])", [[itemA, itemB]]);
+      await owner.query(
+        "DELETE FROM eshobe_cms_connections WHERE business_id = $1 AND site_id LIKE 'site-1753-%'",
+        [alpha.businessId],
+      );
+      await owner.query(
+        "DELETE FROM source_identities WHERE business_id = $1 AND canonical_id = ANY($2::text[])",
+        [alpha.businessId, [itemA, itemB]],
+      );
+      await owner.query(
+        "DELETE FROM import_reconciliation_runs WHERE business_id = $1 AND source_key LIKE 'xlsx:catalogue:%:source-1753-%'",
+        [alpha.businessId],
+      );
+      await owner.query("DELETE FROM items WHERE id = ANY($1::uuid[])", [[itemA, itemB]]);
+    }
+  });
 });
