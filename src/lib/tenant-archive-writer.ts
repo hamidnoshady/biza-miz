@@ -9,6 +9,7 @@
  * snapshot), normalizes each row and streams it to disk, yielding to the
  * event loop between batches. Only one batch of rows is ever live in memory.
  */
+import type { WriteStream } from "node:fs";
 import { createTenantArchiveOutput } from "./tenant-archive-output";
 import { query, withTenantTransaction } from "./db";
 import { getBusinessDek } from "./business-keys";
@@ -45,7 +46,7 @@ function assertIdentifier(name: string): string {
 }
 
 function writeChunk(
-  out: ReturnType<typeof createWriteStream>,
+  out: WriteStream,
   streamState: { error: Error | null },
   text: string,
 ): Promise<number> {
