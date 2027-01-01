@@ -26,6 +26,66 @@
   border-top: 1px solid var(--v18-border);
 }
 
+/* Report tables carry more columns than ordinary catalogue tables. Keep their
+ * phone presentation explicitly stacked so base-currency columns cannot be
+ * squeezed out by the generic desktop table layout. Every cell already has a
+ * localized data-label, while the visually hidden header keeps table semantics.
+ */
+.reportTableFrame {
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .reportTableFrame {
+    overflow: visible;
+    border: 0;
+  }
+
+  .reportTableFrame :global(table),
+  .reportTableFrame :global(tbody) {
+    display: block;
+    min-width: 0 !important;
+    width: 100%;
+  }
+
+  .reportTableFrame :global(thead) {
+    position: absolute;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .reportTableFrame :global(tbody tr) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    padding: var(--v18-s2);
+    border: 1px solid var(--v18-border);
+    border-radius: var(--v18-radius);
+    background: var(--v18-surface);
+  }
+
+  .reportTableFrame :global(tbody td[data-label]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--v18-s1);
+    text-align: start;
+    white-space: normal;
+  }
+
+  .reportTableFrame :global(tbody td[data-label]::before) {
+    content: attr(data-label);
+    color: var(--v18-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: start;
+  }
+}
+
 @media (max-width: 769px) {
   .workspace .tableFrame {
     overflow: visible;

@@ -188,7 +188,7 @@ describe("MulticurrencySection reports", () => {
         .length,
     ).toBeGreaterThan(0);
 
-    for (const header of [
+    const reportHeaders = [
       "کد",
       "حساب",
       "ارز",
@@ -198,9 +198,19 @@ describe("MulticurrencySection reports", () => {
       "بدهکار پایه (تومان)",
       "بستانکار پایه (تومان)",
       "مانده پایه (تومان)",
-    ]) {
+    ];
+    for (const header of reportHeaders) {
       expect(screen.getAllByRole("columnheader", { name: header }).length).toBeGreaterThan(0);
     }
+
+    // The phone card layout must retain every localized column label and value,
+    // including the three base-currency columns that used to be clipped.
+    const reportTable = screen.getByRole("table", { name: "تراز آزمایشی ارزی" });
+    const accountRow = within(reportTable).getAllByRole("row")[1];
+    const accountCells = within(accountRow).getAllByRole("cell");
+    expect(accountCells).toHaveLength(reportHeaders.length);
+    expect(accountCells.map((cell) => cell.getAttribute("data-label"))).toEqual(reportHeaders);
+    expect(accountCells.slice(6).every((cell) => cell.textContent?.trim())).toBe(true);
 
     const reportCalls = calls.filter((call) => call.url.startsWith("/api/ledger/multicurrency/reports"));
     expect(reportCalls).toHaveLength(1);

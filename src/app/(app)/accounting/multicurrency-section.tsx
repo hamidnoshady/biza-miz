@@ -162,8 +162,16 @@ async function requestFx<T extends object>(url: string, init?: RequestInit): Pro
   }
 }
 
-function FxTable({ caption, children }: { caption: string; children: React.ReactNode }) {
-  return <DataTable caption={caption} className={`v19-table ${styles.tableFrame}`} tableRole="table">{children}</DataTable>;
+function FxTable({ caption, children, mobileReport = false }: { caption: string; children: React.ReactNode; mobileReport?: boolean }) {
+  return (
+    <DataTable
+      caption={caption}
+      className={`v19-table ${styles.tableFrame} ${mobileReport ? styles.reportTableFrame : ""}`}
+      tableRole="table"
+    >
+      {children}
+    </DataTable>
+  );
 }
 
 function FxCell({ label, numeric, children }: { label: string; numeric?: boolean; children?: React.ReactNode }) {
@@ -1529,7 +1537,7 @@ function ReportSectionTable({
       {section.rows.length === 0 && section.totals.length === 0 ? (
         <p className="text-sm text-muted-foreground">{section.emptyText}</p>
       ) : (
-        <FxTable caption={caption}>
+        <FxTable caption={caption} mobileReport>
           <DataTableHead>
             {section.columns.map((columnDescriptor) => (
               <Th key={columnDescriptor.key} numeric={isNumericReportColumn(columnDescriptor)}>
@@ -1572,7 +1580,7 @@ function ReportSectionTable({
       {!totalsMatch && section.totals.length > 0 ? (
         <div className="space-y-1">
           <h4 className="text-xs font-medium text-muted-foreground">جمع به تفکیک ارز</h4>
-          <FxTable caption={`جمع ${caption}`}>
+          <FxTable caption={`جمع ${caption}`} mobileReport>
             <DataTableHead>
               {section.totalsColumns.map((columnDescriptor) => (
                 <Th key={columnDescriptor.key} numeric={isNumericReportColumn(columnDescriptor)}>
