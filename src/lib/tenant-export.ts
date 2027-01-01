@@ -72,38 +72,86 @@ function assertSafeIdentifier(name: string): string {
   return name;
 }
 
+/** Generated ALWAYS columns, which an explicit INSERT cannot target. */
+export async function loadGeneratedColumns(): Promise<Map<string, Set<string>>> {
+  // A generated column (e.g. accounts.normal_balance) can't be targeted by
+  // an explicit INSERT — Postgres computes it itself from the row's other
+  // columns — so it's excluded here up front rather than special-cased per
+  // table; any future generated column is handled the same way for free.
+  const { rows: generatedRows } = await query<{ table_name: string; column_name: string }>(
+    `SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND is_generated = 'ALWAYS'`,
+  );
+  const generatedByTable = new Map<string, Set<string>>();
+  for (const r of generatedRows) {
+    if (!generatedByTable.has(r.table_name)) generatedByTable.set(r.table_name, new Set());
+    generatedByTable.get(r.table_name)!.add(r.column_name);
+  }
+  return generatedByTable;
+}
+
+/** Columns a tenant export carries for one table (everything except generated/derived columns). */
+export function tenantExportColumns(
+  name: string,
+  fieldNames: readonly string[],
+  generatedByTable: Map<string, Set<string>>,
+): string[] {
+  const generated = generatedByTable.get(name);
+  const encrypted = ENCRYPTED_TABLES[name]?.columns ?? [];
+  // The ciphertext twins and blind indexes are dropped from the artifact
+  // rather than exported: both are meaningless under any other business's
+  // key, and a restore that carried them would produce rows whose `_enc`
+  // cannot be decrypted while the plaintext beside it is correct — the one
+  // state the dual-write window must never be left in. A restored install
+  // re-encrypts with `npm run db:encrypt-fields`.
+  const derived = new Set(encrypted.flatMap((c) => [c.encColumn, c.bidxColumn].filter(Boolean) as string[]));
+  // Migration 0190: a transaction id is a position in *this* database's
+  // commit order and means nothing in another. Restored rows take a fresh
+  // one from the column default instead of scrambling the target's sync
+  // feed order.
+  for (const column of TRANSPORT_LOCAL_COLUMNS[name] ?? []) derived.add(column);
+  for (const column of PLATFORM_REFERENCE_COLUMNS[name] ?? []) derived.add(column);
+  for (const column of PLATFORM_SECRET_COLUMNS[name] ?? []) derived.add(column);
+  return fieldNames.filter((c) => !generated?.has(c) && !derived.has(c));
+}
+
+/**
+ * Decrypt a row's dual-write encrypted columns in place.
+ *
+ * Phase 24 Wave 3 — the export has to decrypt. A `SELECT *` on an encrypted
+ * table otherwise dumps a `bytea` blob where the customer's phone should be:
+ * unreadable in the Excel workbook, and unrestorable from the SQL on any
+ * install that does not hold this business's key. Owner-only is already the
+ * highest bar in the application, and Wave 1's `?encrypt=1` protects the
+ * resulting *file* — that is where the confidentiality of an export lives, not
+ * in shipping ciphertext nobody can open.
+ */
+export function decryptTenantExportRow(
+  name: string,
+  row: Record<string, unknown>,
+  dek: Buffer | null,
+): void {
+  for (const col of ENCRYPTED_TABLES[name]?.columns ?? []) {
+    row[col.column] = decryptOptional(row[col.encColumn] as string, dek, (row[col.column] as string) ?? null);
+  }
+}
+
 /**
  * Reads every row belonging to `businessId` from every tenant table. RLS
  * (running as the caller's own tenant scope) is what actually restricts each
  * SELECT — this never has to know which of the RLS shapes any given table
  * uses. Empty tables are omitted.
+ *
+ * NOTE: this materialises the whole business in memory for interactive
+ * SQL/XLSX exports; the scheduled backup path uses the bounded streaming
+ * writer in `tenant-archive-writer.ts` instead.
  */
 export async function exportTenantData(businessId: string): Promise<TenantExportTable[]> {
   const [order, edges] = await Promise.all([tenantTablesInDependencyOrder(), listForeignKeys()]);
   const selfRefs = selfReferencingColumns(edges);
 
   return withTenant(businessId, async () => {
-    // A generated column (e.g. accounts.normal_balance) can't be targeted by
-    // an explicit INSERT — Postgres computes it itself from the row's other
-    // columns — so it's excluded here up front rather than special-cased per
-    // table; any future generated column is handled the same way for free.
-    const { rows: generatedRows } = await query<{ table_name: string; column_name: string }>(
-      `SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND is_generated = 'ALWAYS'`,
-    );
-    const generatedByTable = new Map<string, Set<string>>();
-    for (const r of generatedRows) {
-      if (!generatedByTable.has(r.table_name)) generatedByTable.set(r.table_name, new Set());
-      generatedByTable.get(r.table_name)!.add(r.column_name);
-    }
-
-    // Phase 24 Wave 3 — the export has to decrypt. A `SELECT *` on an
-    // encrypted table otherwise dumps a `bytea` blob where the customer's
-    // phone should be: unreadable in the Excel workbook, and unrestorable from
-    // the SQL on any install that does not hold this business's key. Owner-only
-    // is already the highest bar in the application, and Wave 1's `?encrypt=1`
-    // protects the resulting *file* — that is where the confidentiality of an
-    // export lives, not in shipping ciphertext nobody can open.
+    const generatedByTable = await loadGeneratedColumns();
     const dek = await getBusinessDek(businessId);
 
     const out: TenantExportTable[] = [];
@@ -113,28 +161,8 @@ export async function exportTenantData(businessId: string): Promise<TenantExport
       if (rows.length === 0) continue;
       const parentColumn = selfRefs.get(name);
       const orderedRows = parentColumn ? sortRowsByParent(rows, "id", parentColumn) : rows;
-      const generated = generatedByTable.get(name);
-      const encrypted = ENCRYPTED_TABLES[name]?.columns ?? [];
-      for (const row of orderedRows) {
-        for (const col of encrypted) {
-          row[col.column] = decryptOptional(row[col.encColumn], dek, (row[col.column] as string) ?? null);
-        }
-      }
-      // The ciphertext twins and blind indexes are dropped from the artifact
-      // rather than exported: both are meaningless under any other business's
-      // key, and a restore that carried them would produce rows whose `_enc`
-      // cannot be decrypted while the plaintext beside it is correct — the one
-      // state the dual-write window must never be left in. A restored install
-      // re-encrypts with `npm run db:encrypt-fields`.
-      const derived = new Set(encrypted.flatMap((c) => [c.encColumn, c.bidxColumn].filter(Boolean) as string[]));
-      // Migration 0190: a transaction id is a position in *this* database's
-      // commit order and means nothing in another. Restored rows take a fresh
-      // one from the column default instead of scrambling the target's sync
-      // feed order.
-      for (const column of TRANSPORT_LOCAL_COLUMNS[name] ?? []) derived.add(column);
-      for (const column of PLATFORM_REFERENCE_COLUMNS[name] ?? []) derived.add(column);
-      for (const column of PLATFORM_SECRET_COLUMNS[name] ?? []) derived.add(column);
-      const columns = fields.map((f) => f.name).filter((c) => !generated?.has(c) && !derived.has(c));
+      for (const row of orderedRows) decryptTenantExportRow(name, row, dek);
+      const columns = tenantExportColumns(name, fields.map((f) => f.name), generatedByTable);
       out.push({ name, columns, rows: orderedRows });
     }
     return out;

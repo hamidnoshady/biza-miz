@@ -56,6 +56,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getPool, query, withoutTenantScope } from "./db";
+import { guardPgClient } from "./pg-client-guard";
 import {
   BACKUP_RUNS_SHOWN,
   CLOUD_RETRY_MS,
@@ -2902,7 +2903,7 @@ async function provePostRestoreReconnect(): Promise<{ ok: true } | { ok: false; 
   try {
     const runtimeUrl = process.env.DATABASE_URL;
     if (!runtimeUrl) return { ok: false, error: "DATABASE_URL is not set" };
-    const client = new Client({ connectionString: runtimeUrl });
+    const client = guardPgClient(new Client({ connectionString: runtimeUrl }), "post-restore probe client");
     try {
       await client.connect();
       await client.query("SELECT count(*)::text FROM schema_migrations");

@@ -30,7 +30,25 @@ const BENIGN_CODES = new Set([
   "ERR_HTTP_REQUEST_TIMEOUT",
   "ERR_HTTP2_STREAM_CANCEL",
   "HPE_INVALID_EOF_STATE",
+  // PostgreSQL connection-loss SQLSTATEs (admin/crash shutdown, starting up,
+  // connection failure). These mean the connection went away, not that the
+  // application has a bug; the pool/retry layer recovers the next request.
+  "57P01",
+  "57P02",
+  "57P03",
+  "08003",
+  "08006",
 ]);
+
+/** pg connection-loss messages that carry no SQLSTATE (socket teardown). */
+const BENIGN_DB_MESSAGES = [
+  /^connection terminated unexpectedly$/i,
+  /^connection terminated due to connection timeout$/i,
+  /^connection terminated$/i,
+  /^client has encountered a connection error and is not queryable$/i,
+  /^server closed the connection unexpectedly$/i,
+  /^the database system is (starting up|shutting down)$/i,
+];
 
 /**
  * True when `error` is a dropped/aborted client connection rather than a bug
@@ -51,6 +69,9 @@ export function isBenignNetworkError(error: unknown): boolean {
   // `http`'s abort error carries `message === "aborted"` and, on some Node
   // versions, no code at all. AbortError is the fetch/undici equivalent.
   if (typeof message === "string" && message.toLowerCase() === "aborted") return true;
+  if (typeof message === "string" && BENIGN_DB_MESSAGES.some((pattern) => pattern.test(message.trim()))) {
+    return true;
+  }
   if (name === "AbortError") return true;
 
   // Aggregate/wrapped errors: benign only if every member is benign.

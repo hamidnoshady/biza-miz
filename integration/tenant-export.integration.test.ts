@@ -300,3 +300,95 @@ describe("tenantDataToSql round-trip", () => {
     expect(accounts[1].parent_id).not.toBeNull();
   });
 });
+
+
+describe("streaming tenant archive writer", () => {
+  it("writes the same archive format in bounded batches and validates it without full-parse", async () => {
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { promises: fs } = await import("node:fs");
+    const {
+      ARCHIVE_EXCLUDED_TABLES,
+      buildTenantArchive,
+      parseTenantArchive,
+      serializeTenantArchive,
+      tenantTableSet,
+    } = await import("../src/lib/tenant-archive");
+    const { writeTenantArchiveFile } = await import("../src/lib/tenant-archive-writer");
+    const { validateTenantArchiveFile } = await import("../src/lib/tenant-archive-file-validator");
+
+    // Enough rows in one non-self-referencing table to require several
+    // ctid-keyset batches (batchRows=2 below).
+    const markers = ["batch-a", "batch-b", "batch-c", "batch-d", "batch-e"];
+    for (const name of markers) {
+      await source.query(
+        "INSERT INTO menu_categories (location_id, name) VALUES ($1, $2)",
+        [bizX.locationId, name],
+      );
+    }
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tenant-archive-stream-"));
+    const file = path.join(dir, "archive.json");
+    try {
+      const capturedAt = new Date("2026-11-01T00:00:00.000Z");
+      const written = await writeTenantArchiveFile({
+        businessId: bizX.id,
+        outPath: file,
+        capturedAt,
+        schemaVersion: 268,
+        excludeTables: ARCHIVE_EXCLUDED_TABLES,
+        batchRows: 2,
+      });
+
+      const raw = await fs.readFile(file, "utf8");
+      expect(written.payloadBytes).toBe(Buffer.byteLength(raw));
+      const parsed = parseTenantArchive(raw, {
+        allowedTables: await tenantTableSet(),
+        businessId: bizX.id,
+        maxSchemaVersion: 268,
+      });
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(written.tables).toEqual(parsed.archive.tables.map((table) => ({ name: table.name, rows: table.rows.length })));
+
+      const categories = parsed.archive.tables.find((table) => table.name === "menu_categories")!;
+      const categoryNames = categories.rows.map((row) => row.name);
+      expect(categoryNames).toEqual(expect.arrayContaining(markers));
+      expect(categoryNames).not.toContain("Category y");
+      expect(categories.rows.length).toBeGreaterThan(2);
+
+      const accounts = parsed.archive.tables.find((table) => table.name === "accounts")!;
+      const accountCodes = accounts.rows.map((row) => row.code);
+      expect(accountCodes.indexOf("1000")).toBeLessThan(accountCodes.indexOf("1010"));
+
+      // Equivalent to the in-memory buildTenantArchive(exportTenantData(...))
+      // path apart from non-self-referencing row order (ctid vs heap order).
+      const tables = (await tenantExport.exportTenantData(bizX.id)).filter(
+        (table) => !ARCHIVE_EXCLUDED_TABLES.has(table.name),
+      );
+      const expected = buildTenantArchive({ businessId: bizX.id, capturedAt, schemaVersion: 268, tables });
+      expect(parsed.archive.tables.map((table) => table.name)).toEqual(expected.tables.map((table) => table.name));
+      for (const expectedTable of expected.tables) {
+        const actual = parsed.archive.tables.find((table) => table.name === expectedTable.name)!;
+        expect(actual.columns).toEqual(expectedTable.columns);
+        const sortRows = (rows: Record<string, unknown>[]) =>
+          [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        expect(sortRows(actual.rows)).toEqual(sortRows(expectedTable.rows));
+      }
+
+      const validation = await validateTenantArchiveFile(file, {
+        allowedTables: await tenantTableSet(),
+        businessId: bizX.id,
+        maxSchemaVersion: 268,
+      });
+      expect(validation).toEqual({ ok: true, tables: parsed.archive.tables.length });
+      expect(serializeTenantArchive(parsed.archive).length).toBe(raw.length);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+      await source.query(
+        "DELETE FROM menu_categories WHERE location_id = $1 AND name = ANY($2::text[])",
+        [bizX.locationId, markers],
+      );
+    }
+  }, 60_000);
+});

@@ -34,6 +34,7 @@ import { constants, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "pg";
+import { guardPgClient } from "./pg-client-guard";
 import { decryptBackup, dumpDatabaseUrl, isEncryptedBackup } from "./backup";
 import { tryDesktopPrivilegedOperation } from "./desktop-privileged";
 import { decryptFileToFile, fileHasBackupMagic, sha256File } from "./backup-streams";
@@ -82,7 +83,7 @@ export function withDatabase(databaseUrl: string, dbName: string): string {
 }
 
 export async function adminClient(databaseUrl: string): Promise<Client> {
-  const client = new Client({ connectionString: withDatabase(databaseUrl, "postgres") });
+  const client = guardPgClient(new Client({ connectionString: withDatabase(databaseUrl, "postgres") }), "restore admin client");
   await client.connect();
   return client;
 }
@@ -99,7 +100,7 @@ export async function adminClient(databaseUrl: string): Promise<Client> {
  * `dumpDatabaseUrl()`), so RLS cannot report zero and mislead.
  */
 export async function validateRestoredDb(databaseUrl: string, source: string): Promise<RestoreSummary> {
-  const client = new Client({ connectionString: databaseUrl });
+  const client = guardPgClient(new Client({ connectionString: databaseUrl }), "restore validation client");
   await client.connect();
   try {
     const { rows } = await client.query<{ filename: string }>(
@@ -251,7 +252,7 @@ export async function regrantAppRole(
 export async function validateRuntimeAccess(env: Partial<NodeJS.ProcessEnv> = process.env): Promise<void> {
   const runtimeUrl = env.DATABASE_URL?.trim();
   if (!runtimeUrl) throw new Error("runtime_role_validation_failed:not_configured");
-  const client = new Client({ connectionString: runtimeUrl });
+  const client = guardPgClient(new Client({ connectionString: runtimeUrl }), "restore runtime validation client");
   try {
     await client.connect();
   } catch (err) {

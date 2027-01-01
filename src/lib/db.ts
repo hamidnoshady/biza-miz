@@ -14,6 +14,7 @@ import {
   isRetryableConnectError,
   withConnectRetry,
 } from "./db-retry";
+import { guardPgClient } from "./pg-client-guard";
 
 // Reuse the pool across Next.js dev-server hot reloads.
 const globalForPg = globalThis as unknown as { pgPool?: Pool };
@@ -66,6 +67,10 @@ function installTenantScoping(pool: Pool): Pool {
     authorization: ReturnType<typeof getAuthorizationSnapshot>,
   ): Promise<PoolClient> => {
     const client = await (rawConnect as () => Promise<PoolClient>)();
+    // pg-pool removes its idle error listener while a client is checked out;
+    // a permanent guard keeps a mid-query database restart from emitting an
+    // unhandled EventEmitter 'error' on the checked-out client.
+    guardPgClient(client, "postgres client");
     try {
       await applyScope(client, scope, authorization);
       return client;

@@ -35,7 +35,8 @@ import { query, withoutTenantScope } from "./db";
 import { getMasterKey } from "./master-key";
 import { decryptFileToFile, encryptFileToFile } from "./backup-streams";
 import { openPortableRecoveryEnvelope, sealPortableRecoveryEnvelope } from "./backup-key-custody";
-import { parseTenantArchive, tenantTableSet } from "./tenant-archive";
+import { tenantTableSet } from "./tenant-archive";
+import { validateTenantArchiveFile } from "./tenant-archive-file-validator";
 import {
   artifactSecretForVersion,
   installedSchemaVersion,
@@ -208,12 +209,12 @@ export async function unlockLegacyArtifact(input: {
     }
     // Prove the plaintext is an archive for *this* business before re-encrypting
     // it: unlocking must not launder an arbitrary file into a managed artifact.
-    const parsed = parseTenantArchive(await fs.readFile(plainPath, "utf8"), {
+    const validated = await validateTenantArchiveFile(plainPath, {
       allowedTables: await tenantTableSet(),
       businessId: input.businessId,
       maxSchemaVersion: await installedSchemaVersion(),
     });
-    if (!parsed.ok) return { ok: false, error: "archive_unreadable" };
+    if (!validated.ok) return { ok: false, error: "archive_unreadable" };
 
     const { currentArtifactCustodyKey } = await import("./tenant-backup-artifacts-service");
     const custody = await currentArtifactCustodyKey(input.businessId);
@@ -241,7 +242,7 @@ export async function unlockLegacyArtifact(input: {
         state: component.state,
         rows: component.rows ?? 0,
       })) ?? [{ key: "shared.settings" as const, state: "included" as const, rows: 0 }],
-      schemaVersion: row.manifest?.schemaVersion ?? parsed.archive.schemaVersion,
+      schemaVersion: row.manifest?.schemaVersion ?? validated.schemaVersion,
       createdBy: input.createdBy ?? null,
       retentionUntil: row.retentionUntil ? new Date(row.retentionUntil) : null,
     });
@@ -250,7 +251,7 @@ export async function unlockLegacyArtifact(input: {
     const verified = await verifyStoredArtifact(input.businessId, {
       ref: registered.ref,
       stagedPath: targetPath,
-      schemaVersion: row.manifest?.schemaVersion ?? parsed.archive.schemaVersion,
+      schemaVersion: row.manifest?.schemaVersion ?? validated.schemaVersion,
     });
     if (!verified.ok) {
       await markArtifactStateByRef(input.businessId, registered.ref, { state: "failed", failureCode: verified.error });
