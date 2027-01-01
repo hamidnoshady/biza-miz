@@ -105,6 +105,22 @@ function renderEditor(overrides: Partial<React.ComponentProps<typeof PolicyEdito
   return { onSaved, onOpenChange };
 }
 
+/**
+ * The edit form is seeded and its reason cleared in a passive effect once the
+ * business layer arrives. Wait for that seed (`automaticChecks: false` renders
+ * as «خیر») before typing, so a slow runner cannot clear the reason after the
+ * test has already filled it in.
+ */
+async function waitForEditFormSeeded() {
+  await waitFor(
+    () => {
+      const [automaticChecks] = screen.getAllByRole("combobox") as HTMLSelectElement[];
+      expect(automaticChecks.value).toBe("false");
+    },
+    { timeout: 5_000 },
+  );
+}
+
 beforeEach(() => {
   mocks.api.mockReset();
   vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -150,6 +166,7 @@ describe("PolicyEditor", () => {
 
     const { onSaved } = renderEditor();
     await waitFor(() => expect(screen.getByText("نسخهٔ ۵")).toBeTruthy());
+    await waitForEditFormSeeded();
 
     const reasonInput = screen.getByLabelText(/دلیل تغییر/) as HTMLInputElement;
     fireEvent.change(reasonInput, { target: { value: "روشن کردن بررسی" } });
@@ -191,8 +208,11 @@ describe("PolicyEditor", () => {
 
     renderEditor();
     await waitFor(() => expect(screen.getByText("نسخهٔ ۵")).toBeTruthy());
+    await waitForEditFormSeeded();
     fireEvent.change(screen.getByLabelText(/دلیل تغییر/), { target: { value: "تغییر هم‌زمان" } });
-    fireEvent.click(screen.getByRole("button", { name: "ذخیرهٔ سیاست این سطح" }));
+    const saveButton = screen.getByRole("button", { name: "ذخیرهٔ سیاست این سطح" }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+    fireEvent.click(saveButton);
 
     await waitFor(() =>
       expect(screen.getByText(/سیاست در این فاصله توسط مدیر دیگری تغییر کرده است/)).toBeTruthy(),
@@ -209,6 +229,7 @@ describe("PolicyEditor", () => {
 
     renderEditor();
     await waitFor(() => expect(screen.getByText("هنوز تغییر سیاستی ثبت نشده است.")).toBeTruthy());
+    await waitForEditFormSeeded();
     const save = screen.getByRole("button", { name: "ذخیرهٔ سیاست این سطح" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/دلیل تغییر/), { target: { value: "  " } });
