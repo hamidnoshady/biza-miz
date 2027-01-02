@@ -299,7 +299,7 @@ point for every workspace and app; do not add it to an app's menu as a section.
 | Page canvas | `--background: oklch(0.975 0.002 90)` — warm off-white, a touch darker than cards |
 | Card surface | pure white, `bg-card` |
 | Card skin (`cardClass`) | `rounded-2xl border border-stone-200/80 bg-card shadow-[0_1px_2px_rgb(41_37_36/0.035)]` |
-| Page column | `PageShell` = `mx-auto w-full max-w-[1600px]` |
+| Page column | `PageShell` = `mx-auto w-full max-w-[var(--app-page-content-max)]` (shared 1280px frame) |
 | Inner washes | `bg-stone-50` (table headers), `bg-stone-50/60` (card footers) |
 
 The canvas/card contrast is the entire elevation system: a card is *lighter* than its
@@ -400,7 +400,7 @@ for what it renders and for the few places a bespoke layout is warranted.
 ### Page frame
 
 ```tsx
-<PageShell>                      // mx-auto w-full max-w-[1600px]
+<PageShell>                      // centered shared 1280px frame (`--app-page-content-max`)
   <PageHeader title description actions />
   // header: text-2xl font-bold tracking-tight text-stone-950, description
   // mt-2 max-w-3xl text-sm leading-6 text-muted-foreground,

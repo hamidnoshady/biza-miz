@@ -96,9 +96,11 @@
 .canvas {
   direction: rtl;
   width: 100%;
-  max-width: 1500px;
+  min-width: 0;
+  max-width: var(--app-page-content-max, 1280px);
   margin: 0 auto;
-  padding: 26px 34px 170px;
+  box-sizing: border-box;
+  padding: 26px clamp(16px, 2.8vw, 34px) 170px;
 }
 
 .pageHeading {

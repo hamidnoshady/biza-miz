@@ -3,7 +3,7 @@
  *
  * The dashboard's look was set by the newest screens (Phase 25/27/29 —
  *`inventory`,`jewelry`,`watch`,`accessories`,`cosmetics`): a warm stone
- * canvas, one 1600px column, an underlined page header, amber-accented tab
+ * canvas, one shared 1280px centered column, an underlined page header, amber-accented tab
  * pills tall enough for a touch screen, and`rounded-2xl` section cards. Every
  * page written before that language settled had its own header spacing, its own
  * tab style and its own card border, so moving between two screens of the same
@@ -38,11 +38,11 @@ export type { Tab };
 
 
 /**
- * The one-column page canvas. Wraps every dashboard page so a wide monitor
- * doesn't stretch a table to 3000px while a laptop shows the same page snug.
+ * The shared centered page canvas. The global token keeps dashboard pages in
+ * the same 1280px content frame as V18/V19 and V20 shell pages.
  */
 export function PageShell({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("mx-auto w-full max-w-[1600px]", className)}>{children}</div>;
+  return <div className={cn("mx-auto w-full max-w-[var(--app-page-content-max)] min-w-0", className)}>{children}</div>;
 }
 
 /**

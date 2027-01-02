@@ -33,7 +33,7 @@ export default async function ContractDetailPage({
   if (!member.permissions.has(PERMISSIONS.workspaceView)) redirect("/dashboard");
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       <PageHeader
         title="سند قرارداد و امضای الکترونیکی"
         description="متن قرارداد را بسازید، متغیرها را به اطلاعات پروژه و طرف حساب وصل کنید، نسخهٔ ثابت بسازید و برای امضا بفرستید."

@@ -50,7 +50,7 @@ export async function WorkspacePageBody({ section }: { section?: WorkspaceSectio
   const activeSection: WorkspaceSection = section ?? "overview";
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       {/*
         Issue #907 F13 — the heading names the section that is actually open.
         Every section used to say «میز کار من», so the page title never told the

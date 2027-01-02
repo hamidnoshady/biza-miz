@@ -19,7 +19,7 @@ piece exists and how to reach for it.
 ## Where the language came from
 
 The look was set by the newest screens — Phase 25/27/29's `inventory`, `jewelry`, `watch`,
-`accessories`, `cosmetics`: a warm stone canvas, one 1600px column, an underlined page
+`accessories`, `cosmetics`: a warm stone canvas, one centered 1280px column, an underlined page
 header, amber-accented tab pills tall enough to hit on a tablet, and `rounded-2xl` section
 cards on a one-pixel warm shadow.
 
@@ -32,7 +32,7 @@ moving between two screens of the same product looked like moving between two pr
 
 | Use | Instead of |
 | --- | --- |
-| `<PageShell>` | `<div className="mx-auto w-full max-w-[1600px]">` |
+| `<PageShell>` | `<div className="mx-auto w-full max-w-[var(--app-page-content-max)]">` |
 | `<PageHeader title description actions>` | a hand-rolled `<header>` with an `<h1>` |
 | `<SectionCard title description actions footer flush>` | `<section className="rounded-2xl …">` |
 | `cardClass` | restating the card's border/shadow on a bespoke layout |

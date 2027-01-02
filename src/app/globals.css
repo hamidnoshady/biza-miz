@@ -55,6 +55,9 @@
 }
 
 :root {
+  /* One shared content frame for dashboard, accounting, and V20 modules. */
+  --app-page-content-max: 1280px;
+
   /*
    * How tall the phone's fixed bottom bar is, safe area included — the one
    * definition of it. The bar itself is sized from this, and everything that

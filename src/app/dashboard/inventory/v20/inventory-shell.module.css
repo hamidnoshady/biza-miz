@@ -698,9 +698,21 @@
 }
 
 .pageContent {
-  max-width: 1340px;
+  /* Match the shared centered frame used by all V18/V19/V20 pages. */
+  width: 100%;
+  min-width: 0;
+  max-width: var(--app-page-content-max, 1280px);
   margin: 0 auto;
+  box-sizing: border-box;
   padding: 20px clamp(16px, 2.8vw, 36px) 144px;
+}
+
+/* Legacy V19 siblings inside the V20 shell reuse the already-framed column. */
+.pageContent :global(.v18-page-content) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
 }
 
 .mobileShade {

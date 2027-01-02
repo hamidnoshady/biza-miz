@@ -36,7 +36,7 @@ export default async function WorkspaceProjectPage({
   if (!member.permissions.has(PERMISSIONS.workspaceView)) redirect("/dashboard");
 
   return (
-    <PageShell className="max-w-[1500px]">
+    <PageShell>
       <PageHeader
         title="پروندهٔ پروژه"
         description="وظایف، اسناد، قراردادهای اجرایی، تیم، تأییدها و تقویم این پروژه — و پنل‌های دستیار هوش مصنوعی همان پروژه."

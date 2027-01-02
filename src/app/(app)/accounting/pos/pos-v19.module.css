@@ -15,7 +15,9 @@
 }
 
 .page:global(.v18-page-content) {
-  max-width: 1440px;
+  /* Keep POS on the shared 1280px frame rather than its former 1440px cap. */
+  max-width: var(--app-page-content-max, 1280px);
+  margin-inline: auto;
   /* The global dock floats over the page; keep its 144px clearance. */
   padding-bottom: 144px;
 }

@@ -1333,8 +1333,12 @@
 }
 
 .v18-page-content {
-  max-width: 1280px;
+  /* The shared centered page frame matches every V18/V19/V20 shell. */
+  width: 100%;
+  min-width: 0;
+  max-width: var(--app-page-content-max, 1280px);
   margin: 0 auto;
+  box-sizing: border-box;
   /* Clearance for the floating AI dock: no CTA or table row may sit under it. */
   padding: var(--v18-s6) var(--v18-s6) 144px;
 }
