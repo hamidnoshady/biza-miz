@@ -10,10 +10,9 @@
  */
 import { toLatinDigits } from "./digits";
 import { AEC_OPERATING_PROFILES, AEC_OPERATING_PROFILE_DEFS, AEC_SPECIALTIES, AEC_SPECIALTY_LABELS } from "./aec";
-import { SETUP_CREATABLE_ROLES, isPasswordRole } from "./roles";
+import { SETUP_CREATABLE_ROLES } from "./roles";
 import type { Role } from "./auth-edge";
 import { roleLabel } from "./role-labels";
-import { isValidPin } from "./pin-policy";
 import type { WizardStep } from "./wizard-steps";
 
 export type SetupFieldKind =
@@ -270,51 +269,11 @@ const USERS_SCHEMA: SetupFieldSchema = {
     {
       id: "phone",
       label: "شمارهٔ موبایل",
-      question: "شمارهٔ موبایل این کاربر (اختیاری) چیست؟",
+      question: "شمارهٔ موبایل این کاربر برای ارسال دعوت پیامکی چیست؟",
       kind: "phone",
+      required: true,
       sensitive: true,
       maxLength: 32,
-      ask: true,
-    },
-    {
-      id: "email",
-      label: "ایمیل",
-      question: "ایمیل ورود این کاربر چیست؟",
-      kind: "email",
-      sensitive: true,
-      maxLength: 200,
-      requiredWhen: (values) => {
-        const role = typeof values.role === "string" ? (values.role as Role) : null;
-        return role ? isPasswordRole(role) : false;
-      },
-    },
-    {
-      id: "password",
-      label: "گذرواژه",
-      question: "گذرواژه را خودتان در فرم وارد کنید؛ دستیار آن را نمی‌پرسد و ذخیره نمی‌کند.",
-      kind: "text",
-      requiredWhen: (values) => {
-        const role = typeof values.role === "string" ? (values.role as Role) : null;
-        return role ? isPasswordRole(role) : false;
-      },
-      sensitive: true,
-      persist: false,
-      aiFillable: false,
-      ask: false,
-    },
-    {
-      id: "pin",
-      label: "پین",
-      question: "پین را خودتان در فرم وارد کنید؛ دستیار آن را نمی‌پرسد و ذخیره نمی‌کند.",
-      kind: "text",
-      requiredWhen: (values) => {
-        const role = typeof values.role === "string" ? (values.role as Role) : null;
-        return role ? !isPasswordRole(role) : false;
-      },
-      sensitive: true,
-      persist: false,
-      aiFillable: false,
-      ask: false,
     },
   ],
   validate: (values) => {
@@ -324,19 +283,13 @@ const USERS_SCHEMA: SetupFieldSchema = {
       errors.role = "invalid_role";
       return errors;
     }
-    const email = typeof values.email === "string" ? values.email : "";
-    const password = typeof values.password === "string" ? values.password : "";
-    if (isPasswordRole(role)) {
-      if (!email) errors.email = "required";
-      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "invalid_email";
-      if (password.length < 8) errors.password = "weak_password";
-      // A PIN left over from a previous role choice must not silently persist.
-      if (values.pin !== undefined) errors.pin = "not_applicable";
-    } else {
-      const pin = toLatinDigits(typeof values.pin === "string" ? values.pin : "");
-      if (!isValidPin(pin)) errors.pin = "invalid_pin";
-      if (email) errors.email = "not_applicable";
-      if (password) errors.password = "not_applicable";
+    // Issue #1581 — the owner never types or sees a member credential. The
+    // phone is required; the invitee proves it by OTP and sets their own PIN or
+    // password after verified first login.
+    const phone = typeof values.phone === "string" ? values.phone.trim() : "";
+    if (!phone) errors.phone = "required";
+    else if (!/^(?:\+98|0)?9\d{9}$/.test(phone.replace(/\s+/g, ""))) {
+      errors.phone = "invalid_phone";
     }
     return errors;
   },

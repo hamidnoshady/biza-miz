@@ -195,45 +195,38 @@ describe("the pre-rename CRM addresses are redirects, not a second screen", () =
   });
 });
 
-describe("the setup wizard and its route agree on the creatable roles", () => {
-  it("derives the list from the catalogue instead of restating it", () => {
-    /*
-     * The wizard used to hold three separate copies of "which roles can be
-     * created here": an inline `options` array in the page, a `CreatableRole`
-     * union beside it, and a `CREATABLE_ROLES` array in the route. The first
-     * copy was already missing «حسابدار» while the route would happily create
-     * one — the screen refused what the API accepted — and when `admin` and
-     * `viewer` were added, all three fell behind at once.
-     *
-     * Both sides now read `SETUP_CREATABLE_ROLES`, so the question is asked in
-     * exactly one place and the two cannot disagree again.
-     */
-    expect(SETUP_USERS_PAGE).toContain("SETUP_CREATABLE_ROLES");
-    expect(SETUP_USERS_API).toContain("SETUP_CREATABLE_ROLES");
+describe("the setup wizard and its route agree on phone-first invitations (issue #1581)", () => {
+  it("derives the role picker from the industry-aware server catalogue instead of restating roles", () => {
+    // The wizard no longer hard-codes role options: the server derives the
+    // eligible roles from the business's trusted industry/modules and returns
+    // the grouped catalogue; the page renders the groups it was given.
+    expect(SETUP_USERS_PAGE).toContain("catalog");
+    expect(SETUP_USERS_PAGE).toContain("allowedRoles");
     expect(SETUP_USERS_PAGE, "no hand-written role options").not.toMatch(
       /options=\{\[\s*\{\s*value:\s*"manager"/,
     );
+    expect(SETUP_USERS_API).toContain("staffRoleCatalogForBusiness");
+    expect(SETUP_USERS_API).toContain("createStaffInvitation");
   });
 
-  it("can create every role except the owner, who already exists", () => {
+  it("keeps owner out of the wizard's creatable roles", () => {
     expect(SETUP_CREATABLE_ROLES).not.toContain("owner");
     for (const role of ALL_ROLES.filter((r) => r !== "owner")) {
       expect(SETUP_CREATABLE_ROLES, role).toContain(role);
     }
   });
 
-  it("gates the email fields on the shared password-role rule, not one role", () => {
-    // `role === "manager"` was the bug's shape: a second password role (or a
-    // renamed one) silently lost its email/password path.
-    expect(SETUP_USERS_API).toContain("isPasswordRole(role)");
-    expect(SETUP_USERS_API).not.toContain('role === "manager"');
-    expect(SETUP_USERS_PAGE).toContain("needsEmail");
-  });
-
-  it("folds Persian digits out of the PIN before the shape check", () => {
-    // The wizard's numeric pad emits Persian glyphs; the team route folds them
-    // and the wizard must not be the one door that rejects «۱۲۳۴».
-    expect(SETUP_USERS_API).toContain("toLatinDigits");
+  it("never asks the owner for a member credential", () => {
+    // Phone-first: the owner supplies only role/name/mobile; the invitee
+    // proves the phone by OTP and sets their own PIN or password.
+    expect(SETUP_USERS_API).not.toContain("isPasswordRole(role)");
+    expect(SETUP_USERS_API).not.toContain("body.password");
+    expect(SETUP_USERS_API).not.toContain("body.pin");
+    expect(SETUP_USERS_PAGE).not.toContain("needsEmail");
+    expect(SETUP_USERS_PAGE).not.toContain("body.password");
+    expect(SETUP_USERS_PAGE).not.toContain("owner-typed");
+    expect(SETUP_USERS_API).toContain("createStaffInvitation");
+    expect(SETUP_USERS_PAGE).toContain("phone");
   });
 });
 

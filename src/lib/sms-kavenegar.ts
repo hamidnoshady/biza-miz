@@ -262,5 +262,9 @@ export class KavenegarProvider implements SmsProvider {
 export function redactKavenegarUrl(url: string): string {
   return url
     .replace(/\/v1\/[^/]+\//, "/v1/REDACTED/")
-    .replace(/([?&]token=)[^&]*/, "$1REDACTED");
+    .replace(/([?&]token=)[^&]*/, "$1REDACTED")
+    // Plain-text messages can carry a short-lived capability link (e.g. the
+    // #1581 staff invitation), so the message body must never reach the logs
+    // when a send fails — the same rule the OTP token already follows.
+    .replace(/([?&]message=)[^&]*/, "$1REDACTED");
 }

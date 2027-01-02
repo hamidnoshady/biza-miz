@@ -40,14 +40,18 @@ describe("setup field schema registry", () => {
     expect(getSetupFieldSchema(null)).toBeNull();
   });
 
-  it("never lets AI fill or persist login credentials", () => {
+  it("never exposes owner-typed login credentials in the users schema", () => {
+    // Issue #1581 — the phone-first wizard asks only role, name and mobile;
+    // PIN/password are set by the invitee after verified first login.
     const schema = getSetupFieldSchema("users")!;
-    for (const id of ["password", "pin"]) {
-      const field = schemaField(schema, id)!;
-      expect(field.aiFillable).toBe(false);
-      expect(field.persist).toBe(false);
-      expect(field.sensitive).toBe(true);
-    }
+    expect(schema.fields.map((field) => field.id)).toEqual([
+      "role",
+      "fullName",
+      "phone",
+    ]);
+    expect(schemaField(schema, "password")).toBeNull();
+    expect(schemaField(schema, "pin")).toBeNull();
+    expect(schemaField(schema, "phone")?.sensitive).toBe(true);
   });
 });
 
@@ -93,7 +97,7 @@ describe("normalization and validation", () => {
     });
   });
 
-  it("validates required fields and conditional user credentials", () => {
+  it("validates required fields and the phone-first user invitation", () => {
     expect(validateSetupValues(schema, {}).errors).toEqual({
       businessName: "required",
       locationName: "required",
@@ -108,27 +112,24 @@ describe("normalization and validation", () => {
     ).toBe(true);
 
     const users = getSetupFieldSchema("users")!;
-    expect(missingSetupFields(users, { role: "manager", fullName: "سارا", email: "s@example.ir" }, {})).toContainEqual({
-      field: "password",
+    expect(missingSetupFields(users, { role: "manager", fullName: "سارا" }, {})).toContainEqual({
+      field: "phone",
       code: "required",
     });
     expect(
       validateSetupValues(
         users,
-        { role: "manager", fullName: "سارا", email: "s@example.ir", password: "short" },
+        { role: "manager", fullName: "سارا", phone: "not-a-phone" },
         {},
-      ).errors.password,
-    ).toBe("weak_password");
+      ).errors.phone,
+    ).toBe("invalid_phone");
     expect(
       setupStepComplete(
         users,
-        { role: "cashier", fullName: "علی", pin: "1234", email: "", password: "" },
+        { role: "cashier", fullName: "علی", phone: "09121234567" },
         {},
       ),
     ).toBe(true);
-    expect(
-      validateSetupValues(users, { role: "cashier", fullName: "علی", pin: "12" }, {}).errors.pin,
-    ).toBe("invalid_pin");
   });
 
   it("treats zero apps as a valid explicit selection and respects runtime option overrides", () => {
@@ -147,19 +148,18 @@ describe("normalization and validation", () => {
 });
 
 describe("next question and model safety", () => {
-  it("asks the first missing askable field and skips manual-only credentials", () => {
+  it("asks the first missing askable field for a user invitation", () => {
     const users = getSetupFieldSchema("users")!;
     const first = nextSetupQuestion(users, {}, {});
     expect(first?.field.id).toBe("role");
     const next = nextSetupQuestion(users, { role: "manager", fullName: "سارا" }, {});
-    expect(next?.field.id).toBe("email");
-    // Password is required for a manager role but is never asked conversationally.
-    const afterEmail = nextSetupQuestion(
+    expect(next?.field.id).toBe("phone");
+    const afterPhone = nextSetupQuestion(
       users,
-      { role: "manager", fullName: "سارا", email: "s@example.ir" },
+      { role: "manager", fullName: "سارا", phone: "09121234567" },
       {},
     );
-    expect(afterEmail).toBeNull();
+    expect(afterPhone).toBeNull();
   });
 
   it("masks sensitive values and omits credentials from model context", () => {
@@ -177,19 +177,19 @@ describe("next question and model safety", () => {
     const users = getSetupFieldSchema("users")!;
     const userSafe = modelSafeSetupValues(
       users,
-      { role: "cashier", fullName: "علی", pin: "1234", password: "secret-password" },
+      { role: "cashier", fullName: "علی", phone: "09121234567", pin: "1234", password: "secret-password" },
       {},
     );
     expect(userSafe).not.toHaveProperty("pin");
     expect(userSafe).not.toHaveProperty("password");
+    expect(userSafe.phone).toBe("[ثبت شده]");
     const lines = setupSchemaPromptLines(
       users,
-      { role: "manager", fullName: "سارا", email: "s@example.ir", password: "secret-password" },
+      { role: "manager", fullName: "سارا", phone: "09121234567", password: "secret-password" },
       {},
     ).join("\n");
     expect(lines).not.toContain("secret-password");
-    expect(lines).not.toContain("s@example.ir");
-    expect(lines).toContain("فقط دستی");
+    expect(lines).not.toContain("09121234567");
   });
 });
 
@@ -223,8 +223,8 @@ describe("sanitizeSetupFieldPatch", () => {
     const result = sanitizeSetupFieldPatch(users, { password: "secret", pin: "1234", fullName: "علی" }, {});
     expect(result.accepted).toEqual({ fullName: "علی" });
     expect(result.rejected).toEqual([
-      { field: "password", code: "ai_not_allowed" },
-      { field: "pin", code: "ai_not_allowed" },
+      { field: "password", code: "unknown_field" },
+      { field: "pin", code: "unknown_field" },
     ]);
     expect(sanitizeSetupFieldPatch(users, ["nope"], {}).rejected[0]?.code).toBe("invalid_patch");
   });
@@ -235,18 +235,18 @@ describe("sanitizeSetupFieldPatch", () => {
       users,
       { fullName: "قبلی", role: "cashier" },
       { fullName: { source: "manual", updatedAt: "2026-01-01T00:00:00.000Z" } },
-      { fullName: "جدید", email: "a@b.ir" },
+      { fullName: "جدید", phone: "09121234567" },
       "ai",
       "user-1",
       "2026-01-02T00:00:00.000Z",
     );
-    expect(merged.values).toMatchObject({ fullName: "جدید", email: "a@b.ir", role: "cashier" });
+    expect(merged.values).toMatchObject({ fullName: "جدید", phone: "09121234567", role: "cashier" });
     expect(merged.fieldMeta.fullName).toMatchObject({
       source: "ai",
       updatedBy: "user-1",
       updatedAt: "2026-01-02T00:00:00.000Z",
     });
-    expect(merged.fieldMeta.email).toMatchObject({ source: "ai", sensitive: true, needsReview: true });
+    expect(merged.fieldMeta.phone).toMatchObject({ source: "ai", sensitive: true, needsReview: true });
     expect(
       pickPersistableValues(users, {
         role: "cashier",

@@ -351,6 +351,11 @@ const PUBLIC_PATHS = [
   // business yet — the single-use token in the link is the credential.
   "/invite",
   "/api/auth/accept-invite",
+  // Issue #1581 / ESH-228 — phone-first staff invitations. The invitee has no
+  // session yet; the short-lived link token plus the phone-possession OTP are
+  // the credentials. The handlers validate the token/hash/expiry themselves.
+  "/staff-invite",
+  "/api/auth/staff-invite",
   // Issue #755 §14: an owner activating the business a platform operator
   // provisioned for them has no session and no usable password (the identity
   // was created with 32 random bytes nobody knows). The single-use token in the
@@ -657,6 +662,10 @@ const BROWSER_LOGIN_MUTATION_PATHS = [
   // victim's browser. The cookie's SameSite=Lax is the first line; this is the
   // second.
   "/api/auth/refresh",
+  // Issue #1581 — staff invitation request/verify/complete are browser-driven,
+  // session-less mutations (the request half spends SMS credit), so a
+  // cross-site POST must be refused.
+  "/api/auth/staff-invite",
 ];
 
 /** Is this one of the browser-driven, pre-session sign-in mutations? */
@@ -980,6 +989,11 @@ const AUTH_RATE_LIMITED_PATHS = [
   // phone-otp.ts; this per-IP bucket is the outer ceiling.
   "/api/auth/phone-otp/request",
   "/api/auth/phone-otp/verify",
+  // Issue #1581 — the staff invitation's phone-possession OTP and credential
+  // enrollment are pre-session credential exchanges, like the phone-OTP pair.
+  "/api/auth/staff-invite/request-otp",
+  "/api/auth/staff-invite/verify",
+  "/api/auth/staff-invite/complete",
   // #1585 — renewal presenting a password for a changed device context is a
   // credential exchange, so it shares the per-IP brute-force bucket.
   "/api/auth/refresh",

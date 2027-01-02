@@ -69,16 +69,35 @@ describe("firstRunRedirect", () => {
     ).toBeNull();
   });
 
-  it("never traps a member who cannot complete the wizard", () => {
-    // A cashier/waiter on a brand-new business still lands on their own
-    // dashboard: `/setup` would refuse them, so sending them there is a loop.
+  it("keeps invited staff out of unfinished workspace screens without trapping them in the wizard", () => {
+    // #1580 / #1581 — a cashier/waiter/invited member must not browse the
+    // operational app before the owner finishes setup, but `/setup` would
+    // refuse them; the narrow waiting page is the safe non-looping answer.
     expect(
       firstRunRedirect({
         pathname: "/dashboard",
         setupComplete: false,
         canManageSettings: false,
       }),
-    ).toBeNull();
+    ).toBe("/setup-pending");
+    expect(
+      firstRunRedirect({
+        pathname: "/accounting/pos",
+        setupComplete: false,
+        canManageSettings: false,
+      }),
+    ).toBe("/setup-pending");
+    // The waiting page itself and the narrow auth/setup surfaces stay open.
+    for (const pathname of ["/setup-pending", "/login", "/staff-invite/x"]) {
+      expect(
+        firstRunRedirect({
+          pathname,
+          setupComplete: false,
+          canManageSettings: false,
+        }),
+        pathname,
+      ).toBeNull();
+    }
   });
 
   it("leaves routes outside the workspace alone", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, SETUP_REQUEST_TIMEOUT_MS } from "./ui";
+import { api, errorMessage, SETUP_REQUEST_TIMEOUT_MS } from "./ui";
 import { exportClientErrorLog } from "@/lib/error-report";
 
 /**
@@ -31,6 +31,14 @@ function mockFetch(impl: (url: string, init?: RequestInit) => Promise<Response> 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("setup wizard error mapping", () => {
+  it("maps invalid_phone to Persian phone-format copy", () => {
+    expect(errorMessage("invalid_phone", undefined, 400)).toBe(
+      "شمارهٔ موبایل معتبر نیست؛ نمونه: ۰۹۱۲۱۲۳۴۵۶۷.",
+    );
+  });
 });
 
 describe("setup wizard api() error logging", () => {

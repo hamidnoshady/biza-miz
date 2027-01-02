@@ -133,6 +133,25 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/auth/email/verifyx")).toBe(false);
   });
 
+  it("lets a phone-first staff invitation be opened and redeemed without a session", () => {
+    // Issue #1581 — the invitee has no session in the inviting business yet.
+    // The page, the preview read and the OTP/enrollment mutations are public,
+    // while the mutation paths keep the browser Origin check and per-IP
+    // credential bucket.
+    expect(isPublicPath("/staff-invite/sinv_abc")).toBe(true);
+    expect(isPublicPath("/api/auth/staff-invite")).toBe(true);
+    expect(isPublicPath("/api/auth/staff-invite/request-otp")).toBe(true);
+    expect(isPublicPath("/api/auth/staff-invite/verify")).toBe(true);
+    expect(isPublicPath("/api/auth/staff-invite/complete")).toBe(true);
+    expect(isPublicPath("/api/auth/staff-invite-decoy")).toBe(false);
+    expect(isBrowserLoginMutationPath("/api/auth/staff-invite/request-otp")).toBe(true);
+    expect(isBrowserLoginMutationPath("/api/auth/staff-invite/verify")).toBe(true);
+    expect(isBrowserLoginMutationPath("/api/auth/staff-invite/complete")).toBe(true);
+    expect(isAuthRateLimitedPath("/api/auth/staff-invite/request-otp")).toBe(true);
+    expect(isAuthRateLimitedPath("/api/auth/staff-invite/verify")).toBe(true);
+    expect(isAuthRateLimitedPath("/api/auth/staff-invite/complete")).toBe(true);
+  });
+
   it("keeps the authenticated phone self-service gated, and the sibling routes too", () => {
     // Opening the login door must not open the account-settings one. These
     // act on a signed-in member's own number and have a session to require.

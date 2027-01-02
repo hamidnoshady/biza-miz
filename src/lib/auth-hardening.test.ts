@@ -46,6 +46,8 @@ describe("OTP purposes", () => {
       "password_recovery",
       "contract_signing",
       "signup",
+      // Issue #1581 — purpose-bound code proving an invitation phone.
+      "staff_invitation",
     ]);
     expect(isOtpPurpose("login")).toBe(true);
     expect(isOtpPurpose("mfaLogin")).toBe(false);

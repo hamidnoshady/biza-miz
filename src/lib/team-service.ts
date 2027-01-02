@@ -2783,7 +2783,7 @@ export async function listInvitations(
             r.name AS custom_role_name
        FROM invitations i
        LEFT JOIN tenant_roles r ON r.id = i.custom_role_id
-      WHERE i.business_id = $1
+      WHERE i.business_id = $1 AND i.channel = 'email'
       ORDER BY i.created_at DESC`,
     [businessId],
   );
